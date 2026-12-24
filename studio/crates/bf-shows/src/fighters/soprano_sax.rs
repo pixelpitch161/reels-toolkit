@@ -21,8 +21,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE,
-    Wear, Worn, hex, mix, up,
+    Act, BRASS, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wear,
+    Worn, hex, mix, up,
 };
 
 /// The show.
@@ -1750,9 +1750,11 @@ fn pinned(fx: &mut Fx, s: &Strike, c: P, line: f64) {
         return;
     }
     let ball = s.blows.first().filter(|b| b.landed() && stands(s, b));
-    let falls = s.on(CASED - 0.3, CASED);
+    let falls = s.on(CASED - 0.4, CASED);
     let carried = ei(s.on(CARRIED, 4.0));
-    let k = 1.0 - eio(s.on(CARRIED + 0.2, 4.0));
+    let stays = 1.0 - eio(s.on(CARRIED + 0.2, 4.0));
+    // (it grows on its way down: as big as it is and so near the eye it would light up the whole picture at once)
+    let k = stays * lerp(0.02, 1.0, falls).sqrt();
     let beats = if s.b > CARRIED - 0.5 {
         s.on(CARRIED - 0.5, CARRIED) * (0.5 + 0.5 * sin(s.b * TAU * 3.0))
     } else {
@@ -1763,13 +1765,13 @@ fn pinned(fx: &mut Fx, s: &Strike, c: P, line: f64) {
     let case = along(c, door, 0.55 * carried);
     let case = (case.0, case.1 - 2.0 * carried + 0.12 * beats);
     // (it goes off under the balls, or its felt would cover the one that stays)
-    let h = LOW + (HIGH + 1.0) * (1.0 - falls * falls) + 0.8 * carried;
+    let h = LOW + 3.0 * (1.0 - falls * falls) + 0.8 * carried;
     let squat = 0.06 * ring(s.since(CASED), 3.0, 0.4);
     let place = |h: f64| Place::facing(up(case, h), 0.0).scaled(k * (1.0 + squat), k * (1.0 - squat));
     let there = falls > 0.0 && k > 0.03;
     if there {
         fx.dust(c, 5.0, s.since(CASED) / 0.6, s.seed + 5);
-        let (wood, felt) = (hex(0x9a4f1e), hex(0xf6e6bc));
+        let (wood, felt) = (hex(0x9a4f1e), hex(0xd8c28e));
         let mut t = Tool::new(place(h));
         t.bar(-4.5, -1.95, 4.5, 1.95, wood)
             .bar(-4.2, -1.65, 4.2, 1.65, hex(0x6b3210))
@@ -1824,18 +1826,18 @@ fn pinned(fx: &mut Fx, s: &Strike, c: P, line: f64) {
         } else {
             0.0
         };
-        let l = long * k;
+        let l = long * stays;
         if out < 1.0 {
             let mut t = Tool::new(Place::along(up(foot, MID + 1.0 + 5.0 * out), a));
             t.taper(
                 &[(0.0, 0.0), (l, 0.0)],
-                0.03 * k,
-                lerp(0.26, 0.1, s.on(CASED - 0.05, CASED + 0.1)) * k,
+                0.03 * stays,
+                lerp(0.26, 0.1, s.on(CASED - 0.05, CASED + 0.1)) * stays,
                 SILVER,
             )
             .metal()
-            .dot((l, 0.0), 0.32 * k, YELLOW)
-            .oval((l, 0.0), 0.32 * k, 0.11 * k, BLACK)
+            .dot((l, 0.0), 0.32 * stays, YELLOW)
+            .oval((l, 0.0), 0.32 * stays, 0.11 * stays, BLACK)
             .flat();
             fx.tool(t);
         }
