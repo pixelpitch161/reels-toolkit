@@ -40,3 +40,16 @@ fn the_number_of_the_last_hit_is_there_to_be_read() {
         (0, q(&fight, 0, 3) as u8, 1000)
     );
 }
+
+#[test]
+fn who_is_out_leaves_nothing_there_any_more() {
+    let who = [("FLUTE", (0, 3)), ("HARP", (0, 0)), ("TUBA", (4, 3)), ("CELLO", (6, 6))];
+    let mut fight = on_stage(&who);
+    // (as if something had knocked it out in the middle of its move)
+    fight.of_mut(0).hp = 1;
+    fight.hit(2, 0, 1.0);
+    let here = q(&fight, 3, 3);
+    fight.play(0, Slot::Lv2, Aim::Square(here));
+    assert!(!fight.alive(0) && fight.stays.is_empty());
+    assert!(!log(&fight).iter().any(|e| matches!(e.what, What::Comes { .. })));
+}

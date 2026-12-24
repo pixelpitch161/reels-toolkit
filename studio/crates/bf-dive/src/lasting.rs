@@ -319,6 +319,10 @@ impl Fight {
             own: own.into(),
         };
         self.came += 1;
+        // (who went out in the middle of its own move leaves nothing there any more)
+        if !self.alive(me) {
+            return stay.it();
+        }
         self.stays.push(stay);
         self.stand_again();
         self.note(|f| What::Comes {
