@@ -343,8 +343,8 @@ fn steps(c: &Case, turn: &Turn, beat: f64) -> (Step, f64) {
 /// How big a part of what lies round the struck ball the frame of its hit changes from the one before, and whether that
 /// frame drawn again is the same.
 fn strikes(c: &Case, hit: &Hit) -> (f64, bool) {
-    let ball = &c.pic.record().balls[hit.ball];
-    let view = (ball.x, ball.y, 26.0 / BALL_R);
+    let [x, y] = c.pic.record().place(hit.ball, hit.t);
+    let view = (x, y, 26.0 / BALL_R);
     let at = |t: f64| c.pic.strikes_alone(t, view).1;
     let (before, now) = (at(hit.t - 1.0 / f64::from(FPS)), at(hit.t + 1e-6));
     let r = ROUND * 26.0;
@@ -386,7 +386,7 @@ fn focus(m: &Match, turn: &Turn, t: f64) -> (f64, f64) {
     let landed = (turn.hits.iter().rev()).find(|h| h.t <= t).map(|h| (h.x, h.y));
     landed
         .or_else(|| shot_head(m, turn, t.min(turn.t_one)).map(|p| (p[0], p[1])))
-        .or_else(|| turn.ball.map(|i| (m.balls[i].x, m.balls[i].y)))
+        .or_else(|| turn.ball.map(|i| m.place(i, turn.t_one)).map(|[x, y]| (x, y)))
         .unwrap_or((PAGE_W / 2.0, PAGE_H / 2.0))
 }
 

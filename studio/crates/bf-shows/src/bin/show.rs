@@ -475,8 +475,15 @@ fn all_verbs(to: &Path) -> Result<(), String> {
     let one = turn.t_one;
     let shows = Shows([&verbs::SHOW, &Show::STUB]);
     let pic = build_bar_picture_with(Arc::clone(&m), &ff, 30, shows).map_err(|e| e.to_string())?;
-    let me = turn.ball.map_or(PAGE, |b| (m.balls[b].x, m.balls[b].y));
-    let balls: Vec<_> = m.balls.iter().map(|b| (b.x / BALL_R, b.y / BALL_R)).collect();
+    let place = |b: usize| {
+        let [x, y] = m.place(b, one);
+        (x, y)
+    };
+    let me = turn.ball.map_or(PAGE, place);
+    let balls: Vec<_> = (0..m.balls.len())
+        .map(place)
+        .map(|(x, y)| (x / BALL_R, y / BALL_R))
+        .collect();
     for (i, v) in verbs::VERBS.iter().enumerate() {
         let (at, from) = verbs::spot(i, &balls);
         let (x, y) = at.map_or(me, |p| (p.0 * BALL_R, p.1 * BALL_R));
@@ -514,7 +521,11 @@ impl Scene {
     /// flies, what it hit after that; the shooter all the time for a turn about its own side.
     fn focus(&self, b: f64, look: Option<Look>) -> (f64, f64) {
         let (m, turn) = (self.pic.record(), self.turn());
-        let me = turn.ball.map_or(PAGE, |i| (m.balls[i].x, m.balls[i].y));
+        let place = |i: usize, t: f64| {
+            let [x, y] = m.place(i, t);
+            (x, y)
+        };
+        let me = turn.ball.map_or(PAGE, |i| place(i, turn.t_one));
         match look {
             Some(Look::Me) => return me,
             Some(Look::At(x, y)) => return (x, y),
@@ -523,7 +534,7 @@ impl Scene {
         }
         let landed = (turn.hits.iter().rev())
             .find(|h| h.from_turn == turn.n && h.t <= self.time(b.max(0.0)) + 1e-6)
-            .map(|h| (m.balls[h.ball].x, m.balls[h.ball].y))
+            .map(|h| place(h.ball, h.t))
             // (stopped by a note: there)
             .or_else(|| shot_head(m, turn, turn.t_one).map(|p| (p[0], p[1])))
             .or(turn.aim.as_ref().map(|a| (a.x, a.y)))

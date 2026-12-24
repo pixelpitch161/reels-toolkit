@@ -222,14 +222,17 @@ fn ko(m: &Match) -> Option<Ko<'_>> {
     let (t, n, side) = (m.t_ko?, m.ko_turn?, m.winner?);
     let turn = m.turns.iter().find(|turn| turn.n == n)?;
     let hit = turn.hits.iter().rev().find(|h| h.popped && h.t == t)?;
-    let lost = m.balls.get(hit.ball)?;
     let gone = |b: usize| (m.turns.iter().flat_map(|turn| &turn.hits)).any(|h| h.ball == b && h.popped && h.t <= t);
     let left = turn.hp.iter().map(|&hp| hp > 0.0);
     let stands: Vec<usize> = (left.enumerate())
         .filter(|&(b, left)| m.balls[b].side == side && (left || !gone(b)))
         .map(|(b, _)| b)
         .collect();
-    let far = |b: usize| dmath::hypot(m.balls[b].x - lost.x, m.balls[b].y - lost.y);
+    let lost = m.place(hit.ball, t);
+    let far = |b: usize| {
+        let [x, y] = m.place(b, t);
+        dmath::hypot(x - lost[0], y - lost[1])
+    };
     let winner = (stands.iter().copied().find(|&b| b == hit.by))
         .or_else(|| stands.iter().copied().min_by(|&a, &b| far(a).total_cmp(&far(b))))?;
     Some(Ko {
@@ -666,14 +669,14 @@ impl<'m> Plan<'m> {
         }
     }
 
-    /// The middle of the ball `b`.
-    fn ball(&self, b: usize) -> [f64; 2] {
-        [self.m.balls[b].x, self.m.balls[b].y]
+    /// The middle of the ball `b` as the shot of the turn `k` lands.
+    fn ball(&self, k: usize, b: usize) -> [f64; 2] {
+        self.m.place(b, self.m.turns[k].t_one)
     }
 
-    /// The balls `on` as circles `r` round.
-    fn round(&self, on: &[usize], r: f64) -> Vec<Circle> {
-        on.iter().map(|&b| self.ball(b)).map(|[x, y]| [x, y, r]).collect()
+    /// The balls `on` as circles `r` round, where the shot of the turn `k` finds them.
+    fn round(&self, k: usize, on: &[usize], r: f64) -> Vec<Circle> {
+        on.iter().map(|&b| self.ball(k, b)).map(|[x, y]| [x, y, r]).collect()
     }
 
     /// The balls that stand as the turn `k` shoots, but those in `not`.
@@ -693,7 +696,7 @@ impl<'m> Plan<'m> {
             Play::Over => ko(self.m)?.last,
             _ => next.ball?,
         };
-        Some(self.ball(ball))
+        Some(self.m.place(ball, next.t_aim))
     }
 
     /// When the camera leaves the picture of the turn before `k`: as the next shooter is called, on the hit bar's last
@@ -711,7 +714,9 @@ impl<'m> Plan<'m> {
         if off.is_empty() {
             return called;
         }
-        let on = self.round(&off, ROUND);
+        let on: Vec<Circle> = (off.iter().map(|&b| m.place(b, turn.t_aim)))
+            .map(|[x, y]| [x, y, ROUND])
+            .collect();
         let view = self.at(turn.t_aim);
         let whole = |&[x, y, r]: &Circle| {
             let (sx, sy) = to_screen(view, x, y);
@@ -800,12 +805,41 @@ impl<'m> Plan<'m> {
         let done = first + self.bar / 16.0;
         self.glide(first, done, view);
         self.stand(done, turn.t_end, on);
+        self.goes_along(k);
         self.second_act(k, shooter);
         self.framed.push(Framed {
             turn: k,
             aim: settled,
             hit: done,
         });
+    }
+
+    /// Goes along with the ball that the turn `k` knocks to another place of the page: it leaves with it (but not before the
+    /// turn's last blow on another ball) and is there as it comes to rest or soon after, the ball that shoots next in the
+    /// picture where that costs little.
+    fn goes_along(&mut self, k: usize) {
+        let turn = &self.m.turns[k];
+        let Some(knock) = turn.knocks.iter().rfind(|knock| knock.t >= turn.t_one) else {
+            return;
+        };
+        let on = [knock.x, knock.y];
+        let to = solve(&Picture {
+            whole: &[[on[0], on[1], ROUND]],
+            about: on,
+            tuck: TUCK,
+            zoom: (HIT[crowd(self.standing(k).len())].min(self.near(k)), Z_MIN),
+            next: self.next(k).map(|p| (p, 90.0)),
+            ..Picture::default()
+        });
+        let Some(to) = to else { return };
+        let others = blows(turn).filter(|h| h.ball != knock.ball);
+        let last = others.map(|h| h.t).fold(knock.t, f64::max);
+        let (eighth, from) = (self.bar / 8.0, last + self.bar / 16.0);
+        let there = from + self.eighths(way_px(self.at(from), to), HURRIED.0).max(2.0) * eighth - self.bar / 16.0;
+        if there < turn.t_end {
+            self.glide(from, there, to);
+            self.stand(there, turn.t_end, on);
+        }
     }
 
     /// Goes from the hit of the turn `k` to where its attack's second act plays ([`acts`]), where that is not in the picture
@@ -820,11 +854,11 @@ impl<'m> Plan<'m> {
             return;
         };
         let few = crowd(self.standing(k).len());
-        let (me, q) = (self.ball(shooter), self.ball(first));
+        let (me, q) = (self.ball(k, shooter), self.ball(k, first));
         let (to, on) = match act.round(me) {
             // with the ball it struck, where that costs little; else alone
             Some(round) => {
-                let both = [&self.round(&[first], ROUND)[..], &[round]].concat();
+                let both = [&self.round(k, &[first], ROUND)[..], &[round]].concat();
                 let show = |whole: &[Circle], least: f64| {
                     let on = middle(whole);
                     let to = solve(&Picture {
@@ -906,8 +940,10 @@ impl<'m> Plan<'m> {
         let Some(cold) = turn.status.iter().find(ice).map(|s| s.ball).or_else(own) else {
             return;
         };
-        let on = self.ball(cold);
-        let mates: Vec<[f64; 2]> = standing.iter().filter(|&&b| b != cold).map(|&b| self.ball(b)).collect();
+        let on = self.ball(k, cold);
+        let mates: Vec<[f64; 2]> = (standing.iter().filter(|&&b| b != cold))
+            .map(|&b| self.ball(k, b))
+            .collect();
         let to = solve(&Picture {
             whole: &[[on[0], on[1], ROUND_HOME]],
             about: on,
@@ -949,7 +985,7 @@ impl<'m> Plan<'m> {
         let mut used = vec![shooter];
         used.extend(turn.aim.as_ref().map(|aim| aim.ball));
         used.extend(&hit);
-        let mut whole = self.round(&[shooter], ROUND);
+        let mut whole = self.round(k, &[shooter], ROUND);
         whole.extend(ring(self.m, turn));
         let at = turn.aim.as_ref().map(|aim| [aim.x, aim.y]);
         let way = turn
@@ -963,21 +999,21 @@ impl<'m> Plan<'m> {
             whole.extend((way.iter().min_by(|a, b| off(a).total_cmp(&off(b)))).map(|&[x, y]| [x, y, ROUND_BOUNCE]));
         }
         if filmed == Filmed::Wide || turn.aim.is_none() {
-            whole.extend(self.round(&hit, ROUND));
+            whole.extend(self.round(k, &hit, ROUND));
             // whom a special without a target gives something to
             let given: Vec<usize> = (turn.status.iter())
                 .filter(|s| s.t >= turn.t_one && matches!(s.what, StatusKind::Healed(_)))
                 .map(|s| s.ball)
                 .collect();
-            whole.extend(self.round(&given, ROUND));
+            whole.extend(self.round(k, &given, ROUND));
             used.extend(given);
         }
         // what plays at the shooter's while it winds up
         let act = acts::of(self.m, k).filter(|act| act.from < 0.0);
-        whole.extend(act.and_then(|act| act.round(self.ball(shooter))));
+        whole.extend(act.and_then(|act| act.round(self.ball(k, shooter))));
         let mates: Vec<[f64; 2]> = (standing.iter())
             .filter(|b| !used.contains(b))
-            .map(|&b| self.ball(b))
+            .map(|&b| self.ball(k, b))
             .collect();
         let seen: Vec<[f64; 2]> = way.iter().step_by(6).chain(way.last()).copied().collect();
         let few = if filmed == Filmed::Wide {
@@ -1011,12 +1047,12 @@ impl<'m> Plan<'m> {
             // its whole side, and the ball its shooter aims at where that costs little; else that ball as near as it comes
             let own = |b: &&usize| self.m.balls[**b].side == turn.side;
             let home: Vec<usize> = standing.iter().filter(own).copied().collect();
-            let home = self.round(&home, ROUND_HOME);
+            let home = self.round(k, &home, ROUND_HOME);
             let both = [&home[..], &whole[..]].concat();
             let alone = find(Picture {
                 whole: &home,
                 seen: &[],
-                about: turn.aim.as_ref().map_or(middle(&home), |aim| self.ball(aim.ball)),
+                about: turn.aim.as_ref().map_or(middle(&home), |aim| self.ball(k, aim.ball)),
                 ..ask
             });
             return (find(Picture {
@@ -1056,7 +1092,7 @@ impl<'m> Plan<'m> {
     fn hit(&self, k: usize, shooter: usize, aim: View) -> Option<(View, [f64; 2], f64)> {
         let turn = &self.m.turns[k];
         if let Some(ko) = ko(self.m).filter(|ko| ko.turn.n == turn.n && self.is_the_hit(ko)) {
-            let (view, on) = self.last_ball(ko.last)?;
+            let (view, on) = self.last_ball(&ko)?;
             let late = ko.t > first_blow(turn) + 1e-6;
             return Some(if late {
                 (closer(view, on, 1.0 / BIG_PUNCH), on, PUNCH)
@@ -1075,7 +1111,7 @@ impl<'m> Plan<'m> {
             Filmed::Shot => (HIT[few], PUNCH),
             Filmed::Special | Filmed::Home => (BIG_HIT[few], BIG_PUNCH),
         };
-        let mut whole = self.round(&hit, ROUND);
+        let mut whole = self.round(k, &hit, ROUND);
         let on = match hit[..] {
             [] if filmed == Filmed::Wide => {
                 // it strikes nobody: its whole picture stays
@@ -1091,13 +1127,13 @@ impl<'m> Plan<'m> {
                     .and_then(|tr| shot_pos(tr, turn.t_one, self.bar, turn.t_one));
                 let [x, y] = landing(self.m, turn).or(end)?;
                 whole.push([x, y, ROUND]);
-                whole.extend(turn.aim.iter().flat_map(|aim| self.round(&[aim.ball], ROUND)));
+                whole.extend(turn.aim.iter().flat_map(|aim| self.round(k, &[aim.ball], ROUND)));
                 middle(&whole)
             }
             [one, ref others @ ..] if others.is_empty() || filmed != Filmed::Wide => {
                 // the ball it was meant for, and a little to the side the blow comes from: where the others stand, whom it
                 // goes on to or splashes, is in the picture too, but its show plays here
-                let (me, q) = (self.ball(shooter), self.ball(one));
+                let (me, q) = (self.ball(k, shooter), self.ball(k, one));
                 let d = dmath::hypot(me[0] - q[0], me[1] - q[1]).max(1.0);
                 let by = if turn.traces.is_empty() { 0.0 } else { 0.36 * BALL_R / d };
                 [lerp(q[0], me[0], by), lerp(q[1], me[1], by)]
@@ -1106,7 +1142,7 @@ impl<'m> Plan<'m> {
         };
         let mates: Vec<[f64; 2]> = (standing.iter())
             .filter(|&&b| !hit.contains(&b) && b != shooter)
-            .map(|&b| self.ball(b))
+            .map(|&b| self.ball(k, b))
             .collect();
         let ask = Picture {
             whole: &whole,
@@ -1135,7 +1171,7 @@ impl<'m> Plan<'m> {
             })?;
         // with the second act its attack plays at the shooter's, where that costs little, or where that is on already
         let act = acts::of(self.m, k);
-        let round = act.and_then(|act| Some((act, act.round(self.ball(shooter))?)));
+        let round = act.and_then(|act| Some((act, act.round(self.ball(k, shooter))?)));
         let both = round.and_then(|(act, round)| {
             let both = solve(&Picture {
                 whole: &[&whole[..], &[round]].concat(),
@@ -1150,8 +1186,8 @@ impl<'m> Plan<'m> {
     }
 
     /// The picture of the last ball as it goes, and its middle.
-    fn last_ball(&self, last: usize) -> Option<(View, [f64; 2])> {
-        let on = self.ball(last);
+    fn last_ball(&self, ko: &Ko) -> Option<(View, [f64; 2])> {
+        let on = self.m.place(ko.last, ko.t);
         let ask = Picture {
             about: on,
             zoom: (Z_KO, Z_KO),
@@ -1205,7 +1241,7 @@ impl<'m> Plan<'m> {
         let Some(ko) = ko(m) else {
             return;
         };
-        let Some(last) = self.last_ball(ko.last) else {
+        let Some(last) = self.last_ball(&ko) else {
             return;
         };
         let (t, (view, on)) = (ko.t, last);
@@ -1224,7 +1260,7 @@ impl<'m> Plan<'m> {
         let on_beat = (t / beat - 1e-6).ceil() * beat;
         let victory = victory_bar(t, &m.clock) as f64 * self.bar;
         let there = (on_beat + 4.0 * beat).max(victory);
-        let ball = self.ball(ko.winner);
+        let ball = m.place(ko.winner, there);
         let come = solve(&Picture {
             whole: &[[ball[0], ball[1], BALL_R + 6.0]],
             about: ball,
@@ -1261,7 +1297,8 @@ impl<'m> Plan<'m> {
         };
         let left: Vec<Circle> = (0..m.balls.len())
             .filter(|&b| turn.hp.get(b).is_none_or(|&hp| hp > 0.0))
-            .map(|b| [m.balls[b].x, m.balls[b].y, ROUND])
+            .map(|b| m.place(b, turn.t_end))
+            .map(|[x, y]| [x, y, ROUND])
             .collect();
         let on = middle(&left);
         let all = solve(&Picture {

@@ -6,7 +6,8 @@
 //! A mat covers what is printed under it. It lies in the balls' shadows and in the strikes' light as the paper does, but
 //! the lamp's pool does not touch it: a band reads as well outside the pool as in it. It stays where it is, whatever
 //! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now; a moment
-//! later it sinks into the dark, for a cream card would draw the eye from those who still play.
+//! later it sinks into the dark, for a cream card would draw the eye from those who still play. Only a blow that knocks its
+//! ball to another place takes it along ([`turned`]).
 
 use bf_core::dmath;
 
@@ -14,7 +15,7 @@ use super::Draw;
 use super::balls::drawn_r;
 use super::glass::{FADED, LOST, NOMINAL};
 use super::lit::{World, glass_lamp};
-use super::strike::geom::len;
+use super::strike::geom::{TAU, len};
 use super::strike::{INK, WHITE, mix};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
@@ -71,8 +72,8 @@ pub(crate) struct Band {
     /// The piece the shot in the air will take for sure, and what it may take besides, shares of the band.
     pub taken: f64,
     pub maybe: f64,
-    /// How many glasses the ball's HP are in: a notch cuts the band where one is empty and the next begins.
-    pub glasses: usize,
+    /// Where each of the ball's glasses but the last is empty, shares of the band: a notch cuts it there.
+    pub ends: &'static [f64],
 }
 
 /// A mat on the page.
@@ -93,6 +94,13 @@ pub(crate) struct Mat {
 /// How far the mat of the ball `ball` is turned, its own way in the match of the seed `seed`.
 pub(crate) fn crooked(seed: u64, ball: usize) -> f64 {
     (super::strike::geom::rnd(seed ^ 0x6D61_7473, ball as u64) - 0.5) * 2.0 * CROOKED
+}
+
+/// How far the mat of the ball `ball` is turned in the frame `d`, which the video has at its time `now`: one that is knocked
+/// over the page turns round once on its way.
+pub(crate) fn turned(d: &Draw, ball: usize, now: f64) -> f64 {
+    let spun = (d.pic.scene.lives.slid(ball, now)).map_or(0.0, |s| s.side() * TAU * s.gone(now));
+    crooked(d.m().seed, ball) + spun
 }
 
 /// The winners' gold on a band.
@@ -166,7 +174,7 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let (card, sign) = (mix(CARD, SUNK[0], mat.sunk), mix(INK, SUNK[1], mat.sunk));
         let rest = REST.map(|(x, y)| (c.0 + x * mat.rest * r / NOMINAL, c.1 + y * mat.rest * r / NOMINAL));
         // (the way round is eight half sides long)
-        let notched = |u: f64| (1..b.glasses).any(|i| (u - i as f64 / b.glasses as f64).abs() * 8.0 < 0.5 * NOTCH);
+        let notched = |u: f64| b.ends.iter().any(|end| (u - end).abs() * 8.0 < 0.5 * NOTCH);
         let written = |x: f64, y: f64| mat.rest > 0.0 && near(&rest, (x, y)) < STROKE * mat.rest * r / NOMINAL;
         for y in ys {
             for x in xs.clone() {

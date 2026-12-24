@@ -596,7 +596,8 @@ fn war_cry(fx: &mut Fx, s: &Strike) {
         );
         highlander(fx, up(p, MID + 0.8 + high), turned, BIG, 1.0, 0.0);
     } else {
-        let open = pop(seg(s.since(0.0), 0.0, 0.16)).min(1.12);
+        // (evenly over five frames: so big and dark a thing that is there at once is a flash)
+        let open = eio(seg(s.since(0.0), 0.0, 0.26));
         let shuts = eio(s.on(1.7, 2.3));
         let leaves = eio(s.on(2.25, 2.6));
         let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
@@ -1063,9 +1064,9 @@ fn bag_burst(fx: &mut Fx, s: &Strike) {
 /// The bang: rags of tartan, a white star of torn seams, and the three drones off over the page.
 fn burst(fx: &mut Fx, c: P, age: f64, seed: u64) {
     let u = seg(age, 0.0, 0.32);
-    let big = lerp(0.45, 1.0, eo(seg(u, 0.0, 0.3))) * (1.0 - ei(seg(u, 0.35, 1.0)));
+    let big = lerp(0.5, 0.85, seg(u, 0.0, 0.5)) * (1.0 - ei(seg(u, 0.5, 1.0)));
     if u < 1.0 && big > 0.05 {
-        // (it shrinks away: the picture must not jump from white to green)
+        // (it grows and shrinks away evenly: the picture must not jump to white, nor from white to green)
         let mut t = Tool::new(Place::page(HIGH));
         t.slab(&jagged(c, 5.0 * big, 13, 0.62, 0.3, 0.2, seed), mix(WHITE, LIGHT, 0.3))
             .flat();

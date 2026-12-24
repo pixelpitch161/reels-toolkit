@@ -197,10 +197,11 @@ A **shot** (`s.shots`) is one thing in the air, from where it leaves to where it
 A **blow** (`s.blows`) is one hit on one ball: `ball`, `at` (the ball's middle), `rim` (where on it), `way` (which way it
 drives), `age`, `now`, `held` (how long the ball is pressed before it is let go: 0 for all but what lands on the one), `slot`
 (which eighth), `size` (`Small`, `Middle`, `Big`), `above` (from above: nothing flew), `kind` (why it was hit: `HitKind::Own`, or
-the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped`, `shell` (its glass bursts and the ball goes on in its next
-one, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and `s.marks` have
-`at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a special that gives
-domes gives this one none, so show that dome lock again).
+the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped` (the ball is gone), `shell` and `knocked` (its glass
+bursts, and it goes on in its next one at another place, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a
+dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and
+`s.marks` have `at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a
+special that gives domes gives this one none, so show that dome lock again).
 
 **A turn can end in many ways, and the same function draws them all**: a hit, a pop, a dome, one of its own, a note in the
 way, nothing at all. Do not write "the target": go through `s.shots` and `s.blows`, and take what they say.
@@ -391,12 +392,19 @@ throws back. Do not draw them again.
 
 ### Spare glasses
 
-With one ball a side a fighter has three glasses, with two a side each ball has two (with more it has the one it stands in). The
-spares wait small and full on the corners of its mat, 1.2 balls out and away from the enemy. When a glass is empty it bursts as a
-popped ball does, only without the rest a pop has (`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is
-tossed up, the next glass hops into the middle within a quarter of a second and catches it, and there the ball stands again, full.
-The first glass is 12 % bigger than a plain ball, the second 6 %. All of that is the page's: a show draws such a blow as it draws any
-hit on a ball that stays, and need not know. Only do not hide the ball in the first two beats after the hit: that is when it changes.
+With one ball a side a fighter has three glasses, which hold a quarter, a third and the rest of its HP; with two a side each ball
+has two, a third and the rest (with more it has the one it stands in). The spares wait small and full on the corners of its mat, 1.2
+balls out and away from the enemy. When a glass is empty it bursts as a popped ball does, only without the rest a pop has
+(`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is tossed up, the next glass hops into the middle within a
+quarter of a second and catches it. The first glass is 12 % bigger than a plain ball, the second 6 %.
+
+And the ball does not stay: the last blow of that turn on it knocks it away, and it slides, mat and all, to another free place of the
+page. It is there a beat after the blow, as a chord's note rings, and fights on from there. All of that is the page's. To a show such
+a ball is gone, as a popped one is: its blow says `popped` (and `knocked`, for one that wants to tell the two apart). So let go of it
+then, and let what held it fall on the bare page. A show's poses for that ball do nothing from the moment the blow lets it go.
+
+`s.me`, `s.foes`, `s.mates`, `blow.at` are where the balls are as the shot lands. `given.at` and the `at` of what a ball wears go along
+with a ball that slides. To look at it: `film A B --balls 1`, or `show NAME --balls 1`.
 
 ## What stays
 

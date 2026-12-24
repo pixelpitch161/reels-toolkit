@@ -20,7 +20,7 @@
 use std::sync::OnceLock;
 
 use bf_barfight::kit::Level;
-use bf_barfight::world::shells;
+use bf_barfight::world::glass_ends;
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::roster::short_team_name;
@@ -487,8 +487,7 @@ fn board(lit: Option<usize>) -> Layer {
 /// Where a ball's string is notched with `balls` a side, shares of its HP: where one of its glasses is empty and bursts, as
 /// the band round its mat is ([`super::mat::Band`]).
 fn notches(balls: u8) -> impl Iterator<Item = f64> {
-    let glasses = 1 + shells(balls);
-    (1..glasses).map(move |i| f64::from(i) / f64::from(glasses))
+    glass_ends(balls).iter().copied()
 }
 
 /// A string that snapped `u` seconds ago, on the row `y`, its pixel `j` in the column `at(j)`, in `col`: its two ends

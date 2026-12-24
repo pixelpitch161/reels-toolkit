@@ -111,7 +111,8 @@ fn words_can_be_read() {
                 .map(|h| h.ball);
             let view = pic.camera(t);
             for ball in struck.chain(before).chain(next) {
-                let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+                let (x, y) = pic.scene.lives.place(ball, t);
+                let (x, y) = to_screen(view, x, y);
                 for b in log.boxes.iter().filter(|b| b.y0 >= UNDER_RAIL) {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));

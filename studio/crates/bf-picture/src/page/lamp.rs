@@ -298,25 +298,23 @@ fn tinted(col: [f64; 3]) -> [f64; 3] {
     mixed.map(|c| c / top)
 }
 
-/// Whom the turn plays between: the ball that shoots and the middle of the balls its shot hits, or of the one it aimed
-/// at where it hit none, page points; `None` for a turn in which nobody shoots.
-fn between(d: &Draw, turn: &Turn) -> Option<((f64, f64), (f64, f64))> {
-    let balls = &d.m().balls;
-    let shooter = &balls[turn.ball?];
+/// Whom the turn plays between, where they are at the time `t` (the lamp goes along with a ball that is knocked away): the
+/// ball that shoots and the middle of the balls its shot hits, or of the one it aimed at where it hit none, page points;
+/// `None` for a turn in which nobody shoots.
+fn between(d: &Draw, turn: &Turn, t: f64) -> Option<((f64, f64), (f64, f64))> {
+    let place = |b: usize| d.pic.scene.lives.place(b, t);
+    let from = place(turn.ball?);
     let mut hit: Vec<usize> = (turn.hits.iter())
         .filter(|h| h.from_turn == turn.n)
         .map(|h| h.ball)
         .collect();
     hit.sort_unstable();
     hit.dedup();
-    let from = (shooter.x, shooter.y);
     let to = match (&turn.aim, hit.len()) {
         (Some(aim), 0) => (aim.x, aim.y),
         (None, 0) => from,
         (_, n) => {
-            let sum = hit
-                .iter()
-                .fold((0.0, 0.0), |s, &b| (s.0 + balls[b].x, s.1 + balls[b].y));
+            let sum = (hit.iter().map(|&b| place(b))).fold((0.0, 0.0), |s, at| (s.0 + at.0, s.1 + at.1));
             (sum.0 / n as f64, sum.1 / n as f64)
         }
     };
@@ -371,12 +369,12 @@ impl Lamp {
                 state = state.to(State::knocked_out(s), k);
                 let last = (m.turns.iter().rev().flat_map(|turn| turn.hits.iter().rev()))
                     .find(|h| h.popped && h.t <= t_ko + 1e-6)
-                    .map_or(on, |h| (m.balls[h.ball].x, m.balls[h.ball].y));
+                    .map_or(on, |h| d.pic.scene.lives.place(h.ball, p));
                 on = on_way(on, last, k);
             }
             if let Some(from) = cards::victory(m) {
                 let k = ease((p - (from - beat)) / (1.5 * beat));
-                let at = camera::winner(m).map_or(seen, |b| (m.balls[b].x, m.balls[b].y));
+                let at = camera::winner(m).map_or(seen, |b| d.pic.scene.lives.place(b, p));
                 (state, on) = (state.to(State::over_winner(base, s), k), on_way(on, at, k));
                 let turned = dmath::TAU * (p - from) / (STAR_TURNS * d.bar());
                 star = (k > 0.0).then_some(Star { at, k, turned });
@@ -450,7 +448,7 @@ impl Lamp {
         let Some(turn) = now.map(|k| &m.turns[k]) else {
             return;
         };
-        let Some((from, to)) = between(d, turn).filter(|_| p >= turn.t_one) else {
+        let Some((from, to)) = between(d, turn, p).filter(|_| p >= turn.t_one) else {
             return;
         };
         let (long, dies, swings) = KNOCK;
@@ -532,10 +530,10 @@ fn moment(d: &Draw, base: &Mood, k: usize, p: f64) -> (State, (f64, f64)) {
     let s = turn.side.index();
     let late = lasts(m.turns.len(), Some(k), |k| m.turns[k].t_aim, p, beat);
     let red = |state: State| state.to(state.last_orders(), late);
-    let Some((from, to)) = between(d, turn) else {
+    let Some((from, to)) = between(d, turn, p) else {
         // nobody shoots (a charge has popped the ball whose turn it was): the lamp stays where the turn before left it,
         // and the last orders' red stays with it
-        let before = m.turns[..k].iter().rev().find_map(|turn| between(d, turn));
+        let before = m.turns[..k].iter().rev().find_map(|turn| between(d, turn, p));
         let at = before.map_or((d.view.0, d.view.1), |(_, to)| to);
         return (red(State::rest(base)), at);
     };

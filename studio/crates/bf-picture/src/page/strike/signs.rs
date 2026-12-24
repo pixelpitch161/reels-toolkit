@@ -97,10 +97,10 @@ fn standing(w: &World) -> Vec<Of> {
     let (d, scale) = (w.d, Scale::of(w));
     (w.balls.iter().zip(&w.stances))
         .map(|(b, s)| {
-            let ball = &d.m().balls[b.ball];
+            let place = d.pic.scene.lives.place(b.ball, w.now);
             Of {
                 ball: b.ball,
-                c: d.at(ball.x, ball.y),
+                c: d.at(place.0, place.1),
                 off: (s.off.0 * scale.rp, s.off.1 * scale.rp),
                 col: glass::worn_colour(d.color(b.side)),
                 scale,
@@ -141,14 +141,14 @@ pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
 pub(super) fn aims(fx: &mut Fx, d: &Draw, k: usize, now: f64, u: f64) {
     let (m, go) = (d.m(), pose::lets_go(d, k));
     let turn = &m.turns[k];
-    let Some(me) = turn.ball.filter(|_| now < go + 0.3).map(|i| &m.balls[i]) else {
+    let Some(me) = (turn.ball.filter(|_| now < go + 0.3)).map(|i| d.pic.scene.lives.place(i, now)) else {
         return;
     };
     let there = ss(0.0, 0.25, now - turn.t_aim) * (1.0 - ss(0.0, 0.3, now - go));
     let col = mix(glass::worn_colour(d.color(turn.side)), WHITE, 0.45);
     if there > 0.0 {
         fx.out.aims.push(Tint {
-            at: (me.x / u, me.y / u),
+            at: (me.0 / u, me.1 / u),
             r: (1.0, 2.3),
             col,
             k: 0.5 * there,
@@ -173,7 +173,8 @@ fn lets_go(arr: &mut Img<f32>, w: &World) {
             continue;
         }
         let (way, seed) = (pose::shot_way(d, k), m.seed ^ (k as u64 * 211 + 5));
-        let at = polar(d.at(m.balls[me].x, m.balls[me].y), way, MUZZLE.2 * scale.rp);
+        let me = d.pic.scene.lives.place(me, w.now);
+        let at = polar(d.at(me.0, me.1), way, MUZZLE.2 * scale.rp);
         for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
             let u = t / PUFFS;
             let c = polar(at, way + side * 1.35, (0.35 + 0.55 * eo(u)) * scale.rp);

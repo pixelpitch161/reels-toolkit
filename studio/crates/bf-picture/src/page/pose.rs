@@ -194,6 +194,7 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
         s.add(&p);
     }
     spares::steps_in(&mut s, d, ball, now);
+    slides(&mut s, d, ball, now);
     let level = d.pic.scene.lives.drink(ball, now).0;
     if level > 0.0 && level <= GOING {
         // (it is about to go: it trembles)
@@ -212,6 +213,29 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     s
 }
 
+/// A ball that slides to where a blow knocked it: how far its drink leans back and its instrument with it, radians, while it
+/// is fast; how far they swing on as it stops, for how long, and how long a swing takes, seconds.
+const SLIDES: (f64, f64) = (0.55, 0.32);
+const STOPS: (f64, f64, f64, f64) = (0.62, 0.34, 0.20, 0.36);
+
+/// A ball on its way to where a blow knocked it: its drink piles up behind it, and slops on as it stops.
+fn slides(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
+    let Some(slid) = d.pic.scene.lives.slid(ball, now) else {
+        return;
+    };
+    let (side, t) = (slid.side(), now - slid.until);
+    if t < 0.0 {
+        let fast = 1.0 - ss(slid.t, slid.until, now);
+        s.tilt -= side * SLIDES.0 * fast;
+        s.turn -= side * SLIDES.1 * fast;
+        s.wave += 2.0 * fast;
+    } else {
+        s.tilt += side * STOPS.0 * swing(t, STOPS.2, STOPS.3);
+        s.turn += side * STOPS.1 * swing(t, STOPS.2, STOPS.3);
+        s.wave += 2.4 * dmath::exp(-t / 0.3);
+    }
+}
+
 /// A winner's hop: how much of a beat it is in the air, how much bigger it is drawn there, how far it lifts (balls), and
 /// how far its instrument swings (radians).
 const TOAST: (f64, f64, f64, f64) = (0.70, 0.13, 0.68, 0.26);
@@ -223,11 +247,12 @@ pub(crate) const LEANS: f64 = 0.75;
 fn toasts(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
     let beats = now / (d.bar() / 4.0);
     let (n, u) = (beats.floor(), beats.rem_euclid(1.0));
-    let m = d.m();
-    let me = &m.balls[ball];
+    let (m, lives) = (d.m(), &d.pic.scene.lives);
+    let me = lives.place(ball, now);
     let mates: Vec<(f64, f64)> = (m.balls.iter().enumerate())
-        .filter(|&(i, b)| i != ball && b.side == me.side && d.pic.scene.lives.stands(i, d.p))
-        .map(|(_, b)| (len(b.x - me.x, b.y - me.y), angle((me.x, me.y), (b.x, b.y))))
+        .filter(|&(i, b)| i != ball && b.side == m.balls[ball].side && lives.stands(i, d.p))
+        .map(|(i, _)| lives.place(i, now))
+        .map(|at| (len(at.0 - me.0, at.1 - me.1), angle(me, at)))
         .collect();
     if n.rem_euclid(2.0) >= 1.0 && (1..=2).contains(&mates.len()) {
         if let Some(&(far, way)) = mates.iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -283,7 +308,7 @@ pub(crate) fn lets_go(d: &Draw, k: usize) -> f64 {
 pub(crate) fn shot_way(d: &Draw, k: usize) -> f64 {
     let m = d.m();
     let turn = &m.turns[k];
-    let Some(me) = turn.ball.map(|b| &m.balls[b]) else {
+    let Some([x, y]) = turn.ball.map(|b| m.place(b, turn.t_one)) else {
         return 0.0;
     };
     let pts = turn.traces.first().map_or(&[][..], |tr| &tr.path.pts);
@@ -294,7 +319,7 @@ pub(crate) fn shot_way(d: &Draw, k: usize) -> f64 {
         return angle((p[0], p[1]), (q[0], q[1]));
     }
     match &turn.aim {
-        Some(aim) if len(aim.x - me.x, aim.y - me.y) > 1.0 => angle((me.x, me.y), (aim.x, aim.y)),
+        Some(aim) if len(aim.x - x, aim.y - y) > 1.0 => angle((x, y), (aim.x, aim.y)),
         _ if turn.side.index() == 0 => 0.0,
         _ => PI,
     }
@@ -385,10 +410,11 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
             }
         }
         // a mate of a struck ball starts toward it
-        let struck = (blows.iter().map(|h| &m.balls[h.ball])).find(|b| b.side == me.side && (b.x, b.y) != (me.x, me.y));
+        let struck = (blows.iter().map(|h| h.ball)).find(|&b| m.balls[b].side == me.side && b != ball);
         if let Some(b) = struck.filter(|_| !hit(ball)) {
-            let way = angle((me.x, me.y), (b.x, b.y));
-            let side = if b.x > me.x { 1.0 } else { -1.0 };
+            let [me, at] = [ball, b].map(|i| d.pic.scene.lives.place(i, now));
+            let way = angle(me, at);
+            let side = if at.0 > me.0 { 1.0 } else { -1.0 };
             let f = swing(t, 0.14, 0.38) * ss(0.0, 0.03, t);
             s.go(way, START * f);
             s.tilt += side * 0.40 * f;

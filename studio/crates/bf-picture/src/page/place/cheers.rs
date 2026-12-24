@@ -61,7 +61,8 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
     if since < -long * beat {
         return;
     }
-    let middle = (m.balls[ball].x * SMALL, m.balls[ball].y * SMALL);
+    let [x, y] = m.place(ball, one).map(|v| v * SMALL);
+    let middle = (x, y);
     // what stands in the way (a ball's radius is in the screen's pixels)
     let z = w.d.z();
     let others: Vec<((f64, f64), f64)> = (w.balls.iter())

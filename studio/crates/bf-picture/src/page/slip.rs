@@ -187,7 +187,8 @@ impl Slip {
         let hidden = |t: f64| {
             let view = pic.camera(t);
             let far = |ball: usize| {
-                let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+                let (x, y) = pic.scene.lives.place(ball, t);
+                let (x, y) = to_screen(view, x, y);
                 drawn_r(view.2) - dmath::hypot(x - x.clamp(x0, x1), y - y.clamp(y0, y1))
             };
             about(t).into_iter().map(far).fold(0.0, f64::max)
@@ -385,10 +386,10 @@ fn after(m: &Match, t: f64) -> Option<(usize, f64)> {
     Some((ball, m.turns[k].t_aim + NEXT_ON * m.clock.bar / 4.0))
 }
 
-/// Where NEXT's middle stands for the ball `ball`, the camera looking through `view`, and whether it stands under it:
-/// it does, but where that is too low.
-fn next_at(m: &Match, ball: usize, view: (f64, f64, f64)) -> ((f64, f64), bool) {
-    let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+/// Where NEXT's middle stands for a ball at the page point `ball`, the camera looking through `view`, and whether it stands
+/// under it: it does, but where that is too low.
+fn next_at(ball: (f64, f64), view: (f64, f64, f64)) -> ((f64, f64), bool) {
+    let (x, y) = to_screen(view, ball.0, ball.1);
     let mat = MAT * drawn_r(view.2);
     let half = (f64::from(NEXT.0) / 2.0, f64::from(NEXT.1) / 2.0);
     let under = y + mat + NEXT_OFF + half.1;
@@ -411,7 +412,7 @@ fn next_at(m: &Match, ball: usize, view: (f64, f64, f64)) -> ((f64, f64), bool) 
 /// no number of a blow at `t` that lasts until then stands there.
 pub(super) fn next_hangs(pic: &BarPicture, t: f64, until: f64) -> Option<[f64; 4]> {
     let (ball, _) = after(&pic.m, t).filter(|&(_, from)| from < until)?;
-    let ((cx, cy), up) = next_at(&pic.m, ball, pic.camera(t));
+    let ((cx, cy), up) = next_at(pic.scene.lives.place(ball, t), pic.camera(t));
     let (w, h) = (f64::from(NEXT.0) / 2.0 + 2.0, f64::from(NEXT.1) / 2.0 + 2.0);
     let (over, under) = if up { (ARROW, 0.0) } else { (0.0, ARROW) };
     Some([cx - w, cy - h - over, cx + w, cy + h + under])
@@ -425,10 +426,10 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
         return;
     };
     let u = t - from;
-    let ((cx, cy), up) = next_at(m, ball, view);
-    let ball = &m.balls[ball];
-    let ink = Ink::of(pic.art.colors)[ball.side.index()];
-    let (x, _) = to_screen(view, ball.x, ball.y);
+    let at = pic.scene.lives.place(ball, t);
+    let ((cx, cy), up) = next_at(at, view);
+    let ink = Ink::of(pic.art.colors)[m.balls[ball].side.index()];
+    let (x, _) = to_screen(view, at.0, at.1);
     let grow = 1.0 + 0.7 * (1.0 - u / STAMPED).max(0.0);
     let (w, h) = NEXT;
     let slip = paint::grown(&paint::slab(w as usize, h as usize, &[1]), grow);

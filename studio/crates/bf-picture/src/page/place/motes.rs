@@ -29,9 +29,9 @@ pub(in crate::page) fn motes(arr: &mut Img<f32>, w: &World) {
     let felt: Vec<((f64, f64), f64)> = (m.turns.iter().flat_map(|turn| &turn.hits))
         .filter(|h| (0.0..5.0 * rest).contains(&(w.d.p - h.t)))
         .map(|h| {
-            let (ball, age) = (&m.balls[h.ball], w.d.p - h.t);
+            let ([x, y], age) = (m.place(h.ball, h.t), w.d.p - h.t);
             let push = far * blow(h) * (age / 0.1).min(1.0) * dmath::exp(-age / rest);
-            ((ball.x * SMALL, ball.y * SMALL), push)
+            ((x * SMALL, y * SMALL), push)
         })
         .collect();
     for i in 0..MOTES {

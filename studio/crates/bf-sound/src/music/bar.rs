@@ -99,7 +99,7 @@ pub struct Blow {
     pub force: Force,
     /// Whose instrument strikes it, 0 or 1.
     pub by: u8,
-    /// How many balls it pops.
+    /// How many balls it pops, or knocks out of a burst glass to another place.
     pub pops: u8,
     /// A dome took it: the strike is muted, and its glass is the dome's.
     pub dome: bool,

@@ -79,7 +79,7 @@ impl Spill {
         let (m, p) = (w.d.m(), w.d.p);
         let age = p - m.t_ko.filter(|&t| p >= t)?;
         let hit = (m.turns.iter().rev().flat_map(|turn| turn.hits.iter().rev())).find(|h| h.popped)?;
-        let (x, y) = (m.balls[hit.ball].x * SMALL, m.balls[hit.ball].y * SMALL);
+        let [x, y] = m.place(hit.ball, hit.t).map(|v| v * SMALL);
         let near = |i: &usize| (front::SHORTS[*i].0 - x).abs();
         let glass = (0..front::SHORTS.len()).min_by(|a, b| near(a).total_cmp(&near(b)))?;
         let foot = front::SHORTS[glass];

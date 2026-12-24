@@ -571,15 +571,8 @@ pub(crate) fn falls(d: &Draw, k: usize) -> Vec<Fall> {
             let look = d.pic.scene.looks[turn.side.index()];
             (turn.hits.iter().filter(|h| h.t >= turn.t_one))
                 .filter_map(|h| {
-                    let b = &d.m().balls[h.ball];
-                    Fall::at(
-                        d.p,
-                        h.t,
-                        eighth,
-                        (b.x, b.y),
-                        look,
-                        (DROP.0 * look.size, DROP.1 * look.size),
-                    )
+                    let [x, y] = d.m().place(h.ball, h.t);
+                    Fall::at(d.p, h.t, eighth, (x, y), look, (DROP.0 * look.size, DROP.1 * look.size))
                 })
                 .collect()
         }

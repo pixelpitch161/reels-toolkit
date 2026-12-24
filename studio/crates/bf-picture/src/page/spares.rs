@@ -1,5 +1,6 @@
 //! The glasses a ball has in hand: with one ball a side it stands in the first of three, with two in the first of two
-//! ([`bf_barfight::world::shells`]; three and four a side have no spares). Each holds an even share of the ball's HP.
+//! (three and four a side have no spares). What each holds of the ball's HP is in the rules' one table
+//! ([`bf_barfight::world::glass_ends`]): the first the least, the last the most.
 //!
 //! The spares wait on the corners of its mat, small and full, so anybody sees beforehand how many it has left; the first
 //! glass is the biggest, the last as big as a plain ball ([`size`]). As one is empty it bursts, as a popped ball does,
@@ -45,11 +46,11 @@ pub(crate) fn size(spare: usize) -> f64 {
     1.0 + BIGGER * spare as f64
 }
 
-/// Where the spare number `i` (from 0, the last one used) of the ball `ball` waits, in balls from the ball's place: on the
-/// corners of its mat away from the enemy, the upper one first.
-fn corner(d: &Draw, ball: usize, i: usize) -> P {
+/// Where the spare number `i` (from 0, the last one used) of the ball `ball` waits at the video's time `now`, in balls from
+/// the ball's place: on the corners of its mat away from the enemy, the upper one first.
+fn corner(d: &Draw, ball: usize, i: usize, now: f64) -> P {
     let m = d.m();
-    let turn = mat::crooked(m.seed, ball);
+    let turn = mat::turned(d, ball, now);
     let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
     let x = if m.balls[ball].side.index() == 0 {
         -CORNER
@@ -67,7 +68,7 @@ pub(crate) fn steps_in(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
     let Some(t) = lives.shed(ball, now) else { return };
     let u = ss(COMES.0, COMES.1, t);
     if u < 1.0 {
-        let from = corner(d, ball, lives.spare(ball, now));
+        let from = corner(d, ball, lives.spare(ball, now), now);
         s.off = (s.off.0 + from.0 * (1.0 - u), s.off.1 + from.1 * (1.0 - u));
         s.size *= lerp(WAITS, 1.0, u * u);
         s.lift += LEAP * bump(u);
@@ -108,14 +109,14 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
         if spare == 0 {
             continue;
         }
-        let m = d.m();
-        let place = d.at(m.balls[b.ball].x, m.balls[b.ball].y);
+        let place = lives.place(b.ball, w.now);
+        let place = d.at(place.0, place.1);
         let col: V3 = glass::worn_colour(d.color(b.side));
         let struck = (lives.took(b.ball).iter())
             .map(|t| w.now - t.t - t.held)
             .find(|t| (0.0..HOPS.1).contains(t));
         for i in 0..spare {
-            let at = corner(d, b.ball, i);
+            let at = corner(d, b.ball, i, w.now);
             let at = (place.0 + at.0 * rp, place.1 + at.1 * rp);
             let up = struck.map_or(0.0, |t| HOPS.0 * rp * bump(t / HOPS.1));
             let line = (rp / NOMINAL).max(0.7);

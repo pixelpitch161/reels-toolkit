@@ -117,7 +117,14 @@ fn what_a_ball_wears_goes_where_the_ball_goes() {
             for b in s.foes.iter().chain(&s.mates) {
                 let size = SIZE.load(Ordering::Relaxed) as f64 / 100.0;
                 let off = (3.0, -2.0);
-                fx.pose(b.ball, Pose { off, size, ..Pose::REST });
+                fx.pose(
+                    b.ball,
+                    Pose {
+                        off,
+                        size,
+                        ..Pose::REST
+                    },
+                );
             }
         }),
         lv2: Act::new(nothing),
@@ -126,7 +133,11 @@ fn what_a_ball_wears_goes_where_the_ball_goes() {
         wears: Some(|_, w| AT.lock().unwrap().push(w.at)),
     };
     let ordinary = |m: &Match, k: usize| m.turns.get(k).is_some_and(|t| matches!(t.play, Play::Shot));
-    let given = |m: &Match, k: usize| (m.turns[k].status.iter()).find(|st| st.what == StatusKind::Pending).cloned();
+    let given = |m: &Match, k: usize| {
+        (m.turns[k].status.iter())
+            .find(|st| st.what == StatusKind::Pending)
+            .cloned()
+    };
     let (m, k, st) = (MATCHES.iter())
         .find_map(|m| {
             let k = (0..m.turns.len()).find(|&k| ordinary(m, k) && given(m, k).is_some())?;

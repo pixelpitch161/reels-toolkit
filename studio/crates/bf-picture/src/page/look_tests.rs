@@ -640,8 +640,8 @@ fn balls_are_shown_where_they_stand() {
         };
         let w = World::new(&d, None);
         for shown in super::world::shown(&w) {
-            let ball = &m.balls[shown.ball];
-            let place = to_screen(WHOLE, ball.x, ball.y);
+            let place = pic.scene.lives.place(shown.ball, w.now);
+            let place = to_screen(WHOLE, place.0, place.1);
             let off = dmath::hypot(shown.s.0 - place.0, shown.s.1 - place.1) / drawn_r(WHOLE.2);
             let comes = (pic.scene.lives.shed(shown.ball, w.now)).is_some_and(|t| t < 0.4);
             let (far, bigger) = if comes { (1.9, 0.8) } else { (0.8, 0.3) };
@@ -993,7 +993,7 @@ fn a_lights_out_dims_the_shooters_glow() {
     let g = balls::shooting(&d, ball);
     assert!(w.dim == 1.0 && g == 1.0, "dim {}, shooting {g}", w.dim);
     let full = lifted(pic.art.colors[m.balls[ball].side.index()].map(f64::from)).map(|c| c / 255.0 * 0.22 * g);
-    let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+    let [x, y] = m.place(ball, turn.t_one);
     let shooter = (w.emitters.iter())
         .find(|e| e.r == 50.0 && dmath::hypot(e.at[0] - x, e.at[1] - y) < BALL_R)
         .unwrap_or_else(|| panic!("no light from the shooter: {:?}", w.emitters));
@@ -1217,7 +1217,8 @@ fn a_falling_shot_comes_down_onto_its_ball() {
         let m = pic.record();
         let (turn, falls_for) = (&m.turns[k], m.clock.bar / 4.0);
         let ball = once(turn).expect("a hit");
-        let on = (m.balls[ball].x, m.balls[ball].y);
+        let on = m.place(ball, turn.t_one);
+        let on = (on[0], on[1]);
         let view = (on.0, on.1, 0.66);
         let c = to_screen(view, on.0, on.1);
         let col = lifted(pic.art.colors[turn.side.index()].map(f64::from));
@@ -1283,7 +1284,8 @@ fn a_falling_shot_is_drawn_over_its_balls_dome() {
         let (j, k) = first_special(form, onto);
         let (m, turn) = (&MATCHES[j], &MATCHES[j].turns[k]);
         let ball = (turn.hits.iter()).find(|h| h.t == turn.t_one).expect("a hit").ball;
-        let view = (m.balls[ball].x, m.balls[ball].y, 0.66);
+        let [x, y] = m.place(ball, turn.t_one);
+        let view = (x, y, 0.66);
         let (bare, domed) = (wearing(m, &[]), wearing(m, &[(turn.t_aim, ball, StatusKind::Shield)]));
         let mut there = 0;
         for u in [0.5, 0.75, 0.95] {

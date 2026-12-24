@@ -181,21 +181,20 @@ fn burst(w: &World, mut f: impl FnMut(&Burst, S, f64)) {
     for b in d.pic.scene.lives.burst() {
         let free = w.now - b.t;
         if free > 0.0 && !show::wears(d, b.turn) {
-            let ball = &d.m().balls[b.ball];
-            f(b, d.at(ball.x, ball.y), free);
+            let [x, y] = d.m().place(b.ball, b.t);
+            f(b, d.at(x, y), free);
         }
     }
 }
 
-/// Every blow that has let its ball go by now, with the ball's middle on the screen, how long ago that was, its side's
-/// colour and how a frame draws it.
+/// Every blow that has let its ball go by now, with where the ball's middle was then on the screen, how long ago that was,
+/// its side's colour and how a frame draws it.
 fn each(w: &World, mut f: impl FnMut(usize, &Took, S, f64, V3, Scale)) {
     let (d, scale) = (w.d, Scale::of(w));
     for (i, ball) in d.m().balls.iter().enumerate() {
-        let c = d.at(ball.x, ball.y);
         let col = glass::worn_colour(d.color(ball.side));
         for b in d.pic.scene.lives.took(i) {
-            let free = w.now - b.t - b.held;
+            let (c, free) = (d.at(b.at.0, b.at.1), w.now - b.t - b.held);
             if free > 0.0 && !b.shielded {
                 f(i, b, c, free, col, scale);
             }
@@ -293,7 +292,9 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
         }
         let side = d.m().balls[i].side.index();
         if b.broke > 0 {
-            spares::toss(arr, w, side, c, free, scale);
+            // (it goes along with a ball that is knocked away)
+            let place = d.pic.scene.lives.place(i, w.now);
+            spares::toss(arr, w, side, d.at(place.0, place.1), free, scale);
         }
         if b.popped && free < THROWN.0 {
             let u = free / THROWN.0;
@@ -326,8 +327,8 @@ fn flung(arr: &mut Img<f32>, w: &World, scale: Scale) {
         if !(0.0..1.0).contains(&u) {
             continue;
         }
-        let (a, b) = (&d.m().balls[f.from], &d.m().balls[f.to]);
-        let (p, q) = (d.at(a.x, a.y), d.at(b.x, b.y));
+        let a = &d.m().balls[f.from];
+        let [p, q] = [f.from, f.to].map(|i| d.m().place(i, f.t)).map(|[x, y]| d.at(x, y));
         let way = angle(p, q);
         // (from the rim of the dome, or out of the middle of the burst, to the rim of the next)
         let far = len(q.0 - p.0, q.1 - p.1) - scale.rp;
@@ -393,8 +394,8 @@ fn shaken(arr: &mut Img<f32>, w: &World, scale: Scale) {
         let Some((t, turn)) = pose::shaken(d, ball.ball, w.now).filter(|s| (from..to).contains(&s.0)) else {
             continue;
         };
-        let at = &d.m().balls[ball.ball];
-        let (c, u) = (d.at(at.x, at.y), (t - from) / (to - from));
+        let at = d.pic.scene.lives.place(ball.ball, w.now);
+        let (c, u) = (d.at(at.0, at.1), (t - from) / (to - from));
         let wet = mix(glass::worn_colour(d.color(ball.side)), [0.0; 3], 0.05);
         let seed = d.m().seed ^ (turn as u64 * 8111 + ball.ball as u64);
         for i in 0..n {
