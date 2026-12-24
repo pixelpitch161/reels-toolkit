@@ -349,7 +349,7 @@ fn empty_folder(dir: &Path) -> Done {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar_matches::{cornet, first, sample, went_off};
+    use crate::bar_matches::{first, sample, sticky, went_off};
 
     /// A Bar Fight's K.O. is judged by when it counts, as the story and the render's K.O.-window check count it, with
     /// when its last pop landed beside it, and named by its turn as the fight cards name it (final review A, Minor 1).
@@ -361,7 +361,7 @@ mod tests {
         let in_window = |t: f64| (48.5..=53.5).contains(&t);
         // damage left on a ball goes off at the next turn's aim and makes the K.O. there, inside the window: it counts
         // then, and it is the turn's before, whose shot left the damage
-        let m = first(cornet, |m| went_off(m) && m.t_ko.is_some_and(in_window));
+        let m = first(sticky, |m| went_off(m) && m.t_ko.is_some_and(in_window));
         let (n, aim) = (m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."));
         assert_eq!(aim, m.clock.t_aim(n));
         let (line, keys) = ko_report(&m).expect("a K.O.");
