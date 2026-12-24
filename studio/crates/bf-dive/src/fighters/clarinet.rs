@@ -170,12 +170,10 @@ fn knight_move(fight: &mut Fight, me: usize, foe: usize) {
     let next = fight.beside_towards(on, dir).unwrap_or(from);
     fight.tell(me, say("jump").on(foe).at(from).at(on).at(next));
     fight.hit(me, foe, 1.0);
+    // (how it gets there is drawn: it is in the air for the last beat)
     let rolls = Way::slides(0.5).turning(1.0);
-    fight.send_all(&[(foe, next, rolls), (me, on, Way::flies(JUMP, 1.7).landing())]);
+    fight.send_all(&[(foe, next, rolls), (me, on, Way::AT_ONCE)]);
 }
-
-/// How many beats it is in the air.
-const JUMP: f64 = 0.85;
 
 // ---- SQUEAK
 
