@@ -1,0 +1,7 @@
+# Abduction: dropped on a friend, along a row and up the stage; one alone, over a gap; in the back row
+* abduction; TIMPANI:a>3,3 + HARP | TUBA + OBOE; plain 0,4 0,1 | 1,3 4,2; 1: -3.75..1.75 /0.5
+abduction over the pit; TIMPANI:a>4,3 | TUBA; pit 0,3 | 1,2; 1: -3.75..1.75 /0.5
+abduction at the back; TIMPANI:a>3,0 + HARP | TUBA + OBOE; plain 0,0 0,5 | 1,0 4,0; 1: -3.75..1.75 /0.5
+# HOLY COW: in, out, and her turn; at the back, one on one, up the stage
+* holy cow; TIMPANI:2,- + HARP:- | TUBA:- + OBOE; plain 0,3 0,0 | 3,2 5,5; 1: -3.25..5.75 /0.5
+holy cow at the back; TIMPANI:2 | TUBA; plain 1,3 | 3,0; 1: -3.25..5.75 /0.5
