@@ -106,7 +106,8 @@ fn number_there(fight: &Fight) -> Option<It> {
 }
 
 /// Tells, a beat early, of the number she `takes` (n, and the square it lies on; none when she pulls it out of the enemy she
-/// names), and of the `whack`. The number of that one lies there from then on: see [`Own::Number`].
+/// names), whether it `lay` there already, and of the `whack`. The number of that one lies there from then on: see
+/// [`Own::Number`].
 fn finders_keepers(fight: &mut Fight, me: usize, foe: usize) {
     let lies = number_there(fight);
     // (when nobody has hit anybody yet, it is what an average hit takes)
@@ -118,6 +119,7 @@ fn finders_keepers(fight: &mut Fight, me: usize, foe: usize) {
         fight.tell(me, say("takes").on(foe).all(at).n(d));
         if let Some(it) = lies {
             fight.does(it, say("taken"));
+            fight.tell(me, say("lay"));
         }
     });
     fight.tell(me, say("whack").on(foe).n(d));
