@@ -1,0 +1,22 @@
+# Shoulder tap: two friends bump heads; and one alone gets the case
+* shoulder tap; VIOLA:a>1,2 + HARP | TUBA + FLUTE; club 0,3 0,0 | 2,2 3,2; 1: -2.75..2.25 /0.25
+shoulder tap in small steps; VIOLA:a>1,2 + HARP | TUBA + FLUTE; club 1,2 0,0 | 2,2 3,1; 1: -1.125..1.25 /0.125
+shoulder tap alone; VIOLA:a>1,2 | TUBA; plain 0,3 | 2,2; 1: -1.25..1.5 /0.125
+shoulder tap at the back; VIOLA:a + HARP | TUBA + FLUTE; twin 1,1 0,3 | 1,0 2,0; 1: -1.25..1.5 /0.25
+# BEHIND YOU: one alone looks for it with a torch; and one with a friend has its hit first
+* behind you; VIOLA:2>1,4,- | TUBA:-; plain 0,3 | 3,2; 1: -2.5..5.5 /0.5
+behind you in small steps; VIOLA:2>1,3,- | TUBA:-; plain 1,3 | 3,2; 2: -1..1.75 /0.125
+behind you for four; VIOLA:2 + HARP:- | TUBA:a + FLUTE:-; plain 1,3 1,1 | 3,2 5,4; 1: -1..6.5 /0.5
+behind you at the back; VIOLA:2 | TUBA; pit 1,1 | 1,0; 1: -1..6.5 /0.5
+# MELODY AT LAST: one chair for four of them
+* melody at last; VIOLA:3>1,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,3 0,0 | 4,2 3,5; 1: -3..2 /0.25
+melody in small steps; VIOLA:3>1,3 | TUBA:-; plain 0,3 | 4,2; 1: -2.125..0.5 /0.125
+melody for six; VIOLA:3 + HARP + EUPHONIUM | TUBA + FLUTE + CLARINET; plain 0,4 0,6 0,0 | 6,6 5,1 3,4; 1: -2..1.5 /0.25
+melody at the back; VIOLA:3 | TUBA; pit 1,1 | 2,1; 1: -2..1.5 /0.25
+# VIOLA JOKE: over two in a row; over one alone; the other ways and the other stages
+* viola joke; VIOLA:low>1,4 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,0 | 2,2 4,2; 1: -3.5..2.25 /0.25
+viola joke in small steps; VIOLA:low | TUBA:-; plain 0,4 | 2,2; 1: -1.125..1.625 /0.125
+viola joke with a friend in the row; VIOLA:low + HARP | TUBA + FLUTE; plain 0,4 3,2 | 2,2 5,2; 1: -0.5..1.75 /0.125
+viola joke to the front; VIOLA:low | TUBA; alley 0,4 | 1,1; 1: -3.25..2 /0.25
+viola joke up the stage; VIOLA:low | TUBA; alley 0,4 | 1,8; 1: -3.25..2 /0.25
+viola joke at the back; VIOLA:low | TUBA; pit 1,2 | 3,0; 1: -3.25..2 /0.25

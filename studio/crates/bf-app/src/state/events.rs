@@ -3,6 +3,7 @@
 
 use bf_core::fightfile::Game;
 
+use super::health::Checked;
 use super::{AppState, Effect};
 use crate::model::draft::Draft;
 use crate::model::roster::Roster;
@@ -38,6 +39,13 @@ impl AppState {
                 if r#gen < self.described || r#gen > self.generation {
                     return;
                 }
+                // A Stage Dive's settings may be what was refused (a start or counts that do not fit), and they
+                // have changed since: the draft as it is now is described instead.
+                if problem.is_some() && r#gen < self.generation && self.vm.draft.game == Game::StageDive {
+                    self.described = self.generation;
+                    fx.push(self.describe_fight());
+                    return;
+                }
                 self.vm.pair_rules = pair_rules;
                 self.vm.pair_music = music;
                 if !self.vm.draft.captions_edited {
@@ -49,7 +57,7 @@ impl AppState {
                 }
                 // a game with no moves for one of the two stays the problem, whatever the engine finds
                 let d = &self.vm.draft;
-                let problem = self.vm.no_moves(&d.fighters, d.game).or(problem);
+                let problem = self.vm.no_moves(&d.everyone_in(d.game), d.game).or(problem);
                 if problem.is_some() {
                     // These two cannot fight: stop what is working on the fight.
                     self.stop_running(fx);
@@ -172,8 +180,11 @@ impl AppState {
             | Event::CardFramesFailed { .. }
             | Event::ArenaPreview { .. }
             | Event::PagePreview { .. }) => self.take_pictures(e),
+            // A Stage Dive's Balance (`dive_balance.rs`).
+            Event::DiveBalanced { r#gen, balance } => self.dive_balanced(r#gen, balance, fx),
             // The health lane (`health.rs`).
-            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
+            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok(Checked::Pair(handicap, stats)), fx),
+            Event::DiveHealth { pair, shares } => self.health_answer(pair, Ok(Checked::Match(shares)), fx),
             Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),
             Event::HealthStopped { pair } => self.health_stopped(&pair),
             // The autopilot's finding lane and its run plan's title cards (`autopilot.rs`).
@@ -193,6 +204,7 @@ impl AppState {
             fighters: roster.start.clone(),
             game: Game::Boxing,
             bar: self.vm.settings.bar,
+            dive: Default::default(),
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars,
             handicap: [1.0, 1.0],

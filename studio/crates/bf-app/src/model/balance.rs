@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::stages::StageChoice;
+
 /// The numbers of a set of fights on seeds the search never uses. Kept in the request health book
 /// (`config/health.toml`), so it reads and writes as TOML.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
@@ -28,6 +30,38 @@ impl BalanceStats {
     /// The win split is fair enough: the left fighter wins between 40 and 60 percent of decided fights.
     pub fn in_range(&self) -> bool {
         (0.40..=0.60).contains(&self.win_share)
+    }
+}
+
+/// What a Stage Dive's Balance found: the two dials of its match, and how its fights go with them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiveBalance {
+    /// How hard everybody hits, so that the fight ends on time; 0 when the match can't be fought on its stage.
+    pub pace: f64,
+    /// How hard each side hits, so that the stage doesn't decide the fight.
+    pub home: Vec<f64>,
+    /// Each side's share of the fights somebody won, in side order (a Free For All's fighter by fighter).
+    pub shares: Vec<f64>,
+    /// How many fights said so.
+    pub fights: u32,
+    /// The share of them whose last knock-out came when the video needs it, and of those Find fights would keep.
+    pub on_time: f64,
+    pub fits: f64,
+    /// What is wrong with the match on this stage, as a sentence; `None` when Find fights may run.
+    pub trouble: Option<String>,
+    /// A ready stage where the same match works, when something is wrong.
+    pub offer: Option<StageChoice>,
+    /// How long it took, in seconds.
+    pub seconds: f64,
+}
+
+impl DiveBalance {
+    /// The balance of a match that can't be fought on its stage, and `why`.
+    pub fn refused(why: String) -> DiveBalance {
+        DiveBalance {
+            trouble: Some(why),
+            ..DiveBalance::default()
+        }
     }
 }
 

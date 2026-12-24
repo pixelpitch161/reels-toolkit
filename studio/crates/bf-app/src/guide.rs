@@ -220,6 +220,7 @@ impl Pictures {
                 rematch: false,
                 game: draft.game,
                 bar: draft.bar,
+                dive: None,
             },
             uneven: None,
             stage: Stage::OnWall,

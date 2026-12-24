@@ -18,10 +18,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::{BarSettings, FightFile, Game};
 use serde::{Deserialize, Serialize};
 
-use crate::model::draft::is_default;
+use crate::model::draft::{DiveDraft, Kind, is_default, match_words};
 
 /// One fight made.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,9 +119,76 @@ pub struct FightDetails {
     /// The fight file's game; left out of a boxing fight's details (a fight kept before the game was is boxing).
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
+    /// A Stage Dive's match: its kind and each side's head count (Task 23c). Left out of every other fight's details,
+    /// so a history saved before it is saved as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dive: Option<DiveMatch>,
+}
+
+/// A Stage Dive's match as the history keeps it: the kind, each side's head count and the stage. Episodes' Mode column
+/// says the first two ("Stage Dive · Teams 3 v 3"), and a rematch keeps them all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiveMatch {
+    #[serde(deserialize_with = "kind_of_word")]
+    pub kind: Kind,
+    /// Each side's head count, in side order (a Free For All's one each).
+    pub heads: Vec<u8>,
+    /// The name of the stage it was on; empty in a video of the first Stage Dive.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stage: String,
+}
+
+/// A kind of fight as the history has it: the first Stage Dive's squads and pairs were teams too.
+fn kind_of_word<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Kind, D::Error> {
+    let word = String::deserialize(d)?;
+    match word.as_str() {
+        "squads" | "pairs" => Ok(Kind::Teams),
+        word => Kind::from_word(word).ok_or_else(|| serde::de::Error::custom(format!("no kind of fight is {word:?}"))),
+    }
+}
+
+impl DiveMatch {
+    /// "Teams 3 v 3", "One on one", "Free For All of 4" (`draft::match_words`).
+    pub fn words(&self) -> String {
+        match_words(self.kind, &self.heads)
+    }
+}
+
+impl FightDetails {
+    /// The details of fight file `ff`: its tempo, theme, handicap and game, and a Stage Dive's match.
+    pub fn of(ff: &FightFile) -> FightDetails {
+        FightDetails {
+            tempo_bpm: ff.tempo_bpm,
+            theme: ff.music.theme.clone(),
+            handicap: ff.handicap.clone(),
+            game: ff.game,
+            dive: (ff.game == Game::StageDive).then(|| DiveMatch {
+                kind: Kind::from_word(&ff.dive.kind).unwrap_or(Kind::Teams),
+                heads: (ff.dive.sides.iter())
+                    .map(|side| u8::try_from(side.len()).unwrap_or(u8::MAX))
+                    .collect(),
+                stage: DiveDraft::of(&ff.dive).stage.name().to_string(),
+            }),
+        }
+    }
+}
+
+/// The roster name of the winner of fight file `ff` whose winning side is `side`: a Stage Dive's side's first
+/// fighter (a Free For All's on whatever side it is), else the
+/// fighter on that side of `fighters`; `None` for a side the fight does not have.
+pub fn winner_name(ff: Option<&FightFile>, fighters: &[String; 2], side: usize) -> Option<String> {
+    match ff {
+        Some(ff) if ff.game == Game::StageDive => ff.dive.sides.get(side)?.first().cloned(),
+        _ => fighters.get(side).cloned(),
+    }
 }
 
 impl FightRecord {
+    /// A Stage Dive's kind of match, when its details know it.
+    pub fn kind(&self) -> Option<Kind> {
+        self.details.as_ref()?.dive.as_ref().map(|d| d.kind)
+    }
+
     /// The game it was made in: its details' (else its video's), and boxing for a row that knows neither.
     pub fn game(&self) -> Game {
         match (&self.details, &self.video) {
@@ -286,7 +353,7 @@ impl History {
     }
 
     /// Whether the fight `fighters` with `seed` and `details` is a rematch: the same pairing (either sides) has a
-    /// fight in the same game (`details`' game; boxing when none is known) ticked as uploaded that is not this same
+    /// fight in the same game (`details`' game; boxing when none is known) and, for a Stage Dive, the same kind ticked as uploaded that is not this same
     /// fight (a row of the same fighters, sides and seed, and the same details where both know them, is this fight
     /// made again).
     pub fn is_rematch(&self, fighters: &[String; 2], seed: u64, details: Option<&FightDetails>) -> bool {
@@ -307,8 +374,9 @@ impl History {
             if a <= b { [a, b] } else { [b, a] }
         }
         let game = details.map_or(Game::Boxing, |d| d.game);
+        let kind = details.and_then(|d| d.dive.as_ref()).map(|d| d.kind);
         self.counted(Some((fighters, seed, details)), waiting)
-            .any(|row| pair(&row.fighters) == pair(fighters) && row.game() == game)
+            .any(|row| pair(&row.fighters) == pair(fighters) && row.game() == game && row.kind() == kind)
     }
 
     /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
@@ -360,12 +428,14 @@ impl History {
             .map(|(_, row)| row)
     }
 
-    /// Whether the pairing `fighters` (either sides) has any fight in `game` ticked as uploaded: the preview card's
-    /// rematch, before a seed is chosen (a rematch is the same pair in the same game).
-    pub fn has_uploaded(&self, fighters: &[String; 2], game: Game) -> bool {
+    /// Whether the pairing `fighters` (either sides) has any fight in `game` (a Stage Dive's of `kind`) ticked as
+    /// uploaded: the preview card's rematch, before a seed is chosen (a rematch is the same pair in the same game and
+    /// kind). `kind` is `None` outside Stage Dive.
+    pub fn has_uploaded(&self, fighters: &[String; 2], game: Game, kind: Option<Kind>) -> bool {
         self.fights.iter().any(|row| {
             row.uploaded
                 && row.game() == game
+                && row.kind() == kind
                 && (row.fighters == *fighters || (row.fighters[0] == fighters[1] && row.fighters[1] == fighters[0]))
         })
     }
@@ -456,6 +526,7 @@ mod tests {
                 tempo_bpm: 120.0,
                 theme: "big_top".to_string(),
                 handicap: vec![1.0, 0.42],
+                dive: None,
             })
         };
         let id = h.record_with(pair("FLUTE", "TUBA"), 890, details(), Some("FLUTE".to_string()), 100);
@@ -560,6 +631,7 @@ mod tests {
             tempo_bpm: bpm,
             theme: theme.to_string(),
             handicap: handicap.to_vec(),
+            dive: None,
         })
     }
 
@@ -812,8 +884,8 @@ mod tests {
         // A boxing video of the pair: a boxing fight of it is a rematch, a Bar Fight is not.
         assert!(h.is_rematch(&swapped, 9, Some(&boxing)));
         assert!(!h.is_rematch(&swapped, 9, Some(&bar)));
-        assert!(h.has_uploaded(&flute, Game::Boxing));
-        assert!(!h.has_uploaded(&swapped, Game::BarFight));
+        assert!(h.has_uploaded(&flute, Game::Boxing, None));
+        assert!(!h.has_uploaded(&swapped, Game::BarFight, None));
         // The same seed as a Bar Fight is another fight, with its own row.
         let bar_id = h.record_with(flute.clone(), 7, Some(bar.clone()), Some("TROMBONE".to_string()), 200);
         assert_ne!(bar_id, id);
@@ -822,7 +894,7 @@ mod tests {
         h.set_uploaded(bar_id, true);
         assert!(h.is_rematch(&swapped, 9, Some(&bar)));
         assert!(!h.is_rematch(&flute, 7, Some(&bar)), "the same fight again");
-        assert!(h.has_uploaded(&swapped, Game::BarFight));
+        assert!(h.has_uploaded(&swapped, Game::BarFight, None));
         // A row made before the details were kept is boxing: a Bar Fight is never taken as it.
         let old = h.record(pair("OBOE", "BASSOON"), 5, None, 50);
         h.set_uploaded(old, true);

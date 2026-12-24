@@ -288,6 +288,7 @@ pub fn episodes() -> (ViewModel, EpisodeIds) {
                     theme: "big_top".to_string(),
                     handicap: vec![1.0, 1.0],
                     game: bf_core::fightfile::Game::Boxing,
+                    dive: None,
                 },
                 page: None,
                 venue: "jazz_club".to_string(),

@@ -1,10 +1,13 @@
 //! The desk's own actions (UR1): which recipe row is open (one at a time, and only a row the draft's game shows), the
 //! drawers (a drawer's key toggles it), the right panel (the fight cards or a row's More), Theatre, the stars and the
 //! tag filter. None of them starts fight work; opening To post looks for the videos on disk. A drawer opened from
-//! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else
-//! closes More. Stars and the tag filter are forgotten when the fighters change (`kept.rs`), and a row the
-//! new game does not show is closed when the game changes.
+//! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else closes More (with
+//! Stage Dive's setup sheet open, it is the sheet's Done). The Match row opens the setup sheet (`match_sheet.rs`); a
+//! drawer closes it as Done.
+//! Stars and the tag filter are forgotten when the fighters change (`kept.rs`), and a row the new game does
+//! not show is closed when the game changes.
 
+use super::match_sheet::MatchAction;
 use super::{Action, AppState, Effect};
 use crate::model::View;
 use crate::model::desk::{Drawer, RecipeRow, RightPanel};
@@ -17,6 +20,19 @@ impl AppState {
         let elsewhere = self.vm.view != View::Desk;
         if elsewhere && matches!(action, Action::OpenDrawer(_)) {
             self.go(View::Desk, fx);
+        }
+        if action == Action::OpenRow(Some(RecipeRow::Match)) {
+            // the Match row opens the setup sheet over the desk, not under its line
+            self.match_action(MatchAction::Open, fx);
+            return;
+        }
+        if matches!(action, Action::OpenDrawer(_)) && self.vm.desk.sheet.is_some() {
+            // a drawer is the desk's: the setup sheet over it closes as Done, and the drawer opens
+            self.match_action(MatchAction::Done, fx);
+        }
+        if action == Action::Escape && self.vm.desk.sheet.is_some() {
+            self.match_action(MatchAction::Back, fx);
+            return;
         }
         let game = self.vm.draft.game;
         let desk = &mut self.vm.desk;
@@ -59,11 +75,14 @@ impl AppState {
     }
 
     /// A new match-up: the recipe's open row is closed when the draft's game does not show it (boxing's Show, a Bar
-    /// Fight's Page); the rows both games show stay open.
+    /// Fight's Page); the rows both games show stay open. The setup sheet closes with Stage Dive's Match row.
     pub(super) fn close_hidden_row(&mut self) {
         let rows = RecipeRow::rows(self.vm.draft.game);
         let desk = &mut self.vm.desk;
         desk.open = desk.open.filter(|row| rows.contains(row));
+        if !rows.contains(&RecipeRow::Match) {
+            desk.sheet = None;
+        }
     }
 }
 

@@ -19,9 +19,12 @@ bf-sound.workspace = true
 bf-content.workspace = true
 bf-shows.workspace = true
 bf-export.workspace = true
+bf-dive.workspace = true
+bf-dive-art.workspace = true
 clap.workspace = true
 png.workspace = true
 serde_json.workspace = true
+# the hash of a Bar Fight or a Stage Dive match (`hash`)
 sha2.workspace = true
 
 # Ctrl+C stops a long command cleanly (a render removes its temporary folder); `bench` reads the CPU's name and

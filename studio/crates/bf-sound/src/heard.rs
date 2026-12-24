@@ -30,6 +30,9 @@ pub const K_HIGH_PASS: ([f64; 3], [f64; 3]) = ([1.0, -2.0, 1.0], [1.0, -1.990047
 /// The length of a loudness block and the step between two, in samples (400 ms and 100 ms).
 pub const BLOCK: usize = SR * 2 / 5;
 pub const HOP: usize = SR / 10;
+/// How much of a block may lie where the band stands still for it to count as the band's own ([`over_still_band`]), in
+/// seconds.
+const STILL: f64 = 0.1;
 
 /// The frequencies of the rumble (what a phone cannot play) and of the piercing band, in Hz.
 pub const RUMBLE: (f64, f64) = (0.0, 200.0);
@@ -122,7 +125,38 @@ pub fn span(x: &[[f64; 2]], from: f64, to: f64) -> &[[f64; 2]] {
 /// levels less the mean of the band's, over the blocks where the fighter sounds (within 20 dB of its loudest
 /// block, and above -65). `None` when the fighter never sounds there, or the stretch is shorter than a block.
 pub fn over_band(fighter: &[[f64; 2]], band: &[[f64; 2]], from: f64, to: f64) -> Option<f64> {
-    let (la, lb) = (heard(span(fighter, from, to)), heard(span(band, from, to)));
+    over_still_band(fighter, band, (from, to), &[])
+}
+
+/// [`over_band`] over the stretch `(from, to)` for a band that stands still now and then (`still`, each from when to
+/// when in seconds: a Stage Dive's specials). Where it does, the fighter is measured against the band's usual level, the
+/// mean of all its blocks that play, and not against the silence.
+pub fn over_still_band(
+    fighter: &[[f64; 2]],
+    band: &[[f64; 2]],
+    (from, to): (f64, f64),
+    still: &[(f64, f64)],
+) -> Option<f64> {
+    let (la, mut lb) = (heard(span(fighter, from, to)), heard(span(band, from, to)));
+    if !still.is_empty() {
+        let plays: Vec<bool> = (0..lb.len())
+            .map(|i| {
+                let t0 = from.max(0.0) + (i * HOP) as f64 / SRF;
+                let t1 = t0 + BLOCK as f64 / SRF;
+                // (a block that only brushes a stop is the band's)
+                still.iter().all(|&(a, b)| t1.min(b) - t0.max(a) < STILL)
+            })
+            .collect();
+        let count = plays.iter().filter(|p| **p).count();
+        if count > 0 {
+            let usual = lb.iter().zip(&plays).filter(|(_, p)| **p).map(|(l, _)| l).sum::<f64>() / count as f64;
+            for (l, p) in lb.iter_mut().zip(&plays) {
+                if !p {
+                    *l = usual;
+                }
+            }
+        }
+    }
     let top = la.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let floor = (top - 20.0).max(-65.0);
     let on: Vec<usize> = (0..la.len().min(lb.len())).filter(|&i| la[i] > floor).collect();
@@ -296,6 +330,22 @@ mod tests {
         assert!(phone_loss(&high).abs() < 0.5);
         assert_eq!(share(&[], RUMBLE), 0.0);
         assert_eq!(share(&[[0.0; 2]; 64], RUMBLE), 0.0);
+    }
+
+    /// A band that stands still while the fighter plays on: the fighter is measured against the band as it usually is,
+    /// where [`over_band`] would hear it 60 dB and more over a silence.
+    #[test]
+    fn a_band_that_stands_still_counts_as_loud_as_it_usually_is() {
+        let fighter = sine(880.0, -12.0, 6.0);
+        let mut band = sine(880.0, -18.0, 6.0);
+        band[SR * 2..SR * 4].fill([0.0; 2]);
+        let still = over_still_band(&fighter, &band, (0.0, 6.0), &[(2.0, 4.0)]).unwrap();
+        assert!((still - 6.02).abs() < 0.4, "{still}");
+        assert!(over_band(&fighter, &band, 0.0, 6.0).unwrap() > 20.0);
+        assert_eq!(
+            over_still_band(&fighter, &band, (0.0, 6.0), &[]),
+            over_band(&fighter, &band, 0.0, 6.0)
+        );
     }
 
     #[test]

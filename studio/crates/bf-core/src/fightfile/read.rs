@@ -47,9 +47,10 @@ impl FightFile {
                 err(
                     "game",
                     format!(
-                        "must be one of {}, {}, found {word:?}",
+                        "must be one of {}, {}, {}, found {word:?}",
                         Game::Boxing.word(),
-                        Game::BarFight.word()
+                        Game::BarFight.word(),
+                        Game::StageDive.word()
                     ),
                 )
             })?,
@@ -60,6 +61,7 @@ impl FightFile {
             app_version: as_str(required(&top, "", "app_version")?, "app_version")?.to_string(),
             game,
             bar: BarSettings::read(top.get("bar_fight"), game, v)?,
+            dive: DiveSettings::read(top.get("stage_dive"), game, v)?,
             fighters,
             arena: opt_str(&top, "", "arena")?.unwrap_or_else(|| ARENAS[0].to_string()),
             handicap,
@@ -82,7 +84,7 @@ impl FightFile {
 struct Version(u32);
 
 /// The top-level keys, in the canonical order, each with the format it came in.
-const TOP_KEYS: [(&str, u32); 15] = [
+const TOP_KEYS: [(&str, u32); 16] = [
     ("format", 1),
     ("app_version", 1),
     ("game", 2),
@@ -94,6 +96,7 @@ const TOP_KEYS: [(&str, u32); 15] = [
     ("seed", 1),
     ("series_tag", 1),
     ("bar_fight", 2),
+    ("stage_dive", 2),
     ("pair_rules", 1),
     ("music", 1),
     ("picture", 1),
@@ -256,6 +259,92 @@ impl BarSettings {
             cover: opt_f64(t, p, "cover")?.unwrap_or(d.cover),
             mix: opt_f64(t, p, "mix")?.unwrap_or(d.mix),
         })
+    }
+}
+
+/// The `[stage_dive]` keys, in the canonical order, each with the format it came in.
+const DIVE_KEYS: [(&str, u32); 9] = [
+    ("kind", 2),
+    ("sides", 2),
+    ("stage", 2),
+    ("name", 2),
+    ("map", 2),
+    ("start", 2),
+    ("squares", 2),
+    ("pace", 2),
+    ("home", 2),
+];
+
+impl DiveSettings {
+    /// The `[stage_dive]` table `v` of a fight of `game`: a setting left out is the default's. Only a Stage Dive may
+    /// have the table.
+    fn read(v: Option<&toml::Value>, game: Game, version: Version) -> Result<DiveSettings, FightFileError> {
+        let p = "stage_dive";
+        let d = DiveSettings::default();
+        let Some(v) = v else {
+            return Ok(d);
+        };
+        if game != Game::StageDive {
+            return Err(err(
+                p,
+                "needs game = \"stage_dive\" beside it (only a Stage Dive has these settings)",
+            ));
+        }
+        let t = as_table(v, p)?;
+        check_keys(t, p, &DIVE_KEYS, version)?;
+        let sides = match t.get("sides") {
+            None => d.sides,
+            Some(v) => as_list(v, "stage_dive.sides")?
+                .iter()
+                .enumerate()
+                .map(|(i, side)| str_list(side, &format!("stage_dive.sides[{i}]")))
+                .collect::<Result<_, _>>()?,
+        };
+        let map = match t.get("map") {
+            None => d.map,
+            Some(v) => str_list(v, "stage_dive.map")?,
+        };
+        let home = match t.get("home") {
+            None => d.home,
+            Some(v) => f64_list(v, "stage_dive.home")?,
+        };
+        let squares = match t.get("squares") {
+            None => d.squares,
+            Some(v) => {
+                let mut out = Vec::new();
+                for (i, sq) in as_list(v, "stage_dive.squares")?.iter().enumerate() {
+                    let field = format!("stage_dive.squares[{i}]");
+                    match sq {
+                        toml::Value::Array(a) if a.len() == 2 => {
+                            out.push([small(&a[0], &field)?, small(&a[1], &field)?]);
+                        }
+                        _ => return Err(err(field, "must be a square, [column, row]")),
+                    }
+                }
+                out
+            }
+        };
+        Ok(DiveSettings {
+            kind: opt_str(t, p, "kind")?.unwrap_or(d.kind),
+            sides,
+            stage: opt_str(t, p, "stage")?.unwrap_or(d.stage),
+            name: opt_str(t, p, "name")?.unwrap_or(d.name),
+            map,
+            start: opt_str(t, p, "start")?.unwrap_or(d.start),
+            squares,
+            pace: opt_f64(t, p, "pace")?.unwrap_or(d.pace),
+            home,
+        })
+    }
+}
+
+/// A small whole number, 0 to 255 (a stage side, a square's column or row).
+fn small(v: &toml::Value, field: &str) -> Result<u8, FightFileError> {
+    match v {
+        toml::Value::Integer(i) => {
+            u8::try_from(*i).map_err(|_| err(field, format!("must be a whole number from 0 to 255, found {i}")))
+        }
+        other => Err(err(field, format!("must be a whole number, found {}", kind(other)))),
     }
 }
 

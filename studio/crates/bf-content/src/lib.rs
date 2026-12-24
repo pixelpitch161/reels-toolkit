@@ -17,6 +17,8 @@ pub mod composed_parts;
 pub mod composer;
 pub mod composer2;
 pub mod designs;
+mod dive_picture;
+pub mod dive_soundtrack;
 mod error;
 pub mod fighters;
 pub mod fit;
@@ -35,6 +37,8 @@ pub use bar_picture::{FighterBall, build_bar_picture_with};
 pub use bar_soundtrack::{BarSound, bar_fighter_buses, bar_match, bar_opening, build_bar_soundtrack};
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
+pub use dive_picture::build_dive_picture;
+pub use dive_soundtrack::{DiveLevels, DiveSound, build_dive_soundtrack, dive_levels, dive_match};
 pub use error::ContentError;
 pub use fighters::look_for;
 pub use moves::{check_moves, has_moves, offered, without_moves};
@@ -46,6 +50,7 @@ pub use soundtrack::{
     PlayedNotes, SoundBuild, build_soundtrack, build_soundtrack_played, fighter_buses, measure_level, validate,
 };
 pub use starter::{
-    draft_captions, draft_captions_in, episode_pairs, home_config, home_fight, kit_pair_fights, starter, unique_tags,
+    draft_captions, draft_captions_in, draft_dive_captions, episode_pairs, home_config, home_fight, kit_pair_fights,
+    starter, unique_tags,
 };
 pub use themes::{theme_names, themes_for};

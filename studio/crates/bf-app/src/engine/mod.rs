@@ -1,13 +1,13 @@
 //! The real engine behind the seam: one coordinator thread that takes the interface's commands and hands each to
 //! the code that answers it.
 //!
-//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the eight
-//! handlers start (balance, search, takes, pictures, health, finding, jobs, files) runs on a thread of its own, started with
-//! [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once,
-//! here:
+//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the nine
+//! handlers start (balance, search, takes, pictures, health, finding, jobs, files) runs on a thread of its own, started with [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The
+//! coordinator's routing is written once, here:
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
+//! - a Stage Dive's work goes on from its handler to [`dive`];
 //! - `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
@@ -43,6 +43,7 @@
 pub mod balance;
 pub mod content;
 pub mod convert;
+pub mod dive;
 pub mod files;
 pub mod finder;
 pub mod frames;
@@ -273,7 +274,7 @@ pub fn spawn(waker: Waker, config: EngineConfig) -> EngineHandle {
     handle
 }
 
-/// What the eight handlers keep between commands.
+/// What the handlers keep between commands.
 #[derive(Default)]
 struct Handlers {
     balance: balance::State,
@@ -818,6 +819,44 @@ pub(crate) mod tests {
         d.fighters[1] = "TARGET DUMMY".to_string();
         let sentence = "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, \
                         or set the Mode to Boxing.";
+        let queued = BAR_SAMPLE
+            .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
+            .replace("\"TUBA\"", "\"TARGET DUMMY\"");
+        refused_by_every_command(&d, queued, sentence);
+        // in Boxing nothing is said of moves, nor of a name the roster lacks in either game: those keep their own words
+        d.base = None;
+        let words = |d: &Draft| convert::fight_file(d).map(|_| ()).unwrap_err();
+        assert_eq!(words(&d), sentence);
+        d.game = bf_core::fightfile::Game::Boxing;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Target dummy yet.");
+        d.fighters[1] = "KAZOO".to_string();
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+        d.game = bf_core::fightfile::Game::BarFight;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+    }
+
+    /// The same of a Stage Dive, whether the one without moves is the first of its team or beside it.
+    #[test]
+    fn a_stage_dive_without_moves_is_refused_by_every_command() {
+        const PAIRS: &str = include_str!("../../../../fights/dive/pairs.toml");
+        let sentence = "Target dummy has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, \
+                        or set the Mode to Boxing.";
+        for name in ["TRUMPET", "TUBA"] {
+            let new = |text: &str| {
+                text.replace(&format!("\n{name} ="), "\n\"TARGET DUMMY\" =")
+                    .replace(&format!("\"{name}\""), "\"TARGET DUMMY\"")
+            };
+            let ff = bf_core::fightfile::FightFile::parse(&new(PAIRS)).expect("still a fight file");
+            let d = convert::draft_of(&ff, PAIRS);
+            assert!(d.everyone_in(d.game).contains(&"TARGET DUMMY".to_string()), "{name}");
+            refused_by_every_command(&d, new(PAIRS), sentence);
+        }
+    }
+
+    /// Every command that would fight, balance, search, draw or queue `d`, a draft with a fighter that its game has no
+    /// moves for, is answered with `sentence`, as a queued job of the fight file `queued` is; nothing is written.
+    #[track_caller]
+    fn refused_by_every_command(d: &Draft, queued: String, sentence: &str) {
         let (engine, root) = test_engine();
         let unused = root.join("unused");
         // each command, and what its answer says of the pair (`None` for any other event)
@@ -952,9 +991,6 @@ pub(crate) mod tests {
         });
         wait_for(&engine, 20.0, |e| matches!(e, Event::CardFramesFailed { r#gen: 3, .. }));
         // a job queued with such a pair ends in words
-        let queued = BAR_SAMPLE
-            .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
-            .replace("\"TUBA\"", "\"TARGET DUMMY\"");
         engine.send(Command::RunJob {
             id: 9,
             fight_toml: queued,
@@ -981,16 +1017,6 @@ pub(crate) mod tests {
         assert_eq!(headline, "The video could not be made");
         assert_eq!(detail, format!("{sentence} Nothing was saved."));
         assert!(!unused.exists(), "nothing was written");
-        // in Boxing nothing is said of moves, nor of a name the roster lacks in either game: those keep their own words
-        d.base = None;
-        let words = |d: &Draft| convert::fight_file(d).map(|_| ()).unwrap_err();
-        assert_eq!(words(&d), sentence);
-        d.game = bf_core::fightfile::Game::Boxing;
-        assert_eq!(words(&d), "No music is written for Trumpet vs Target dummy yet.");
-        d.fighters[1] = "KAZOO".to_string();
-        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
-        d.game = bf_core::fightfile::Game::BarFight;
-        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
         engine.send(Command::Shutdown);
         drop(engine);
         std::thread::sleep(Duration::from_millis(100));

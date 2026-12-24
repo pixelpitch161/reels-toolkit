@@ -11,6 +11,10 @@
 //! A Bar Fight file is rendered as a Bar Fight (`bf_export::run_bar_job`): the match of its seed, with the same
 //! folder, options and output; its `--json` also names the game. A Bar Fight is fought from its seed, so `--rec`,
 //! which reads a boxing recording, is refused for it.
+//!
+//! A Stage Dive file (`game = "stage_dive"`) is played from its seed (`--seed N` or the file's) and rendered by
+//! its own job (`bf_export::run_dive_job`); it has no recordings or arrangements, so `--rec` and `--arrangement` are
+//! boxing's alone.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -19,12 +23,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bf_core::fightfile::{FightFile, Game};
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_dive_job, run_job};
 use bf_picture::config::NF;
 use serde_json::json;
 
 use crate::cmd::check::{check_json, check_line};
-use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, say, say_json, seed_of, the_fight};
+use crate::cmd::dive;
+use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, read_fight, say, say_json, seed_of, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -78,14 +83,12 @@ fn clip(text: &str) -> Result<Range<usize>, String> {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
+    if read_fight(&a.fight)?.0.game == Game::StageDive {
+        return run_dive(a, ctx);
+    }
     let mut ff = load_fight(&a.fight)?;
     crate::music_flags(&mut ff, &a.fight, a.arrangement.as_ref(), a.music_seed)?;
-    if std::fs::metadata(&a.out).is_ok_and(|m| !m.is_dir()) {
-        return Err(Fail(format!(
-            "the output folder {} is not a folder (a file has that name), so nothing was made; choose another.",
-            a.out.display()
-        )));
-    }
+    out_is_a_folder(a)?;
     if let Some(seed) = a.seed {
         ff.seed = Some(seed);
         bf_content::validate(&ff).map_err(|e| Fail(format!("--seed {seed}: {e}.")))?;
@@ -125,8 +128,44 @@ fn bar_fight(a: &Args, ctx: &Ctx, mut ff: FightFile) -> Done {
     saved(a, ctx, &folder, ff.seed, &checks, Some(Game::BarFight))
 }
 
-/// Runs the render job `job` (boxing's or a Bar Fight's) with the command's options, telling its stages, its frames
-/// (every 2 s) and its checks on stderr as they come, and gives the video's folder and the checks' results.
+/// A Stage Dive file's video: the match of the seed, rendered by its own job.
+fn run_dive(a: &Args, ctx: &Ctx) -> Done {
+    let path = a.fight.display();
+    let (mut ff, _) = read_fight(&a.fight)?;
+    dive::no_recording(&a.fight, a.rec.as_deref())?;
+    if a.arrangement.is_some() {
+        return Err(Fail(format!(
+            "{path} is a Stage Dive, whose music has one arrangement: leave --arrangement out."
+        )));
+    }
+    if let Some(s) = a.music_seed {
+        ff.music.music_seed = s;
+    }
+    dive::checked(&ff, &a.fight)?;
+    out_is_a_folder(a)?;
+    let seed = seed_of(&ff, &a.fight, a.seed)?;
+    ff.seed = Some(seed);
+    let m = dive::play(&ff, &a.fight, seed)?;
+    dive::won(&m)?;
+    let m = Arc::new(m);
+    let (folder, checks) = render_with(a, ctx, |opts, on, cancel| run_dive_job(&ff, m, opts, on, cancel))?;
+    saved(a, ctx, &folder, ff.seed, &checks, None)
+}
+
+/// Refuses an output folder that is a file.
+fn out_is_a_folder(a: &Args) -> Done {
+    if std::fs::metadata(&a.out).is_ok_and(|m| !m.is_dir()) {
+        return Err(Fail(format!(
+            "the output folder {} is not a folder (a file has that name), so nothing was made; choose another.",
+            a.out.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Runs the render job `job` (boxing's, a Bar Fight's or a Stage Dive's) with the command's options, telling its
+/// stages, its frames (every 2 s) and its checks on stderr as they come, and gives the video's folder and the checks'
+/// results.
 fn render_with(
     a: &Args,
     ctx: &Ctx,

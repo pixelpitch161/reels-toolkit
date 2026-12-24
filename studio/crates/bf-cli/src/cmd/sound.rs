@@ -9,7 +9,12 @@
 //! there) and reports its K.O. and its levels. The K.O.: the turn the fight cards name, when it counts (as the story
 //! and the render's K.O.-window check count it) and when its last pop landed, and whether it counts in the K.O.
 //! window. The levels: the loudness, how far each side stands over the band in its groove, the loop join as the render's
-//! loop check hears it, and how the blows stand out ([`bf_content::bar_heard`]). `--rec` and `--played` are boxing's and are refused for a Bar Fight.
+//! loop check hears it, and how the blows stand out ([`bf_content::bar_heard`]). `--rec` and `--played` are boxing's and
+//! are refused for a Bar Fight.
+//!
+//! A Stage Dive file (`game = "stage_dive"`) is the same: the match of the seed, scored as
+//! `bf_content::build_dive_soundtrack` does, and its K.O. and levels report, its K.O. counting when the last knock-out
+//! lands and every instrument of the line-up over the band.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +29,7 @@ use bf_sound::polish::{OVER_BAND, loud};
 use bf_sound::wav::wav16_bytes;
 use serde_json::{Value, json};
 
+use crate::cmd::dive;
 use crate::{
     Ctx, Done, Fail, load_fight, need_ko, new_file, note, say, say_json, seed_of, stopped, the_fight, write_new,
 };
@@ -109,6 +115,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     }
     if ff.game == Game::BarFight {
         return bar_fight(a, ctx, &ff);
+    }
+    if ff.game == Game::StageDive {
+        return stage_dive(a, ctx, &ff);
     }
     new_file(&a.out)?;
     if let Some(path) = &a.played {
@@ -270,6 +279,102 @@ fn blows_line(heard: &BarHeard) -> String {
         heard.ko_over,
         heard.silence
     )
+}
+
+/// `ballfight sound` of a Stage Dive file: the match of the seed, its soundtrack (and stems) and its levels report.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let file = a.fight.display();
+    if a.rec.is_some() {
+        return Err(Fail(format!(
+            "{file} is a Stage Dive, which is fought from its seed, and --rec reads a boxing recording; give --seed \
+             N or leave both out for the fight file's seed."
+        )));
+    }
+    if a.played.is_some() {
+        return Err(Fail(format!(
+            "{file} is a Stage Dive, and --played saves the notes of a boxing fight's Composed parts; leave it out."
+        )));
+    }
+    new_file(&a.out)?;
+    if let Some(dir) = &a.stems {
+        empty_folder(dir)?;
+    }
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    let m = bf_content::dive_match(ff, seed).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let t_ko = dive::won(&m)?;
+    let ko_turn = m.ko().map_or(0, |o| o.sn);
+    stopped(ctx, "the soundtrack")?;
+    note("sound: building the Stage Dive soundtrack");
+    let st = bf_content::build_dive_soundtrack(&m, ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    stopped(ctx, "the soundtrack")?;
+    write_new(&a.out, &wav16_bytes(&st.master))?;
+    let stems = save_stems(a.stems.as_deref(), &st)?;
+    let levels = bf_content::dive_levels(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let join = loop_audio(&as_wav16(&st.master));
+    let number = |key: &str| join.numbers.get(key).copied().unwrap_or(f64::NAN);
+    // a Stage Dive is judged by when its last knock-out lands, not by its turn
+    let window = bf_dive::clock::KO_WINDOW;
+    if ctx.json {
+        let over: serde_json::Map<String, serde_json::Value> = levels
+            .over_band
+            .iter()
+            .map(|(name, db)| (name.clone(), json!(db)))
+            .collect();
+        say_json(&json!({
+            "game": Game::StageDive.word(),
+            "seed": seed,
+            "frames": st.master.len(),
+            "out": a.out.display().to_string(),
+            "stems": stems,
+            "ko_turn": ko_turn,
+            "t_ko": t_ko,
+            "ko_window": [window.0, window.1],
+            "lufs": levels.lufs,
+            "over_band": over,
+            "loop_join": {
+                "smooth": join.pass,
+                "step_db": number("step_db"),
+                "jump": number("jump"),
+            },
+        }));
+        return Ok(());
+    }
+    say(&format!(
+        "Stage Dive soundtrack of seed {seed}: saved {}",
+        a.out.display()
+    ));
+    for s in &stems {
+        say(&format!("saved {s}"));
+    }
+    let in_window = if (window.0..=window.1).contains(&t_ko) {
+        "in"
+    } else {
+        "outside"
+    };
+    say(&format!(
+        "the K.O.: turn {ko_turn}, the last knock-out landing at {t_ko:.2} s, {in_window} the K.O. window ({:.0} to \
+         {:.0} s)",
+        window.0, window.1
+    ));
+    let over: Vec<String> = levels
+        .over_band
+        .iter()
+        .map(|(name, db)| match db {
+            Some(db) => format!("{name} {db:.1} dB"),
+            None => format!("{name} never heard"),
+        })
+        .collect();
+    say(&format!(
+        "levels: {:.1} LUFS (the aim {:.0}); over the band {} (the aim {OVER_BAND:.0} dB, a low instrument half its \
+         lows less); the loop join {:.1} dB apart, jump {:.3}: {}",
+        levels.lufs,
+        loud::TARGET,
+        over.join(", "),
+        number("step_db"),
+        number("jump"),
+        if join.pass { "smooth" } else { "not smooth" }
+    ));
+    Ok(())
 }
 
 /// A Bar Fight's K.O. as `sound` reports it, or None where the match `m` has none: its line ("the K.O. of turn 13

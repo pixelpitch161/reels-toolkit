@@ -1,0 +1,50 @@
+Family,Fighter,Size,Today’s attack,Shape,Sends (squares),Reach (squares),On the stage
+Brass,Trumpet,Light,Valve combo,Shove,1 + 1 + 1,4,Three quick taps; each hits whoever is first in line by then.
+Brass,Cornet,Light,Plunger mute,Sticky,2,4,The plunger sticks and pops at the start of the Cornet’s next turn.
+Brass,Flugelhorn,Light,Wingbeat,Fan,1,2,A soft gust down three lines.
+Brass,Bass Trumpet,Medium,Hammer throw,Shove,2,5,The longest throw; the hammer comes back to its hand.
+Brass,Mellophone,Medium,Slapback,Shove,2,line,The echo can slap back off the LED wall and hit from behind.
+Brass,French Horn,Medium,Flamethrower,Pierce,1 each,3,The flame rolls through everyone in front.
+Low brass,Trombone,Medium,Slide lance,Pierce,1 each,4,The slide runs everyone in the line through.
+Low brass,Tuba,Heavy,The bell,Stomp,1,next to it,"Everyone round it, friends too."
+Low brass,Euphonium,Medium,Bell mortar,Lob,1,4,Lands over heads and blows the eight round it out.
+Low brass,Baritone Horn,Medium,Triad,Fan,1,3,A chord: three lines at once.
+Low brass,Sousaphone,Heavy,Drill set,Crack,–,3,Drills the square under the first one in the line.
+Low brass,Ophicleide,Medium,Keyed serpent,Hook,2,4,The serpent coils round and drags them in.
+Woodwinds,Flute,Light,Crystal cobra,Shove,2,4,The cobra can turn one corner to reach someone.
+Woodwinds,Piccolo,Light,Piercing note,Shove,1,line,"Tiny, but it reaches the whole line."
+Woodwinds,Clarinet,Light,Twelfth jump,Swap,1,3,"Jumps a twelfth, trades places and bumps the other 1 square on."
+Woodwinds,Bass Clarinet,Medium,Endpin anchor,Shove,1,next to it,Plants its endpin: nothing moves it until its next turn.
+Woodwinds,Contrabass Clarinet,Heavy,Foghorn,Pierce,1 each,line,The foghorn rolls down the whole row.
+Woodwinds,Oboe,Light,Tuning A,Chain,2,3,The A passes along a touching row like an orchestra tuning; the last one goes 2.
+Woodwinds,English Horn,Light,The swan,Swap,1,4,"Glides over, trades places and bumps the other 1 square on."
+Woodwinds,Bassoon,Medium,Tiptoe,Shove,1,next to it,"Tiptoes 3 squares before it shoves, not 2."
+Woodwinds,Contrabassoon,Heavy,U-bend,Hook,2,3,The U-bend hooks them back toward it.
+Woodwinds,Bagpipes,Medium,Bag inflate,Stomp,1,next to it,The bag swells and shoves everyone round it.
+Saxes,Soprano Sax,Light,Hornet swarm,Fan,1,3,"Three hornets, three lines."
+Saxes,Alto Sax,Medium,Spotlight solo,Sticky,2,3,The afterglow sticks and pops 2 at the start of the Alto Sax’s next turn.
+Saxes,Tenor Sax,Medium,Crowd pleaser,Lob,1,4,"Plays to the crowd, and they bat a beach ball onto the stage."
+Saxes,Bari Sax,Heavy,Wrecking ball,Shove,3,next to it,"A heavy swing, next to it only."
+Saxes,Bass Sax,Heavy,Pad bumpers,Wall,1,2,Pad bumpers on 2 squares for 2 turns; whoever is next to them as they go up is shoved 1.
+Saxes,Soprillo Sax,Light,Run rings (live wire),Spin,–,round it,Runs rings: the 8 squares round it turn a notch.
+Saxes,Sub-contrabass Sax,Heavy,26 Hertz (lacquer),Stomp,1,2 squares,The low hum shakes everyone within 2 squares.
+Strings,Violin,Light,Bow blade,Fan,1,2,The bow sweeps the three squares in front.
+Strings,Viola,Light,Counting rests,Shove,"1, or 3 after a rest",3,"If it didn’t push last turn, it shoves 3."
+Strings,Cello,Heavy,The embrace,Throw,2,next to it,Hugs a neighbour and throws it over its head.
+Strings,Contrabass,Heavy,Walking bass,Shove,1,next to it,Walks on: pushes everything in front along as it steps.
+Strings,Octobass,Heavy,Lever punch,Shove,3,next to it,The biggest punch.
+Strings,Harp,Heavy,The strings,Wall,1,3,Strings across 3 squares for 2 turns; whoever is next to them as they go up is shoved 1.
+Plucked,Ukulele,Light,Surf’s up,Slick,1,4,The wave wets 4 squares; each wet square adds 1 to a push.
+Plucked,Acoustic,Medium,Six-string rake,Pierce,1 each,2,The strum rakes the two squares in front.
+Plucked,Electric,Medium,Lightning riff,Chain,2,3,Jumps through a touching row; the last one flies.
+Plucked,Bass Guitar,Medium,Pick toss,Shove,2,3,Flicks on the diagonals only.
+Percussion,Drums,Heavy,Drumhead rings,Lob,1,3,The rings land and ripple out.
+Percussion,Snare Drum,Medium,Paradiddle,Shove,1 + 1,3,Two quick taps.
+Percussion,Bass Drum,Heavy,Steamroller,Shove,2,3,Rolls into the first one it meets.
+Percussion,Timpani,Heavy,Two kettles,Crack,–,3,Cracks two squares at once.
+Percussion,Marimba,Heavy,Mallet run,Crack,–,4,A mallet run cracks one square far away.
+Keys and electronic,Piano,Heavy,Piano roll,Wall,1,2,A wall of 3 keys for 2 turns; whoever is next to it as it goes up is shoved 1.
+Keys and electronic,Organ,Heavy,The pipes,Lob,1,4,A pipe blasts up through the floor where it points.
+Keys and electronic,Accordion,Medium,Bellows bite,Hook,2,4,The bellows suck them in.
+Keys and electronic,Synth,Medium,Patch cables,Chain,1,3,The cable carries the push through a touching row.
+Keys and electronic,Turntables,Medium,The ring is the record,Spin,–,round it,The 8 squares round it turn a notch.

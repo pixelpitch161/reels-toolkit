@@ -21,9 +21,10 @@
 //!   wall, a slow drone and a heart, the K.O.'s own blow an octave lower and half as loud, a whoosh, and the band is back.
 //!
 //! The band's part is [`Bed::play_bar_fight`], which the layered beds of the Composed arrangement play
-//! (`music/layers.rs`); the sides' tunes and flights are Composer 2's written score ([`MusicCtx::written`]), which
+//! (`music/layers/bar.rs`); the sides' tunes and flights are Composer 2's written score ([`MusicCtx::written`]), which
 //! [`player`] plays as it does in boxing. The blows, the breaths and the single sounds do not go through the mix's
 //! evening-out: [`super::late`] lists them for the master ([`crate::polish::blows`]). [`score_bar`] puts them together.
+//! Stage Dive's score is its own ([`crate::music::dive`]).
 
 use crate::mix::Mix;
 use crate::music::blow::Weight;

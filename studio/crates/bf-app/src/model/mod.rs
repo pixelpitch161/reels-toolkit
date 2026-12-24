@@ -17,6 +17,8 @@ pub mod queue;
 pub mod requests;
 pub mod roster;
 pub mod shortlist;
+pub mod stage_builder;
+pub mod stages;
 pub mod story;
 pub mod take;
 

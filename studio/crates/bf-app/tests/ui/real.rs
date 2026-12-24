@@ -21,12 +21,14 @@ use bf_app::engine::{self, EngineConfig, content};
 use bf_app::model::Settings;
 use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::model::queue::Queue;
+use bf_app::model::stages::StageChoice;
 use bf_app::preview::audio::NoAudio;
 use bf_app::seam::{Command, EngineHandle, Waker, channel};
 use bf_app::state::Action;
+use bf_app::state::match_sheet::{MatchAction, StageAction};
 use bf_app::store::settings::default_settings;
 use bf_app::store::{Paths, Writer};
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use egui::Rect;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -224,6 +226,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
                 requests: None,
                 health: Default::default(),
                 autopilot: Default::default(),
+                stages: Default::default(),
                 engine,
                 writer: Some(Writer::start(paths)),
                 audio: Box::new(NoAudio::new("No sound device in tests.")),
@@ -438,6 +441,52 @@ fn the_real_desk() {
         })
         .count();
     assert_eq!(chips, total, "one chip per fighter of the registry");
+    close(harness, &watched);
+}
+
+/// A Stage Dive on the real engine: the app makes the match fair by itself, Find fights lists its fights, and a card
+/// opens the fight, playing and turn by turn. A stage that is too small for the fight is said in words, with one where it works; a
+/// click takes that one, and its fights are found.
+#[test]
+fn the_real_desk_in_stage_dive() {
+    let _gpu = gpu();
+    let temp = Temp::new("dive");
+    let (mut harness, watched) = real_app(&temp, 2);
+    wait_until(&mut harness, "the roster", 10, |h| h.state().state.vm.roster.is_some());
+    harness.state_mut().act(Action::SetGame(Game::StageDive));
+    press(&mut harness, "Find fights", 30);
+    wait_until(&mut harness, "a fair match", 60, |h| {
+        let dive = &h.state().state.vm.balance.dive;
+        dive.as_ref()
+            .is_some_and(|d| d.trouble.is_none() && !d.shares.is_empty())
+    });
+    // (an even match or, where the stage helps, who is ahead)
+    assert!(shows(&harness, "Fair · Flutes ") || shows(&harness, "Favourite: "));
+    wait_until(&mut harness, "a fight card", 120, |h| !cards(h).is_empty());
+    let card = cards(&harness).swap_remove(0);
+    press(&mut harness, &card, 30);
+    wait_until(&mut harness, "the fight's turns", 60, |h| {
+        let story = h.state().state.vm.take.story.as_ref();
+        story.is_some_and(|s| s.dive.as_ref().is_some_and(|told| told.marks.len() > 10))
+    });
+    harness.run_ok();
+    assert!(shows(&harness, "Turns") && shows(&harness, "Out"));
+
+    // four a side on the small club
+    let club = StageChoice::of_key("club");
+    for action in [
+        MatchAction::Open,
+        MatchAction::Stage(StageAction::Use(club)),
+        MatchAction::SetASide(4),
+        MatchAction::Done,
+    ] {
+        harness.state_mut().act(Action::Match(action));
+    }
+    wait_until(&mut harness, "a stage that does", 60, |h| shows(h, "Use the "));
+    assert!(shows(&harness, "This stage is too small for a 4 v 4."));
+    assert!(cards(&harness).is_empty());
+    press(&mut harness, "Use the plain square", 10);
+    wait_until(&mut harness, "its fights", 120, |h| !cards(h).is_empty());
     close(harness, &watched);
 }
 

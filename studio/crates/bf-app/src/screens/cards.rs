@@ -5,10 +5,11 @@
 //! holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
 //! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
 //! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
-//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}" (a Bar Fight's "Tubas win, 1 left · 6 HP": its strip shows the K.O. turn),
-//! its story tags (`story::telling`; each whole or not at all) with its lead changes at the right, its ribbon on the pair's
-//! scale (a Bar Fight's turn strip) as wide as its frames, and a star; the tag chips are its game's (`story::tags_for`,
-//! a Bar Fight's only those that some fight has). A click
+//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}" (a Bar Fight's "Tubas win, 1 left · 6 HP": its strip shows the K.O. turn; a
+//! Stage Dive's own words, "Flutes win with 2 left · K.O. 0:50.8"), its story tags (`story::telling`; each whole or not at
+//! all) with its lead changes at the right, its ribbon on the pair's scale (a Bar Fight's or a Stage Dive's turn strip) as
+//! wide as its frames, and a star; the tag chips are its game's (`story::tags_for`, a Bar Fight's only those that some
+//! fight has). A click
 //! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
 //! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
 //! cards in view are drawn. Before the search starts the panel says what it waits for: the balance, the owner
@@ -23,10 +24,11 @@ use egui::{
     UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use crate::model::draft::GAMES;
+use crate::model::draft::{GAMES, Kind};
 use crate::model::shortlist::SearchState;
 use crate::model::story::{self, StoryTag, StoryView};
 use crate::model::take::CardPics;
+use crate::screens::match_sheet;
 use crate::screens::requests::make_it_words;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -83,7 +85,7 @@ pub fn columns_for(width: f32) -> usize {
 
 /// A fight's result: "Flute wins by 4 HP · K.O. 0:50.8", or "No K.O." for a fight with none. A Bar Fight's says how many
 /// balls the winners kept, "Tubas win, 1 left · 6 HP" (with one ball a side "Tuba wins by 162 HP"); its strip shows the
-/// K.O. turn.
+/// K.O. turn. A Stage Dive's are [`dive_result_parts`].
 pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
     let (who, facts) = result_parts(s, names);
     format!("{who}{facts}")
@@ -91,23 +93,68 @@ pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
 
 /// [`result_words`] in two parts: the name, which gives way where the line is short, and what follows it, which does not.
 pub(super) fn result_parts(s: &StoryView, names: &[String; 2]) -> (String, String) {
-    let ko = s.t_ko.filter(|t| t.is_finite() && *t >= 0.0);
-    let (Some(w), Some(t)) = (s.winner.filter(|&w| w < 2), ko) else {
+    if s.game == Game::StageDive
+        && let Some(parts) = dive_result_parts(s)
+    {
+        return parts;
+    }
+    let (Some(w), Some(t)) = (s.winner.filter(|&w| w < 2), ko_time(s)) else {
         return (String::new(), "No K.O.".to_string());
     };
-    let hp = s.winner_hp.max(0.0).round() as u64;
+    let hp = hp_words(s);
     match (s.game, story::winners_left(s)) {
         (Game::BarFight, Some((balls, left))) if balls > 1 => {
             (wording::team(&names[w], balls), format!(" win, {left} left · {hp} HP"))
         }
         (Game::BarFight, _) => (names[w].clone(), format!(" wins by {hp} HP")),
-        (Game::Boxing, _) => {
-            let tenths = (t * 10.0).round() as u64;
-            let (m, s10) = (tenths / 600, tenths % 600);
-            let ko = format!("K.O. {m}:{:02}.{}", s10 / 10, s10 % 10);
-            (names[w].clone(), format!(" wins by {hp} HP · {ko}"))
-        }
+        (Game::Boxing | Game::StageDive, _) => (names[w].clone(), format!(" wins by {hp} HP · K.O. {}", clock(t))),
     }
+}
+
+/// Who won, as the review wall's winner line says it: "Flute wins"; a Stage Dive's side, on whatever side it is: "Flutes
+/// win", "Tuba wins". `None` without a winner.
+pub fn winner_words(s: &StoryView, names: &[String; 2]) -> Option<String> {
+    let w = s.winner?;
+    if s.game == Game::StageDive
+        && let Some(told) = &s.dive
+    {
+        return told.won_by(w);
+    }
+    names.get(w).map(|name| format!("{name} wins"))
+}
+
+/// A Stage Dive's result, in [`result_parts`]' two: a team with how many it has left ("Flutes win with 2 left · K.O.
+/// 0:50.8"), a fighter of its own with its health left ("Tuba wins by 120 HP · K.O. 0:50.8"); "No K.O." without a winner.
+/// `None` for a story without a Stage Dive's facts, which reads as boxing's.
+fn dive_result_parts(s: &StoryView) -> Option<(String, String)> {
+    let told = s.dive.as_ref()?;
+    let (Some((side, won)), Some(t)) = (s.winner.and_then(|w| Some((w, told.won_by(w)?))), ko_time(s)) else {
+        return Some((String::new(), "No K.O.".to_string()));
+    };
+    let how = match told.facts.kind {
+        Kind::Teams => format!("with {} left", told.standing(side)),
+        Kind::Duel | Kind::FreeForAll => format!("by {} HP", hp_words(s)),
+    };
+    // (its last word is the verb: "Flutes win", "Flute's team wins")
+    let (who, wins) = won.rsplit_once(' ')?;
+    Some((who.to_string(), format!(" {wins} {how} · K.O. {}", clock(t))))
+}
+
+/// The winner's shown HP, in words.
+fn hp_words(s: &StoryView) -> u64 {
+    s.winner_hp.max(0.0).round() as u64
+}
+
+/// The K.O.'s time, when there is a usable one.
+fn ko_time(s: &StoryView) -> Option<f64> {
+    s.t_ko.filter(|t| t.is_finite() && *t >= 0.0)
+}
+
+/// A time of the video: "0:50.8".
+fn clock(t: f64) -> String {
+    let tenths = (t * 10.0).round() as u64;
+    let (m, s10) = (tenths / 600, tenths % 600);
+    format!("{m}:{:02}.{}", s10 / 10, s10 % 10)
 }
 
 /// `name` and `facts` on one line `width` wide at most: a line too long cuts the name ("Sub-contrabass sa... win, 1 left").
@@ -195,6 +242,11 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             None => BALANCING,
         };
         let mut inner = c.new_child(UiBuilder::new().max_rect(list.shrink(PAD)));
+        // a Stage Dive its stage does not do for says why, and offers one that does
+        if vm.draft.game == Game::StageDive && !vm.waiting && match_sheet::verdict(vm).wrong {
+            match_sheet::verdict_line(&mut inner, vm, out);
+            return;
+        }
         inner.add(Label::new(RichText::new(words).font(body()).color(MUTED)).selectable(false));
         return;
     }
@@ -454,10 +506,13 @@ fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rare: &Rare, rect: Rect, fra
     let w = inner.width();
     let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
     tags_line(&mut c, w, &story::telling(s, &rare.counts, rare.all), &changes);
-    // the pair's ribbon, or a Bar Fight's turn strip
+    // the pair's ribbon, or a Bar Fight's or a Stage Dive's turn strip
     match s.game {
         Game::Boxing => ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon),
-        Game::BarFight => turn_strip::small(&mut c, s, vm.colors(), &names, w, turn_strip::span_of(s)),
+        Game::BarFight | Game::StageDive => {
+            let colors = turn_strip::turn_colors(s, vm.colors(), vm.roster.as_ref());
+            turn_strip::small(&mut c, s, &colors, &names, w, turn_strip::span_of(s))
+        }
     };
     if response.clicked() && !chosen {
         out.push(Action::SelectSeed(s.seed));
@@ -701,5 +756,91 @@ mod tests {
             let elided = shapes.iter().any(|s| matches!(s, Shape::Text(t) if t.galley.elided));
             assert_eq!(elided, !whole, "{width}: {words:?}");
         }
+    }
+
+    /// The sample Stage Dive with its facts changed.
+    fn told(change: impl FnOnce(&mut story::Told)) -> StoryView {
+        let mut s = crate::seam::sample::dive_story(7);
+        let mut d = story::Told::clone(s.dive.as_ref().expect("facts"));
+        change(&mut d);
+        s.dive = Some(std::sync::Arc::new(d));
+        s
+    }
+
+    /// A Stage Dive's card names its winners as its match does: a team with how many are left, a fighter of its own with
+    /// its health.
+    #[test]
+    fn dive_result_words_read_as_the_card_says() {
+        let names = ["Flute".to_string(), "Euphonium".to_string()];
+        let mut s = crate::seam::sample::dive_story(7);
+        s.t_ko = Some(50.84);
+        assert_eq!(result_words(&s, &names), "Flutes win with 1 left · K.O. 0:50.8");
+        // a mixed team that lost nobody
+        let mut s = told(|d| {
+            d.fighters[1].0 = "CLARINET".to_string();
+            d.facts.fighters.iter_mut().for_each(|f| f.out = None);
+        });
+        s.t_ko = Some(50.84);
+        assert_eq!(result_words(&s, &names), "Flute's team wins with 3 left · K.O. 0:50.8");
+        // a one on one won by the right side, and a Free For All by its third fighter
+        for (kind, fighters, w, words) in [
+            (
+                Kind::Duel,
+                &["FLUTE", "EUPHONIUM"][..],
+                1,
+                "Euphonium wins by 120 HP · K.O. 0:50.8",
+            ),
+            (
+                Kind::FreeForAll,
+                &["FLUTE", "HARP", "TUBA"],
+                2,
+                "Tuba wins by 120 HP · K.O. 0:50.8",
+            ),
+            (
+                Kind::FreeForAll,
+                &["TUBA", "HARP", "TUBA"],
+                2,
+                "Tuba 2 wins by 120 HP · K.O. 0:50.8",
+            ),
+        ] {
+            let mut s = told(|d| {
+                d.facts.kind = kind;
+                d.fighters = (0u8..)
+                    .zip(fighters)
+                    .map(|(side, name)| (name.to_string(), side))
+                    .collect();
+            });
+            (s.winner, s.winner_hp, s.t_ko) = (Some(w), 120.3, Some(50.84));
+            assert_eq!(result_words(&s, &names), words);
+        }
+        // no winner
+        s.winner = None;
+        s.t_ko = None;
+        assert_eq!(result_words(&s, &names), "No K.O.");
+    }
+
+    /// The review wall's winner line names a Stage Dive's winners as its result words do.
+    #[test]
+    fn the_wall_names_stage_dive_winners() {
+        let names = ["Flute".to_string(), "Euphonium".to_string()];
+        let mut s = crate::seam::sample::dive_story(7);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Flutes win"));
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Euphoniums win"));
+        let mut s = told(|d| {
+            d.facts.kind = Kind::FreeForAll;
+            d.fighters = (0u8..)
+                .zip(["FLUTE", "HARP", "TUBA"])
+                .map(|(side, name)| (name.to_string(), side))
+                .collect();
+        });
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Harp wins"));
+        s.winner = None;
+        assert_eq!(winner_words(&s, &names), None);
+        // boxing's: the pair's name
+        let mut s = crate::seam::sample::stories().swap_remove(0);
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Euphonium wins"));
     }
 }

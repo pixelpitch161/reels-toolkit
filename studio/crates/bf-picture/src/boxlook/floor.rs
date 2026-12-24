@@ -1,9 +1,9 @@
-//! The floor in the world and one frame's camera: [`FloorSpec`], [`Floor`], [`View`], [`Kit::view`],
-//! [`Kit::ortho_view`] and [`Kit::zoom_to_fit`].
+//! The floor in the world and one frame's camera: [`FloorSpec`], [`Floor`], [`View`], [`Eye`] (the camera without the
+//! balls), [`Kit::view`], [`Kit::ortho_view`] and [`Kit::zoom_to_fit`].
 
 use bf_core::dmath;
 
-use super::Kit;
+use super::{Kit, KitError, KitOptions};
 use crate::camera::{Cam, NEAR, V3};
 use crate::config::{H, W};
 use crate::scene::R_BALL;
@@ -28,7 +28,7 @@ pub struct Floor {
 }
 
 impl Floor {
-    /// The floor of a checked spec (see [`Kit::new`]).
+    /// The floor of a checked spec (see [`Eye::new`]).
     pub(super) fn new(spec: &FloorSpec) -> Floor {
         Floor {
             size: spec.size,
@@ -222,6 +222,24 @@ impl View {
         self.cam.depth(&[p])[0]
     }
 
+    /// The view through which whatever rests on the floor is seen as if it had moved: turned by `r` (rows; the world's axes:
+    /// to the right, up, toward the camera) about floor point `about`, and then moved by `by` (floor units). Its depths are
+    /// those of the moved things before this view, so both can be drawn into one frame.
+    pub fn moved(&self, r: &[V3; 3], about: (f64, f64, f64), by: (f64, f64, f64)) -> View {
+        // a point p goes to r (p - c) + c + t: before the camera (m, pos) that is p before (m r, c - r' (c + t - pos))
+        let zero = self.floor.to_world(0.0, 0.0, 0.0);
+        let c = self.floor.to_world(about.0, about.1, about.2);
+        let t = v3::sub(self.floor.to_world(by.0, by.1, by.2), zero);
+        let to = v3::sub(v3::add(c, t), self.cam.pos);
+        let back: V3 = std::array::from_fn(|j| (0..3).map(|i| r[i][j] * to[i]).sum());
+        let mut view = self.clone();
+        view.cam.pos = v3::sub(c, back);
+        for (row, own) in view.cam.m.iter_mut().zip(&self.cam.m) {
+            *row = std::array::from_fn(|j| (0..3).map(|k| own[k] * r[k][j]).sum());
+        }
+        view
+    }
+
     /// Screen pixels per world unit at camera depth `z` (`cam.f / z`; the ortho view's scale at any depth).
     pub(super) fn px_per_world(&self, z: f64) -> f64 {
         match self.ortho {
@@ -311,7 +329,42 @@ fn radians(x: f64) -> f64 {
     x * (dmath::PI / 180.0)
 }
 
-impl Kit {
+/// The camera without the balls, so a game can plan and test its camera before it has any art: a floor and the kit's
+/// options. A [`Kit`] holds one ([`Kit::eye`]) and its views come from it, so an `Eye` of the same floor and options
+/// gives the same [`View`]s, bit for bit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Eye {
+    floor: Floor,
+    pub(super) opts: KitOptions,
+}
+
+impl Eye {
+    /// The camera over a floor; [`KitError::Floor`] when a size or the ball's radius is not a finite number above 0.
+    pub fn new(floor: FloorSpec, opts: KitOptions) -> Result<Eye, KitError> {
+        let ok = |v: f64| v.is_finite() && v > 0.0;
+        if !ok(floor.size.0) || !ok(floor.size.1) {
+            return Err(KitError::Floor(format!(
+                "size {:?} is not two numbers above 0",
+                floor.size
+            )));
+        }
+        if !ok(floor.ball_r) {
+            return Err(KitError::Floor(format!(
+                "ball radius {} is not a number above 0",
+                floor.ball_r
+            )));
+        }
+        Ok(Eye {
+            floor: Floor::new(&floor),
+            opts,
+        })
+    }
+
+    /// The floor's mapping.
+    pub fn floor(&self) -> &Floor {
+        &self.floor
+    }
+
     /// The camera looking at floor point `center` with `zoom` (distance `dist1 / zoom`; 1 is Boxing's framing),
     /// moved by `shake` screen pixels (`fx::Shake::offset(t)`, as Boxing's camera shakes), yawed by `yaw` degrees
     /// (0: square on).
@@ -339,40 +392,6 @@ impl Kit {
         }
     }
 
-    /// A straight-down orthographic view (a page, a table, a map seen from above): floor point (x, y) at any
-    /// height draws at `((x - cx) z + 180, (y - cy) z + sy)`, `z` = `px_per_unit` screen pixels per floor unit,
-    /// `sy` = [`KitOptions::sy`](super::KitOptions::sy), plus the shake. Depth is the camera's height minus the
-    /// point's, the camera standing where Boxing's perspective camera (its field of view) would show the floor at
-    /// this scale: `f * scale / z` world units up. Every pixel's ray goes straight down, so
-    /// [`View::to_plane`] always hits. Its [`View::zoom`] is `px_per_unit`.
-    pub fn ortho_view(&self, center: (f64, f64), px_per_unit: f64, shake: (f64, f64)) -> View {
-        let o = &self.opts;
-        let s = self.floor.scale();
-        let c = self.floor.to_world(center.0, center.1, 0.0);
-        let f_boxing = H as f64 / 2.0 / dmath::tan(radians(o.fov) / 2.0);
-        let top = f_boxing * s / px_per_unit;
-        let cam = Cam {
-            pos: [c[0], top, c[2]],
-            m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]],
-            f: px_per_unit / s,
-            cx: W as f64 / 2.0 + shake.0,
-            cy: o.sy + shake.1,
-            near: NEAR,
-            target: c,
-        };
-        View {
-            cam,
-            ortho: Some(Ortho {
-                z: px_per_unit,
-                sy: o.sy,
-                shake,
-            }),
-            floor: self.floor,
-            center,
-            zoom: px_per_unit,
-        }
-    }
-
     /// The zoom at which every floor point of `pts` lies inside the screen box `fit` (x0, y0, x1, y1) when looking
     /// at `center` (60 bisection steps between zoom 1/100 and 100, on the zoom's logarithm). For a game whose
     /// "whole field" view is zoom 1 of its own. If the points do not fit even at the smallest zoom, that zoom.
@@ -395,6 +414,53 @@ impl Kit {
             }
         }
         bf_core::dmath::exp(lo)
+    }
+}
+
+impl Kit {
+    /// The camera looking at floor point `center` with `zoom`, yaw and shake: [`Eye::view`] of the kit's [`Kit::eye`].
+    pub fn view(&self, center: (f64, f64), zoom: f64, yaw: f64, shake: (f64, f64)) -> View {
+        self.eye.view(center, zoom, yaw, shake)
+    }
+
+    /// A straight-down orthographic view (a page, a table, a map seen from above): floor point (x, y) at any
+    /// height draws at `((x - cx) z + 180, (y - cy) z + sy)`, `z` = `px_per_unit` screen pixels per floor unit,
+    /// `sy` = [`KitOptions::sy`](super::KitOptions::sy), plus the shake. Depth is the camera's height minus the
+    /// point's, the camera standing where Boxing's perspective camera (its field of view) would show the floor at
+    /// this scale: `f * scale / z` world units up. Every pixel's ray goes straight down, so
+    /// [`View::to_plane`] always hits. Its [`View::zoom`] is `px_per_unit`.
+    pub fn ortho_view(&self, center: (f64, f64), px_per_unit: f64, shake: (f64, f64)) -> View {
+        let o = self.options();
+        let s = self.floor().scale();
+        let c = self.floor().to_world(center.0, center.1, 0.0);
+        let f_boxing = H as f64 / 2.0 / dmath::tan(radians(o.fov) / 2.0);
+        let top = f_boxing * s / px_per_unit;
+        let cam = Cam {
+            pos: [c[0], top, c[2]],
+            m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]],
+            f: px_per_unit / s,
+            cx: W as f64 / 2.0 + shake.0,
+            cy: o.sy + shake.1,
+            near: NEAR,
+            target: c,
+        };
+        View {
+            cam,
+            ortho: Some(Ortho {
+                z: px_per_unit,
+                sy: o.sy,
+                shake,
+            }),
+            floor: *self.floor(),
+            center,
+            zoom: px_per_unit,
+        }
+    }
+
+    /// The zoom at which every floor point of `pts` lies inside the screen box `fit`: [`Eye::zoom_to_fit`] of the
+    /// kit's [`Kit::eye`].
+    pub fn zoom_to_fit(&self, center: (f64, f64), pts: &[(f64, f64, f64)], fit: (i32, i32, i32, i32)) -> f64 {
+        self.eye.zoom_to_fit(center, pts, fit)
     }
 }
 

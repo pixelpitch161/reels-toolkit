@@ -16,7 +16,7 @@ use bf_core::fightfile::Game;
 use super::{AppState, Effect};
 use crate::model::history::{FightRecord, History};
 use crate::model::library::LibraryEntry;
-use crate::model::requests::{Pair, RequestKind, RequestState, state_of};
+use crate::model::requests::{RequestKind, RequestState, can_start, state_of};
 use crate::seam::Command;
 use crate::state::ViewModel;
 
@@ -85,8 +85,8 @@ pub fn video_file(entry: &LibraryEntry) -> PathBuf {
 }
 
 /// The replies for the people who asked for row `id`'s video: "@handle your Flute vs Tuba rematch is up!" (a request
-/// that is not a rematch: "... fight is up!"; a Bar Fight says so, "... bar fight rematch is up!"), each with the
-/// platform they asked on when the request list knows it.
+/// that is not a rematch: "... fight is up!"; a Bar Fight and a Stage Dive say so, "... bar fight rematch is up!"), each
+/// with the platform they asked on when the request list knows it.
 pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
     let Some((row, link)) = vm
         .history
@@ -103,6 +103,8 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
         (Game::Boxing, false) => "fight",
         (Game::BarFight, true) => "bar fight rematch",
         (Game::BarFight, false) => "bar fight",
+        (Game::StageDive, true) => "stage dive rematch",
+        (Game::StageDive, false) => "stage dive",
     };
     let pair = crate::wording::pair(&row.fighters);
     link.handles
@@ -128,11 +130,14 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The request N would start (`AppState::next_request`'s rule): the first in the list's order that is open, whose
-/// pair is two fighters of the app and whose health is not Can't make.
+/// The request N starts (`AppState::next_request`): the first in the list's order that is open, that can start
+/// (`can_start`) and that this version's health check does not call Can't make. A Stage Dive request (two teams, three
+/// or more fighters) is taken only on a Stage Dive desk, so boxing and Bar Fight take requests as before (ruling 66).
 pub fn next_request(vm: &ViewModel) -> Option<usize> {
+    let dive_desk = vm.draft.game == Game::StageDive;
     vm.requests.rows.iter().position(|row| {
-        matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1])
+        (dive_desk || row.extra.is_none())
+            && can_start(row, vm.roster.as_ref())
             && state_of(row, &vm.history) == RequestState::Open
             && !matches!(vm.health_of(row), crate::model::health::Health::CantMake { .. })
     })

@@ -1,0 +1,57 @@
+format = 2
+app_version = "1.32.0"
+game = "stage_dive"
+fighters = ["FLUTE", "EUPHONIUM"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 1.0
+tempo_bpm = 118.0
+seed = 4
+
+[stage_dive]
+kind = "teams"
+sides = [["FLUTE", "FLUTE", "FLUTE"], ["EUPHONIUM", "EUPHONIUM", "EUPHONIUM"]]
+stage = "twin"
+name = ""
+map = []
+start = "line"
+squares = []
+pace = 1.930117767673948
+home = [1.0456630371462245, 0.9563310210611957]
+
+[pair_rules]
+
+[music]
+theme = "synthwave"
+arrangement = "composed"
+key = "A"
+scale = "minor"
+chords_intro = ["Am", "E"]
+chord_loop = ["Am", "F", "C", "G", "Am", "F", "C", "E"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+EUPHONIUM = "line"
+FLUTE = "melody"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+
+[picture.title_lines]
+
+[captions]
+caption = "Flutes vs Euphoniums STAGE DIVE 🎸 Two islands, two bridges and artillery. Who is left standing? Comment the next stage dive 👇"
+instagram = "#ballfight #flute #euphonium #bandkids #marchingband #brass #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
+tiktok = "#fyp #ballfight #flute #euphonium #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
+shorts = []

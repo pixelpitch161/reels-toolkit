@@ -1,0 +1,21 @@
+# Topple: on one of them, on two, up the stage, and across a gap
+* topple; SUB-CONTRABASS SAX:a>1,2 | TUBA; plain 0,2 | 3,2; 1: -3.75..1.75 /0.5
+topple on two; SUB-CONTRABASS SAX:a + FLUTE | TUBA + HARP; plain 5,1 0,0 | 4,2 3,3; 1: -3.5..2 /0.5
+topple to the back; SUB-CONTRABASS SAX:a | TUBA; plain 2,4 | 2,2; 1: -3.5..2 /0.5
+topple across the gap; SUB-CONTRABASS SAX:a | TUBA; pit 1,2 | 4,2; 1: -3.5..2 /0.5
+# ASSEMBLY REQUIRED: five parts in five turns, and the last note
+* assembly required; SUB-CONTRABASS SAX:2>0,3 | TUBA; plain 0,2 | 3,2; 1: -3.5..18.2 /1
+the first part; SUB-CONTRABASS SAX:2 | TUBA; plain 0,2 | 3,2; 1: -3.5..2 /0.5
+the last parts; SUB-CONTRABASS SAX:2>0,3 | TUBA; plain 0,2 | 3,2; 1: 8..18.8 /0.95
+the last note; SUB-CONTRABASS SAX:2>0,3 | TUBA; plain 0,2 | 3,2; 1: 16..18.8 /0.25
+the plan by the gap; SUB-CONTRABASS SAX:2 | TUBA:>4,4; pit 0,1 | 4,1; 1: -3.5..10 /0.75
+# SNAIL MAIL: the snail comes, the hit goes on its back, and when it is there nobody else is
+* snail mail; SUB-CONTRABASS SAX:3>0,3,>0,1 | EUPHONIUM:a>3,3; plain 0,3 | 3,3; 1: -3.5..9.6 /1
+the snail comes; SUB-CONTRABASS SAX:3 | TUBA; plain 0,3 | 3,3; 1: -3.5..2 /0.5
+the shot goes on its back; SUB-CONTRABASS SAX:3>0,3 | EUPHONIUM:a>3,3; plain 0,3 | 3,3; 1: 2.5..5.3 /0.25
+the post is there; SUB-CONTRABASS SAX:3>0,3 | EUPHONIUM:a>3,3; plain 0,3 | 3,3; 1: 7.5..11.2 /0.33
+by snail round the gap; SUB-CONTRABASS SAX:3>1,2,>0,0 | EUPHONIUM:a>4,2; pit 1,2 | 4,2; 1: 2..14 /1
+# 164 YEARS: walk or hit, not both, for two turns
+* 164 years; SUB-CONTRABASS SAX:low | TUBA:>2,2; plain 0,2 | 4,2; 1: -3.5..5.5 /0.5
+two old ones; SUB-CONTRABASS SAX:low + FLUTE | TUBA:>3,4 + HARP; plain 0,2 0,0 | 4,2 3,4; 1: -3.5..6 /0.75
+the beard drops off; SUB-CONTRABASS SAX:low | TUBA:-,a; plain 0,2 | 3,2; 1: 9..14 /0.5

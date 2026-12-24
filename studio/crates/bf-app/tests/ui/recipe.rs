@@ -401,8 +401,9 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
     assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
 }
 
-/// The Mode row (design 8.1): a switch between the games. A flip sets the game; the Page row takes Show's place, the
-/// Fighters row gains Balls a side, and the Mode row stays open to flip back.
+/// The Mode row (design 8.1): a switch between the games the app offers. A flip sets the game, its rows take Show's
+/// place (Match in a Stage Dive, Page in a Bar Fight, whose Fighters row gains Balls a side), and the Mode row stays open
+/// to flip back.
 #[test]
 fn the_mode_row_switches_the_game() {
     let _gpu = gpu();
@@ -410,11 +411,16 @@ fn the_mode_row_switches_the_game() {
     open(&mut harness, RecipeRow::Mode);
     assert!(has(&harness, recipe_screen::MODE_LINE));
     assert!(has(&harness, "Boxing") && has(&harness, "Show") && !has(&harness, "Page"));
+    harness.get_by_label("Stage Dive").click();
+    harness.run();
+    assert!(harness.state().log.contains(&Action::SetGame(Game::StageDive)));
+    assert_eq!(harness.state().state.vm.draft.game, Game::StageDive);
+    assert!(has(&harness, "Match") && !has(&harness, "Show"));
+    assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
     harness.get_by_label("Bar Fight").click();
     harness.run();
     assert!(harness.state().log.contains(&Action::SetGame(Game::BarFight)));
-    assert_eq!(harness.state().state.vm.draft.game, Game::BarFight);
-    assert!(has(&harness, "Page") && !has(&harness, "Show"));
+    assert!(has(&harness, "Page") && !has(&harness, "Match"));
     assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
     open(&mut harness, RecipeRow::Fighters);
     assert!(

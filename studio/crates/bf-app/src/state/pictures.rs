@@ -69,10 +69,10 @@ impl AppState {
     /// The Page row is open: once the fighters are described with no problem, asks for the page a Bar Fight of the
     /// draft is fought on (`Command::PagePreview`), of the selected seed, else the first fit, else seed 1: once per
     /// pictures' generation, and again when another seed is selected, so the preview is the chosen fight's page. A
-    /// boxing fight has no page.
+    /// boxing fight and a Stage Dive have no page.
     pub(crate) fn page_wanted(&mut self, fx: &mut Vec<Effect>) {
         let has_page = match self.vm.draft.game {
-            Game::Boxing => false,
+            Game::Boxing | Game::StageDive => false,
             Game::BarFight => true,
         };
         if !has_page || !self.fighters_known || self.vm.fight_problem.is_some() {

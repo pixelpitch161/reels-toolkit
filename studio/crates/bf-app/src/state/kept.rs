@@ -53,6 +53,8 @@ struct KeptFight {
     seed: Option<u64>,
     captions: CaptionTexts,
     captions_edited: bool,
+    /// A Stage Dive's two dials (`DiveDraft::pace`, `DiveDraft::home`), which every change of the fight forgets.
+    dials: (f64, Vec<f64>),
     /// The lead changes that its Bar Fights had to have to fit (`FilterSpec::bar_lead_changes`).
     lead_changes: u32,
     found: Found,
@@ -159,6 +161,7 @@ impl AppState {
             seed: d.seed,
             captions: d.captions.clone(),
             captions_edited: d.captions_edited,
+            dials: (d.dive.pace, d.dive.home.clone()),
             lead_changes: self.vm.filters.bar_lead_changes(),
             found,
         })
@@ -185,7 +188,8 @@ impl AppState {
     /// A game the pair has not been in yet starts as when a fighter is picked: the handicap where the pair starts in
     /// that game ([`start_handicap`]), balanced, never measured at a handicap found or set for the other game and kept
     /// (`keeps_handicap`), and with no base, so its file is never written over the other game's. A Bar Fight takes the
-    /// page a new one starts with (`ViewModel::start_bar`). Everything else the owner chose stays: the music, the arena.
+    /// page a new one starts with (`ViewModel::start_bar`), a Stage Dive another ready stage (`AppState::new_stage`).
+    /// Everything else the owner chose stays: the music, the arena.
     ///
     /// The pair stays in its corners, also when the new game has no moves for one of them (ruling R94): the desk then
     /// says so and starts nothing (`begin_generation`).
@@ -204,6 +208,11 @@ impl AppState {
         let even = [1.0, 1.0];
         let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
         let page = (game == Game::BarFight).then(|| self.vm.start_bar(&self.vm.draft.fighters));
+        if game == Game::StageDive {
+            let mut dive = self.vm.draft.dive.clone();
+            self.new_stage(&mut dive);
+            self.vm.draft.dive = dive;
+        }
         let d = &mut self.vm.draft;
         d.bar = page.unwrap_or(d.bar);
         d.base = None;
@@ -288,6 +297,10 @@ impl AppState {
         d.captions_edited = kept.captions_edited;
         let same = self.key_of(&d).as_ref() == Some(&kept.key);
         d.seed = kept.seed.filter(|_| same);
+        d.dive.undial();
+        if same {
+            (d.dive.pace, d.dive.home) = kept.dials;
+        }
         let seed = d.seed;
         let new_game = d.game != self.vm.draft.game;
         let new_balls = d.bar.balls != self.vm.draft.bar.balls;

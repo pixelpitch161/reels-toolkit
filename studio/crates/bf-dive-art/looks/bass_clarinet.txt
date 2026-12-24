@@ -1,0 +1,14 @@
+# On point: two enemies round one point, one alone, and at the corner of a gap
+* on point; BASS CLARINET:a>1,4 + CELLO | TUBA + HARP; plain 0,3 0,0 | 2,5 3,5; 1: -3..2 /0.25
+on point alone; BASS CLARINET:a>1,3 | TUBA; plain 0,4 | 2,2; 1: -3.5..2 /0.5
+on point at a gap; BASS CLARINET:a | TUBA; twin 1,2 | 0,4; 1: -3.5..2 /0.5
+# RED SHOES: somebody plays, and off they go with it, into its friend or over to the edge
+* red shoes; BASS CLARINET:2>1,3 + CELLO:a | EUPHONIUM:a + FLUTE:-; plain 0,3 0,0 | 4,2 3,1; 1: -3.5..6 /0.5
+red shoes to the end; BASS CLARINET:2,a,a | EUPHONIUM:a,a; plain 1,3 | 3,2; 1: 8..18.5 /0.5
+# TOUGH NUT: four cracks, wherever it goes, and one for who has little left
+* tough nut; BASS CLARINET:low,a,a,>0,3,3>1,4 | TUBA:>2,2,>2,2,>4,2,-,>4,0; plain 0,3 | 2,2; 9: -3.5..7 /0.5
+tough nut on a healthy one; BASS CLARINET:3>1,3 | TUBA:>4,0,-; plain 0,3 | 3,2; 1: -3.5..11 /0.5
+# HANG IN THERE: three of them, and one
+* hang in there; BASS CLARINET:low | TUBA | HARP | CELLO; plain 2,3 | 4,1 | 0,2 | 4,5; 1: -3.75..2.25 /0.25
+hang in there alone; BASS CLARINET:low | TUBA; plain 1,2 | 3,1; 1: -3.5..2 /0.5
+hang in there on stones; BASS CLARINET:low + CELLO | TUBA + HARP; stones 1,3 0,0 | 4,4 6,6; 1: -3.5..2 /0.5

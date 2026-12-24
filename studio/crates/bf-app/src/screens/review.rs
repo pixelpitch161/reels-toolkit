@@ -5,8 +5,8 @@
 //! pair of the run, its health or the share an uneven pair was made at, and the next pair's state on the right); three
 //! tiles side by side, each with its key, winner and HP left, its video at 9:16, its story tags (`story::telling`; each
 //! whole or not at all) with its lead changes and K.O. (a Bar Fight's K.O. turn) at the right, its lead curve (a Bar
-//! Fight's turn strip, all three on one scale) as wide as the tile's inside, and "Pick n"; nothing of a tile is drawn
-//! outside it. Under them the key strip. The heard tile is marked by a
+//! Fight's or a Stage Dive's turn strip, all three on one scale) as wide as the tile's inside, and "Pick n"; nothing of a
+//! tile is drawn outside it. Under them the key strip. The heard tile is marked by a
 //! 1.5 px `TEXT` outline, never by a colour; the pointer moving onto a tile pushes `Listen(i)` (only then, so Left
 //! and Right move the sound off a pointer that rests on a tile).
 //!
@@ -21,7 +21,7 @@ use egui::{
 };
 
 use super::autopilot::pair_names;
-use super::cards::{named_line, result_parts, tags_line};
+use super::cards::{named_line, result_parts, tags_line, winner_words};
 use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
@@ -298,21 +298,19 @@ fn tile(
             .rect_stroke(cap, RADIUS, Stroke::new(1.0, TEXT), StrokeKind::Inside);
         ui.painter()
             .galley((cap.center() - galley.size() / 2.0).round(), galley, TEXT);
-        match story.and_then(|s| Some((s.winner.filter(|w| *w < 2)?, s))) {
-            Some((w, s)) if s.game == Game::BarFight => {
-                fighter_bar(ui, colours[w], 16.0);
+        // a Stage Dive's winners as its result words name them, in their side's colour
+        let won = story.and_then(|s| Some((s.winner?, winner_words(s, names)?, s)));
+        match won {
+            Some((w, _, s)) if s.game == Game::BarFight => {
+                fighter_bar(ui, colours[w.min(1)], 16.0);
                 let (who, facts) = result_parts(s, names);
                 let room = ui.available_width();
                 named_line(ui, (&who, &facts), room, (strong(), TEXT_STRONG));
             }
-            Some((w, s)) => {
-                fighter_bar(ui, colours[w], 16.0);
-                plain(
-                    ui,
-                    RichText::new(format!("{} wins", names[w]))
-                        .font(strong())
-                        .color(TEXT_STRONG),
-                );
+            Some((w, words, s)) => {
+                let colour = turn_strip::side_color(s, w, colours, vm.roster.as_ref());
+                fighter_bar(ui, colour, 16.0);
+                plain(ui, RichText::new(words).font(strong()).color(TEXT_STRONG));
                 plain(ui, RichText::new(hp_left(s)).font(small()).color(MUTED));
             }
             None => {
@@ -357,10 +355,13 @@ fn tile(
         let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
         let facts = format!("{changes} · {}", ko_words(s));
         tags_line(&mut c, w, &story::telling(s, &[], 0), &facts);
-        // the lead curve, or a Bar Fight's turn strip
+        // the lead curve, or a Bar Fight's or a Stage Dive's turn strip
         match s.game {
             Game::Boxing => ribbon::small(&mut c, s, colours, w, scale),
-            Game::BarFight => turn_strip::small(&mut c, s, colours, names, w, span),
+            Game::BarFight | Game::StageDive => {
+                let colours = turn_strip::turn_colors(s, colours, vm.roster.as_ref());
+                turn_strip::small(&mut c, s, &colours, names, w, span)
+            }
         };
     } else {
         c.add_space(STORY_H);

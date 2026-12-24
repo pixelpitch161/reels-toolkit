@@ -20,8 +20,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::model::balance::BalanceStats;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::balance::{BalanceStats, DiveBalance};
+use crate::model::draft::{CaptionTexts, DiveDraft, Draft};
 use crate::model::library::{FolderState, LibraryEntry};
 use crate::model::queue::{Hold, JobSpec, JobUpdate};
 use crate::model::roster::Roster;
@@ -87,12 +87,15 @@ pub enum Command {
         /// The parts of the opening the card shows, from Settings' "Intro card" and the matchup history.
         intro: IntroPlan,
     },
-    /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`).
+    /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`). A Stage
+    /// Dive has two dials in its place, which make it end on time and keep its stage from deciding it:
+    /// `Event::DiveBalanced`.
     AutoBalance {
         r#gen: Gen,
         draft: Draft,
     },
-    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`).
+    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`). A Stage Dive is measured with
+    /// the dials it has (an opened fight file's): `Event::DiveBalanced`.
     Measure {
         r#gen: Gen,
         draft: Draft,
@@ -226,7 +229,8 @@ pub enum Command {
     StopPictures,
     /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
     /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
-    /// `Event::HealthStopped`. A newer check stops the one running.
+    /// `Event::HealthStopped`. A newer check stops the one running. A Stage Dive draft gets its dials instead:
+    /// `Event::DiveHealth` when nothing is wrong with it then, else `Event::HealthFailed`.
     CheckHealth {
         pair: [String; 2],
         draft: Draft,
@@ -301,6 +305,12 @@ pub enum Event {
         r#gen: Gen,
         stats: BalanceStats,
     },
+    /// A Stage Dive's `AutoBalance` or `Measure` of generation `gen`: its dials, how its fights go with them, and what is
+    /// wrong when they can't help, with a stage where the match works. Nothing more comes for it.
+    DiveBalanced {
+        r#gen: Gen,
+        balance: DiveBalance,
+    },
     /// A balance run or a measurement of generation `gen` could not be made or broke off, in words. It ends that
     /// work on screen (ruling M2-R29): nothing more comes for it.
     BalanceFailed {
@@ -349,8 +359,9 @@ pub enum Event {
         folder: PathBuf,
         cover: Frame,
     },
+    /// The fight of an opened fight file, as a draft (boxed: inline it made this variant far bigger than the next).
     FightOpened {
-        draft: Draft,
+        draft: Box<Draft>,
         title: String,
     },
     /// ffmpeg's description, or why it was not found.
@@ -396,6 +407,12 @@ pub enum Event {
         handicap: [f64; 2],
         stats: BalanceStats,
     },
+    /// A Stage Dive request's health check found nothing wrong with its match: each side's share of the wins, in side
+    /// order (a Free For All's fighter by fighter). A match with something wrong is answered `HealthFailed`, with what.
+    DiveHealth {
+        pair: [String; 2],
+        shares: Vec<f64>,
+    },
     /// A requested pair's health check could not finish, with why in words.
     HealthFailed {
         pair: [String; 2],
@@ -414,7 +431,8 @@ pub enum Event {
         total: u64,
     },
     /// The find of pair `pair` of run `run` ended: the handicap it used, the balance figures when it balanced, the
-    /// fights that fit (as the desk's list would show them, best first), the seeds checked and the pair's captions.
+    /// fights that fit (as the desk's list would show them, best first), the seeds checked, the pair's captions and a
+    /// Stage Dive's match.
     Found {
         run: u64,
         pair: usize,
@@ -423,6 +441,9 @@ pub enum Event {
         fits: Vec<StoryView>,
         checked: u64,
         captions: CaptionTexts,
+        /// The Stage Dive the fights are of: the stage they are on (another one when the draft's did not do) and its
+        /// dials. `None` in the other games.
+        dive: Option<Box<DiveDraft>>,
     },
     /// The find of pair `pair` of run `run` could not be made, with why in words.
     FindFailed {

@@ -166,7 +166,11 @@ mod tests {
         assert_eq!(row.asks.len(), 40);
         assert!(row.asks.iter().all(|a| a.handle.starts_with("@sample_")));
         assert_eq!(arenas().pictures.arenas.len(), crate::engine::frames::PREVIEWS - 2);
-        assert!(rematch().history.has_uploaded(&vm().draft.fighters, vm().draft.game));
+        assert!(
+            rematch()
+                .history
+                .has_uploaded(&vm().draft.fighters, vm().draft.game, None)
+        );
         assert!(cards().shortlist.rows.len() >= 4);
     }
 }

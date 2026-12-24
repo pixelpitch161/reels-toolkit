@@ -13,14 +13,14 @@ const SENTENCE: &str = "Trombone has no Bar Fight moves yet, so it cannot play a
                         set the Mode to Boxing.";
 
 /// The sample roster with `names` as new fighters are: with moves in Boxing only.
-fn new_fighters(names: &[&str]) -> Roster {
+pub(super) fn new_fighters(names: &[&str]) -> Roster {
     let mut roster = sample::roster();
     sample::boxing_only(&mut roster, names);
     roster
 }
 
 /// `file`, a fight file's draft, opened as the owner opens a video again.
-fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
+pub(super) fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
     s.apply(Event::Library {
         root: s.vm.settings.output_folder.clone(),
         entries: sample::library().into_iter().map(|(entry, _)| entry).collect(),
@@ -29,14 +29,14 @@ fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
     let folder = s.vm.library.entries[0].folder.clone();
     s.dispatch(Action::Reopen(folder));
     s.apply(Event::FightOpened {
-        draft: file.clone(),
+        draft: Box::new(file.clone()),
         title: "A fight file".to_string(),
     })
 }
 
 /// The commands that have the engine work on a fight. A description is not among them: it says at once what is wrong
 /// with the pair, and draws nothing for one that cannot fight.
-fn makes_work(c: &Command) -> bool {
+pub(super) fn makes_work(c: &Command) -> bool {
     matches!(
         c,
         Command::AutoBalance { .. }
@@ -56,7 +56,7 @@ fn makes_work(c: &Command) -> bool {
 }
 
 /// Whatever the owner presses while the pair cannot fight, the engine gets no work.
-fn assert_nothing_starts(s: &mut AppState) {
+pub(super) fn assert_nothing_starts(s: &mut AppState) {
     let filters = FilterSpec {
         min_lead_changes: 1,
         ..s.vm.filters.clone()
@@ -408,6 +408,7 @@ fn a_rematch_without_moves_says_so_and_starts_nothing() {
             theme: "big_top".to_string(),
             handicap: Default::default(),
             game,
+            dive: None,
         };
         let id = (s.vm.history).record_with(pair.clone(), seed, Some(details), Some("FLUTE".to_string()), 1);
         EpisodeKey::Fight(id)

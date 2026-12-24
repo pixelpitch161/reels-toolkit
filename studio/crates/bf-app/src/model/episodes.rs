@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use bf_core::fightfile::Game;
 
-use crate::model::draft::game_name;
-use crate::model::history::History;
+use crate::model::draft::{Kind, game_name};
+use crate::model::history::{DiveMatch, History};
 use crate::model::library::LibraryEntry;
 use crate::wording;
 
@@ -27,6 +27,8 @@ pub struct EpisodeRow {
     pub title: String,
     /// The game it was made in (the Mode column).
     pub game: Game,
+    /// A Stage Dive's match, when known (the Mode column says it after the game).
+    pub dive: Option<DiveMatch>,
     /// The winner's roster name.
     pub winner: Option<String>,
     /// The winner's shown HP left at the K.O.
@@ -98,6 +100,14 @@ pub enum EpisodeKey {
 }
 
 impl EpisodeRow {
+    /// The Mode column's words: the game's name, and a Stage Dive's match after it ("Stage Dive · Teams 3 v 3").
+    pub fn mode_words(&self) -> String {
+        match (self.game, &self.dive) {
+            (Game::StageDive, Some(d)) => format!("{} · {}", game_name(self.game), d.words()),
+            (game, _) => game_name(game).to_string(),
+        }
+    }
+
     /// The row's key.
     pub fn key(&self) -> EpisodeKey {
         match (self.id, &self.folder) {
@@ -131,6 +141,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             fighters: f.fighters.clone(),
             title,
             game: f.game(),
+            dive: f.details.as_ref().and_then(|d| d.dive.clone()),
             winner: f.winner.clone(),
             winner_hp: video.and_then(|v| v.winner_hp),
             seed: f.seed,
@@ -155,6 +166,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             title: e.title.clone(),
             fighters,
             game: e.fight.as_ref().map_or(Game::Boxing, |f| f.details.game),
+            dive: e.fight.as_ref().and_then(|f| f.details.dive.clone()),
             winner: None,
             winner_hp: None,
             seed: e.seed,
@@ -218,17 +230,44 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
             .any(|h| h.to_lowercase().trim_start_matches('@').contains(bare))
 }
 
-/// The rows under `filter` in `game` (either game when none) that match `search`, in order.
+/// Which game's videos Episodes lists (the game chips), and for Stage Dive which kind of match (its match chips).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModeFilter {
+    /// Only this game's videos; every game's when none.
+    pub game: Option<Game>,
+    /// With the game Stage Dive: only this kind of match; every kind when none.
+    pub kind: Option<Kind>,
+}
+
+impl ModeFilter {
+    /// Whether `row` is listed: its game is the one chosen (any when none), and with Stage Dive chosen with a kind,
+    /// its match is of that kind.
+    pub fn keeps(self, row: &EpisodeRow) -> bool {
+        let kind_of = || row.dive.as_ref().map(|d| d.kind);
+        self.game.is_none_or(|g| row.game == g)
+            && (self.game != Some(Game::StageDive) || self.kind.is_none_or(|k| kind_of() == Some(k)))
+    }
+}
+
+impl From<Option<Game>> for ModeFilter {
+    /// One game's videos (every kind of a Stage Dive's), or every game's.
+    fn from(game: Option<Game>) -> ModeFilter {
+        ModeFilter { game, kind: None }
+    }
+}
+
+/// The rows under `filter` in `mode` (every game when none chosen) that match `search`, in order.
 pub fn listed<'a>(
     rows: &'a [EpisodeRow],
     filter: EpisodeFilter,
-    game: Option<Game>,
+    mode: impl Into<ModeFilter>,
     search: &str,
     history: &History,
     now: u64,
 ) -> Vec<&'a EpisodeRow> {
+    let mode = mode.into();
     rows.iter()
-        .filter(|r| filter.keeps(r, now) && game.is_none_or(|g| r.game == g) && matches_search(r, search, history))
+        .filter(|r| filter.keeps(r, now) && mode.keeps(r) && matches_search(r, search, history))
         .collect()
 }
 

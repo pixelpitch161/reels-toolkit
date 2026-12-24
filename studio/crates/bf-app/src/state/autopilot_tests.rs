@@ -99,6 +99,8 @@ fn health_book(skip: Option<[&str; 2]>, fed: &str) -> HealthBook {
             failed: None,
             checked: now(),
             fed: w(fed),
+            dive: None,
+            shares: Vec::new(),
         });
     }
     book
@@ -114,6 +116,7 @@ fn history() -> crate::model::history::History {
         tempo_bpm: 120.0,
         theme: w(theme),
         handicap: vec![1.0, 1.0],
+        dive: None,
     };
     let flute_tuba = h.record_with(
         pair_of("FLUTE", "TUBA"),
@@ -255,6 +258,7 @@ fn found(run: u64, pair: usize, fits: Vec<StoryView>) -> Event {
         fits,
         checked: 4_096,
         captions: sample::captions(),
+        dive: None,
     }
 }
 
@@ -554,6 +558,25 @@ fn a_checked_pair_starts_without_a_balance() {
     let f = finds(&act(&mut s, A::Start));
     assert!(f[0].3);
     assert_eq!(f[0].2.handicap, [1.0, 0.8]);
+}
+
+#[test]
+fn a_stage_dive_desk_finds_its_pairs_as_boxing() {
+    // Design 8.6 (WS1), ruling 73: the autopilot never moves a pair to Stage Dive by itself.
+    let mut s = planning();
+    s.dispatch(Action::SetGame(Game::StageDive));
+    s.vm.draft.dive.kind = crate::model::draft::Kind::FreeForAll;
+    s.vm.draft.dive.players = 5;
+    let f = finds(&act(&mut s, A::Start));
+    assert_eq!(f.len(), 1);
+    let draft = &f[0].2;
+    assert_eq!(draft.game, Game::Boxing);
+    assert_eq!(
+        draft.dive,
+        crate::model::draft::DiveDraft::default(),
+        "the desk's match is not carried"
+    );
+    assert_eq!(Some(draft.clone()), run(&s).pairs[0].draft.clone());
 }
 
 #[test]
@@ -1111,6 +1134,7 @@ fn a_bar_fight_pair_with_no_fit_names_its_own_rules() {
         fits: Vec::new(),
         checked: 4_096,
         captions: sample::captions(),
+        dive: None,
     });
     assert_eq!(
         stage(&s, 0),
@@ -1138,6 +1162,7 @@ fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
         fits: Vec::new(),
         checked: 4_096,
         captions: sample::captions(),
+        dive: None,
     });
     assert_eq!(
         stage(&s, 0),
@@ -1854,6 +1879,238 @@ fn autopilot_row_game_persists() {
     assert_eq!(row(&s).game, Game::Boxing);
 }
 
+/// The kind of fight and the stage of a Stage Dive row: Teams on any stage that fits until the owner says otherwise,
+/// made fair when its fights are found, so it is not checked before; the video is the match that find hands back. The
+/// book keeps the row's settings, and the next plan is boxing again.
+#[test]
+fn a_stage_dive_row_has_its_kind_and_its_stage() {
+    use crate::model::autopilot::MatchChip;
+    use crate::model::draft::{DiveDraft, Kind, Start};
+    use crate::model::stages::{OwnStage, StageBook, StageChoice};
+    let mut s = planning();
+    let two_rooms = OwnStage {
+        name: w("Two rooms"),
+        rows: ["#####", "#####", ".=.=.", "#####", "#####"].map(w).to_vec(),
+    };
+    s.set_stages(StageBook {
+        surprise: true,
+        stages: vec![two_rooms.clone()],
+    });
+    let horn = pair_of("HORN", "TROMBONE");
+    let row = |s: &AppState| {
+        (s.vm.autopilot.plan.rows.iter())
+            .find(|r| r.fight == "French Horn vs Trombone")
+            .unwrap()
+            .clone()
+    };
+    let show_of = |s: &AppState| {
+        let pairs = s.vm.autopilot.plan.pairs();
+        let at = pairs.iter().position(|p| p.fighters == horn).expect("in the run plan");
+        s.vm.autopilot.plan.shows[at].clone()
+    };
+    let chip_of = |s: &AppState| show_of(s).dive.expect("a Stage Dive's settings");
+    let turn = A::SetGame {
+        fighters: horn.clone(),
+        game: Game::StageDive,
+    };
+    let fx = act(&mut s, turn);
+    assert!(health_drafts(&fx).is_empty(), "{fx:?}");
+    assert_eq!((row(&s).game, row(&s).health), (Game::StageDive, Health::MadeFair));
+    assert!(row(&s).tickable && fight_names(&s).contains(&w("French Horn vs Trombone")));
+    let chip = chip_of(&s);
+    assert_eq!((chip.kind, chip.any), (Kind::Teams, true));
+    assert!(
+        matches!(chip.stage, StageChoice::Ready(_)) && chip.stage.takes(6),
+        "{chip:?}"
+    );
+
+    // the owner's own kind and stage
+    let kind = |fighters: &[String; 2], kind: Kind| A::SetMatchKind {
+        fighters: fighters.clone(),
+        kind,
+    };
+    let stage_of = |stage: Option<StageChoice>| A::SetMatchStage {
+        fighters: horn.clone(),
+        stage,
+    };
+    act(&mut s, kind(&horn, Kind::FreeForAll));
+    act(&mut s, stage_of(Some(StageChoice::Own(two_rooms.clone()))));
+    let chip = chip_of(&s);
+    assert_eq!(
+        (chip.kind, chip.any, &chip.stage),
+        (Kind::FreeForAll, false, &StageChoice::Own(two_rooms.clone()))
+    );
+    // a boxing pair has none, and takes none
+    let flute = pair_of("FLUTE", "TUBA");
+    act(&mut s, kind(&flute, Kind::Duel));
+    let at = (s.vm.autopilot.plan.pairs().iter())
+        .position(|p| p.fighters == flute)
+        .unwrap();
+    assert_eq!(s.vm.autopilot.plan.shows[at].dive, None);
+
+    // Start: the pair is found as that match, its dials set by the find. The desk's switch for surprises is not for it.
+    let fx = act(&mut s, A::Start);
+    let (_, i, asked, balance, _) = finds(&fx).into_iter().next().expect("the first pair is found");
+    assert_eq!(run(&s).pairs[i].fighters, horn, "the list's first request");
+    assert!(balance, "its balance sets the dials");
+    let p = run(&s).pairs[i].clone();
+    assert_eq!(
+        (p.show.game, p.show.dive.as_ref(), p.draft.as_ref()),
+        (Game::StageDive, Some(&chip), Some(&asked))
+    );
+    let d = &asked.dive;
+    assert_eq!(
+        (asked.game, d.kind, d.start, d.pace),
+        (Game::StageDive, Kind::FreeForAll, Start::Apart, 0.0)
+    );
+    assert_eq!((&d.stage, asked.handicap), (&StageChoice::Own(two_rooms), [1.0, 1.0]));
+    let everyone = d.everyone(&horn);
+    assert!(
+        everyone.len() == 4 && everyone.iter().all(|name| !name.is_empty()),
+        "{everyone:?}"
+    );
+    // the find took another stage, as that one did not do: the video is that match
+    let mut answer = found(1, i, fits());
+    let taken = DiveDraft {
+        stage: StageChoice::of_key("pit"),
+        pace: 1.2,
+        ..d.clone()
+    };
+    if let Event::Found { dive, .. } = &mut answer {
+        *dive = Some(Box::new(taken.clone()));
+    }
+    s.apply(answer);
+    assert_eq!(run(&s).pairs[i].draft.as_ref().map(|d| &d.dive), Some(&taken));
+
+    // the book keeps the settings, for the Stage Dive pair only, and reads them back
+    let book = s.vm.autopilot.book.clone();
+    let text = toml::to_string(&book).unwrap();
+    assert_eq!(text.matches("[run.pairs.show.dive]").count(), 1, "{text}");
+    let temp = crate::store::TempRoot::new("a_stage_dive_row_has_its_kind_and_its_stage");
+    let path = temp.0.join("autopilot.toml");
+    crate::store::autopilot::save_autopilot(&path, &book).unwrap();
+    let (loaded, notice) = crate::store::autopilot::load_autopilot(&path);
+    assert_eq!((loaded, notice), (book.clone(), None));
+    // (a run saved with the first Stage Dive's settings opens with new ones)
+    let old = text.replace("kind = \"free_for_all\"", "kind = \"squads\"");
+    let old: AutopilotBook = toml::from_str(&old).expect("the rest of the book");
+    let chips: Vec<_> = (old.run.iter())
+        .flat_map(|r| &r.pairs)
+        .filter_map(|p| p.show.dive.clone())
+        .collect();
+    assert_eq!(chips, [MatchChip::default()]);
+
+    // the next plan is boxing again: the autopilot never moves a pair to Stage Dive by itself
+    for p in &mut s.vm.autopilot.book.run.as_mut().unwrap().pairs {
+        p.stage = Stage::Failed {
+            reason: STOPPED.to_string(),
+        };
+    }
+    act(&mut s, A::PlanNext);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Shorts));
+    assert_eq!(row(&s).game, Game::Boxing);
+    assert!(s.vm.autopilot.plan.shows.iter().all(|show| show.dive.is_none()));
+}
+
+/// "Any stage that fits": a ready stage with a shape of its own that the kind of fight fits on, never the one of the
+/// video before, in the plan and since the last Stage Dive made.
+#[test]
+fn any_stage_is_never_the_one_before() {
+    use crate::model::autopilot::{any_stage, last_stage};
+    use crate::model::draft::Kind;
+    use crate::model::history::{DiveMatch, FightDetails};
+    use crate::model::stages::StageChoice;
+    for kind in Kind::ALL {
+        let mut last: Option<String> = None;
+        let mut seen = std::collections::BTreeSet::new();
+        for roll in 0..60 {
+            let stage = any_stage(kind, last.as_deref(), roll);
+            assert!(matches!(stage, StageChoice::Ready(_)), "{stage:?}");
+            assert_ne!(Some(stage.name()), last.as_deref());
+            last = Some(stage.name().to_string());
+            seen.insert(last.clone());
+        }
+        assert!(seen.len() > 3, "{kind:?}: {seen:?}");
+    }
+
+    let mut s = planning();
+    let details = FightDetails {
+        tempo_bpm: 120.0,
+        theme: w("big_top"),
+        handicap: vec![1.0, 1.0],
+        game: Game::StageDive,
+        dive: Some(DiveMatch {
+            kind: Kind::Teams,
+            heads: vec![3, 3],
+            stage: w("The pit"),
+        }),
+    };
+    let made = now() - 60;
+    s.vm.history
+        .record_with(pair_of("OBOE", "HARP"), 5, Some(details), None, made);
+    assert_eq!(last_stage(&s.vm.history).as_deref(), Some("The pit"));
+    let pairs: Vec<[String; 2]> = s.vm.autopilot.plan.pairs().iter().map(|p| p.fighters.clone()).collect();
+    for fighters in pairs {
+        act(
+            &mut s,
+            A::SetGame {
+                fighters,
+                game: Game::StageDive,
+            },
+        );
+    }
+    let mut last = w("The pit");
+    let dives: Vec<_> =
+        s.vm.autopilot
+            .plan
+            .shows
+            .iter()
+            .filter_map(|show| show.dive.clone())
+            .collect();
+    assert!(dives.len() > 2);
+    for chip in dives {
+        assert_ne!(chip.stage.name(), last);
+        last = chip.stage.name().to_string();
+    }
+}
+
+/// A Stage Dive row's card shows its match, so another kind asks for another picture, while a run keeps its plan's.
+#[test]
+fn a_stage_dive_card_is_its_matchs() {
+    use crate::model::draft::Kind;
+    let mut s = planning();
+    let horn = pair_of("HORN", "TROMBONE");
+    act(
+        &mut s,
+        A::SetGame {
+            fighters: horn.clone(),
+            game: Game::StageDive,
+        },
+    );
+    let of_horn =
+        |fx: &[Effect]| -> Vec<(u64, Draft)> { cards(fx).into_iter().filter(|(_, d)| d.fighters == horn).collect() };
+    let first = of_horn(&go(&mut s, View::Autopilot));
+    assert!(
+        matches!(&first[..], [(_, d)] if d.game == Game::StageDive && d.dive.kind == Kind::Teams),
+        "{first:?}"
+    );
+    let fx = act(
+        &mut s,
+        A::SetMatchKind {
+            fighters: horn.clone(),
+            kind: Kind::FreeForAll,
+        },
+    );
+    let second = of_horn(&fx);
+    assert!(
+        matches!(&second[..], [(_, d)] if d.dive.kind == Kind::FreeForAll),
+        "{second:?}"
+    );
+    assert_ne!(first[0].0, second[0].0);
+    let fx = act(&mut s, A::Start);
+    assert!(of_horn(&fx).is_empty(), "asked already");
+}
+
 /// The plan's roster with `names` in `games` only.
 fn moves_in(names: &[&str], games: &[Game]) -> crate::model::roster::Roster {
     let mut r = roster();
@@ -1939,6 +2196,33 @@ fn a_pair_is_not_planned_in_a_game_without_its_moves() {
         said(&s),
         ["Tuba has no Boxing moves yet, so it cannot box. Pick another fighter."]
     );
+}
+
+/// Nor is one planned as a Stage Dive without moves there: the row's switch does not turn to it, with the sentence. With
+/// moves for both it turns.
+#[test]
+fn a_pair_is_not_planned_as_a_stage_dive_without_its_moves() {
+    let mut s = planning_on(moves_in(&["TUBA"], &[Game::Boxing, Game::BarFight]), None, "");
+    let dive = |fighters: &[String; 2]| A::SetGame {
+        fighters: fighters.clone(),
+        game: Game::StageDive,
+    };
+    let tuba = pair_of("FLUTE", "TUBA");
+    let before = s.vm.autopilot.plan.clone();
+    let fx = act(&mut s, dive(&tuba));
+    assert_eq!(s.vm.autopilot.plan, before, "the row stays as it was");
+    assert!(health_drafts(&fx).is_empty(), "{fx:?}");
+    let sentence = "Tuba has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or set the \
+                    Mode to Boxing.";
+    assert_eq!(said(&s), [sentence]);
+    let horn = pair_of("ALTO SAX", "HORN");
+    act(&mut s, dive(&horn));
+    let rows = &s.vm.autopilot.plan.rows;
+    let row = rows
+        .iter()
+        .find(|r| r.fighters.as_ref() == Some(&horn))
+        .expect("listed");
+    assert_eq!((row.game, &row.health), (Game::StageDive, &Health::MadeFair));
 }
 
 /// A run saved with such a pair (its fighter had moves in the app that saved it): the pair fails with the sentence, no
@@ -2275,6 +2559,8 @@ fn a_nights_bar_fight_is_the_desks() {
                     failed: None,
                     checked: now(),
                     fed: format!("{}, 33 bars", crate::model::health::page_words(bar)),
+                    dive: None,
+                    shares: Vec::new(),
                 });
             }
             s

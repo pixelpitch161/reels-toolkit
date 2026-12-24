@@ -21,8 +21,8 @@ pub const STEP_ORDER: [StepKey; 8] = [
     StepKey::Verify,
 ];
 
-/// The ten lines of a Bar Fight job's check list, in the order it goes through them: a boxing job's, with the beat
-/// grid and the K.O. window after the loop point, the last of the checks before the render.
+/// The ten lines of a Bar Fight or Stage Dive job's check list, in the order it goes through them: a boxing job's,
+/// with the beat grid and the K.O. window after the loop point, the last of the checks before the render (Ruling 82).
 pub const BAR_STEP_ORDER: [StepKey; 10] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
@@ -40,7 +40,7 @@ pub const BAR_STEP_ORDER: [StepKey; 10] = [
 pub fn step_order(game: Game) -> &'static [StepKey] {
     match game {
         Game::Boxing => &STEP_ORDER,
-        Game::BarFight => &BAR_STEP_ORDER,
+        Game::BarFight | Game::StageDive => &BAR_STEP_ORDER,
     }
 }
 
@@ -156,9 +156,11 @@ pub enum StepKey {
     Frames,
     Encode,
     Verify,
-    /// A Bar Fight's beat grid: every hit on its place on the music's grid (`bf_export`'s `hits_on_grid`).
+    /// A Bar Fight's or a Stage Dive's beat grid: every hit (and a Stage Dive's every step) on its place on the music's
+    /// grid (`bf_export`'s `hits_on_grid`, a Stage Dive's `hits_on_beat`).
     BeatGrid,
-    /// A Bar Fight's K.O. window: the K.O. counts between 0:48.5 and 0:53.5 (`bf_export`'s `ko_in_window`).
+    /// A Bar Fight's or a Stage Dive's K.O. window: the K.O. counts between 0:48.5 and 0:53.5 in a Bar Fight, between
+    /// 0:49 and 0:53 in a Stage Dive (`bf_export`'s `ko_in_window`, each game's own).
     KoWindow,
 }
 

@@ -88,6 +88,53 @@ pub fn took(seconds: u64) -> String {
     }
 }
 
+/// What is missing while a Stage Dive has a spot that nobody has yet.
+pub const EVERY_SPOT: &str = "Pick a fighter for every spot.";
+/// What a fight file of the first Stage Dive is answered with.
+pub const FIRST_DIVE: &str =
+    "This is a fight of the old Stage Dive. Its rules are gone, so it can't be played any more.";
+
+/// More than one of the instrument with this roster name: "Flutes", "Bari saxes", "Drums".
+pub fn several(name: &str) -> String {
+    let one = display_name(name);
+    let lower = one.to_lowercase();
+    if ["ss", "x", "sh", "ch"].iter().any(|end| lower.ends_with(end)) {
+        format!("{one}es")
+    } else if lower.ends_with('s') {
+        one
+    } else {
+        format!("{one}s")
+    }
+}
+
+/// A side of a fight by its fighters' roster names: "Flute" alone, "Flutes" for a team of them, "Flute's team" for a
+/// mixed one.
+pub fn side_name(side: &[impl AsRef<str>]) -> String {
+    match side {
+        [] => String::new(),
+        [one] => display_name(one.as_ref()),
+        [first, rest @ ..] if rest.iter().all(|n| n.as_ref() == first.as_ref()) => several(first.as_ref()),
+        [first, ..] => format!("{}'s team", display_name(first.as_ref())),
+    }
+}
+
+/// Several as one says them: "Flute", "Flute and Tuba", "Flute, Tuba and Harp".
+pub fn list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
+/// The engine's words as a sentence: "9 squares are too few" -> "9 squares are too few."
+pub fn sentence(words: &str) -> String {
+    let mut chars = words.chars();
+    let first = chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let end = if words.ends_with(['.', '!', '?']) { "" } else { "." };
+    format!("{first}{}{end}", chars.as_str())
+}
+
 /// The name of a match-up's folder and files: ["BASS CLARINET", "BASSOON"] -> "bass_clarinet_vs_bassoon".
 pub fn folder_stem(names: &[String; 2]) -> String {
     let stem = |name: &str| name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("_");
@@ -116,6 +163,10 @@ pub fn no_moves(game: Game, name: &str) -> String {
             "{who} has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
              Boxing."
         ),
+        Game::StageDive => format!(
+            "{who} has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or set the Mode \
+             to Boxing."
+        ),
     }
 }
 
@@ -125,8 +176,7 @@ pub fn left_out_by_name(fighters: &[&RosterEntry], game: Game) -> Option<String>
     let names: Vec<&str> = fighters.iter().map(|f| f.display.as_str()).collect();
     let who = match &names[..] {
         [] => return None,
-        [one] => (*one).to_string(),
-        many if many.len() <= NAMED => format!("{} and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+        few if few.len() <= NAMED => list(few),
         many => format!("{} and {} more", many[..NAMED].join(", "), many.len() - NAMED),
     };
     Some(left_out(&who, fighters, game))
@@ -174,6 +224,24 @@ mod tests {
             "bass_clarinet_vs_bassoon"
         );
         assert_eq!(versus(&pair("FLUTE", "TROMBONE")), "Flute vs Trombone");
+        assert_eq!(sentence("9 squares are too few"), "9 squares are too few.");
+        assert_eq!(list(&["Flute", "Tuba", "Harp"]), "Flute, Tuba and Harp");
+    }
+
+    /// A Stage Dive's sides by name: one of them, a team of one instrument, a mixed team.
+    #[test]
+    fn a_side_has_a_name() {
+        for (one, more) in [
+            ("FLUTE", "Flutes"),
+            ("BARI SAX", "Bari saxes"),
+            ("DRUMS", "Drums"),
+            ("CONTRABASS", "Contrabasses"),
+            ("BAGPIPES", "Bagpipes"),
+        ] {
+            assert_eq!(side_name(&[one, one, one]), more);
+            assert_eq!(side_name(&[one]), display_name(one));
+        }
+        assert_eq!(side_name(&["FLUTE", "FLUTE", "TUBA"]), "Flute's team");
     }
 
     /// Moves and teams in sentence case, with the four names a plain sentence case would break.
@@ -213,6 +281,12 @@ mod tests {
             "Bass clarinet has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
              Mode to Boxing."
         );
+        // by its shown name, never its roster name
+        assert_eq!(
+            no_moves(Game::StageDive, "VOICE"),
+            "Mic has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or set the Mode to \
+             Boxing."
+        );
         let mut r = crate::seam::sample::roster();
         let new = ["FLUTE", "TUBA", "OBOE", "HORN", "PIANO"];
         crate::seam::sample::boxing_only(&mut r, &new);
@@ -239,6 +313,19 @@ mod tests {
         assert_eq!(number(&[]), None);
         assert_eq!(number(&new[..1]).as_deref(), Some("1 fighter is Boxing only for now."));
         assert_eq!(number(&new).as_deref(), Some("5 fighters are Boxing only for now."));
+        // one that Bar Fight has moves for is not Boxing only, though Stage Dive has none: the line says what is lacking
+        let mut mic = r.fighters.iter().find(|f| f.name == "TUBA").unwrap().clone();
+        mic.display = "Mic".to_string();
+        mic.moves = vec![Game::Boxing, Game::BarFight];
+        let flute = r.fighters.iter().find(|f| f.name == "FLUTE").unwrap();
+        assert_eq!(
+            left_out_by_name(&[&mic], Game::StageDive).as_deref(),
+            Some("Mic has no Stage Dive moves yet.")
+        );
+        assert_eq!(
+            left_out_by_name(&[flute, &mic], Game::StageDive).as_deref(),
+            Some("Flute and Mic have no Stage Dive moves yet.")
+        );
         // a fighter with moves in a game that is not Boxing is not Boxing only: this one has none for it
         let mut trumpet = r.fighters.iter().find(|f| f.name == "TRUMPET").unwrap().clone();
         trumpet.moves = vec![Game::BarFight];

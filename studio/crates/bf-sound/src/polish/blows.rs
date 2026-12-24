@@ -491,7 +491,7 @@ pub(super) fn lay_on(
     };
     let mut up = None;
     for _ in 0..HOLDS {
-        super::hold_balance(m, stems, plan, Some(late), over_band, false);
+        super::hold_balance(m, stems, plan, Some(late), &over_band, false);
         let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
         hold(m, stems, |h| h.lufs, g);
     }
@@ -761,6 +761,9 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
+            still: Vec::new(),
+            hold_peaks: false,
         }
     }
 

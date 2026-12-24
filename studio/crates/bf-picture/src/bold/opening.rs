@@ -241,6 +241,16 @@ impl OpeningFx {
         self.handles.first().map(String::as_str)
     }
 
+    /// The first requester's comment, cleaned to one line; empty without a requester or a comment.
+    pub fn comment(&self) -> &str {
+        &self.comment
+    }
+
+    /// The fighter (0 or 1) the first requester backs, if there is a requester and a pick.
+    pub fn pick(&self) -> Option<usize> {
+        self.pick
+    }
+
     /// The two answers of the question: the teams, or the fighters' names when the teams are not given or are
     /// the same.
     pub fn answers(&self) -> [&str; 2] {
@@ -393,16 +403,6 @@ impl OpeningFx {
     /// The team fighter `k` is in, when the fight file gives the teams.
     pub(crate) fn team(&self, k: usize) -> Option<&str> {
         self.teams.as_ref().map(|t| t[k].as_str())
-    }
-
-    /// The requester's comment, or nothing.
-    pub(crate) fn comment(&self) -> &str {
-        &self.comment
-    }
-
-    /// The fighter the first requester backs.
-    pub(crate) fn pick(&self) -> Option<usize> {
-        self.pick
     }
 
     /// How many asked for this fight.

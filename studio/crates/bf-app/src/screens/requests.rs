@@ -3,11 +3,13 @@
 //! Layout, inside the drawer's body (810 wide): a header 52 tall, padded 16 at the sides ("Requests", "Updated
 //! {time ago}", Refresh at the right), the problem line under it when the last fetch failed, then the search field
 //! ("Search requests") and the four filter chips with their counts, then the rows in a scroll area. A row is 46
-//! tall: the pair as fighter bars and names, the game it asks for ("Bar Fight"; nothing for boxing), New or Rematch,
-//! Made when a video of it waits to be ticked, and at the right "{n} asked · last {date}"; under it the health line in
-//! that game. The open row grows to show each ask as "@handle (YT): words" with the pick, the rematch line, and its two
-//! buttons: the game it asks for ("Make this Bar Fight", "Make this fight") with the Enter cap, and the other one beside
-//! it ("Make it Boxing", "Make it a Bar Fight"). A game without moves for the pair is off, and says who is left out.
+//! tall: the pair as fighter bars and names, the game it asks for ("Bar Fight", "Stage Dive"; nothing for boxing), New
+//! or Rematch, Made when a video of it waits to be ticked, and at the right "{n} asked · last {date}"; under it the
+//! health line in that game. A request naming two teams or three or more fighters (Task 23a) shows its fight as written in
+//! place of the pair. The open row grows to show each ask as "@handle (YT): words" with the pick, the rematch line (for a
+//! Stage Dive request that cannot start, why), and its buttons: the game it asks for ("Make this Bar Fight", "Make this
+//! fight") with the Enter cap, and the others beside it ("Make it Boxing", "Make it a Bar Fight"), which a request for
+//! teams, a Free For All or a stage has not. A game without moves for the pair is off, and says who is left out.
 //!
 //! The drawer pushes `RequestSearch`, `FilterRequests`, `SelectRequest`, `RefreshRequests`, `StartRequest` (the first
 //! button) and `StartRequestIn` (the other). Enter is the desk's key (`desk::keys`). A row is also a drag source:
@@ -23,7 +25,9 @@ use egui::{
 
 use crate::model::draft::{GAMES, game_name};
 use crate::model::health::line;
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+use crate::model::requests::{
+    AskedKind, Pair, RequestKind, RequestRow, RequestState, dive_refusal, split_fight, state_of,
+};
 use crate::state::requests::{RequestFilter, ago};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -76,6 +80,7 @@ pub fn make_words(game: Game) -> &'static str {
     match game {
         Game::Boxing => "Make this fight",
         Game::BarFight => "Make this Bar Fight",
+        Game::StageDive => "Make this Stage Dive",
     }
 }
 
@@ -84,6 +89,7 @@ pub fn make_it_words(game: Game) -> &'static str {
     match game {
         Game::Boxing => "Make it Boxing",
         Game::BarFight => "Make it a Bar Fight",
+        Game::StageDive => "Make it a Stage Dive",
     }
 }
 
@@ -188,7 +194,16 @@ fn ask_words(vm: &ViewModel, row: &RequestRow, ask: &crate::model::requests::Ask
     if let (Some(side), Some(names)) = (ask.pick, sides(vm, row))
         && let Some((name, _)) = names.get(side)
     {
-        text.push_str(&format!(" · picks {name}"));
+        // a pick of a mixed team is everybody in it
+        let mates: &[String] = match &row.extra.fight {
+            AskedKind::Teams { mates, .. } => &mates[side],
+            _ => &[],
+        };
+        let team: Vec<String> = std::iter::once(name.clone())
+            .chain(mates.iter().map(|mate| shown(vm, mate)))
+            .collect();
+        let team: Vec<&str> = team.iter().map(String::as_str).collect();
+        text.push_str(&format!(" · picks {}", wording::list(&team)));
     }
     text
 }
@@ -403,7 +418,7 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
         let left_w = (w - right_w - 12.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(left_w, 18.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(left_w);
-            match sides(vm, row) {
+            match sides(vm, row).filter(|_| row.extra.is_none()) {
                 Some([(a, ca), (b, cb)]) => {
                     fighter_bar(ui, ca, 14.0);
                     plain(ui, RichText::new(a).font(name_font.clone()).color(name_colour));
@@ -456,7 +471,8 @@ fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut 
             // the buttons first, from the right, and the words in the room they leave
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 make_buttons(ui, vm, row, i, out);
-                if let Some(words) = last_time(vm, row) {
+                let words = dive_refusal(row, vm.roster.as_ref()).or_else(|| last_time(vm, row));
+                if let Some(words) = words {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         plain(ui, RichText::new(words).font(small()).color(MUTED));
                     });
@@ -466,15 +482,17 @@ fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut 
     );
 }
 
-/// The open row's buttons, from the right: the pair in the other game, flat, then the Enter cap and the filled one, the
-/// game it asks for. One that cannot be made is off and says why: the pair is not in the app, or who has no moves in it.
+/// The open row's buttons, from the right: the pair in the other games, flat, then the Enter cap and the filled one, the
+/// game it asks for. One that cannot be made is off and says why: the pair is not in the app, or who has no moves in it. A
+/// request for teams, a Free For All or a stage has the filled one alone, off with what is wrong with it.
 fn make_buttons(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut Vec<Action>) {
     let asked = row.asked_game();
     let pair = match &row.pair {
         Pair::Fighters(pair) if pair[0] != pair[1] => Some(pair),
         _ => None,
     };
-    if let Some(pair) = pair {
+    let plain_pair = row.extra.is_none();
+    if let Some(pair) = pair.filter(|_| plain_pair) {
         for game in GAMES.into_iter().filter(|&game| game != asked) {
             match vm.left_out(pair, game) {
                 Some(why) => {
@@ -488,7 +506,11 @@ fn make_buttons(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &m
         }
     }
     key_cap(ui, "Enter");
-    let why = pair.map_or_else(|| Some(CANT_START.to_string()), |pair| vm.left_out(pair, asked));
+    let why = match pair {
+        None => Some(CANT_START.to_string()),
+        Some(pair) if plain_pair => vm.left_out(pair, asked),
+        Some(_) => dive_refusal(row, vm.roster.as_ref()),
+    };
     match why {
         Some(why) => {
             buttons::disabled(ui, make_words(asked), &why);

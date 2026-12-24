@@ -32,6 +32,7 @@ fn show(venue: &str, mood: &str, rematch: bool) -> PairShow {
         rematch,
         game: Game::Boxing,
         bar: Default::default(),
+        dive: None,
     }
 }
 

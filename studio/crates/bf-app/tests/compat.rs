@@ -638,7 +638,7 @@ fn open(engine: &EngineHandle, command: Command) -> Result<(Draft, String), Stri
     match wait_for(engine, "the answer to an open", |e| {
         matches!(e, Event::FightOpened { .. } | Event::Problem { .. })
     }) {
-        Event::FightOpened { draft, title } => Ok((draft, title)),
+        Event::FightOpened { draft, title } => Ok((*draft, title)),
         Event::Problem { text } => Err(text),
         _ => unreachable!(),
     }
@@ -1074,6 +1074,7 @@ fn make_this_versions_files() {
         fighters: roster.start.clone(),
         game: Game::Boxing,
         bar: BarSettings::DEFAULT,
+        dive: Default::default(),
         theme: theme.name.clone(),
         bars: 34u32.max(theme.bars.0).min(theme.bars.1),
         handicap: [1.0, 1.0],

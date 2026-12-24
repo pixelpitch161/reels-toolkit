@@ -6,10 +6,11 @@
 //! it says "Highlights: {n} moments, {s} of {ko}". Under it the story, 149 tall: a 120 wide column naming the four
 //! lanes, then the lanes, 0 to 61 s left to right: Highlights (the take's highlight moments as bars), the left
 //! fighter's first use of each ability (in a Bar Fight every special it fired), Who leads (the ribbon on the pair's scale,
-//! `vm.ribbon`; in a Bar Fight, Turns: its turn strip, whose turns read in words under the pointer) and the right
-//! fighter's, with the 1 px playhead across them all. Before a seed is picked the story holds one line saying so and the
-//! controls are disabled. While a Bar Fight's pick is drawn its lanes are there already, read off its card, and the row
-//! says "Drawing seed {n}".
+//! `vm.ribbon`; in a Bar Fight or a Stage Dive, Turns: its turn strip, whose turns read in words under the pointer) and
+//! the right fighter's, with the 1 px playhead across them all. A Stage Dive can have eight fighters, so its two lanes are
+//! Specials (everybody's, in their colours) and Out (who went out). Before a seed is picked the story holds one line
+//! saying so and the controls are disabled. While a Bar Fight's pick is drawn its lanes are there already, read off its
+//! card, and the row says "Drawing seed {n}".
 //!
 //! The lanes are one control, "Story timeline" (a slider whose value is the playhead's time in seconds). Pressing on
 //! it pushes `ScrubTo` at once and again whenever the time under the pointer changes while it is held; `ScrubEnd`
@@ -37,14 +38,16 @@
 use std::borrow::Cow;
 
 use bf_core::fightfile::Game;
+use bf_dive::record::Play;
 use bf_story::TurnMark;
+use bf_story::stage_dive::Mark;
 use egui::{
-    Align, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText, Sense,
-    Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText,
+    Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use crate::model::desk::RecipeRow;
-use crate::model::story::{AbilityMark, StoryView, highlights, turn_words};
+use crate::model::story::{AbilityMark, StoryView, highlights};
 use crate::model::take::{Lane, SoundState, TransportAction, TransportView};
 use crate::model::{FPS, NF};
 use crate::preview::clock::{TOTAL, timecode};
@@ -75,6 +78,10 @@ pub const MIX_ONLY: &str = "Only the newest fight's lanes can be heard alone. Th
 
 /// Side padding of the transport row and of the lane names.
 const PAD_X: f32 = 10.0;
+
+/// One mark of the two lanes beside the ribbon: when, its words and its colour.
+type LaneMark<'a> = (f32, Cow<'a, str>, Color32);
+
 /// What a lane of the story shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum LaneKind {
@@ -82,7 +89,7 @@ enum LaneKind {
     Highlights,
     /// A fighter's first use of each ability (0 left, 1 right).
     Moves(usize),
-    /// The lead ribbon; a Bar Fight's turn strip.
+    /// The lead ribbon; a Bar Fight's or a Stage Dive's turn strip.
     Leads,
 }
 
@@ -97,7 +104,7 @@ fn marks(story: &StoryView) -> Cow<'_, [AbilityMark]> {
         })
     };
     match story.game {
-        Game::Boxing => Cow::Borrowed(&story.firsts),
+        Game::Boxing | Game::StageDive => Cow::Borrowed(&story.firsts),
         Game::BarFight => story.turns.iter().filter_map(special).collect(),
     }
 }
@@ -334,13 +341,17 @@ fn story_lanes(
     let painter = ui.painter().clone();
     painter.vline(names_right - 0.5, rect.y_range(), Stroke::new(1.0, LINE_SOFT));
     let names = vm.names();
+    // (a Stage Dive can have eight fighters: its two lanes are everybody's specials, and who went out)
+    let told = story.dive.as_deref();
     for &(kind, _) in kinds {
         let name = match kind {
             LaneKind::Highlights => "Highlights",
+            LaneKind::Moves(0) if told.is_some() => "Specials",
+            LaneKind::Moves(_) if told.is_some() => "Out",
             LaneKind::Moves(k) => names[k].as_str(),
             LaneKind::Leads => match story.game {
                 Game::Boxing => "Who leads",
-                Game::BarFight => "Turns",
+                Game::BarFight | Game::StageDive => "Turns",
             },
         };
         if let Some((y0, y1)) = lane(kind) {
@@ -361,40 +372,61 @@ fn story_lanes(
         }
     }
 
-    // The ribbon (a Bar Fight's turn strip), then each fighter's first use of each ability (every one of a Bar Fight's).
+    // The ribbon (a Bar Fight's or a Stage Dive's turn strip), then each fighter's first use of each ability (every one of
+    // a Bar Fight's); a Stage Dive's every special, and everybody who went out.
     let colors = vm.colors();
     let (r0, r1) = lane(LaneKind::Leads).unwrap_or((rect.min.y, rect.min.y));
     let ribbon_rect = Rect::from_x_y_ranges(lanes.x_range(), r0..=r1);
+    let turn_colors = turn_strip::turn_colors(story, colors, vm.roster.as_ref());
     match story.game {
         Game::Boxing => ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon),
-        Game::BarFight => turn_strip::paint(&painter, ribbon_rect, story, colors),
+        Game::BarFight | Game::StageDive => turn_strip::paint(&painter, ribbon_rect, story, &turn_colors),
     }
-    let marks = marks(story);
-    for mark in marks.iter() {
-        if !(mark.who < 2 && mark.t.is_finite() && (0.0..=DUR).contains(&mark.t)) {
-            continue;
+    let pairs = marks(story);
+    let marks: [Vec<LaneMark<'_>>; 2] = match told {
+        Some(told) => {
+            let color = |f: usize| turn_colors.get(f).map_or(MUTED, |&c| rgb(c));
+            let special = |m: &&Mark| matches!(m.play, Play::Move(slot) if slot.special());
+            let specials = (told.marks.iter().filter(special)).map(|m| {
+                (
+                    m.t as f32,
+                    m.name.map(wording::display_name).unwrap_or_default().into(),
+                    color(m.who),
+                )
+            });
+            let outs = (told.marks.iter())
+                .flat_map(|m| m.outs.iter().map(|&f| (m.t as f32, f)))
+                .map(|(t, f)| (t, told.name_of(f).into(), color(f)));
+            [specials.collect(), outs.collect()]
         }
-        let Some((y0, y1)) = lane(LaneKind::Moves(mark.who)) else {
+        None => [0, 1].map(|who| {
+            let its = pairs.iter().filter(|m| m.who == who);
+            its.map(|m| (m.t, m.name.as_str().into(), rgb(colors[who]))).collect()
+        }),
+    };
+    for (who, marks) in marks.iter().enumerate() {
+        let Some((y0, y1)) = lane(LaneKind::Moves(who)) else {
             continue;
         };
-        let colour = rgb(colors[mark.who]);
-        let x = x_of(mark.t).round().min(lanes.max.x - MARK_W);
-        let mark_top = (y0 + (y1 - y0 - MARK_H) / 2.0).round();
-        painter.rect_filled(
-            Rect::from_min_size(pos2(x, mark_top), vec2(MARK_W, MARK_H)),
-            0.0,
-            colour,
-        );
-        // The name runs up to the next mark in the same lane, or to the end of the lanes.
-        let next = marks
-            .iter()
-            .filter(|m| m.who == mark.who && m.t.is_finite() && m.t > mark.t && m.t <= DUR)
-            .map(|m| x_of(m.t).round() - NAME_ROOM)
-            .fold(lanes.max.x - NAME_ROOM, f32::min);
-        let name_left = x + MARK_W + NAME_GAP;
-        if next > name_left {
-            let cell = Rect::from_min_max(pos2(name_left, y0), pos2(next, y1));
-            words(ui, cell, RichText::new(&mark.name).font(small()).color(colour));
+        let inside = |t: f32| t.is_finite() && (0.0..=DUR).contains(&t);
+        for (t, name, colour) in marks.iter().filter(|m| inside(m.0)) {
+            let x = x_of(*t).round().min(lanes.max.x - MARK_W);
+            let mark_top = (y0 + (y1 - y0 - MARK_H) / 2.0).round();
+            painter.rect_filled(
+                Rect::from_min_size(pos2(x, mark_top), vec2(MARK_W, MARK_H)),
+                0.0,
+                *colour,
+            );
+            // The name runs up to the next mark in the same lane, or to the end of the lanes.
+            let next = (marks.iter().map(|m| m.0))
+                .filter(|&other| inside(other) && other > *t)
+                .map(|other| x_of(other).round() - NAME_ROOM)
+                .fold(lanes.max.x - NAME_ROOM, f32::min);
+            let name_left = x + MARK_W + NAME_GAP;
+            if next > name_left {
+                let cell = Rect::from_min_max(pos2(name_left, y0), pos2(next, y1));
+                words(ui, cell, RichText::new(name.as_ref()).font(small()).color(*colour));
+            }
         }
     }
 
@@ -404,11 +436,10 @@ fn story_lanes(
     if response.has_focus() {
         focus_ring(&painter, lanes.shrink(RING_ROOM));
     }
-    // A Bar Fight's turn under the pointer, in words.
+    // The turn under the pointer, in words.
     let turn = (response.hover_pos())
         .filter(|p| ribbon_rect.contains(*p))
-        .and_then(|p| turn_strip::turn_at(story, ribbon_rect, (0.0, DUR), p.x))
-        .and_then(|i| turn_words(story, i, &names));
+        .and_then(|p| turn_strip::words_at(story, ribbon_rect, (0.0, DUR), p.x, &names));
     if let Some(turn) = turn {
         response.on_hover_text_at_pointer(turn);
     }

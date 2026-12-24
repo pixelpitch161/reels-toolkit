@@ -644,8 +644,23 @@ pub fn draft_captions(left: &str, right: &str) -> Captions {
 
 /// The post texts drafted for `left` vs `right` in `game` (see [`draft_captions`]). A Bar Fight's title reads
 /// "Trumpet vs Tuba BAR FIGHT", its caption and description ask to "Comment the next bar fight", and its tags add
-/// #barfight after #ballfight (Bar Fight design 8.6); boxing's read as they always have.
+/// #barfight after #ballfight (Bar Fight design 8.6); a Stage Dive's are [`draft_dive_captions`]'s for one fighter a
+/// side (a one on one, or squads named by their instruments); boxing's read as they always have.
 pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
+    drafted(&[vec![left], vec![right]], game)
+}
+
+/// The post texts drafted for a Stage Dive whose sides are `sides`, each side's fighters by roster name (design 8.7):
+/// the title joins a side's fighters by " + " and the sides by " vs " and says the game ("Flute + Clarinet vs Tuba +
+/// Trumpet STAGE DIVE"; a Free For All is a fighter a side, "Flute vs Tuba vs Cello STAGE DIVE"), the caption and
+/// description ask to "Comment the next stage dive", and the tags add #stagedive after #ballfight. Every fighter
+/// brings its emoji, its card's tags and its name tag, in order, as boxing's two do.
+pub fn draft_dive_captions(sides: &[Vec<&str>]) -> Captions {
+    drafted(sides, Game::StageDive)
+}
+
+/// The post texts drafted for `sides` in `game`: [`draft_captions_in`] and [`draft_dive_captions`].
+fn drafted(sides: &[Vec<&str>], game: Game) -> Captions {
     let (name, every, ask, tag) = match game {
         Game::Boxing => ("", "every hit in key", "Comment the next match-up", "#ballfight"),
         Game::BarFight => (
@@ -654,14 +669,34 @@ pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
             "Comment the next bar fight",
             "#ballfight #barfight",
         ),
+        Game::StageDive => (
+            " STAGE DIVE",
+            "every hit on the beat",
+            "Comment the next stage dive",
+            "#ballfight #stagedive",
+        ),
     };
+    let fighters: Vec<&str> = sides.iter().flatten().copied().collect();
     // the names as shown (HORN is the French horn, #frenchhorn); the cards are found by roster name
-    let (sl, sr) = (bf_core::roster::shown_name(left), bf_core::roster::shown_name(right));
-    let (l, r) = (sentence_case(sl), sentence_case(sr));
-    let (lt, rt) = (name_tag(sl), name_tag(sr));
-    let emoji: String = [left, right].iter().filter_map(|n| card(n)).map(|c| c.emoji).collect();
+    let title = sides
+        .iter()
+        .map(|side| {
+            let names: Vec<String> = side
+                .iter()
+                .map(|n| sentence_case(bf_core::roster::shown_name(n)))
+                .collect();
+            names.join(" + ")
+        })
+        .collect::<Vec<String>>()
+        .join(" vs ");
+    let name_tags = fighters
+        .iter()
+        .map(|n| name_tag(bf_core::roster::shown_name(n)))
+        .collect::<Vec<String>>()
+        .join(" ");
+    let emoji: String = fighters.iter().filter_map(|n| card(n)).map(|c| c.emoji).collect();
     let mut own: Vec<&str> = Vec::new();
-    for tag in [left, right]
+    for tag in fighters
         .iter()
         .filter_map(|n| card(n))
         .flat_map(|c| c.tags.iter().copied())
@@ -670,7 +705,7 @@ pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
             own.push(tag);
         }
     }
-    let mut instagram = format!("{tag} {lt} {rt}");
+    let mut instagram = format!("{tag} {name_tags}");
     for tag in own {
         instagram.push(' ');
         instagram.push_str(tag);
@@ -679,7 +714,7 @@ pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
     instagram.push_str(INSTAGRAM_TAGS);
     // a card that tags its own name (#tuba), a mirror match or a tag in the shared list says each tag once
     let instagram = unique_tags(&instagram);
-    let mut caption = format!("{l} vs {r}{name} ");
+    let mut caption = format!("{title}{name} ");
     if !emoji.is_empty() {
         caption.push_str(&emoji);
         caption.push(' ');
@@ -689,11 +724,11 @@ pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
     Captions {
         caption,
         instagram,
-        tiktok: format!("#fyp {tag} {lt} {rt} {TIKTOK_TAGS}"),
+        tiktok: format!("#fyp {tag} {name_tags} {TIKTOK_TAGS}"),
         shorts: vec![
-            format!("{l} vs {r}{name}"),
-            format!("{l} vs {r}{name}, {every}. {ask}"),
-            format!("#shorts {tag} {lt} {rt} {SHORTS_TAGS}"),
+            format!("{title}{name}"),
+            format!("{title}{name}, {every}. {ask}"),
+            format!("#shorts {tag} {name_tags} {SHORTS_TAGS}"),
         ],
     }
 }
@@ -884,6 +919,78 @@ mod tests {
         let m = draft_captions_in("TUBA", "TUBA", Game::BarFight);
         assert_eq!(m.instagram.matches("#barfight").count(), 1);
         assert_eq!(m.shorts[0], "Tuba vs Tuba BAR FIGHT");
+    }
+
+    #[test]
+    fn dive_captions() {
+        // one a side (a one on one, or squads named by their instruments): the game in the title, the next stage dive
+        // asked for, #stagedive after #ballfight; boxing's and Bar Fight's drafts are unchanged by it
+        let c = draft_captions_in("FLUTE", "EUPHONIUM", Game::StageDive);
+        assert_eq!(c, draft_dive_captions(&[vec!["FLUTE"], vec!["EUPHONIUM"]]));
+        let boxing = draft_captions("FLUTE", "EUPHONIUM");
+        let emoji: String = ["FLUTE", "EUPHONIUM"]
+            .iter()
+            .filter_map(|n| card(n))
+            .map(|c| c.emoji)
+            .collect();
+        let emoji = if emoji.is_empty() {
+            String::new()
+        } else {
+            format!("{emoji} ")
+        };
+        assert_eq!(
+            c.caption,
+            format!("Flute vs Euphonium STAGE DIVE {emoji}Comment the next stage dive \u{1F447}")
+        );
+        assert_eq!(
+            c.shorts[..2],
+            [
+                "Flute vs Euphonium STAGE DIVE",
+                "Flute vs Euphonium STAGE DIVE, every hit on the beat. Comment the next stage dive"
+            ]
+        );
+        for (dive, boxing) in [
+            (&c.instagram, &boxing.instagram),
+            (&c.tiktok, &boxing.tiktok),
+            (&c.shorts[2], &boxing.shorts[2]),
+        ] {
+            assert_eq!(*dive, boxing.replacen("#ballfight", "#ballfight #stagedive", 1));
+        }
+
+        // mixed pairs: a side's two joined by +, every fighter's name tag, emoji and card tags
+        let c = draft_dive_captions(&[vec!["FLUTE", "CLARINET"], vec!["TUBA", "TRUMPET"]]);
+        assert_eq!(c.shorts[0], "Flute + Clarinet vs Tuba + Trumpet STAGE DIVE");
+        assert!(
+            c.caption.starts_with("Flute + Clarinet vs Tuba + Trumpet STAGE DIVE ")
+                && c.caption.ends_with(" Comment the next stage dive \u{1F447}"),
+            "{}",
+            c.caption
+        );
+        let emoji: String = ["FLUTE", "CLARINET", "TUBA", "TRUMPET"]
+            .iter()
+            .filter_map(|n| card(n))
+            .map(|c| c.emoji)
+            .collect();
+        assert!(c.caption.contains(&emoji), "{}", c.caption);
+        assert!(
+            c.instagram
+                .starts_with("#ballfight #stagedive #flute #clarinet #tuba #trumpet "),
+            "{}",
+            c.instagram
+        );
+        assert_eq!(
+            c.tiktok,
+            format!("#fyp #ballfight #stagedive #flute #clarinet #tuba #trumpet {TIKTOK_TAGS}")
+        );
+
+        // a Free For All: every fighter joined by vs; the French horn named as shown
+        let c = draft_dive_captions(&[vec!["FLUTE"], vec!["TUBA"], vec!["HORN"], vec!["TRUMPET"]]);
+        assert_eq!(c.shorts[0], "Flute vs Tuba vs French horn vs Trumpet STAGE DIVE");
+        assert_eq!(
+            c.shorts[2],
+            format!("#shorts #ballfight #stagedive #flute #tuba #frenchhorn #trumpet {SHORTS_TAGS}")
+        );
+        assert_eq!(c.instagram.matches("#stagedive").count(), 1);
     }
 
     #[test]

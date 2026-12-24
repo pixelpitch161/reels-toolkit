@@ -25,6 +25,19 @@ pub trait Surface {
     /// Drains the pixel's colour: mixes it toward its own grey with strength `k` (0 to 1); off the picture:
     /// nothing.
     fn grey(&mut self, x: i32, y: i32, k: f64);
+    /// [`Surface::mix`] on the pixels of row `y` from column `from` up to `past`: a surface may have a faster way to the
+    /// same pixels.
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        for x in from..past {
+            self.mix(x, y, col, a);
+        }
+    }
+    /// [`Surface::add`] on the pixels of row `y` from column `from` up to `past`.
+    fn add_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        for x in from..past {
+            self.add(x, y, col, a);
+        }
+    }
 }
 
 /// A pixel's grey (its luma).
@@ -165,6 +178,37 @@ impl Surface for Img<u8> {
             *v = (f64::from(*v) * (1.0 - k) + g * k).clamp(0.0, 255.0) as u8;
         }
     }
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        if self.c != 3 {
+            return (from..past).for_each(|x| self.mix(x, y, col, a));
+        }
+        let (keep, col) = (1.0 - a, col.map(|c| c * a));
+        for px in run(self, y, from, past) {
+            for (v, c) in px.iter_mut().zip(col) {
+                *v = (f64::from(*v) * keep + c).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    fn add_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        if self.c != 3 {
+            return (from..past).for_each(|x| self.add(x, y, col, a));
+        }
+        let col = col.map(|c| c * a);
+        for px in run(self, y, from, past) {
+            for (v, c) in px.iter_mut().zip(col) {
+                *v = (f64::from(*v) + c).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// The pixels of row `y` of the RGB picture `img` from column `from` up to `past`, those that are on it.
+fn run(img: &mut Img<u8>, y: i32, from: i32, past: i32) -> &mut [[u8; 3]] {
+    let (from, past) = (from.max(0) as usize, (past.max(0) as usize).min(img.w));
+    if y < 0 || y as usize >= img.h || from >= past {
+        return &mut [];
+    }
+    img.row_mut(y as usize)[from * 3..past * 3].as_chunks_mut::<3>().0
 }
 
 impl Surface for Pic {

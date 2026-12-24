@@ -2,6 +2,7 @@ pub mod autopilot;
 pub mod balance;
 pub mod base;
 pub mod desk;
+pub mod dive;
 pub mod drawers;
 pub mod library;
 pub mod matchup;

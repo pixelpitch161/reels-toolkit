@@ -13,12 +13,16 @@
 //!
 //! [`bar`] is Bar Fight's: a match's story and verdict ([`bar_story`], [`bar::judge`]), its fight of a seed for those
 //! forms ([`fight_bar`]) and its balance target ([`bar_balance_target`]).
+//! [`stage_dive`] is Stage Dive's: what a fight comes to, its timeline and its tags, and its verdict
+//! ([`stage_dive::judge`], [`stage_dive::candidate`] for the search). What makes a match-up fair there are the dials of
+//! its engine (`bf_dive::dial`).
 
 pub mod balance;
 pub mod bar;
 pub mod filters;
 pub mod score;
 pub mod search;
+pub mod stage_dive;
 pub mod stats;
 pub mod story;
 

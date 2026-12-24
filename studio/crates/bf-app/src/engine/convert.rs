@@ -10,10 +10,10 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, REWORK};
+use bf_core::fightfile::{BarSettings, Captions, DiveSettings, FightFile, Game, Music, REWORK};
 use bf_sound::music::Style;
 
-use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
+use crate::model::draft::{CaptionTexts, DiveDraft, Draft, FighterTuning, Request};
 use crate::model::roster::{BASS_ROLE, parts_with_bass};
 use crate::seam::IntroPlan;
 use crate::wording;
@@ -41,7 +41,7 @@ pub(crate) fn base_of(draft: &Draft) -> Result<FightFile, Unusable> {
 fn base_and_origin(draft: &Draft) -> Result<(FightFile, bool), Unusable> {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     let base = match &draft.base {
-        Some(text) => Some(FightFile::parse(text).map_err(|e| unusable(&e))?),
+        Some(text) => Some(read_fight(text).map_err(|e| unusable(&e))?),
         None => None,
     };
     let same_pair = |ff: &FightFile| {
@@ -161,9 +161,9 @@ pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
 
 /// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music. Everything the
 /// engine makes of a draft (its card, balance, search, take, pictures and job) starts here, so here the draft's game is
-/// asked first whether it has moves for the two ([`no_moves`]).
+/// asked first whether it has moves for the two, and for whoever is in a Stage Dive's places ([`no_moves`]).
 pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
-    if let Some(problem) = no_moves(draft.game, &draft.fighters) {
+    if let Some(problem) = no_moves(draft.game, &draft.everyone_in(draft.game)) {
         return Err(Unusable::Other(problem));
     }
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
@@ -186,12 +186,16 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     // from its file. It only changes the picture.
     ff.picture.venue = draft.venue.clone();
     ff.picture.venue_mood = draft.venue_mood.clone();
-    // The game (Bar Fight, 2026-12-17). A boxing file always carries the default Bar Fight settings (ruling R10); the
-    // draft keeps its own for a flip back.
+    // The game (Bar Fight and Stage Dive, 2026-12-17). Each game's file carries its own settings only, and the
+    // defaults of the others (ruling R10), which are never written; the draft keeps them all for a flip back.
     ff.game = draft.game;
     ff.bar = match draft.game {
-        Game::Boxing => BarSettings::DEFAULT,
+        Game::Boxing | Game::StageDive => BarSettings::DEFAULT,
         Game::BarFight => draft.bar,
+    };
+    ff.dive = match draft.game {
+        Game::Boxing | Game::BarFight => DiveSettings::default(),
+        Game::StageDive => dive_settings(draft)?,
     };
     let written = written_parts(&ff, &draft.fighters);
     ff.fighters = vec![left.to_string(), right.to_string()];
@@ -281,6 +285,40 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     Ok(ff)
 }
 
+/// A Stage Dive draft's `[stage_dive]` settings ([`DiveDraft::settings`]), refused in words while a spot has nobody yet;
+/// the fight file's own checks do the rest.
+fn dive_settings(draft: &Draft) -> Result<DiveSettings, Unusable> {
+    if draft.dive.everyone(&draft.fighters).iter().any(String::is_empty) {
+        return Err(Unusable::Other(wording::EVERY_SPOT.to_string()));
+    }
+    Ok(draft.dive.settings(&draft.fighters))
+}
+
+/// The fight file in `text`, or why it is none, in words. A fight of the first Stage Dive, whose rules are gone, is said
+/// to be one.
+pub(crate) fn read_fight(text: &str) -> Result<FightFile, String> {
+    FightFile::parse(text).map_err(|e| {
+        if is_first_dive(text) {
+            wording::FIRST_DIVE.to_string()
+        } else {
+            e.to_string()
+        }
+    })
+}
+
+/// Whether `text` is a fight file of the first Stage Dive, where a stage was a number and teams were squads and pairs.
+fn is_first_dive(text: &str) -> bool {
+    let Ok(file) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let dive = file.get("stage_dive").and_then(toml::Value::as_table);
+    dive.is_some_and(|d| {
+        d.get("stage").is_some_and(toml::Value::is_integer)
+            || d.contains_key("shape")
+            || (d.get("kind").and_then(toml::Value::as_str)).is_some_and(|k| matches!(k, "squads" | "pairs"))
+    })
+}
+
 /// Lays what the interface worked out for the opening over a fight file that has one: Settings' "Both names
 /// first" and "Who wins question" switches, each fighter's section as its team, and the records. A fight file
 /// without `picture.opening` is left exactly as it is.
@@ -350,8 +388,9 @@ fn unusable(e: &dyn std::fmt::Display) -> Unusable {
 }
 
 /// The fight file of a draft: the file it was opened from (or, for a new match-up, the pair's written fight) with
-/// the draft's game (and a Bar Fight's settings), fighters in its order, handicap, tempo, the pair's rules, seed,
-/// theme, chord loop, who plays bass, music seed, captions and this app's version, checked against what this app has.
+/// the draft's game (and a Bar Fight's or a Stage Dive's settings), fighters in its order, handicap, tempo, the pair's
+/// rules, seed, theme, chord loop, who plays bass, music seed, captions and this app's version, checked against what
+/// this app has.
 ///
 /// # Errors
 /// Why the draft cannot be a fight, as a sentence for the screen ("This fight cannot be used: The left fighter's
@@ -382,6 +421,14 @@ pub(crate) fn no_moves(game: Game, fighters: &[String]) -> Option<String> {
     bf_content::without_moves(game, fighters).map(|name| wording::no_moves(game, name))
 }
 
+/// [`no_moves`] of a fight file, asked of everyone in it: its pair, and in a Stage Dive whoever is on its sides beside
+/// the two.
+pub(crate) fn no_moves_in(ff: &FightFile) -> Option<String> {
+    let sides = ff.dive.sides.iter().flatten();
+    let everyone: Vec<String> = ff.fighters.iter().chain(sides).cloned().collect();
+    no_moves(ff.game, &everyone)
+}
+
 /// Why a fight file cannot be played as a Bar Fight, as the screen says it: a fighter with no Bar Fight kit by its name
 /// as shown, with the two ways out; anything else in `bf_barfight`'s own words, as a sentence.
 pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
@@ -391,11 +438,11 @@ pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
     }
 }
 
-/// The draft of a fight file read from `toml`: its game and a Bar Fight's settings, fighters, theme, tempo as bars
-/// (as the game plays it: a Bar Fight is never 25 bars), handicap, seed, chord loop (its place among the theme's loops;
-/// one past the last when it is none of them, so the file's own loop is kept), who plays bass, music seed and captions;
-/// the captions count as the owner's own (a Bar Fight's only where they differ from those the app drafts for its pair),
-/// and the text is kept as the draft's base.
+/// The draft of a fight file read from `toml`: its game and a Bar Fight's or a Stage Dive's settings, fighters, theme,
+/// tempo as bars (as the game plays it: a Bar Fight is never 25 bars), handicap, seed, chord loop (its
+/// place among the theme's loops; one past the last when it is none of them, so the file's own loop is kept), who
+/// plays bass, music seed and captions; the captions count as the owner's own (a Bar Fight's only where they differ from
+/// those the app drafts for its pair), and the text is kept as the draft's base.
 pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
     let name = |i: usize| ff.fighters.get(i).cloned().unwrap_or_default();
     let fighters = [name(0), name(1)];
@@ -415,9 +462,13 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
     Draft {
         game: ff.game,
         bar: ff.bar,
+        dive: match ff.game {
+            Game::Boxing | Game::BarFight => DiveDraft::default(),
+            Game::StageDive => DiveDraft::of(&ff.dive),
+        },
         theme: ff.music.theme.clone(),
         bars: match ff.game {
-            Game::Boxing => bars,
+            Game::Boxing | Game::StageDive => bars,
             // the bar count bf-barfight plays the file's tempo at
             Game::BarFight => bf_barfight::time::fit_bars(bars, ff.tempo_bpm),
         },
@@ -641,6 +692,13 @@ fn field_name(path: &str) -> Option<String> {
         ("bar_fight.balls", None) => named("the team size"),
         ("bar_fight.cover", None) => named("the page's cover"),
         ("bar_fight.mix", None) => named("the cover's mix"),
+        ("stage_dive", None) => named("the Stage Dive settings"),
+        ("stage_dive.kind", None) => named("the kind of fight"),
+        ("stage_dive.sides", None) => named("the sides"),
+        ("stage_dive.stage" | "stage_dive.map" | "stage_dive.name", _) => named("the stage"),
+        ("stage_dive.start", None) => named("the start"),
+        ("stage_dive.squares", _) => named("the start squares"),
+        ("stage_dive.pace" | "stage_dive.home", _) => named("the Stage Dive's balance"),
         ("dmg_scale", None) => named("the damage scale"),
         ("tempo_bpm", None) => named("the tempo"),
         ("seed", None) => named("the seed"),
@@ -1631,10 +1689,11 @@ mod tests {
     #[track_caller]
     fn assert_boxing(ff: &FightFile) {
         assert_eq!((ff.game, ff.bar), (Game::Boxing, BarSettings::DEFAULT));
+        assert_eq!(ff.dive, DiveSettings::default());
         let text = ff.to_toml();
         let table: toml::Table = text.parse().expect("TOML");
         assert!(
-            !table.contains_key("game") && !table.contains_key("bar_fight"),
+            !table.contains_key("game") && !table.contains_key("bar_fight") && !table.contains_key("stage_dive"),
             "{text}"
         );
     }
@@ -1811,5 +1870,239 @@ mod tests {
         let again = fight_file(&d).expect("written again");
         assert_boxing(&again);
         assert_eq!(again.to_toml(), written_today(&text));
+    }
+
+    /// A Stage Dive of the starting pair (Flute and Trombone) with seed 7 and `dive`.
+    fn stage_dive(dive: DiveDraft) -> Draft {
+        Draft {
+            game: Game::StageDive,
+            seed: Some(7),
+            dive,
+            ..starting_draft()
+        }
+    }
+
+    /// A Stage Dive draft becomes a Stage Dive file whose `[stage_dive]` table holds its line-up, stage, start and dials;
+    /// the file opens as the same draft and is written again byte for byte, and the draft's own TOML (the autopilot
+    /// book's) reads back the same.
+    #[test]
+    fn draft_round_trip_stage_dive() {
+        use crate::model::draft::{Kind, Start};
+        use crate::model::stages::{OwnStage, StageChoice};
+
+        let (f, t) = ("FLUTE", "TROMBONE");
+        let names = |all: &[&str]| all.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let own = StageChoice::Own(OwnStage {
+            name: "Two rooms".to_string(),
+            rows: names(&["####", "####", ".==.", "####", "####"]),
+        });
+        let teams = DiveDraft::default();
+        let duel = DiveDraft {
+            kind: Kind::Duel,
+            stage: own,
+            start: Start::Hand,
+            squares: vec![[1, 1], [2, 3]],
+            pace: 1.25,
+            home: vec![0.9, 1.1],
+            ..DiveDraft::default()
+        };
+        let mixed = DiveDraft {
+            a_side: 2,
+            mates: [names(&["CLARINET"]), names(&["TUBA"])],
+            stage: StageChoice::of_key("twin"),
+            start: Start::Arrow,
+            ..DiveDraft::default()
+        };
+        let mut all = DiveDraft {
+            kind: Kind::FreeForAll,
+            players: 5,
+            others: names(&["CLARINET", "TUBA", "VIOLIN"]),
+            stage: StageChoice::of_key("corners"),
+            ..DiveDraft::default()
+        };
+        all.start_from(Start::Dice, 3);
+        let cases = [
+            (teams, vec![names(&[f, f, f]), names(&[t, t, t])], "plain"),
+            (duel, vec![names(&[f]), names(&[t])], "own"),
+            (mixed, vec![names(&[f, "CLARINET"]), names(&[t, "TUBA"])], "twin"),
+            (
+                all,
+                [f, t, "CLARINET", "TUBA", "VIOLIN"]
+                    .map(|n| vec![n.to_string()])
+                    .to_vec(),
+                "corners",
+            ),
+        ];
+        for (dive, sides, stage) in cases {
+            let d = stage_dive(dive);
+            let ff = fight_file(&d).unwrap_or_else(|e| panic!("{:?}: {e}", d.dive));
+            assert_eq!((ff.game, ff.bar), (Game::StageDive, BarSettings::DEFAULT));
+            assert_eq!((&ff.dive.sides, ff.dive.stage.as_str()), (&sides, stage));
+            assert_eq!((ff.dive.pace, &ff.dive.home), (d.dive.pace, &d.dive.home));
+            assert_eq!(ff.fighters, [f, t]);
+            let text = ff.to_toml();
+            let table: toml::Table = text.parse().expect("TOML");
+            assert_eq!(table.get("game").and_then(toml::Value::as_str), Some("stage_dive"));
+            assert!(
+                table.contains_key("stage_dive") && !table.contains_key("bar_fight"),
+                "{text}"
+            );
+            let opened = draft_of(&FightFile::parse(&text).expect("read back"), &text);
+            assert_eq!(
+                (opened.game, &opened.dive, opened.bars),
+                (Game::StageDive, &d.dive, d.bars)
+            );
+            assert_eq!(fight_file(&opened).expect("written again").to_toml(), text);
+            let saved = toml::to_string(&d).expect("a saved draft");
+            assert_eq!(toml::from_str::<Draft>(&saved).expect("read back"), d, "{saved}");
+        }
+
+        // a spot nobody has yet is said in words
+        let empty = stage_dive(DiveDraft {
+            kind: Kind::FreeForAll,
+            ..DiveDraft::default()
+        });
+        assert_eq!(fight_file(&empty).unwrap_err(), "Pick a fighter for every spot.");
+        // a Stage Dive is played at 25 bars as they are; a Bar Fight never is
+        let mut slow = stage_dive(DiveDraft::default());
+        slow.bars = 25;
+        let text = fight_file(&slow).expect("25 bars").to_toml();
+        assert_eq!(draft_of(&FightFile::parse(&text).unwrap(), &text).bars, 25);
+    }
+
+    /// A fight of the first Stage Dive, and one on a stage that is gone, are refused in plain words, by the parser or as
+    /// soon as anything is made of them.
+    #[test]
+    fn a_stage_dive_that_is_gone_is_said_in_words() {
+        let ff = fight_file(&stage_dive(DiveDraft::default())).expect("a fight file");
+        let new = ff.to_toml();
+        let old = new
+            .replace("kind = \"teams\"", "kind = \"squads\"")
+            .replace("stage = \"plain\"", "stage = 6\nshape = \"square\"");
+        assert_ne!(old, new);
+        assert_eq!(read_fight(&old), Err(wording::FIRST_DIVE.to_string()));
+        assert!(read_fight(&new).is_ok());
+        let words = read_fight("game = 7").unwrap_err();
+        assert_ne!(words, wording::FIRST_DIVE, "another broken file keeps its own words");
+
+        let mut gone = ff;
+        gone.dive.stage = "volcano".to_string();
+        let text = gone.to_toml();
+        let d = draft_of(&read_fight(&text).expect("the file itself is fine"), &text);
+        assert_eq!(
+            d.dive.trouble(&d.fighters),
+            Some("There is no stage called \"volcano\".".to_string())
+        );
+        let why = crate::engine::dive::setup_of(&d).err();
+        assert_eq!(why, Some("There is no stage called \"volcano\".".to_string()));
+    }
+
+    /// What was saved before Stage Dive loads as it did, with the default Stage Dive settings that no file carries:
+    /// the 1.28.0 autopilot book (`tests/compat/autopilot-1.28.0.toml`), whose drafts save without a `dive` key and
+    /// which is written back byte for byte, and every job of every saved version's queue (`tests/compat/<version>/
+    /// queue.json`), whose fight opens as a draft of the default settings and converts to a file without them.
+    #[test]
+    fn old_drafts_load_as_before() {
+        let saved = std::fs::read_to_string(compat().join("autopilot-1.28.0.toml")).expect("the 1.28.0 autopilot book");
+        let temp = crate::store::TempRoot::new("old_drafts_load_as_before");
+        let path = temp.0.join("autopilot.toml");
+        std::fs::write(&path, &saved).expect("a copy of the book");
+        let (book, notice) = crate::store::autopilot::load_autopilot(&path);
+        assert_eq!(notice, None);
+        let drafts: Vec<&Draft> = book
+            .run
+            .iter()
+            .flat_map(|run| &run.pairs)
+            .filter_map(|pair| pair.draft.as_ref())
+            .collect();
+        assert_eq!(drafts.len(), 2);
+        for d in drafts {
+            assert_eq!(d.dive, DiveDraft::default());
+            let table: toml::Table = toml::to_string(d).expect("saved").parse().expect("TOML");
+            assert!(!table.contains_key("dive"), "{table:?}");
+            assert_boxing(&fight_file(d).expect("a boxing fight"));
+        }
+        crate::store::autopilot::save_autopilot(&path, &book).expect("saved");
+        assert!(
+            std::fs::read_to_string(&path).expect("the book again") == saved,
+            "written back byte for byte"
+        );
+
+        let mut jobs = 0;
+        for entry in std::fs::read_dir(compat()).expect("tests/compat") {
+            let entry = entry.expect("an entry");
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            let version = entry.file_name().to_string_lossy().into_owned();
+            for job in &saved_queue(&version).jobs {
+                let text = &job.spec.fight_toml;
+                let ff = FightFile::parse(text).unwrap_or_else(|e| panic!("{version}: {e}"));
+                assert_eq!(ff.dive, DiveSettings::default(), "{version}");
+                let d = draft_of(&ff, text);
+                assert_eq!(d.dive, DiveDraft::default(), "{version}");
+                assert_boxing(&fight_file(&d).unwrap_or_else(|e| panic!("{version}, job {}: {e}", job.id)));
+                jobs += 1;
+            }
+        }
+        assert!(jobs >= 24, "{jobs}");
+    }
+
+    /// Whatever Stage Dive settings a boxing or a Bar Fight draft keeps, its file is the one it was without them, with
+    /// no `[stage_dive]` table: the two boxing fights 1.28.0 queued, byte for byte but for the version stamp, and a
+    /// Bar Fight; flipping such a draft to Stage Dive brings the settings back.
+    #[test]
+    fn boxing_and_bar_files_unchanged() {
+        use crate::model::draft::{Kind, Start};
+
+        let kept = DiveDraft {
+            kind: Kind::FreeForAll,
+            players: 3,
+            others: vec!["TUBA".to_string()],
+            stage: crate::model::stages::StageChoice::of_key("corners"),
+            start: Start::Apart,
+            ..DiveDraft::default()
+        };
+        let queue = saved_queue("1.28.0");
+        assert_eq!(queue.jobs.len(), 2);
+        for job in &queue.jobs {
+            let text = &job.spec.fight_toml;
+            let queued = FightFile::parse(text).expect("a 1.28.0 fight");
+            let d = Draft {
+                handicap: [1.0, 1.0],
+                seed: Some(job.spec.seed),
+                captions: caption_texts(&queued.captions),
+                dive: kept.clone(),
+                ..starting_draft()
+            };
+            let ff = fight_file(&d).expect("a boxing fight");
+            assert_boxing(&ff);
+            assert_eq!(ff.to_toml(), begun_today(text), "seed {}", job.spec.seed);
+        }
+
+        let bar = Draft {
+            game: Game::BarFight,
+            seed: Some(7),
+            ..starting_draft()
+        };
+        let plain = fight_file(&bar).expect("a Bar Fight").to_toml();
+        let with = fight_file(&Draft {
+            dive: kept.clone(),
+            ..bar.clone()
+        })
+        .expect("a Bar Fight");
+        assert_eq!(with.to_toml(), plain);
+        let table: toml::Table = plain.parse().expect("TOML");
+        assert!(!table.contains_key("stage_dive"), "{plain}");
+        let opened = draft_of(&with, &plain);
+        assert_eq!((opened.game, opened.dive), (Game::BarFight, DiveDraft::default()));
+
+        let back = fight_file(&Draft {
+            game: Game::StageDive,
+            dive: kept.clone(),
+            ..bar
+        })
+        .expect("a Stage Dive");
+        assert_eq!(draft_of(&back, &back.to_toml()).dive, kept);
     }
 }

@@ -349,7 +349,6 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
 /// with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
 /// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
 pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam::IntroPlan) -> Event {
-    let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     match convert::build(draft) {
         Ok(ff) => Event::FightInfo {
             music: convert::base_of(draft)
@@ -357,7 +356,8 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
                 .map(|base| pair_music(&base, &draft.fighters)),
             r#gen,
             pair_rules: match draft.game {
-                Game::Boxing => ff
+                // a Stage Dive says its pair's rules as boxing does, as before the join
+                Game::Boxing | Game::StageDive => ff
                     .pair_rules
                     .iter()
                     .filter(|(_, on)| **on != bf_core::event::Value::Bool(false))
@@ -367,7 +367,7 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
                     .collect(),
                 Game::BarFight => Vec::new(),
             },
-            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
+            captions: convert::caption_texts(&drafted_captions(draft)),
             title_card: title_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
                 w: img.w as u32,
                 h: img.h as u32,
@@ -385,6 +385,28 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
     }
 }
 
+/// The post texts drafted for `draft` in its game (`bf_content::draft_captions_in`). A Stage Dive's name every side of
+/// its match (`bf_content::draft_dive_captions`), each instrument of a side once. A spot nobody has yet is left out.
+pub(crate) fn drafted_captions(draft: &Draft) -> bf_core::fightfile::Captions {
+    let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
+    if draft.game != Game::StageDive {
+        return bf_content::draft_captions_in(left, right, draft.game);
+    }
+    let lineup = draft.dive.lineup(&draft.fighters);
+    let mut sides: Vec<Vec<&str>> = Vec::new();
+    for side in &lineup {
+        let mut names: Vec<&str> = Vec::new();
+        for name in side.iter().filter(|name| !name.is_empty()) {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        sides.push(names);
+    }
+    sides.retain(|names| !names.is_empty());
+    bf_content::draft_dive_captions(&sides)
+}
+
 /// The seed a Bar Fight's title card is drawn from while no seed is chosen.
 const CARD_SEED: u64 = 1;
 
@@ -394,7 +416,8 @@ const CARD_SEED: u64 = 1;
 /// file's seed, or of seed 1 while none is chosen; it has no REMATCH, as a Bar Fight's video has none.
 pub(crate) fn title_card(ff: &FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
     match ff.game {
-        Game::Boxing => rematch_card(ff, rematch),
+        // a Stage Dive's own line-up card is not drawn here yet: it keeps boxing's VS card, as before the join
+        Game::Boxing | Game::StageDive => rematch_card(ff, rematch),
         Game::BarFight => {
             let m = bf_content::bar_match(ff, ff.seed.unwrap_or(CARD_SEED)).ok()?;
             let picture = bf_shows::build_bar_picture(Arc::new(m), ff).ok()?;
@@ -897,6 +920,34 @@ mod tests {
         assert_eq!(&title_card.expect("a card").rgb[..], &vs.data[..]);
     }
 
+    /// A Stage Dive's captions name every side of its match; boxing's and Bar Fight's are drafted as before.
+    #[test]
+    fn dive_captions_name_every_side() {
+        use crate::model::draft::Kind;
+        let mut d = crate::engine::tests::starting_draft();
+        d.fighters = ["FLUTE".to_string(), "TUBA".to_string()];
+        let shorts = |d: &Draft| drafted_captions(d).shorts[0].clone();
+        assert_eq!(drafted_captions(&d), bf_content::draft_captions("FLUTE", "TUBA"));
+        d.game = Game::BarFight;
+        assert_eq!(
+            drafted_captions(&d),
+            bf_content::draft_captions_in("FLUTE", "TUBA", Game::BarFight)
+        );
+        d.game = Game::StageDive;
+        for kind in [Kind::Duel, Kind::Teams] {
+            d.dive.kind = kind;
+            assert_eq!(shorts(&d), "Flute vs Tuba STAGE DIVE");
+        }
+        // three a side: each instrument once
+        d.dive.mates = [vec!["CLARINET".to_string()], Vec::new()];
+        assert_eq!(shorts(&d), "Flute + Clarinet vs Tuba STAGE DIVE");
+        d.dive.kind = Kind::FreeForAll;
+        d.dive.players = 5;
+        d.dive.others = ["CLARINET", "", "HARP"].map(str::to_string).to_vec();
+        assert_eq!(shorts(&d), "Flute vs Tuba vs Clarinet vs Harp STAGE DIVE");
+        assert!(drafted_captions(&d).tiktok.contains("#stagedive"));
+    }
+
     /// A Bar Fight's words name its fighters as the screen does, never as the roster does: the VOICE is the Mic and the
     /// HORN the French horn in its captions and tags, on its fight cards, on Music's lanes and in the sentence on moves
     /// it lacks.
@@ -936,7 +987,7 @@ mod tests {
             let story = (1..=60)
                 .map(|seed| bf_content::bar_match(&fit, seed).expect("the match"))
                 .map(|m| bf_story::bar::judge(&m, &bf_story::BarSheet::new()))
-                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight))
+                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight, None))
                 .find(|story| story.winner == Some(winner))
                 .expect("a fight it wins");
             let line = crate::screens::cards::result_words(&story, &names);

@@ -423,6 +423,7 @@ fn next(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                     let health = crate::model::health::line(&vm.health_of(row), [&names[0], &names[1]]);
                     // (the names as the rest of the app writes them; the game N starts it in, unless it is boxing)
                     let fight = match row.asked_game() {
+                        game if !row.extra.is_none() => format!("{}, a {}", row.fight, game_name(game)),
                         Game::Boxing => format!("{} vs {}", names[0], names[1]),
                         game => format!("{} vs {}, a {}", names[0], names[1], game_name(game)),
                     };

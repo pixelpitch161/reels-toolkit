@@ -18,9 +18,9 @@ use crate::model::{JobId, Notice};
 /// bytes are kept aside as `queue.corrupt-N.json`). So a new field that must survive, or a new state or step, needs
 /// this number raised.
 ///
-/// Format 2 adds a Bar Fight job's own check lines (`StepKey::BeatGrid`, `StepKey::KoWindow`). A queue is written in
-/// the lowest format that holds it (`StepKey::format`), so an app that reads only format 1 still reads every queue
-/// that holds none of them; every format up to this one is read.
+/// Format 2 adds a Bar Fight or Stage Dive job's own check lines (`StepKey::BeatGrid`, `StepKey::KoWindow`). A queue is
+/// written in the lowest format that holds it (`StepKey::format`), so an app that reads only format 1 still reads
+/// every queue that holds none of them; every format up to this one is read.
 pub const QUEUE_FORMAT: u32 = 2;
 
 /// This app's version, written into the file: a fight is only promised to come out the same within one version.

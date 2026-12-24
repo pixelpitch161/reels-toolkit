@@ -55,8 +55,8 @@ pub struct Story {
     /// recording's `HP` array holds it. HP here follows `lead_changes()`: hits take away, `heal` events give back.
     /// Not in the kit's story dict.
     pub lead: Vec<(f64, f64)>,
-    /// A Bar Fight's turns in order, what each did ([`crate::bar::TurnMark`]); empty for boxing. Not in the kit's
-    /// story dict.
+    /// A Bar Fight's turns in order, what each did ([`crate::bar::TurnMark`]), and a Stage Dive's read the same way
+    /// ([`crate::stage_dive::story`]); empty for boxing. Not in the kit's story dict.
     pub turns: Vec<TurnMark>,
 }
 

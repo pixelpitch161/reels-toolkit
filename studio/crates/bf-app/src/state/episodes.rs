@@ -1,13 +1,15 @@
 //! Episodes as the state keeps them (Task 15): the filter, the search and the selected row, the one Uploaded tick,
 //! reopening, Rematch, Post, Show file and Delete after asking once.
 //!
-//! - The game chips list only one game's videos (the Mode column), or both; the selection closes when they hide it.
+//! - The game chips list only one game's videos (the Mode column), or every game's; with Stage Dive chosen, its match
+//!   chips list only one kind of match. The selection closes when they hide it.
 //! - A history row's tick is the history's own (`SetUploaded`, `history.rs`); a folder the history has no row for is
 //!   recorded from its fight file (`History::record_with`) with its folder, then ticked, and saved.
 //! - Reopen opens the row's fight file as the Library's Reopen does (`Action::Reopen` of its folder); a row with no
 //!   video on disk has nothing to reopen.
 //! - Rematch starts a new draft of the same pair in the same game (`AppState::request_draft`, as picking them
-//!   would). Reopen is offered only for a video on disk whose fight file can be reopened ([`why_not_reopen`]).
+//!   would), a Stage Dive in the same kind of match (`rematch_match`). Reopen is offered only for a video on disk
+//!   whose fight file can be reopened ([`why_not_reopen`]).
 //! - Post opens To post on the row's video, only when it is in To post ([`why_not_post`]): else the drawer would
 //!   show another video.
 //! - Delete asks first. A row with its video on disk asks the engine to delete the folder (`Command::DeleteVideo`,
@@ -23,8 +25,10 @@ use bf_core::fightfile::Game;
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::Notice;
 use crate::model::desk::Drawer;
-use crate::model::episodes::{EpisodeFilter, EpisodeKey, EpisodeRow, episodes, listed};
-use crate::model::history::VideoFacts;
+use crate::model::draft::{DiveDraft, Kind, Start};
+use crate::model::episodes::{EpisodeFilter, EpisodeKey, EpisodeRow, ModeFilter, episodes, listed};
+use crate::model::history::{DiveMatch, VideoFacts};
+use crate::model::stages::StageChoice;
 use crate::seam::Command;
 
 /// Why Reopen is held back: the video is not on disk.
@@ -69,18 +73,43 @@ pub fn why_not_post(vm: &ViewModel, row: &EpisodeRow) -> Option<&'static str> {
     }
 }
 
+/// A rematch's Stage Dive match: the kind and the numbers of the video it rematches, its stage (`stage`, when that still
+/// is there) and the kind's own start. A team is one instrument again, and a Free For All's others are the draft's.
+fn rematch_match(d: &mut DiveDraft, dive: &DiveMatch, stage: Option<StageChoice>) {
+    d.kind = dive.kind;
+    match dive.kind {
+        Kind::Teams => d.a_side = dive.heads.first().copied().unwrap_or(d.a_side),
+        Kind::FreeForAll => d.players = u8::try_from(dive.heads.len()).unwrap_or(u8::MAX),
+        Kind::Duel => {}
+    }
+    d.stage = stage.unwrap_or_else(|| d.stage.clone());
+    d.start_from(Start::usual(d.kind), 0);
+}
+
 /// Episodes' own state.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct EpisodesView {
     pub filter: EpisodeFilter,
-    /// Only the videos of this game; both when none.
+    /// Only the videos of this game; every game's when none.
     pub game: Option<Game>,
+    /// With the game Stage Dive: only this kind of match; every kind when none.
+    pub kind: Option<Kind>,
     pub search: String,
     pub selected: Option<EpisodeKey>,
     /// The selected row's Delete is being asked about.
     pub asking_delete: bool,
     /// The video folders the engine was asked to delete, each with its history row, waiting for its answer.
     pub deleting: Vec<(PathBuf, Option<u64>)>,
+}
+
+impl EpisodesView {
+    /// The game and match chips as one filter.
+    pub fn mode(&self) -> ModeFilter {
+        ModeFilter {
+            game: self.game,
+            kind: self.kind,
+        }
+    }
 }
 
 impl AppState {
@@ -98,7 +127,7 @@ impl AppState {
         let shown = listed(
             &rows,
             view.filter,
-            view.game,
+            view.mode(),
             &view.search,
             &self.vm.history,
             self.clock.now(),
@@ -119,7 +148,17 @@ impl AppState {
             }
             Action::FilterEpisodeGame(game) => {
                 self.vm.episodes.game = game;
+                // the match chips are Stage Dive's
+                if game != Some(Game::StageDive) {
+                    self.vm.episodes.kind = None;
+                }
                 self.keep_episode_listed();
+            }
+            Action::FilterEpisodeKind(kind) => {
+                if self.vm.episodes.game == Some(Game::StageDive) {
+                    self.vm.episodes.kind = kind;
+                    self.keep_episode_listed();
+                }
             }
             Action::FilterEpisodes(filter) => {
                 self.vm.episodes.filter = filter;
@@ -142,7 +181,14 @@ impl AppState {
                     && row.fighters[0] != row.fighters[1]
                     && self.vm.roster.is_some()
                 {
-                    let draft = self.request_draft(&row.fighters, row.game);
+                    let mut draft = self.request_draft(&row.fighters, row.game);
+                    if let Some(dive) = &row.dive {
+                        let d = &mut draft.dive;
+                        rematch_match(d, dive, self.vm.stages.called(&dive.stage));
+                        d.fill_up(&draft.fighters, &self.pool(), draft.music_seed);
+                        d.settle(draft.music_seed);
+                        self.new_stage(d);
+                    }
                     // The new fight shows on the desk, nothing over it.
                     self.go(crate::model::View::Desk, fx);
                     self.vm.desk.drawer = None;

@@ -476,6 +476,8 @@ dependencies = [
  "bf-barfight",
  "bf-content",
  "bf-core",
+ "bf-dive",
+ "bf-dive-art",
  "bf-export",
  "bf-pack",
  "bf-picture",
@@ -514,6 +516,8 @@ dependencies = [
  "bf-barfight",
  "bf-content",
  "bf-core",
+ "bf-dive",
+ "bf-dive-art",
  "bf-export",
  "bf-picture",
  "bf-shows",
@@ -534,6 +538,7 @@ version = "1.32.0"
 dependencies = [
  "bf-barfight",
  "bf-core",
+ "bf-dive",
  "bf-picture",
  "bf-shows",
  "bf-sim",
@@ -557,12 +562,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "bf-dive"
+version = "1.32.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bf-dive-art"
+version = "1.32.0"
+dependencies = [
+ "bf-content",
+ "bf-core",
+ "bf-dive",
+ "bf-picture",
+ "bf-sim",
+ "bf-sound",
+ "bf-testdata",
+ "serde_json",
+]
+
+[[package]]
 name = "bf-export"
 version = "1.32.0"
 dependencies = [
  "bf-barfight",
  "bf-content",
  "bf-core",
+ "bf-dive",
+ "bf-dive-art",
  "bf-export",
  "bf-picture",
  "bf-shows",
@@ -611,6 +641,7 @@ version = "1.32.0"
 dependencies = [
  "bf-barfight",
  "bf-core",
+ "bf-dive",
  "bf-testdata",
  "png",
  "serde",
@@ -653,6 +684,7 @@ version = "1.32.0"
 dependencies = [
  "bf-barfight",
  "bf-core",
+ "bf-dive",
  "bf-sim",
  "bf-testdata",
  "rayon",

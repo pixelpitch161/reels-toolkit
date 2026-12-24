@@ -10,6 +10,7 @@
 //! typed into the watch box.
 
 use bf_core::fightfile::Game;
+use bf_dive::kit::{Slot, kit};
 use egui::{Align, Key, Label, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
 
 use crate::model::bar;
@@ -218,7 +219,7 @@ pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>)
 /// not say it. A Bar Fight's are the tags its cards show, with their numbers.
 fn finishes_of(game: Game) -> Vec<(Finish, &'static str, Option<String>)> {
     match game {
-        Game::Boxing => vec![
+        Game::Boxing | Game::StageDive => vec![
             (Finish::Any, "Any", None),
             (Finish::Close, "Close", None),
             (Finish::Comeback, "Comeback", None),
@@ -246,9 +247,21 @@ fn finishes_of(game: Game) -> Vec<(Finish, &'static str, Option<String>)> {
     }
 }
 
-/// The moves a fight of the desk's game can show, the left fighter's three and then the right one's: each as shown, and as
-/// the filter stores it (Boxing's by the roster's name, a Bar Fight's by the kit's).
+/// The moves a fight of the desk's game can show, the left fighter's three and then the right one's (a Stage Dive's are
+/// everybody's in it): each as shown, and as the filter stores it (Boxing's by the roster's name, the other two's by the
+/// kit's).
 fn moves(vm: &ViewModel) -> Vec<(String, String)> {
+    let shown = |name: &str| (wording::move_name(name), name.to_string());
+    if vm.draft.game == Game::StageDive {
+        let mut everyone = vm.draft.everyone_in(Game::StageDive);
+        let mut seen = std::collections::BTreeSet::new();
+        everyone.retain(|name| seen.insert(name.clone()));
+        let of = |name: &String| {
+            let moves = kit(name)?;
+            Some([Slot::Lv2, Slot::Lv3, Slot::Low].map(|slot| shown(moves.mv(slot).name)))
+        };
+        return everyone.iter().filter_map(of).flatten().collect();
+    }
     let of = |side: usize| -> Vec<(String, String)> {
         match vm.draft.game {
             Game::Boxing => vm
@@ -257,10 +270,8 @@ fn moves(vm: &ViewModel) -> Vec<(String, String)> {
                 .map_or_else(Vec::new, |card| {
                     card.abilities.iter().map(|a| (a.name.clone(), a.key.clone())).collect()
                 }),
-            Game::BarFight => bf_barfight::kit::kit(&vm.draft.fighters[side]).map_or_else(Vec::new, |kit| {
-                let shown = |name: &str| (wording::move_name(name), name.to_string());
-                kit.specials.iter().map(|s| shown(s.name)).collect()
-            }),
+            Game::BarFight | Game::StageDive => bf_barfight::kit::kit(&vm.draft.fighters[side])
+                .map_or_else(Vec::new, |kit| kit.specials.iter().map(|s| shown(s.name)).collect()),
         }
     };
     [0, 1].into_iter().flat_map(of).collect()

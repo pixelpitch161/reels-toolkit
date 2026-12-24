@@ -782,33 +782,7 @@ impl PictureCtx {
                 }
             };
             let col = self.col[b.who];
-            let body = [
-                (mx(-2.0), y),
-                (mx(wd), y),
-                (mx(wd - 16.0), y + hgt),
-                (mx(-2.0), y + hgt),
-            ];
-            px::ink_poly(img, &body, deep(col), 1.0);
-            px::poly(
-                img,
-                &[
-                    (mx(-2.0), y),
-                    (mx(wd - 1.0), y),
-                    (mx(wd - 3.0), y + 3.0),
-                    (mx(-2.0), y + 3.0),
-                ],
-                col,
-                1.0,
-            );
-            px::line(
-                img,
-                (mx(0.0), y + hgt - 2.5),
-                (mx(wd - 17.0), y + hgt - 2.5),
-                1.0,
-                pale(col),
-                1.0,
-            );
-            px::ink_disc(img, (mx(21.0), y + hgt / 2.0), 7.5, col, 1.0);
+            let body = ribbon(img, &mx, wd, y, hgt, col);
             if let Some(l) = self.looks.get(b.who) {
                 let at = BannerAt {
                     name: &b.name,
@@ -841,12 +815,50 @@ impl PictureCtx {
                     banner_words(img, log, &b.name, play, scale, (tx, ty));
                 }
             }
-            // a white flash as it lands
-            let fl = 1.0 - u / 0.1;
-            if fl > 0.0 {
-                px::poly(img, &body, [255.0, 255.0, 255.0], fl * 0.5);
-            }
+            ribbon_flash(img, &body, u);
         }
+    }
+}
+
+/// N4's ribbon, boxing's and Stage Dive's: its deep body, the colour stripe along its top, the pale line along its
+/// foot and the inked dot, `wd` wide and `hgt` high from `y`. `mx` takes an x in the ribbon's own coordinates (from
+/// the side it comes in from) to the frame's. Returns the body's corners.
+pub(crate) fn ribbon(img: &mut Rgb8, mx: &dyn Fn(f64) -> f64, wd: f64, y: f64, hgt: f64, col: V3) -> [(f64, f64); 4] {
+    let body = [
+        (mx(-2.0), y),
+        (mx(wd), y),
+        (mx(wd - 16.0), y + hgt),
+        (mx(-2.0), y + hgt),
+    ];
+    px::ink_poly(img, &body, deep(col), 1.0);
+    px::poly(
+        img,
+        &[
+            (mx(-2.0), y),
+            (mx(wd - 1.0), y),
+            (mx(wd - 3.0), y + 3.0),
+            (mx(-2.0), y + 3.0),
+        ],
+        col,
+        1.0,
+    );
+    px::line(
+        img,
+        (mx(0.0), y + hgt - 2.5),
+        (mx(wd - 17.0), y + hgt - 2.5),
+        1.0,
+        pale(col),
+        1.0,
+    );
+    px::ink_disc(img, (mx(21.0), y + hgt / 2.0), 7.5, col, 1.0);
+    body
+}
+
+/// The white flash on a ribbon's `body` as it lands, `u` seconds after it came in.
+pub(crate) fn ribbon_flash(img: &mut Rgb8, body: &[(f64, f64); 4], u: f64) {
+    let fl = 1.0 - u / 0.1;
+    if fl > 0.0 {
+        px::poly(img, body, [255.0, 255.0, 255.0], fl * 0.5);
     }
 }
 
@@ -905,7 +917,7 @@ pub(crate) fn banner_words(
 
 /// The column a banner's words start at, `w` pixels wide: 36 pixels from their fighter's side, moved by the ribbon's
 /// `shake`. Words that would reach out of the safe zone from there (NEITHER ENGLISH NOR A HORN) are moved in.
-fn words_x(left: bool, w: i32, shake: f64) -> i32 {
+pub(crate) fn words_x(left: bool, w: i32, shake: f64) -> i32 {
     let x = (if left { 36 } else { W as i32 - 36 - w }) + shake.round() as i32;
     x.min(SAFE.2 - w).max(SAFE.0)
 }

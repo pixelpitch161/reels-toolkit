@@ -1,13 +1,13 @@
 //! The seed search: `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters`.
 //!
 //! **How a search runs.** `StartSearch` starts one worker thread for its generation. The worker makes the draft's
-//! fight in its game ([`seeded`]: a boxing fight judged against its beat sheet, or a Bar Fight's match against Bar
-//! Fight's), then picks up where an earlier search of the same search key got to: the search it replaces, when that
-//! was of the same key, or else the shortlist cache on disk (its seeds are fought again, since fights are
-//! reproducible, and the list is sent at once). Then it calls `bf_story::search_by` for [`CHUNK`] seeds at a time,
-//! merges each chunk into the shortlist it keeps (every fit and the best [`OTHERS`] of the rest) and sends a
-//! `Shortlist` after each chunk. The seeds checked are always 1 to `next_seed - 1`, whatever the number of workers,
-//! so the shortlist is the same for any number of them. While the preview is drawing, a chunk runs on half the
+//! fight in its game ([`seeded`]: a boxing fight judged against its beat sheet, a Bar Fight's match against Bar
+//! Fight's, or a Stage Dive's match against Stage Dive's), then picks up where an earlier search of the same search
+//! key got to: the search it replaces, when that was of the same key, or else the shortlist cache on disk (its seeds
+//! are fought again, since fights are reproducible, and the list is sent at once). Then it calls
+//! `bf_story::search_by` for [`CHUNK`] seeds at a time, merges each chunk into the shortlist it keeps (every fit and
+//! the best [`OTHERS`] of the rest) and sends a `Shortlist` after each chunk. The seeds checked are always 1 to
+//! `next_seed - 1`, whatever the number of workers, so the shortlist is the same for any number of them. While the preview is drawing, a chunk runs on half the
 //! workers (at least one) so the preview keeps its frames; `PreviewBusy` and `SetWorkers` are read before each
 //! chunk, so a change takes effect at the next chunk (a chunk is a fraction of a second).
 //!
@@ -31,11 +31,11 @@
 //! sends the list again at its next seed (so only one thread ever sends a running search's lists, in order); once
 //! it has ended, `handle` sends the list from memory itself. In a Bar Fight the filters' lead changes also set the
 //! beat sheet's (`FilterSpec::bar_lead_changes`: "Also accept 1 lead change" accepts more fights), so filters that
-//! change that number start the search of the generation again, under its own key, as a `StartSearch` would. For any
-//! other generation the answer is an empty, idle list, as the sample engine's. A list resent at the next seed is
-//! built inside `bf_story::search_by`'s progress callback, under the story search's own lock: building it takes a few
-//! milliseconds at most (one row per fit kept, plus `OTHERS`) and happens once per filter change, so the search's
-//! workers wait that long at most, once.
+//! change that number start the search of the generation again, under its own key, as a `StartSearch` would; in a
+//! Stage Dive the lead-change filter does not apply ([`applied`]). For any other generation the answer is an empty,
+//! idle list, as the sample engine's. A list resent at the next seed is built inside `bf_story::search_by`'s progress
+//! callback, under the story search's own lock: building it takes a few milliseconds at most (one row per fit kept,
+//! plus `OTHERS`) and happens once per filter change, so the search's workers wait that long at most, once.
 //!
 //! **How often the list goes out.** While a search runs, its list is sent after a chunk only when [`SEND_EVERY`] has
 //! passed since the last one (a shortlist with thousands of fits would otherwise be rebuilt many times a second),
@@ -49,11 +49,12 @@ use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
 use bf_story::{BarSheet, BeatSheet, Candidate, SearchEnd, SearchOpts};
 
+use super::dive::search::Tellings;
 use super::{Ctx, STOP_WAIT, convert, problem};
 use crate::model::Gen;
 use crate::model::draft::Draft;
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::{self, AbilityMark, StoryTag, StoryView};
+use crate::model::story::{self, AbilityMark, StoryTag, StoryView, Told};
 use crate::seam::{Command, Event};
 use crate::store::shortlist_cache::{CachedShortlist, load_shortlist, save_shortlist};
 use crate::wording;
@@ -77,14 +78,15 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
 /// each miss with a capital first letter ("No K.O."), and a Bar Fight's turns. `hp_x` is the fight's
 /// `FightFile::hp_shown`: the winner's hit points are the figure a person sees (times ten for a rework fight); `game`
-/// is the fight file's.
-pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryView {
+/// is the fight file's; `told` is what a Stage Dive tells besides, where the winners' hit points come from.
+pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game, told: Option<Arc<Told>>) -> StoryView {
     let st = &c.story;
+    let left = |told: &Told| Some(f64::from(told.facts.sides.get(st.winner?)?.left));
     StoryView {
         seed: c.seed,
         winner: st.winner,
         t_ko: st.t_ko,
-        winner_hp: st.winner_hp * hp_x,
+        winner_hp: told.as_deref().and_then(left).unwrap_or(st.winner_hp * hp_x),
         lead_changes: st.lead_changes,
         score: c.verdict.score,
         fits: c.verdict.fits,
@@ -104,6 +106,7 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryVi
         lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
         game,
         turns: st.turns.clone(),
+        dive: told,
     }
 }
 
@@ -122,13 +125,13 @@ fn capital(text: &str) -> String {
 /// A Bar Fight's K.O. always lands on a turn, so it is looked for in the game's own window ([`FilterSpec::ko_window`]); its
 /// finishes are its tags' ([`finishes`]), which its stories say.
 pub fn filters(spec: &FilterSpec, game: Game, fighters: &[String; 2]) -> bf_story::Filters {
-    let boxing = game == Game::Boxing;
+    let by_health = game != Game::BarFight;
     bf_story::Filters {
         winner: spec.winner,
         ko: Some(spec.ko_window(game)),
         min_lead_changes: Some(spec.min_lead_changes),
-        close_finish: boxing && spec.finish == Finish::Close,
-        comeback: boxing && spec.finish == Finish::Comeback,
+        close_finish: by_health && spec.finish == Finish::Close,
+        comeback: by_health && spec.finish == Finish::Comeback,
         ability: spec.ability.as_ref().map(|name| moves_named(name, game, fighters)),
         show_misfits: spec.show_outside,
     }
@@ -136,12 +139,16 @@ pub fn filters(spec: &FilterSpec, game: Game, fighters: &[String; 2]) -> bf_stor
 
 /// The fighters' moves a filter on `name` looks for, whose each is and its name as a fight of `game` writes it. In Boxing
 /// `name` is the roster's: a rework may have given the move a new one, and older fights write the old. A Bar Fight's is
-/// the kit's own.
+/// the kit's own. So is a Stage Dive's, whichever side uses it: the pair is not all of its fighters.
 fn moves_named(name: &str, game: Game, fighters: &[String; 2]) -> Vec<(usize, String)> {
     let names = |fighter: &str| match game {
         Game::Boxing => vec![name, bf_core::roster::shown_move(fighter, i64::MAX, name)],
-        Game::BarFight => vec![name],
+        Game::BarFight | Game::StageDive => vec![name],
     };
+    if game == Game::StageDive {
+        let sides = 0..bf_core::fightfile::FREE_FOR_ALL.1;
+        return sides.map(|side| (side, name.to_string())).collect();
+    }
     (fighters.iter().enumerate())
         .flat_map(|(side, fighter)| names(fighter).into_iter().map(move |name| (side, name.to_string())))
         .collect()
@@ -191,18 +198,24 @@ fn unsearchable(field: &str, fighters: &[String]) -> String {
 }
 
 /// Why the search stopped at a fight that could not be fought (`SearchEnd::Failed`, whose words begin "seed N:"),
-/// as a plain sentence.
-pub(crate) fn failed_sentence(words: &str) -> String {
+/// as a plain sentence, with what to try next in `game`: boxing's handicap, a Stage Dive's match or more seeds (it has
+/// no handicap).
+pub(crate) fn failed_sentence(words: &str, game: Game) -> String {
     let seed = words
         .strip_prefix("seed ")
         .and_then(|rest| rest.split(':').next())
         .and_then(|n| n.parse::<u64>().ok());
+    let next = if game == Game::StageDive {
+        "Try another match or more seeds."
+    } else {
+        "Try another handicap."
+    };
     match seed {
         Some(n) => format!(
-            "The search stopped at seed {}, because that fight could not be fought. Try another handicap.",
+            "The search stopped at seed {}, because that fight could not be fought. {next}",
             wording::thousands(n)
         ),
-        None => "The search stopped, because a fight could not be fought. Try another handicap.".to_string(),
+        None => format!("The search stopped, because a fight could not be fought. {next}"),
     }
 }
 
@@ -243,19 +256,23 @@ pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, shown: &Shown) -
     candidates
         .iter()
         .filter(|c| keep.keep(c))
-        .map(|c| story_view(c, shown.t_fight, shown.hp_x, shown.game))
-        .filter(|s| s.game == Game::Boxing || finishes(s, spec.finish))
+        .map(|c| {
+            let told = shown.told.as_ref().map(|t| t.of(c.seed));
+            story_view(c, shown.t_fight, shown.hp_x, shown.game, told)
+        })
+        .filter(|s| s.game != Game::BarFight || finishes(s, spec.finish))
         .collect()
 }
 
-/// How the stories of a draft's fights are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`) and whose they are (roster
-/// names).
-#[derive(Clone, Debug, Default)]
+/// How the stories of a draft's fights are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`), whose they are (roster
+/// names), and what a Stage Dive's fights tell besides.
+#[derive(Clone, Default)]
 pub(crate) struct Shown {
     pub t_fight: f64,
     pub hp_x: f64,
     pub game: Game,
     pub fighters: [String; 2],
+    pub told: Option<Arc<Tellings>>,
 }
 
 /// What a boxing fight needs before its seeds can be searched: its fight file, its set-up at seed 0 (`bf_sim::Setup
@@ -272,8 +289,9 @@ pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, Be
 /// The fight of a seed, read and judged, or why it cannot be fought, as `bf_story::search_by` takes it.
 pub(crate) type SeedFight = dyn Fn(u64) -> Result<Candidate, String> + Send + Sync;
 
-/// What the search (and the finder's) needs of a draft's fight, in either game: the fight of a seed, the search key
-/// its shortlist is cached under, and how its stories are shown.
+/// What the search (and the finder's) needs of a draft's fight, in any game: the fight of a seed, the search key
+/// its shortlist is cached under, and how its stories are shown (its game also says whether the desk's lead-change
+/// filter applies, [`applied`]).
 pub(crate) struct Seeded {
     pub fight: Box<SeedFight>,
     pub key: String,
@@ -292,6 +310,8 @@ pub(crate) struct Seeded {
 ///   key (`FightFile::search_key`), so a Bar Fight's never mix with a boxing fight's either. Its stories start when
 ///   turn 1 aims, and their hit points are Bar Fight's shown HP, ten times the story's whatever the file's rework
 ///   (ruling R50).
+/// - A Stage Dive: its own (`dive::search::seeded`), the match judged by what Find fights asks of one, keyed by the
+///   fight file's search key, which holds the game and the match with its dials.
 pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String> {
     match draft.game {
         Game::Boxing => {
@@ -301,6 +321,7 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
                 hp_x: ff.hp_shown(),
                 game: ff.game,
                 fighters: draft.fighters.clone(),
+                told: None,
             };
             let fight =
                 move |seed: u64| bf_story::fight(&Setup { seed, ..base.clone() }, &sheet).map_err(|e| e.to_string());
@@ -326,6 +347,7 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
                 hp_x: sheet.hp_x,
                 game: Game::BarFight,
                 fighters: draft.fighters.clone(),
+                told: None,
             };
             let fight = move |seed: u64| bf_story::fight_bar(&bf_barfight::Setup { seed, ..base.clone() }, &sheet);
             Ok(Seeded {
@@ -334,9 +356,22 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
                 shown,
             })
         }
+        Game::StageDive => super::dive::search::seeded(draft),
     }
 }
 
+/// `spec` as the fights of a search in `game` are filtered: as it is, except in a Stage Dive, where the desk's
+/// lead-change filter does not apply: a stomp is a story there, and a Free For All has no one lead.
+pub(crate) fn applied(spec: &FilterSpec, game: Game) -> FilterSpec {
+    if game == Game::StageDive {
+        FilterSpec {
+            min_lead_changes: 0,
+            ..spec.clone()
+        }
+    } else {
+        spec.clone()
+    }
+}
 /// What the cache keeps of a shortlist whose seeds 1 to `next_seed - 1` were checked.
 pub(crate) fn cached_of(candidates: &[Candidate], next_seed: u64) -> CachedShortlist {
     let (fits, others): (Vec<&Candidate>, Vec<&Candidate>) = candidates.iter().partition(|c| c.verdict.fits);
@@ -385,7 +420,7 @@ impl Memory {
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
         Shortlist {
-            rows: rows(&self.candidates, &self.filters, &self.shown),
+            rows: rows(&self.candidates, &applied(&self.filters, self.shown.game), &self.shown),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -737,7 +772,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, spec: &FilterSpec, begin
         chunks += 1;
         match result.end {
             _ if full => return me.finish(ctx, SearchState::Full),
-            SearchEnd::Failed(words) => return me.fail(ctx, failed_sentence(&words)),
+            SearchEnd::Failed(words) => return me.fail(ctx, failed_sentence(&words, draft.game)),
             SearchEnd::Stopped => return me.finish(ctx, SearchState::Stopped),
             _ if me.stop.load(Ordering::SeqCst) => return me.finish(ctx, SearchState::Stopped),
             SearchEnd::Full | SearchEnd::OutOfSeeds => {}
@@ -922,7 +957,7 @@ mod tests {
                 misses: vec!["no K.O.".to_string(), "winner HP 31.00 (needs 30 or less)".to_string()],
             },
         };
-        let v = story_view(&c, 8.75, 1.0, Game::Boxing);
+        let v = story_view(&c, 8.75, 1.0, Game::Boxing, None);
         assert_eq!(
             v,
             StoryView {
@@ -952,7 +987,25 @@ mod tests {
                 lc_t: vec![20.0, 30.0, 41.0],
                 game: Game::Boxing,
                 turns: Vec::new(),
+                dive: None,
             }
+        );
+    }
+
+    /// A failed search says what to try next in the game: boxing's handicap; a Stage Dive has none.
+    #[test]
+    fn a_failed_search_says_what_to_try() {
+        assert_eq!(
+            failed_sentence("seed 1204: broke", Game::Boxing),
+            "The search stopped at seed 1,204, because that fight could not be fought. Try another handicap."
+        );
+        assert_eq!(
+            failed_sentence("seed 1204: broke", Game::StageDive),
+            "The search stopped at seed 1,204, because that fight could not be fought. Try another match or more seeds."
+        );
+        assert_eq!(
+            failed_sentence("broke", Game::StageDive),
+            "The search stopped, because a fight could not be fought. Try another match or more seeds."
         );
     }
 
@@ -1619,7 +1672,7 @@ mod tests {
                 &sheet,
             )
             .expect("the match");
-            assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight));
+            assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight, None));
             assert!(row.fits && !row.turns.is_empty(), "{row:?}");
             let (from, to) = bf_barfight::time::KO_WINDOW;
             assert!(row.t_ko.is_some_and(|t| (from..=to).contains(&t)), "{row:?}");

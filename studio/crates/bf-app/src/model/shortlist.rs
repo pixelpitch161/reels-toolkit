@@ -32,7 +32,7 @@ pub struct FilterSpec {
 /// The seconds the K.O. of a fight of `game` lands between to fit its story, both included: the game's own.
 pub fn ko_window(game: Game) -> (f64, f64) {
     match game {
-        Game::Boxing => bf_core::turns::KO_WINDOW,
+        Game::Boxing | Game::StageDive => bf_core::turns::KO_WINDOW,
         Game::BarFight => bf_barfight::time::KO_WINDOW,
     }
 }
@@ -56,7 +56,7 @@ impl FilterSpec {
     /// can only land on the turns of its own window, so that is it, whatever is set for Boxing.
     pub fn ko_window(&self, game: Game) -> (f64, f64) {
         match game {
-            Game::Boxing => self.ko,
+            Game::Boxing | Game::StageDive => self.ko,
             Game::BarFight => ko_window(game),
         }
     }

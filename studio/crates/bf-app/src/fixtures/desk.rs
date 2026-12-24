@@ -65,6 +65,8 @@ fn on_desk(mut vm: ViewModel) -> ViewModel {
                 failed: None,
                 checked: FETCHED,
                 fed: "34 bars".to_string(),
+                dive: None,
+                shares: Vec::new(),
             });
         }
     }

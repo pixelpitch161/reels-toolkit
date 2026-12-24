@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 use bf_core::fightfile::{BarSettings, Game};
 
+use crate::model::stage_builder::Builder;
 use crate::model::story::StoryTag;
 
 /// The recipe's sections. Each game shows seven of them, top to bottom ([`RecipeRow::rows`]): the Mode row first,
-/// then, in a Bar Fight, the Page row in place of Show.
+/// then, in a Bar Fight, the Page row in place of Show, and in a Stage Dive the Match row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RecipeRow {
-    /// The game: Boxing or Bar Fight.
+    /// The game: Boxing, Bar Fight or Stage Dive.
     Mode,
     Request,
     Fighters,
@@ -19,6 +20,8 @@ pub enum RecipeRow {
     Show,
     /// The page a Bar Fight is fought on: its cover and mix.
     Page,
+    /// A Stage Dive's match, summed up; a click opens the setup sheet over the desk ([`MatchSheet`]).
+    Match,
     Balance,
     Music,
     Caption,
@@ -26,12 +29,13 @@ pub enum RecipeRow {
 
 impl RecipeRow {
     /// The rows the recipe shows for `game`, in its order (design 8.1): the Mode row first; a Bar Fight's Page row
-    /// in place of boxing's Show.
+    /// in place of boxing's Show, and a Stage Dive's Match row there (Stage Dive has one look).
     pub fn rows(game: Game) -> &'static [RecipeRow] {
-        use RecipeRow::{Balance, Caption, Fighters, Mode, Music, Page, Request, Show};
+        use RecipeRow::{Balance, Caption, Fighters, Match, Mode, Music, Page, Request, Show};
         match game {
             Game::Boxing => &[Mode, Request, Fighters, Show, Balance, Music, Caption],
             Game::BarFight => &[Mode, Request, Fighters, Page, Balance, Music, Caption],
+            Game::StageDive => &[Mode, Request, Fighters, Match, Balance, Music, Caption],
         }
     }
 
@@ -43,6 +47,7 @@ impl RecipeRow {
             RecipeRow::Fighters => "Fighters",
             RecipeRow::Show => "Show",
             RecipeRow::Page => "Page",
+            RecipeRow::Match => "Match",
             RecipeRow::Balance => "Balance",
             RecipeRow::Music => "Music",
             RecipeRow::Caption => "Caption",
@@ -90,4 +95,35 @@ pub struct DeskView {
     /// A Bar Fight's page was changed, and nothing was picked on the new one yet: the page before it, which "Undo" puts
     /// back with all that was found on it.
     pub page_before: Option<BarSettings>,
+    /// A Stage Dive's setup sheet, while it is open over the desk.
+    pub sheet: Option<MatchSheet>,
+}
+
+/// A Stage Dive's setup sheet, open over the desk: what it shows beyond the draft's match.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MatchSheet {
+    pub page: SheetPage,
+    /// The spot whose fighter the picker is choosing, if it is open (`DiveDraft`'s spots).
+    pub picking: Option<usize>,
+}
+
+/// The page of the setup sheet that shows.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum SheetPage {
+    /// The fight: its kind, its fighters, its stage and where everyone starts.
+    #[default]
+    Fight,
+    /// The stage menu.
+    Stages(StageMenu),
+    /// The stage builder, with the stage being painted.
+    Builder(Box<Builder>),
+}
+
+/// What the stage menu shows beyond the stages.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct StageMenu {
+    /// One of the user's stages is getting another name: its name, and the new one as typed.
+    pub renaming: Option<(String, String)>,
+    /// One of the user's stages whose Delete is being asked about.
+    pub deleting: Option<String>,
 }

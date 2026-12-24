@@ -702,7 +702,7 @@ pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
 }
 
 /// The note of `key`'s line: the frame count while the job renders (once it has frames to count), else the job's
-/// own, else `step_note`.
+/// own, else `step_note` (a Stage Dive's beat grid and K.O. window: [`DIVE_GRID_NOTE`], [`DIVE_KO_NOTE`]).
 fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     if let (StepKey::Frames, JobState::Rendering { done, total }) = (key, &job.state)
         && *total > 0
@@ -716,9 +716,18 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     }
     match line.and_then(|l| l.note.clone()) {
         Some(note) => note,
-        None => step_note(key),
+        None => match (key, job.spec.game()) {
+            (StepKey::BeatGrid, Game::StageDive) => DIVE_GRID_NOTE.to_string(),
+            (StepKey::KoWindow, Game::StageDive) => DIVE_KO_NOTE.to_string(),
+            _ => step_note(key),
+        },
     }
 }
+
+/// A Stage Dive's beat grid line's note before its check has run: what lands on the beat is not only its hits.
+pub const DIVE_GRID_NOTE: &str = "Every step and every hit on its beat of the music";
+/// A Stage Dive's K.O. window line's note before its check has run: its window is shorter than a Bar Fight's.
+pub const DIVE_KO_NOTE: &str = "The K.O. counts between 0:49 and 0:53";
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.

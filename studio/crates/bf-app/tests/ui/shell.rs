@@ -55,6 +55,7 @@ fn boot(engine: EngineHandle) -> Boot {
         requests: None,
         health: Default::default(),
         autopilot: Default::default(),
+        stages: Default::default(),
         engine,
         writer: None,
         audio: Box::new(NoAudio::new("No sound device in tests.")),

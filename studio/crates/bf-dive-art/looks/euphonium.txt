@@ -1,0 +1,11 @@
+# Bell mortar: from the back and from the side, and with a gap in front of the other one
+* mortar; EUPHONIUM:a>1,3 | TUBA; plain 0,3 | 4,2; 1: -3.75..1.75 /0.5
+mortar over a gap; EUPHONIUM:a>1,2 | TUBA; twin 1,1 | 1,7; 1: -3.5..2 /0.5
+# MARCHING ORDERS: one enemy, and two
+marching orders; EUPHONIUM:2>1,4 | TUBA:-,-; plain 1,2 | 4,2; 1: -4..3.5 /0.5
+* marching past two; EUPHONIUM:2>1,2 + HARP | TUBA:>4,1 + FLUTE; plain 1,2 0,4 | 4,2 4,4; 1: -4..7.5 /0.5
+# IDENTITY CRISIS
+* identity crisis; EUPHONIUM:3 | TUBA; plain 1,2 | 4,3; 1: -3.25..2.25 /0.5
+# NOT A TUBA
+* not a tuba; EUPHONIUM:low>1,4 | FLUTE; plain 1,4 | 3,2; 1: -4..3.5 /0.5
+not a tuba in a corner; EUPHONIUM:low | FLUTE; plain 1,4 | 0,0; 1: -3..2 /0.5

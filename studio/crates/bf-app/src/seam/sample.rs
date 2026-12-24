@@ -9,13 +9,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bf_core::fightfile::Game;
+use bf_dive::clock::Clock;
+use bf_dive::kit::{Slot, kit};
+use bf_dive::lineup::Kind;
+use bf_dive::record::Play;
 use bf_story::TurnMark;
+use bf_story::stage_dive::{Facts, Mark, Sums, Tag};
 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft, GAMES};
 use crate::model::library::LibraryEntry;
 use crate::model::roster::{AbilityLine, FighterCard, PairMusic, PixelMask, Roster, RosterEntry, Section, ThemeEntry};
-use crate::model::story::{AbilityMark, StoryView};
+use crate::model::story::{AbilityMark, StoryView, Told};
 use crate::model::take::{AudioTake, CheckLine, Frame, FrameSource, Lane, LaneGroup, MusicView};
 use crate::model::{NA, NF, SR};
 
@@ -352,6 +357,7 @@ pub fn story(seed: u64) -> StoryView {
         lc_t,
         game: Game::Boxing,
         turns: Vec::new(),
+        dive: None,
     }
 }
 
@@ -415,6 +421,177 @@ pub fn bar_story(seed: u64) -> StoryView {
         game: Game::BarFight,
         turns,
         ..s
+    }
+}
+
+/// The turns of the sample Stage Dive ([`dive_story`]): whose it is, what it did, and whom it hit how hard.
+type DiveTurn = (usize, Play, &'static [(usize, u32)]);
+const DIVE_TURNS: [DiveTurn; 24] = {
+    const HIT: Play = Play::Move(Slot::Ability);
+    const LV2: Play = Play::Move(Slot::Lv2);
+    const LV3: Play = Play::Move(Slot::Lv3);
+    const LOW: Play = Play::Move(Slot::Low);
+    [
+        (3, HIT, &[(0, 240)]),
+        (0, HIT, &[(3, 210)]),
+        (4, HIT, &[(0, 180), (1, 90)]),
+        (1, HIT, &[(3, 190)]),
+        (5, HIT, &[(0, 230)]),
+        (2, HIT, &[(4, 160)]),
+        (3, LV2, &[(0, 200), (1, 160)]),
+        (0, LV2, &[(3, 320), (4, 140)]),
+        (4, HIT, &[(1, 210)]),
+        (1, HIT, &[(4, 170)]),
+        (5, HIT, &[(0, 150)]),
+        (2, LV3, &[(5, 380), (4, 120)]),
+        (3, HIT, &[(2, 230)]),
+        (1, HIT, &[(3, 280)]),
+        (4, LV3, &[(1, 330), (2, 180)]),
+        (2, HIT, &[(5, 160)]),
+        (5, HIT, &[(1, 210)]),
+        (2, HIT, &[(4, 190)]),
+        (4, HIT, &[(2, 240)]),
+        (2, HIT, &[(4, 220)]),
+        (5, HIT, &[(2, 230)]),
+        (2, LOW, &[(5, 250)]),
+        (5, Play::Walk, &[]),
+        (2, HIT, &[(5, 210)]),
+    ]
+};
+
+/// A Stage Dive for the screens' tests: three EUPHONIUMS (side 1, the odd turns) against three FLUTES at 118 bpm, a bar
+/// and so a turn 61/30 s long. A FLUTE goes out in turns 11 and 17 and a EUPHONIUM in 14, 20 and 24, the K.O. (0:50.8);
+/// the last FLUTE wins against two, with 120 HP left. The specials come in turns 7 and 8 (LV2), 12 and 15 (LV3) and 22
+/// (LOW).
+pub fn dive_story(seed: u64) -> StoryView {
+    let fighters = ["FLUTE", "FLUTE", "FLUTE", "EUPHONIUM", "EUPHONIUM", "EUPHONIUM"];
+    let side = |f: usize| u8::from(f > 2);
+    let clock = Clock::of_tempo(118.0);
+    let mut hp = [1000u32; 6];
+    let one = |name: &str| Sums {
+        name: name.to_string(),
+        heads: 1,
+        ..Sums::default()
+    };
+    let mut each: Vec<Sums> = fighters.iter().map(|name| one(name)).collect();
+    let (mut marks, mut lead, mut turns) = (Vec::new(), Vec::new(), Vec::new());
+    for (n, &(who, play, hits)) in (1u32..).zip(&DIVE_TURNS) {
+        let mut outs = Vec::new();
+        for &(whom, dmg) in hits {
+            hp[whom] -= dmg;
+            each[whom].lost += dmg;
+            each[who].dealt += dmg;
+            if hp[whom] == 0 {
+                outs.push(whom);
+                each[whom].out = Some(clock.t_hit(n));
+                each[who].knock_outs += 1;
+            }
+        }
+        let dealt = hits.iter().map(|h| h.1).sum();
+        let slot = match play {
+            Play::Move(slot) => Some(slot),
+            _ => None,
+        };
+        let name = slot.and_then(|slot| kit(fighters[who]).map(|k| k.mv(slot).name));
+        let special = slot.filter(|s| s.special());
+        each[who].specials += u32::from(special.is_some());
+        let left = |s: u8| (0..6).filter(|&f| side(f) == s).map(|f| hp[f]).sum::<u32>();
+        lead.push((
+            clock.t_hit(n) as f32,
+            (f64::from(left(0)) - f64::from(left(1))) as f32 / 30.0,
+        ));
+        let ko = n as usize == DIVE_TURNS.len();
+        turns.push(TurnMark {
+            t: clock.t_hit(n),
+            side: side(who),
+            ball: (who % 3) as u8,
+            damage: f64::from(dealt),
+            friendly: 0.0,
+            pops: outs.len() as u8,
+            own_pops: 0,
+            glasses: 0,
+            struck: None,
+            special: special.map(|s| {
+                (
+                    if s == Slot::Low { 0 } else { s as u8 + 1 },
+                    name.unwrap_or("").to_string(),
+                )
+            }),
+            ko,
+            cover_only: false,
+            lost: false,
+        });
+        marks.push(Mark {
+            sn: n,
+            from: clock.t_start(n),
+            t: clock.t_hit(n),
+            who,
+            side: side(who),
+            play,
+            name,
+            dealt,
+            hurt: hits.iter().map(|&(whom, dmg)| (whom, dmg, who)).collect(),
+            healed: Vec::new(),
+            outs,
+            ko,
+            lights: Vec::new(),
+        });
+    }
+    for (sums, &left) in each.iter_mut().zip(&hp) {
+        sums.left = left;
+    }
+    let together = |s: u8, name: &str| {
+        let its: Vec<&Sums> = (0..6).filter(|&f| side(f) == s).map(|f| &each[f]).collect();
+        let sum = |what: fn(&Sums) -> u32| its.iter().map(|x| what(x)).sum();
+        Sums {
+            name: name.to_string(),
+            heads: 3,
+            left: sum(|x| x.left),
+            dealt: sum(|x| x.dealt),
+            lost: sum(|x| x.lost),
+            specials: sum(|x| x.specials),
+            knock_outs: sum(|x| x.knock_outs),
+            ..Sums::default()
+        }
+    };
+    let t_ko = clock.t_hit(24);
+    // the FLUTES lead for a moment after their LV3 (turn 12), and again with the K.O.
+    let led = [(1, 1), (12, 0), (15, 1), (24, 0)];
+    let told = Told {
+        facts: Facts {
+            kind: Kind::Teams,
+            winner: Some(0),
+            t_ko: Some(t_ko),
+            sides: vec![together(0, "FLUTES"), together(1, "EUPHONIUMS")],
+            fighters: each,
+            led: led.iter().map(|&(n, s)| (clock.t_hit(n), s)).collect(),
+            tags: vec![Tag::OneAgainstMany],
+        },
+        marks,
+        bar: clock.bar,
+        fighters: fighters
+            .iter()
+            .enumerate()
+            .map(|(f, name)| (name.to_string(), side(f)))
+            .collect(),
+    };
+    StoryView {
+        seed,
+        winner: Some(0),
+        t_ko: Some(t_ko),
+        winner_hp: f64::from(hp[2]),
+        lead_changes: 3,
+        score: 9.0,
+        fits: true,
+        misses: Vec::new(),
+        t_fight: clock.t_start(1),
+        lead,
+        firsts: Vec::new(),
+        hp_x: 1.0,
+        lc_t: led[1..].iter().map(|&(n, _)| clock.t_hit(n) as f32).collect(),
+        game: Game::StageDive,
+        turns,
+        dive: Some(Arc::new(told)),
     }
 }
 

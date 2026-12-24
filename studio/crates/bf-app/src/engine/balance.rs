@@ -13,7 +13,9 @@
 //! target, exactly as `bf_story::auto_balance` and `bf_story::stats_until` fight it; a Bar Fight by `bf_barfight`,
 //! judged against Bar Fight's beat sheet (`bf_story::fight_bar`), for Bar Fight's target at its clock
 //! (`bf_story::bar_balance_target`: half the wins and the mean K.O. at the K.O. turns' time, in the band at 40 to
-//! 60 % and within a bar of it). The Balance screen's Fair is the win share alone, 40 to 60 %, in either game.
+//! 60 % and within a bar of it). The Balance screen's Fair is the win share alone, 40 to 60 %, in either game. A
+//! Stage Dive has two dials in place of the handicap, which its `AutoBalance` finds and its `Measure` tries out
+//! (`dive::balance`).
 //!
 //! Only one of them runs at a time: a newer `AutoBalance` or `Measure`, or `StopBalance`, sets the running one's
 //! cancel flag. The engine tests it before every fight, so a stopped run ends within a fight or two (well under a
@@ -39,7 +41,8 @@ use bf_story::{
     Stats,
 };
 
-use super::{Ctx, convert};
+use super::dive::balance::Ask;
+use super::{Ctx, convert, dive};
 use crate::model::Gen;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
@@ -81,6 +84,9 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         name,
         what,
         move |ctx| match work {
+            // a Stage Dive has dials in place of a handicap (`dive::balance`)
+            Work::Balance if draft.game == Game::StageDive => dive::balance::run(&ctx, r#gen, &draft, &flag, Ask::Dial),
+            Work::Measure if draft.game == Game::StageDive => dive::balance::run(&ctx, r#gen, &draft, &flag, Ask::Keep),
             Work::Balance => balance(&ctx, r#gen, &draft, &flag),
             Work::Measure => measure(&ctx, r#gen, &draft, &flag),
         },
@@ -165,6 +171,10 @@ impl Fought {
                 let base = bf_barfight::Setup::from_fight_file(ff, 0).map_err(|e| convert::bar_problem(&e))?;
                 Ok(Fought::BarFight { base, sheet: bar_sheet })
             }
+            // never asked for: a Stage Dive's Balance, finder and health are its own (`dive`)
+            Game::StageDive => Err(convert::plain(
+                &"a Stage Dive has no handicap, so its dials are set instead",
+            )),
         }
     }
 

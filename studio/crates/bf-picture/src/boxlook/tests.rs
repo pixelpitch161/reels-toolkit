@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use bf_core::grid::Grid;
 
 use super::*;
+use crate::config::{H, W};
 use crate::scene::{self, R_BALL};
 use crate::{np, v3};
 use bf_core::dmath;
@@ -908,14 +909,19 @@ fn a_kit_ball_is_boxings_ball_at_the_same_centre_and_radius() {
             // Boxing's paint with Boxing's hooks (its looks and its own sprite cache)
             let mut boxing = Frame::new(f.options().bg);
             let (mut arr, mut dep) = (boxing.array(), boxing.depth());
-            let mut hooks = BoxingGlass {
-                p,
-                k,
-                st: &st,
-                t,
-                squash: None,
-            };
-            paint(&mut arr, &mut dep, &gb, &mut hooks);
+            let squash = gb.squash;
+            paint(
+                &mut arr,
+                &mut dep,
+                &gb,
+                &mut BoxingGlass {
+                    p,
+                    k,
+                    st: &st,
+                    t,
+                    squash,
+                },
+            );
             boxing.set_array(&arr, Some(&dep));
             // the kit's, at the same centre, radius, depth and yaw
             let (yc, sw, _) = p.view[k];
@@ -1134,8 +1140,9 @@ fn a_small_balls_instrument_is_drawn_at_sprite_min_and_supersampled() {
 fn a_kit_refuses_too_many_arts_none_and_an_empty_mesh() {
     let make = |arts: Vec<BallArt>| Kit::new(PAGE, Grid::new(120.0), arts, KitOptions::default()).err();
     assert_eq!(make(Vec::new()), Some(KitError::Balls(0)));
-    assert_eq!(make((0..9).map(|_| art([1, 2, 3])).collect()), Some(KitError::Balls(9)));
-    assert!(make((0..8).map(|_| art([1, 2, 3])).collect()).is_none());
+    let many = |n: usize| (0..n).map(|_| art([1, 2, 3])).collect();
+    assert_eq!(make(many(MAX_BALLS + 1)), Some(KitError::Balls(MAX_BALLS + 1)));
+    assert!(make(many(MAX_BALLS)).is_none());
     let mut empty = art([1, 2, 3]);
     empty.mesh.faces.clear();
     assert_eq!(make(vec![art([1, 2, 3]), empty]), Some(KitError::Mesh(1)));
@@ -3646,12 +3653,18 @@ fn glow_add_is_boxings_glow_on_the_bytes() {
     let want: Vec<u8> = f.data.iter().map(|&v| np::clip_u8(v)).collect();
     assert!(img.data == want);
     assert!(img != base);
-    // nothing for k 0, a point that is not a number, or off the picture
+    // nothing for k 0, a radius not above 0, a point that is not a number, or off the picture
     let mut same = base.clone();
     text::glow_add(&mut same, (100.0, 100.0), 10.0, [255, 255, 255], 0.0);
+    for r in [0.0, -3.0, f64::NAN] {
+        text::glow_add(&mut same, (100.0, 100.0), r, [255, 255, 255], 1.0);
+    }
     text::glow_add(&mut same, (f64::NAN, 100.0), 10.0, [255, 255, 255], 1.0);
     text::glow_add(&mut same, (-500.0, 100.0), 10.0, [255, 255, 255], 1.0);
     assert!(same == base);
+    // a radius just above 0 is still a glow of 1 px
+    text::glow_add(&mut same, (100.0, 100.0), 0.2, [255, 255, 255], 1.0);
+    assert!(same != base);
 }
 
 #[test]
@@ -3747,4 +3760,236 @@ fn draw_laps_names_its_stages_and_draws_draws_picture() {
     // after the painter, the stages come in LAPS' order
     let post: Vec<usize> = first.iter().copied().filter(|&i| i >= 13).collect();
     assert!(post.windows(2).all(|w| w[0] < w[1]), "{names:?}");
+}
+
+// ---------------------------------------------------------------- a ball on a finished picture, the camera alone
+
+/// A picture with something different at every pixel.
+fn busy(w: usize, h: usize) -> Rgb8 {
+    let mut img: Rgb8 = Img::new(w, h, 3);
+    for (i, v) in img.data.iter_mut().enumerate() {
+        *v = (i * 7 % 251) as u8;
+    }
+    img
+}
+
+#[test]
+fn a_ball_on_a_picture_is_draws_ball_to_the_byte() {
+    let f = kit8(
+        PAGE,
+        KitOptions {
+            bg: [0.0; 3],
+            ..KitOptions::default()
+        },
+    );
+    // radii from about 5 px (supersampled) to 48, both kinds of view, off the pixel grid
+    let views = [
+        f.ortho_view((361.3, 322.7), 5.0 / 22.0, (0.0, 0.0)),
+        f.ortho_view((361.3, 322.7), 0.6, (0.0, 0.0)),
+        f.view((365.0, 311.0), 1.0, 0.0, (0.3, 0.0)),
+        f.view((365.0, 311.0), 2.2, 0.0, (0.0, 0.4)),
+    ];
+    for (i, v) in views.iter().enumerate() {
+        for (yaw, glow, roll, tint) in [(20.0, 0.0, 0.0, None), (-31.0, 0.7, 25.0, Some([0.6, 0.9, 1.2]))] {
+            let ball = [Ball {
+                yaw: Some(yaw),
+                glow,
+                roll,
+                tint,
+                ..Ball::new(3, (350.0, 320.0, 22.0))
+            }];
+            let g = Grab(Mutex::new(None));
+            let drawn = f.draw(&with_balls(&f, v.clone(), &[], &[], &ball), &g);
+            let want = g.0.into_inner().expect("the grab").expect("grabbed").0;
+            let d = &drawn.balls[0];
+            let mut img: Rgb8 = Img::new(W, H, 3);
+            // the art's centre yaw is 20: the first ball asks for it by asking for none
+            let look = BallOn {
+                yaw: (i % 2 == 1 || yaw != 20.0).then_some(yaw),
+                glow,
+                roll,
+                tint,
+                ..BallOn::default()
+            };
+            f.ball_on(&mut img, 3, d.s, d.rp, &look);
+            assert!(img.data.iter().any(|&b| b > 0));
+            assert!(
+                img.data.iter().zip(&want.data).all(|(&a, &b)| f32::from(a) == b),
+                "view {i} yaw {yaw}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ball_on_a_picture_mixes_by_alpha_and_draws_nothing_without_a_place() {
+    let f = kit8(PAGE, KitOptions::default());
+    let base = busy(W, H);
+    let on = |art: usize, at: (f64, f64), r: f64, alpha: f64| {
+        let mut img = base.clone();
+        f.ball_on(
+            &mut img,
+            art,
+            at,
+            r,
+            &BallOn {
+                alpha,
+                ..BallOn::default()
+            },
+        );
+        img
+    };
+    let at = (180.0, 300.0);
+    for (art, at, r, alpha) in [
+        (1, at, 20.0, 0.0),
+        (1, at, 20.0, -1.0),
+        (1, at, 20.0, f64::NAN),
+        (8, at, 20.0, 1.0),
+        (1, at, 0.0, 1.0),
+        (1, at, -5.0, 1.0),
+        (1, at, f64::NAN, 1.0),
+        (1, at, f64::INFINITY, 1.0),
+        (1, (f64::NAN, 300.0), 20.0, 1.0),
+        (1, (180.0, f64::INFINITY), 20.0, 1.0),
+        (1, (-500.0, 300.0), 20.0, 1.0),
+        (1, (1e12, -1e12), 20.0, 1.0),
+    ] {
+        assert!(on(art, at, r, alpha) == base, "{art} {at:?} {r} {alpha}");
+    }
+    // the radii from 2 to sprite_max draw, and no pixel past the ball's dark edge moves
+    for r in [2.0, 3.5, 12.0, 15.9, 16.0, 56.0] {
+        let whole = on(1, at, r, 1.0);
+        assert!(whole != base, "{r}");
+        for y in 0..H {
+            for x in 0..W {
+                if dmath::hypot(x as f64 + 0.5 - at.0, y as f64 + 0.5 - at.1) > r + 9.0 {
+                    assert_eq!(whole.px(x, y), base.px(x, y), "{r}: ({x}, {y})");
+                }
+            }
+        }
+        // past 1 is 1; a half lies half way between, within the byte the cut drops
+        assert!(on(1, at, r, 7.0) == whole);
+        let half = on(1, at, r, 0.5);
+        for ((&h, &a), &b) in half.data.iter().zip(&base.data).zip(&whole.data) {
+            let mid = (f64::from(a) + f64::from(b)) / 2.0;
+            assert!((f64::from(h) - mid).abs() < 1.0, "{r}: {a} {h} {b}");
+        }
+    }
+}
+
+#[test]
+fn a_ball_cut_by_a_pictures_edge_is_the_whole_balls_part() {
+    let f = kit8(PAGE, KitOptions::default());
+    // the same picture in the middle of a larger one, `PAD` px more each way (even, as the rounding of a half is)
+    const PAD: usize = 80;
+    let large = busy(W + 2 * PAD, H + 2 * PAD);
+    let cut = |img: &Rgb8| {
+        let mut out: Rgb8 = Img::new(W, H, 3);
+        for y in 0..H {
+            for x in 0..W {
+                out.px_mut(x, y).copy_from_slice(img.px(x + PAD, y + PAD));
+            }
+        }
+        out
+    };
+    let small = cut(&large);
+    let (w, h, p) = (W as f64, H as f64, PAD as f64);
+    for r in [5.0, 12.0, 20.0, 48.0] {
+        for at in [
+            (0.0, 300.25),
+            (w, 300.25),
+            (170.5, 0.0),
+            (170.5, h),
+            (0.5, 0.5),
+            (w - 0.5, h - 0.25),
+            (-r + 1.0, 200.0),
+        ] {
+            for alpha in [1.0, 0.4] {
+                let look = BallOn {
+                    alpha,
+                    ..BallOn::default()
+                };
+                let (mut a, mut b) = (small.clone(), large.clone());
+                f.ball_on(&mut a, 2, at, r, &look);
+                f.ball_on(&mut b, 2, (at.0 + p, at.1 + p), r, &look);
+                assert!(a != small, "{r} at {at:?}");
+                assert!(a == cut(&b), "{r} at {at:?}, alpha {alpha}");
+            }
+        }
+    }
+}
+
+#[test]
+fn balls_on_a_picture_are_the_same_bytes_on_four_threads() {
+    let draw = |f: &Kit, i: usize| {
+        let mut img = busy(W, H);
+        for k in 0..8 {
+            let look = BallOn {
+                glow: 0.1 * k as f64,
+                yaw: (k % 2 == 0).then_some(12.0 * i as f64),
+                alpha: if k == 3 { 0.5 } else { 1.0 },
+                ..BallOn::default()
+            };
+            let at = (30.0 + 43.0 * k as f64, 90.0 + 60.0 * i as f64);
+            f.ball_on(&mut img, k, at, 4.0 + 5.5 * ((i + k) % 8) as f64, &look);
+        }
+        img.data
+    };
+    let one = kit8(PAGE, KitOptions::default());
+    let once: Vec<Vec<u8>> = (0..8).map(|i| draw(&one, i)).collect();
+    // a fresh kit shared by the threads, so they fill its sprite cache together
+    let shared = kit8(PAGE, KitOptions::default());
+    std::thread::scope(|s| {
+        for w in 0..4 {
+            let (draw, shared, once) = (&draw, &shared, &once);
+            s.spawn(move || {
+                for i in (0..8).rev().filter(|i| i % 2 == w % 2) {
+                    assert!(draw(shared, i) == once[i], "picture {i} differs on thread {w}");
+                }
+            });
+        }
+    });
+    assert_eq!(shared.sprites_cached(), one.sprites_cached());
+}
+
+#[test]
+fn an_eyes_views_are_the_kits() {
+    for opts in [
+        KitOptions::default(),
+        KitOptions {
+            pitch: 41.0,
+            sy: 300.0,
+            dist1: 33.0,
+            ..KitOptions::default()
+        },
+        KitOptions {
+            pitch: 90.0,
+            ..KitOptions::default()
+        },
+    ] {
+        let eye = Eye::new(PAGE, opts.clone()).expect("an eye");
+        let f = Kit::new(PAGE, Grid::new(120.0), vec![art([200, 60, 70])], opts).expect("a kit");
+        assert!(*f.eye() == eye && eye.floor() == f.floor());
+        for x in [-50.0, 0.0, 200.0, 360.0, 720.0] {
+            for y in [0.0, 320.0, 700.0] {
+                for zoom in [0.3, 0.77, 1.0, 1.8, 4.0] {
+                    for (yaw, shake) in [(0.0, (0.0, 0.0)), (12.0, (2.5, -1.25))] {
+                        assert!(eye.view((x, y), zoom, yaw, shake) == f.view((x, y), zoom, yaw, shake));
+                    }
+                }
+            }
+        }
+        let pts = [(100.0, 100.0, 0.0), (600.0, 500.0, 44.0)];
+        let fit = (10, 120, 350, 560);
+        let (a, b) = (
+            eye.zoom_to_fit((360.0, 320.0), &pts, fit),
+            f.zoom_to_fit((360.0, 320.0), &pts, fit),
+        );
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+    // the kit's refusals, without a kit
+    let bad = |size: (f64, f64), ball_r: f64| Eye::new(FloorSpec { size, ball_r }, KitOptions::default());
+    for (size, ball_r) in [((0.0, 5.0), 1.0), ((5.0, f64::NAN), 1.0), ((5.0, 5.0), -1.0)] {
+        assert!(matches!(bad(size, ball_r), Err(KitError::Floor(_))));
+    }
 }

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use bf_core::dmath;
 
 use super::floor::plane_hit;
-use super::{Hooks, Rig, View};
+use super::{Hooks, Rig, Thing, View};
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::Img;
@@ -184,6 +184,8 @@ fn cone_box(rig: &Rig, y0: f64) -> Option<[f64; 4]> {
 /// One surface's pixels: index into the frame, world x and z, camera depth.
 #[derive(Default)]
 struct Hits {
+    /// Its ray's direction.
+    dir: Vec<V3>,
     idx: Vec<usize>,
     wx: Vec<f64>,
     wz: Vec<f64>,
@@ -242,45 +244,53 @@ pub(super) fn draw(
     let s = floor.scale();
     let near = view.near();
     let (xs, ys) = pixels();
-    let rays = view.rays(xs, ys);
-    // the nearest surface hit of every pixel
-    let mut best: Vec<(usize, f64, V3)> = vec![(usize::MAX, f64::INFINITY, [0.0; 3]); W * H];
-    for (si, surf) in surfaces.iter().enumerate() {
-        let y0 = surf.h * s;
-        for (i, &(o, dw)) in rays.iter().enumerate() {
-            let Some((w, d)) = plane_hit(o, dw, y0, near) else {
-                continue;
-            };
-            if d >= best[i].1 {
-                continue;
-            }
-            if let Some((x0, y0r, x1, y1)) = surf.rect {
-                let (fx, fy, _) = floor.from_world(w);
-                if !(x0 <= fx && fx <= x1 && y0r <= fy && fy <= y1) {
+    // the nearest surface hit of every pixel, row by row
+    let mut hits: Vec<Hits> = (0..surfaces.len()).map(|_| Hits::default()).collect();
+    // (the surfaces that are seen through a view of their own)
+    let own: Vec<Option<&View>> = (0..surfaces.len()).map(|i| hooks.seen(Thing::Surface(i))).collect();
+    for y in 0..H {
+        let row = y * W..(y + 1) * W;
+        let moved: Vec<Option<Vec<(V3, V3)>>> = own
+            .iter()
+            .map(|v| v.map(|v| v.rays(&xs[row.clone()], &ys[row.clone()])))
+            .collect();
+        for (x, (o, dw)) in view.rays(&xs[row.clone()], &ys[row]).into_iter().enumerate() {
+            let mut best: Option<(usize, f64, V3)> = None;
+            let mut from = dw;
+            for (si, surf) in surfaces.iter().enumerate() {
+                let (o, dw) = moved[si].as_ref().map_or((o, dw), |rays| rays[x]);
+                let Some((w, d)) = plane_hit(o, dw, surf.h * s, near) else {
+                    continue;
+                };
+                if best.is_some_and(|b| d >= b.1) {
                     continue;
                 }
+                if let Some((x0, y0r, x1, y1)) = surf.rect {
+                    let (fx, fy, _) = floor.from_world(w);
+                    if !(x0 <= fx && fx <= x1 && y0r <= fy && fy <= y1) {
+                        continue;
+                    }
+                }
+                best = Some((si, d, w));
+                from = dw;
             }
-            best[i] = (si, d, w);
+            if let Some((si, d, w)) = best {
+                let h = &mut hits[si];
+                h.dir.push(from);
+                h.idx.push(y * W + x);
+                h.wx.push(w[0]);
+                h.wz.push(w[2]);
+                h.depth.push(d);
+            }
         }
     }
-    let mut hits: Vec<Hits> = (0..surfaces.len()).map(|_| Hits::default()).collect();
-    for (i, &(si, d, w)) in best.iter().enumerate() {
-        if si != usize::MAX {
-            let h = &mut hits[si];
-            h.idx.push(i);
-            h.wx.push(w[0]);
-            h.wz.push(w[2]);
-            h.depth.push(d);
-        }
-    }
-    drop(best);
     lap("surface rays");
-    let spot = rig.spot.pos;
     let axis = rig.spot.axis();
-    let (cos0, cos1) = rig.spot.cos;
     // Boxing's canvas takes the spot as [1.0, 0.98, 0.95]; a rig's other spot colour scales it
     let spot_col: V3 = std::array::from_fn(|c| [1.0, 0.98, 0.95][c] * (rig.spot.rgb[c] / super::rig::SPOT_RGB[c]));
     let amb = l.amb.map(|c| c * 0.75);
+    // (one that is out adds nothing)
+    let points: Vec<_> = l.points.iter().filter(|p| p.1 != [0.0; 3]).collect();
     for (surf, hit) in surfaces.iter().zip(&hits) {
         let n = hit.idx.len();
         if n == 0 {
@@ -331,81 +341,24 @@ pub(super) fn draw(
         let sh = shadow_mask(rig, casters, balls, y0, s, hit);
         lap("shadow masks");
         let glossy = spec.iter().any(|&g| g != 0.0);
-        let mut light: Vec<V3> = Vec::with_capacity(n);
-        let mut gloss: Vec<V3> = if glossy { Vec::with_capacity(n) } else { Vec::new() };
-        for (j, &shj) in sh.iter().enumerate() {
-            let (x, z) = (hit.wx[j], hit.wz[j]);
-            // a flat pixel is lit by Boxing's own expressions; a tilted one by its normal's lamberts
-            let flat = normal[j] == UP;
-            let nw = if flat { [0.0, 1.0, 0.0] } else { world_normal(normal[j]) };
-            // v = [Xp - spot[0], y0 - spot[1], Zp - spot[2]]
-            let v = [x - spot[0], y0 - spot[1], z - spot[2]];
-            let dist = v3::norm(v);
-            let cosang = v3::dot(v, axis) / dist;
-            let cone = np::clip((cosang - cos0) / (cos1 - cos0), 0.0, 1.0);
-            let facing = if flat {
-                spot[1] - y0
-            } else {
-                -(nw[0] * v[0] + nw[1] * v[1] + nw[2] * v[2])
+        let mut light: Vec<V3> = vec![[0.0; 3]; n];
+        let mut gloss: Vec<V3> = vec![[0.0; 3]; if glossy { n } else { 0 }];
+        for from in (0..n).step_by(BLOCK) {
+            let past = (from + BLOCK).min(n);
+            let here = Lit {
+                x: &hit.wx[from..past],
+                z: &hit.wz[from..past],
+                y0,
+                dir: &hit.dir[from..past],
+                normal: &normal[from..past],
+                spec: &spec[from..past],
+                exponent: &exponent[from..past],
+                occlusion: &occlusion[from..past],
+                shade: &shade[from..past],
+                shadow: &sh[from..past],
             };
-            let lam = np::maximum(facing / dist, 0.0);
-            // (1 - 0.85 * sh): sh is float32, and so is this
-            let open = f64::from(1.0f32 - 0.85f32 * shj);
-            let k = open * cone * lam * 0.86 * shade[j];
-            let ao = occlusion[j];
-            let mut lt = [
-                amb[0] * ao + k * spot_col[0],
-                amb[1] * ao + k * spot_col[1],
-                amb[2] * ao + k * spot_col[2],
-            ];
-            // the gloss: the half vector between the light and the camera (the pixel's ray back to the eye)
-            let mut hl = [0.0; 3];
-            let eye = if glossy && spec[j] != 0.0 {
-                let d = rays[hit.idx[j]].1;
-                Some(v3::div(d, -v3::norm(d)))
-            } else {
-                None
-            };
-            let highlight = |to_light: V3, len: f64| -> f64 {
-                let Some(e) = eye else { return 0.0 };
-                let hv = v3::add(v3::div(to_light, len), e);
-                let hn = v3::norm(hv);
-                if hn.is_nan() || hn <= 0.0 {
-                    return 0.0;
-                }
-                let nh = np::maximum(v3::dot(nw, hv) / hn, 0.0);
-                spec[j] * dmath::pow(nh, exponent[j])
-            };
-            if eye.is_some() && lam > 0.0 {
-                let g = highlight([-v[0], -v[1], -v[2]], dist) * open * cone * 0.86 * shade[j];
-                for c in 0..3 {
-                    hl[c] += g * spot_col[c];
-                }
-            }
-            for (lp, lc, r_) in &l.points {
-                let hh = lp[1] - y0;
-                let dl = ((lp[0] - x) * (lp[0] - x) + hh * hh + (lp[2] - z) * (lp[2] - z)).sqrt();
-                let q = dl / r_;
-                let up = if flat {
-                    hh
-                } else {
-                    nw[0] * (lp[0] - x) + nw[1] * hh + nw[2] * (lp[2] - z)
-                };
-                let w = np::maximum(up / dl / (1.0 + q * q), 0.0);
-                for c in 0..3 {
-                    lt[c] += w * lc[c] * 0.8;
-                }
-                if eye.is_some() && up > 0.0 {
-                    let g = highlight([lp[0] - x, hh, lp[2] - z], dl) / (1.0 + q * q) * 0.8;
-                    for c in 0..3 {
-                        hl[c] += g * lc[c];
-                    }
-                }
-            }
-            light.push(lt);
-            if glossy {
-                gloss.push(hl);
-            }
+            let gloss = if glossy { &mut gloss[from..past] } else { &mut [] };
+            here.light(rig, axis, spot_col, amb, &points, &mut light[from..past], gloss);
         }
         lap("surface light");
         hooks.surface_light(surf.key, &px, rig, &mut light);
@@ -420,7 +373,7 @@ pub(super) fn draw(
                 }
                 // np.floor(col / step + BAYER_FULL) * step (a step of 0 or less: no dither)
                 let v = if surf.step > 0.0 {
-                    (v / surf.step + b).floor() * surf.step
+                    floor_of(v / surf.step + b) * surf.step
                 } else {
                     v
                 };
@@ -430,6 +383,174 @@ pub(super) fn draw(
         }
         lap("surface dither");
     }
+}
+
+/// `x.floor()`, without the call it is on a processor that cannot be counted on for more.
+fn floor_of(x: f64) -> f64 {
+    if x.abs() < 1e9 {
+        let whole = f64::from(x as i32);
+        if whole > x { whole - 1.0 } else { whole }
+    } else {
+        x.floor()
+    }
+}
+
+/// How many pixels are lit at a time.
+const BLOCK: usize = 128;
+
+/// Some pixels of a surface to light, side by side, so that each step of the sum runs over all of them.
+struct Lit<'a> {
+    x: &'a [f64],
+    z: &'a [f64],
+    /// The surface's height in the world.
+    y0: f64,
+    dir: &'a [V3],
+    normal: &'a [[f64; 3]],
+    spec: &'a [f64],
+    exponent: &'a [f64],
+    occlusion: &'a [f64],
+    shade: &'a [f64],
+    shadow: &'a [f32],
+}
+
+impl Lit<'_> {
+    /// The pixels' `light` and, where there is a slice for it, their `gloss`: the light [`draw`] says.
+    #[allow(clippy::too_many_arguments)]
+    fn light(
+        &self,
+        rig: &Rig,
+        axis: V3,
+        spot_col: V3,
+        amb: V3,
+        points: &[&(V3, V3, f64)],
+        light: &mut [V3],
+        gloss: &mut [V3],
+    ) {
+        let n = self.x.len();
+        let (spot, (cos0, cos1)) = (rig.spot.pos, rig.spot.cos);
+        let mut nw = [[0.0, 1.0, 0.0]; BLOCK];
+        for (w, normal) in nw.iter_mut().zip(self.normal) {
+            if normal[2] != UP[2] || normal[0] != UP[0] || normal[1] != UP[1] {
+                *w = world_normal(*normal);
+            }
+        }
+        // the way back to the eye, for the half vectors of the gloss
+        let shiny = !gloss.is_empty() && self.spec.iter().any(|&g| g != 0.0);
+        let mut eye = [[0.0; 3]; BLOCK];
+        if shiny {
+            for (e, &d) in eye.iter_mut().zip(self.dir) {
+                *e = v3::div(d, -v3::norm(d));
+            }
+        }
+        // how much of a light at `to` from each pixel, `len` away, glints to the eye
+        let whole = self.exponent[0].round();
+        let even = (1.0..=256.0).contains(&whole) && self.exponent.iter().all(|e| (e - whole).abs() <= 1e-9);
+        let glint = |to: &[V3; BLOCK], len: &[f64; BLOCK], out: &mut [f64; BLOCK]| {
+            for j in 0..n {
+                let by = 1.0 / len[j];
+                let h: V3 = [
+                    to[j][0] * by + eye[j][0],
+                    to[j][1] * by + eye[j][1],
+                    to[j][2] * by + eye[j][2],
+                ];
+                let nh = v3::dot(nw[j], h) / v3::norm(h);
+                out[j] = if nh > 0.0 { nh } else { 0.0 };
+            }
+            if even {
+                let (mut left, mut square) = (whole as u32, *out);
+                *out = [1.0; BLOCK];
+                while left > 0 {
+                    if left & 1 == 1 {
+                        out.iter_mut().zip(&square).for_each(|(o, s)| *o *= s);
+                    }
+                    square.iter_mut().for_each(|s| *s *= *s);
+                    left >>= 1;
+                }
+            } else {
+                out[..n]
+                    .iter_mut()
+                    .zip(self.exponent)
+                    .for_each(|(o, &e)| *o = power(*o, e));
+            }
+            out[..n].iter_mut().zip(self.spec).for_each(|(o, s)| *o *= s);
+        };
+        let (mut to, mut len, mut shine) = ([[0.0; 3]; BLOCK], [1.0; BLOCK], [0.0; BLOCK]);
+        // the spot
+        let (mut k, mut facing) = ([0.0; BLOCK], [0.0; BLOCK]);
+        for j in 0..n {
+            // v = [Xp - spot[0], y0 - spot[1], Zp - spot[2]]
+            let v = [self.x[j] - spot[0], self.y0 - spot[1], self.z[j] - spot[2]];
+            let dist = v3::norm(v);
+            let cone = np::clip((v3::dot(v, axis) / dist - cos0) / (cos1 - cos0), 0.0, 1.0);
+            let lam = np::maximum(-v3::dot(nw[j], v) / dist, 0.0);
+            // (1 - 0.85 * sh): sh is float32, and so is this
+            let open = f64::from(1.0f32 - 0.85f32 * self.shadow[j]);
+            k[j] = open * cone * lam * 0.86 * self.shade[j];
+            facing[j] = if lam > 0.0 {
+                open * cone * 0.86 * self.shade[j]
+            } else {
+                0.0
+            };
+            (to[j], len[j]) = ([-v[0], -v[1], -v[2]], dist);
+        }
+        for j in 0..n {
+            for c in 0..3 {
+                light[j][c] = amb[c] * self.occlusion[j] + k[j] * spot_col[c];
+            }
+        }
+        if shiny {
+            glint(&to, &len, &mut shine);
+            for j in 0..n {
+                let g = shine[j] * facing[j];
+                for c in 0..3 {
+                    gloss[j][c] = g * spot_col[c];
+                }
+            }
+        }
+        for (lp, lc, r) in points.iter().copied() {
+            for j in 0..n {
+                let d = [lp[0] - self.x[j], lp[1] - self.y0, lp[2] - self.z[j]];
+                let dl = v3::norm(d);
+                let q = dl / r;
+                let up = v3::dot(nw[j], d);
+                k[j] = np::maximum(up / dl / (1.0 + q * q), 0.0);
+                facing[j] = if up > 0.0 { 0.8 / (1.0 + q * q) } else { 0.0 };
+                (to[j], len[j]) = (d, dl);
+            }
+            for j in 0..n {
+                for c in 0..3 {
+                    light[j][c] += k[j] * lc[c] * 0.8;
+                }
+            }
+            if shiny {
+                glint(&to, &len, &mut shine);
+                for j in 0..n {
+                    let g = shine[j] * facing[j];
+                    for c in 0..3 {
+                        gloss[j][c] += g * lc[c];
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `x` to the power `e`, for `x` from 0 to 1: a whole power by multiplying (most gloss has one; `pow` is a tenth of a
+/// glossy stage's frame), any other as `pow` has it.
+fn power(x: f64, e: f64) -> f64 {
+    let whole = e.round();
+    if (e - whole).abs() > 1e-9 || !(1.0..=256.0).contains(&whole) {
+        return dmath::pow(x, e);
+    }
+    let (mut left, mut square, mut out) = (whole as u32, x, 1.0);
+    while left > 0 {
+        if left & 1 == 1 {
+            out *= square;
+        }
+        square *= square;
+        left >>= 1;
+    }
+    out
 }
 
 /// The balls' contact shadows on one surface (at world height `y0`): each ball whose centre is over the surface

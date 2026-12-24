@@ -45,7 +45,7 @@ const SHADOW: [u8; 3] = [6, 8, 18];
 const LIT_LINE: [u8; 3] = [40, 50, 84];
 
 /// A number held to 0..1; not a number is 0.
-fn unit(v: f64) -> f64 {
+pub(super) fn unit(v: f64) -> f64 {
     if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) }
 }
 
@@ -315,9 +315,10 @@ pub fn pip(img: &mut Rgb8, at: (f64, f64), r: f64, col: [u8; 3], lit: f64) {
 /// An additive glow on the finished frame (a HUD glow after the post chain): Boxing's glow kernel
 /// (`raster::glow_kernel`: a round falloff banded into fifths and dithered) of radius `r` px (rounded, held to
 /// 1..=60), centred on the rounded `at`, times `k` and `col`, added to the bytes and held to 255, as
-/// `raster::add_glow` adds a glow to the frame before the bloom. A `k` not above 0 adds nothing.
+/// `raster::add_glow` adds a glow to the frame before the bloom. A `k` or an `r` not above 0 adds nothing (so a
+/// glow fading by its radius goes out).
 pub fn glow_add(img: &mut Rgb8, at: (f64, f64), r: f64, col: [u8; 3], k: f64) {
-    if at.0.is_nan() || at.1.is_nan() || r.is_nan() || k.is_nan() || k <= 0.0 {
+    if at.0.is_nan() || at.1.is_nan() || r.is_nan() || r <= 0.0 || k.is_nan() || k <= 0.0 {
         return;
     }
     let r = bf_core::py::round_half_even(r).clamp(1.0, GLOW_MAX as f64) as i64;

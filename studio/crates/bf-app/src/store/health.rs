@@ -60,6 +60,8 @@ mod tests {
                 failed: None,
                 checked: 1_765_500_000,
                 fed: "34".to_string(),
+                dive: None,
+                shares: Vec::new(),
             }],
         }
     }

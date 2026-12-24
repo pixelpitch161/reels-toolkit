@@ -3,12 +3,13 @@
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
 //! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", a divider, and the game chips "Any game",
-//! "Boxing {n}" and "Bar Fight {n}"; one of each group is on, and each count is what a click on its chip lists), the
-//! column names, the rows (48 tall: cover, pair, Mode, winner and HP left, seed, arena · theme (a Bar Fight's theme
-//! only), made, asked, the Uploaded tick) and a line on how to reopen, with the note that the episodes from before the
-//! app are here too where it has the room; the side panel (360 wide) at the right: cover, title, seed and date, the
-//! tick, Fight, Story, a Bar Fight's Game, Page and K.O., Show, Asked by, Video, and Reopen (Enter), Rematch, Post,
-//! Show file, Delete (asked once).
+//! "Boxing {n}", "Bar Fight {n}" and "Stage Dive {n}"; one of each group is on, and each count is what a click on its
+//! chip lists); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one",
+//! "Teams", "Free For All"); the column names, the rows (48 tall: cover, pair, Mode (a Stage Dive's match under its
+//! name), winner and HP left, seed, arena · theme (a Bar Fight's theme only), made, asked, the Uploaded tick) and a line
+//! on how to reopen, with the note that the episodes from before the app are here too where it has the room; the side
+//! panel (360 wide) at the right: cover, title, seed and date, the tick, Fight, Story, a Bar Fight's Game, Page and K.O.,
+//! Show, Asked by, Video, and Reopen (Enter), Rematch, Post, Show file, Delete (asked once).
 //!
 //! Double-click or Enter reopens the selected fight (never while a text field has the keyboard, nor while another
 //! control has the focus, nor when it cannot be reopened); right-click gives Rematch, Post, Show file and Delete.
@@ -25,7 +26,7 @@ use bf_core::fightfile::{BarSettings, Game};
 
 use super::requests::{key_cap, now};
 use crate::model::bar;
-use crate::model::draft::{GAMES, game_name};
+use crate::model::draft::{GAMES, Kind, OFFERED, game_name, kind_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
@@ -65,6 +66,10 @@ const CHIP_GAP: f32 = 8.0;
 const DIVIDER_W: f32 = 9.0;
 /// The line under the bar while the output folder has a problem.
 const PROBLEM_H: f32 = 36.0;
+/// The line of Stage Dive's match chips under the bar, while its game chip is on.
+const MATCHES_H: f32 = 40.0;
+/// The words before the match chips.
+pub const MATCHES: &str = "Kind of fight";
 const COLUMNS_H: f32 = 28.0;
 const HOW_H: f32 = 30.0;
 /// A row's height.
@@ -74,14 +79,15 @@ const COVER_THUMB: egui::Vec2 = egui::Vec2::new(27.0, 48.0);
 const COVER: egui::Vec2 = egui::Vec2::new(90.0, 160.0);
 /// The columns: cover, Fight, Mode, Winner, Seed, Arena · theme, Made, Asked; Uploaded takes the rest. Mode's room
 /// comes out of Fight, Arena · theme, Made and Asked, so Uploaded starts where it did before Mode (810 in), and its
-/// name and tick still fit the list at the smallest window.
+/// name and tick still fit the list at the smallest window. Mode is wide enough for the longest match words whole
+/// ("Free For All of 6"; a Stage Dive has no arena, so Arena · theme gave it the room).
 const COLUMNS: [(&str, f32); 9] = [
     ("", 40.0),
     ("Fight", 200.0),
-    ("Mode", 60.0),
+    ("Mode", 100.0),
     ("Winner", 140.0),
     ("Seed", 60.0),
-    ("Arena · theme", 160.0),
+    ("Arena · theme", 120.0),
     ("Made", 90.0),
     ("Asked", 60.0),
     ("Uploaded", 70.0),
@@ -133,12 +139,15 @@ fn theme_words(vm: &ViewModel, theme: &str) -> String {
         .unwrap_or_else(|| wording::display_name(theme).replace('_', " "))
 }
 
-/// "Main Event, Purple · Big top", from what is known; a Bar Fight has no arena: "Big top".
+/// "Main Event, Purple · Big top", from what is known; a Bar Fight has no arena: "Big top"; a Stage Dive its stage: "The
+/// pit · Big top".
 fn show_words(vm: &ViewModel, row: &EpisodeRow, record: Option<&FightRecord>) -> String {
     let mood = record.and_then(|f| f.video.as_ref()).and_then(|v| v.mood.clone());
     let venue = row.venue.as_deref().filter(|_| row.game == Game::Boxing);
+    let stage = (row.dive.as_ref()).filter(|d| row.game == Game::StageDive && !d.stage.is_empty());
     let parts: Vec<String> = [
         venue.map(|v| arena_words(v, mood.as_deref())),
+        stage.map(|d| d.stage.clone()),
         row.theme.as_deref().map(|t| theme_words(vm, t)),
     ]
     .into_iter()
@@ -192,7 +201,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let now = now(ui.ctx());
     let rows = episodes(&vm.history, &vm.library.entries);
     let view = &vm.episodes;
-    let shown = listed(&rows, view.filter, view.game, &view.search, &vm.history, now);
+    let shown = listed(&rows, view.filter, view.mode(), &view.search, &vm.history, now);
     let selected = view.selected.as_ref().and_then(|k| rows.iter().find(|r| &r.key() == k));
 
     // Enter reopens the selected fight; never from a text field or another focused control
@@ -227,7 +236,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     };
     let filters = EpisodeFilter::ALL.map(|f| (f, format!("{} {}", f.words(), count(f, view.game))));
     let mut games = vec![(None, ANY_GAME.to_string())];
-    games.extend(GAMES.map(|g| (Some(g), format!("{} {}", game_name(g), count(view.filter, Some(g))))));
+    // a game the app does not offer yet only when it has a video
+    let known = (GAMES.into_iter()).filter(|g| OFFERED.contains(g) || rows.iter().any(|r| r.game == *g));
+    games.extend(known.map(|g| (Some(g), format!("{} {}", game_name(g), count(view.filter, Some(g))))));
     let chips_w: f32 = (filters.iter().map(|(_, words)| words))
         .chain(games.iter().map(|(_, words)| words))
         .map(|words| buttons::width(&top, words) + CHIP_GAP)
@@ -250,11 +261,34 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         }
     }
     painter.hline(main.x_range(), main.min.y + BAR_H, Stroke::new(1.0, LINE_SOFT));
+    let mut head_h = BAR_H;
+
+    // with Stage Dive on, its match chips on a line of their own (the bar has no room for them at 1440 wide): one
+    // kind's videos, or (clicked again) every kind's
+    if view.game == Some(Game::StageDive) {
+        let line = Rect::from_min_size(pos2(main.min.x, main.min.y + head_h), vec2(main.width(), MATCHES_H))
+            .shrink2(vec2(PAD, 0.0));
+        let mut strip = ui.new_child(
+            UiBuilder::new()
+                .id_salt("episodes match chips")
+                .max_rect(line)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        strip.spacing_mut().item_spacing.x = 8.0;
+        plain(&mut strip, RichText::new(MATCHES).font(small()).color(MUTED));
+        for kind in Kind::ALL {
+            let on = view.kind == Some(kind);
+            if buttons::toggle(&mut strip, kind_name(kind), on).clicked() {
+                out.push(Action::FilterEpisodeKind((!on).then_some(kind)));
+            }
+        }
+        head_h += MATCHES_H;
+        painter.hline(main.x_range(), main.min.y + head_h, Stroke::new(1.0, LINE_SOFT));
+    }
 
     // the output folder's problem, with the way out
-    let mut head_h = BAR_H;
     if let Some(problem) = &vm.library.problem {
-        let line = Rect::from_min_size(pos2(main.min.x, main.min.y + BAR_H), vec2(main.width(), PROBLEM_H))
+        let line = Rect::from_min_size(pos2(main.min.x, main.min.y + head_h), vec2(main.width(), PROBLEM_H))
             .shrink2(vec2(PAD, 0.0));
         let mut strip = ui.new_child(
             UiBuilder::new()
@@ -416,8 +450,18 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
                     .color(colour),
             );
         });
-        cell(cells, mode_w, |ui| {
-            plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+        // a Stage Dive's match under its game: "Stage Dive", "Teams 3 v 3"
+        cell(cells, mode_w, |ui| match &row.dive {
+            Some(dive) if row.game == Game::StageDive => {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+                    plain(ui, RichText::new(dive.words()).font(small()).color(MUTED));
+                });
+            }
+            _ => {
+                plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+            }
         });
         cell(cells, winner_w, |ui| match &row.winner {
             Some(w) => {
@@ -693,4 +737,110 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
             out.push(Action::AskDeleteEpisode);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Context, RawInput};
+
+    use super::super::requests::set_now;
+    use super::*;
+    use crate::fixtures::drawers;
+    use crate::model::draft::match_words;
+
+    /// The app's fonts, ready to measure and draw with.
+    fn context() -> Context {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        ctx.enable_accesskit();
+        ctx
+    }
+
+    /// Episodes drawn in a region `size` big: each named thing's words and its left and right edges.
+    fn drawn(ctx: &Context, vm: &ViewModel, size: (f32, f32)) -> Vec<(String, f32, f32, f32)> {
+        let mut update = None;
+        // a few frames, so the fonts are loaded and the layout has settled
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(size.0, size.1))),
+                ..RawInput::default()
+            };
+            let mut full = ctx.run_ui(input, |ui| show(ui, vm, &mut Vec::new()));
+            full.textures_delta.clear();
+            update = full.platform_output.accesskit_update.take();
+        }
+        let nodes = update.expect("an accesskit update").nodes;
+        (nodes.into_iter())
+            .filter_map(|(_, n)| {
+                let words = n.label().or(n.value())?.to_string();
+                let b = n.bounds()?;
+                Some((words, b.x0 as f32, b.x1 as f32, b.y0 as f32))
+            })
+            .collect()
+    }
+
+    /// Every game's name and every match's words (each head count the setup sheet allows) fit the Mode column
+    /// whole, with room before the next column.
+    #[test]
+    fn the_mode_words_fit_their_column() {
+        let ctx = context();
+        drawn(&ctx, &drawers::episodes().0, (1440.0, 836.0));
+        let mode_w = COLUMNS.iter().find(|(name, _)| *name == "Mode").unwrap().1;
+        let mut words: Vec<String> = GAMES.iter().map(|g| game_name(*g).to_string()).collect();
+        for kind in Kind::ALL {
+            for left in 1..=4 {
+                for right in 1..=4 {
+                    words.push(match_words(kind, &[left, right]));
+                }
+            }
+            for heads in 3..=6 {
+                words.push(match_words(kind, &vec![1; heads]));
+            }
+        }
+        assert!(words.contains(&"Free For All of 6".to_string()));
+        for w in words {
+            let width = ctx.fonts_mut(|f| f.layout_no_wrap(w.clone(), small(), MUTED)).size().x;
+            assert!(width + 8.0 <= mode_w, "{w:?} is {width:.1} wide, Mode {mode_w}");
+        }
+    }
+
+    /// With Stage Dive's game chip on, its four match chips are drawn whole under the bar, inside the list's width,
+    /// at the reference window (1440 wide) and the smallest (1280); the bar's own controls still fit it.
+    /// The state chips count the game's videos, and the fixtures have no Stage Dive.
+    #[test]
+    fn the_match_chips_fit_at_1440_and_1280() {
+        let (mut vm, _) = drawers::episodes();
+        vm.episodes.game = Some(Game::StageDive);
+        for size in [(1440.0, 836.0), (1280.0, 736.0)] {
+            let right = size.0 - SIDE_W - PAD;
+            let ctx = context();
+            set_now(&ctx, drawers::NOW);
+            let nodes = drawn(&ctx, &vm, size);
+            let find = |words: &str| {
+                (nodes.iter().find(|n| n.0 == words)).unwrap_or_else(|| panic!("{words:?} at {size:?}: {nodes:?}"))
+            };
+            let bar: Vec<&str> = [
+                "Search episodes",
+                "All 0",
+                "This week 0",
+                "Any game",
+                "Boxing 31",
+                "Bar Fight 0",
+                "Stage Dive 0",
+            ]
+            .into();
+            let chips = Kind::ALL.map(kind_name);
+            for words in bar.into_iter().chain(chips).chain([MATCHES]) {
+                let (x0, x1) = (find(words).1, find(words).2);
+                assert!(
+                    x0 < x1 && x1 <= right,
+                    "{words:?} at {size:?}: {x0}..{x1}, the list ends at {right}"
+                );
+            }
+            // the match chips sit on their own line, under the bar
+            for chip in chips {
+                assert!(find(chip).3 > BAR_H, "{chip:?} at {size:?}");
+            }
+        }
+    }
 }

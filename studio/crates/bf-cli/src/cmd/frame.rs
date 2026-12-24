@@ -3,17 +3,22 @@
 //!
 //! A Bar Fight's frame is drawn from the match of its seed ([`bf_shows::build_bar_picture`]); `--rec`, which reads
 //! a boxing recording, and `--mute`, which leaves a boxing fighter's own effects out, are refused for one.
+//!
+//! A Stage Dive file (`game = "stage_dive"`) is played from its seed and drawn by its own picture; it has no
+//! recordings, so `--rec` and `--mute` are boxing's alone.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bf_core::fightfile::{FightFile, Game};
+use bf_dive::setup::Setup;
 use bf_export::output::png_bytes;
+use bf_picture::Rgb8;
 use bf_picture::config::{DUR, FPS, NF};
 use bf_picture::ring::upscale3;
 use serde_json::json;
 
-use crate::{Ctx, Done, Fail, load_fight, need_ko, new_file, say, say_json, seed_of, stopped, the_fight, write_new};
+use crate::{Ctx, Done, Fail, need_ko, new_file, read_fight, say, say_json, seed_of, stopped, the_fight, write_new};
 
 #[derive(clap::Args)]
 #[command(group(clap::ArgGroup::new("when").required(true).args(["frame", "t"])))]
@@ -69,7 +74,11 @@ fn frame_of(a: &Args, fps: u32, nf: usize) -> usize {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let (ff, _) = read_fight(&a.fight)?;
+    if ff.game == Game::StageDive {
+        return run_dive(a, ctx, &ff);
+    }
+    crate::content_checked(&ff, &a.fight)?;
     if ff.game == Game::BarFight {
         return bar_fight(a, ctx, &ff);
     }
@@ -93,6 +102,35 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
             report.hull_errors
         )));
     }
+    saved(a, ctx, seed, f, img)
+}
+
+/// A Stage Dive file's frame: the match of the seed, drawn by its own picture.
+fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let path = a.fight.display();
+    if a.rec.is_some() || a.mute.is_some() {
+        return Err(Fail(format!(
+            "{path} is a Stage Dive, which has no recordings or muted effects: give --seed N alone."
+        )));
+    }
+    super::dive::checked(ff, &a.fight)?;
+    new_file(&a.out)?;
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    let setup = Setup::from_fight_file(ff, seed).map_err(|e| Fail(format!("{path}: {e}.")))?;
+    let m = bf_dive::play::run(&setup);
+    if m.winner.is_none() {
+        return Err(Fail(format!(
+            "seed {seed} has no K.O. before the turns run out, so it has no video; choose another seed."
+        )));
+    }
+    stopped(ctx, "the frame")?;
+    let pic = bf_dive_art::build_dive_picture(Arc::new(m), ff, 30).map_err(|e| Fail(format!("{path}: {e}.")))?;
+    let f = frame_of(a, FPS, NF);
+    saved(a, ctx, seed, f, pic.frame(f))
+}
+
+/// Writes frame `f` of seed `seed` (scaled up with `--up`) and says so.
+fn saved(a: &Args, ctx: &Ctx, seed: u64, f: usize, img: Rgb8) -> Done {
     let img = if a.up { upscale3(&img) } else { img };
     write_new(&a.out, &png_bytes(&img))?;
     if ctx.json {

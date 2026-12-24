@@ -500,6 +500,24 @@ pub fn dropdown(ui: &mut Ui, name: &str, options: &[String], chosen: usize, widt
     dropdown_with(ui, name, value, width, |ui| menu_items(ui, options, chosen))
 }
 
+/// A dropdown like [`dropdown`] that shows `value`, whose list's items `(label, enabled)` can be greyed out: a greyed
+/// item is drawn `FAINT` and cannot be picked. Returns the index of the item picked this frame.
+pub fn dropdown_greyed(
+    ui: &mut Ui,
+    name: &str,
+    value: &str,
+    items: &[(String, bool)],
+    chosen: usize,
+    width: f32,
+) -> Option<usize> {
+    dropdown_with(ui, name, value, width, |ui| {
+        let items: Vec<(usize, &str, bool)> = (items.iter().enumerate())
+            .map(|(i, (label, on))| (i, label.as_str(), *on))
+            .collect();
+        greyed_items(ui, &items, chosen)
+    })
+}
+
 /// One group of a grouped dropdown's list ([`dropdown_grouped`]): its name, and its options, each with the index
 /// picking it returns.
 #[derive(Clone, Debug, PartialEq)]
@@ -621,25 +639,37 @@ fn menu_items(ui: &mut Ui, options: &[String], chosen: usize) -> Option<usize> {
 /// The items `(index, label)` of a list, drawn as [`menu_items`] draws them; the item whose index is `chosen` is lit
 /// when none is focused or hovered. Returns the index of the item clicked, and closes the list when one is.
 fn option_items(ui: &mut Ui, items: &[(usize, &str)], chosen: usize) -> Option<usize> {
+    let items: Vec<(usize, &str, bool)> = items.iter().map(|&(index, label)| (index, label, true)).collect();
+    greyed_items(ui, &items, chosen)
+}
+
+/// The items `(index, label, enabled)` of a list, drawn as [`option_items`] draws them; an item not enabled is drawn
+/// `FAINT`, is never lit and cannot be clicked. Returns the index of the item clicked, and closes the list when one
+/// is.
+fn greyed_items(ui: &mut Ui, items: &[(usize, &str, bool)], chosen: usize) -> Option<usize> {
     let width = ui.available_width();
     let responses: Vec<Response> = items
         .iter()
-        .map(|&(index, label)| {
-            let (_, response) = ui.allocate_exact_size(vec2(width, ITEM_H), Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, index == chosen, label));
+        .map(|&(index, label, on)| {
+            let sense = if on { Sense::click() } else { Sense::hover() };
+            let (_, response) = ui.allocate_exact_size(vec2(width, ITEM_H), sense);
+            response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, on, index == chosen, label));
             response
         })
         .collect();
+    let enabled = |n: &usize| items[*n].2;
     let lit = (responses.iter().position(Response::has_focus))
-        .or_else(|| responses.iter().position(Response::hovered))
-        .or_else(|| items.iter().position(|&(index, _)| index == chosen));
+        .or_else(|| responses.iter().position(Response::hovered).filter(enabled))
+        .or_else(|| items.iter().position(|&(index, _, on)| on && index == chosen));
     let painter = ui.painter();
-    for (n, (&(_, label), response)) in items.iter().zip(&responses).enumerate() {
+    for (n, (&(_, label, on), response)) in items.iter().zip(&responses).enumerate() {
         let colour = if Some(n) == lit {
             painter.rect_filled(response.rect, RADIUS, TEXT);
             ON_LIGHT
-        } else {
+        } else if on {
             TEXT
+        } else {
+            FAINT
         };
         let max_w = response.rect.width() - 2.0 * MENU_PAD_X;
         paint_label(painter, response.rect, label, colour, Some(MENU_PAD_X), max_w);

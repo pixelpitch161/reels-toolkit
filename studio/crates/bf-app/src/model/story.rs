@@ -1,5 +1,9 @@
+use std::sync::Arc;
+
 use bf_core::fightfile::Game;
+use bf_dive::record::{Match, Play};
 use bf_story::TurnMark;
+use bf_story::stage_dive::{self, Facts, Mark, Tag};
 
 use crate::wording;
 
@@ -14,37 +18,138 @@ pub struct AbilityMark {
     pub name: String,
 }
 
+/// What a Stage Dive's cards, timeline and tags tell of its fight beside what every game's story has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    /// What the fight came to: its sides and fighters, who led when, and its tags.
+    pub facts: Facts,
+    /// Its turns, in order.
+    pub marks: Vec<Mark>,
+    /// A bar in seconds, as long as a turn is.
+    pub bar: f64,
+    /// Every fighter's roster name and side, as the match numbers them.
+    pub fighters: Vec<(String, u8)>,
+}
+
+impl Told {
+    /// What the fight `m` tells.
+    pub fn of(m: &Match) -> Told {
+        Told {
+            facts: stage_dive::facts(m),
+            marks: stage_dive::marks(m),
+            bar: m.clock.bar,
+            fighters: m.fighters.iter().map(|f| (f.name.clone(), f.side)).collect(),
+        }
+    }
+
+    /// What fighter `f` is called: "Flute", or "Flute 2" where more of them fight.
+    pub fn name_of(&self, f: usize) -> String {
+        let Some((key, _)) = self.fighters.get(f) else {
+            return String::new();
+        };
+        let name = wording::display_name(key);
+        let same = |i: &usize| self.fighters[*i].0 == *key;
+        if (0..self.fighters.len()).filter(same).count() < 2 {
+            return name;
+        }
+        format!("{name} {}", (0..=f).filter(same).count())
+    }
+
+    /// A turn in words: who hit whom and how hard, and who went out: "Tuba's Oompah hits Flute for 240 and Harp for 120.
+    /// Harp is out."
+    pub fn turn_words(&self, m: &Mark) -> String {
+        let who = self.name_of(m.who);
+        let list = |hits: &[String]| wording::list(&hits.iter().map(String::as_str).collect::<Vec<_>>());
+        let by_it = |h: &&(usize, u32, usize)| h.2 == m.who;
+        let hits: Vec<String> = (m.hurt.iter().filter(by_it))
+            .map(|h| format!("{} for {}", self.name_of(h.0), h.1))
+            .collect();
+        let mut words = match (m.play, m.name.map(wording::display_name)) {
+            (Play::Move(_), Some(name)) if hits.is_empty() => format!("{who} plays {name}."),
+            (Play::Move(_), Some(name)) => format!("{who}'s {name} hits {}.", list(&hits)),
+            (Play::Missed, _) => format!("{who} misses a turn."),
+            (Play::Spoilt(_), Some(name)) => format!("{who} tries {name}."),
+            (Play::Taken, _) => format!("{who} has no say in its turn."),
+            _ => format!("{who} moves."),
+        };
+        // (what stays of somebody else's move hit meanwhile)
+        for (whom, dmg, _) in m.hurt.iter().filter(|h| !by_it(h)) {
+            words.push_str(&format!(" {} loses {dmg}.", self.name_of(*whom)));
+        }
+        if !m.outs.is_empty() {
+            let outs: Vec<String> = m.outs.iter().map(|&f| self.name_of(f)).collect();
+            let are = if outs.len() == 1 { "is" } else { "are" };
+            words.push_str(&format!(" {} {are} out.", list(&outs)));
+        }
+        words
+    }
+
+    /// What is played at `t` seconds of the video, in words; `None` before the first turn and after the last. Nobody
+    /// waits for a missed turn, so it is told with the one after it, on the same bar.
+    pub fn words_at(&self, t: f64) -> Option<String> {
+        let now = self.marks.iter().filter(|m| (m.from..m.from + self.bar).contains(&t));
+        let words: Vec<String> = now.map(|m| self.turn_words(m)).collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    }
+
+    /// That `side` won, as the desk names it: "Flutes win", "Flute's team wins", and a fighter of its own, "Tuba wins".
+    pub fn won_by(&self, side: usize) -> Option<String> {
+        let of_side = |f: &usize| usize::from(self.fighters[*f].1) == side;
+        let its: Vec<usize> = (0..self.fighters.len()).filter(of_side).collect();
+        if let [one] = its[..] {
+            return Some(format!("{} wins", self.name_of(one)));
+        }
+        let names: Vec<&str> = its.iter().map(|&f| self.fighters[f].0.as_str()).collect();
+        let first = names.first()?;
+        let alike = names.iter().all(|name| name == first);
+        let wins = if alike { "win" } else { "wins" };
+        Some(format!("{} {wins}", wording::side_name(&names)))
+    }
+
+    /// How many of `side`'s fighters are still in at the end.
+    pub fn standing(&self, side: usize) -> usize {
+        (self.fighters.iter().zip(&self.facts.fighters))
+            .filter(|((_, s), sums)| usize::from(*s) == side && sums.out.is_none())
+            .count()
+    }
+}
+
 /// What the interface shows about one seed's fight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoryView {
     pub seed: u64,
+    /// The fighter who won, or a Stage Dive's side.
     pub winner: Option<usize>,
     pub t_ko: Option<f64>,
+    /// The winner's shown HP at the end (a side's, all its fighters' together).
     pub winner_hp: f64,
     pub lead_changes: u32,
     pub score: f64,
     pub fits: bool,
     pub misses: Vec<String>,
     pub t_fight: f64,
-    /// (seconds, hp[0] - hp[1]) after each hit.
+    /// (seconds, hp[0] - hp[1]) after each hit; a Stage Dive's in hundredths of all the health a side starts with, and
+    /// none in a Free For All.
     pub lead: Vec<(f32, f32)>,
     pub firsts: Vec<AbilityMark>,
     /// How many shown HP one engine HP is (the fight file's `hp_shown`: 10 in a rework fight, else 1).
     pub hp_x: f64,
     /// When each counted lead change happened, in seconds of the video (the engine's `lc_t`).
     pub lc_t: Vec<f32>,
-    /// The game the fight was played in: its tags, highlights and card times are the game's, and a Bar Fight shows
-    /// its turn strip where a boxing fight shows its ribbon.
+    /// The game the fight was played in: its tags, highlights and card times are the game's, and a Bar Fight or a
+    /// Stage Dive shows its turn strip where a boxing fight shows its ribbon.
     pub game: Game,
-    /// A Bar Fight's turns in order, what each did (the story's `turns`: turn `n`, from 1, is `turns[n - 1]`); empty
-    /// for boxing.
+    /// A Bar Fight's turns in order, what each did (the story's `turns`: turn `n`, from 1, is `turns[n - 1]`), and a
+    /// Stage Dive's read the same way; empty for boxing.
     pub turns: Vec<TurnMark>,
+    /// What a Stage Dive's tags, result words, highlights and turn strip read; `None` for boxing and Bar Fight.
+    pub dive: Option<Arc<Told>>,
 }
 
 /// A word for what kind of fight a story is (US12), shown on its fight card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StoryTag {
-    /// The winner was 120 shown HP or more behind.
+    /// The winner was 120 shown HP or more behind. (A Stage Dive's tags are its story's own: [`Tag`].)
     Comeback,
     /// Won with 10 shown HP or less (a Bar Fight's winners with [`BAR_PHOTO_FINISH`], 12, or less).
     PhotoFinish,
@@ -58,8 +163,13 @@ pub enum StoryTag {
     FriendlyFire,
     /// Bar Fight: teams of 2 or more, the winners down to their last ball (SR4).
     LastBallStanding,
-    /// Bar Fight: the winners ended with [`STOMP`], 275, shown HP or more (of their 1000).
+    /// Bar Fight: the winners ended with [`STOMP`], 275, shown HP or more (of their 1000). Stage Dive: the winners
+    /// lost nobody, or have a lot of their health left.
     Stomp,
+    /// Stage Dive: the last one of its team won against two or more.
+    OneAgainstMany,
+    /// Stage Dive: the last attack knocked out two or more.
+    DoubleKnockOut,
 }
 
 /// Boxing's tags, in the order the chips and the cards show them.
@@ -81,11 +191,23 @@ const BAR_TAGS: [StoryTag; 8] = [
     StoryTag::Stomp,
 ];
 
+/// Stage Dive's tags, in its story's order ([`Tag::ALL`]).
+const DIVE_TAGS: [StoryTag; 7] = [
+    StoryTag::Comeback,
+    StoryTag::PhotoFinish,
+    StoryTag::BackAndForth,
+    StoryTag::LastSecondSwing,
+    StoryTag::OneAgainstMany,
+    StoryTag::DoubleKnockOut,
+    StoryTag::Stomp,
+];
+
 /// The tags a fight of `game` can earn, in the order the chips and the cards show them.
 pub fn tags_for(game: Game) -> &'static [StoryTag] {
     match game {
         Game::Boxing => &BOXING_TAGS,
         Game::BarFight => &BAR_TAGS,
+        Game::StageDive => &DIVE_TAGS,
     }
 }
 
@@ -100,6 +222,8 @@ impl StoryTag {
             StoryTag::FriendlyFire => "Friendly fire",
             StoryTag::LastBallStanding => "Last ball standing",
             StoryTag::Stomp => "Stomp",
+            StoryTag::OneAgainstMany => Tag::OneAgainstMany.words(),
+            StoryTag::DoubleKnockOut => Tag::DoubleKnockOut.words(),
         }
     }
 }
@@ -136,6 +260,8 @@ const APART: usize = 2;
 const LAST_SECOND: f32 = 3.0;
 /// Seconds a Bar Fight's highlight moment starts before a turn's first hit and ends after the turn's end.
 const BAR_MARGIN: f32 = 0.6;
+/// Seconds a Stage Dive's highlight moment starts before its turn and ends after it.
+const DIVE_MARGIN: f32 = 0.3;
 /// Room for rounding when a time or a lead sits on one of the lines above.
 const EPS: f32 = 1e-4;
 
@@ -156,13 +282,13 @@ pub fn tag_counts(game: Game, fits: &[&StoryView]) -> Vec<(StoryTag, usize)> {
     counts
 }
 
-/// The tags of `s` that its card or its review tile shows. Boxing's are all it earns. A Bar Fight's are the ones that set it
-/// apart among the pair's `fits` fights that fit, `counts` of which earn each: the rarest first, at most [`MOST_TAGS`], and
+/// The tags of `s` that its card or its review tile shows. Boxing's and a Stage Dive's are all it earns. A Bar Fight's are
+/// the ones that set it apart among the pair's `fits` fights that fit, `counts` of which earn each: the rarest first, at most [`MOST_TAGS`], and
 /// none that more than [`COMMON`] of them have (nine in ten fights of one pair end with the last ball standing). With no
 /// counts (the review wall knows three fights of a pair) the first of its tags.
 pub fn telling(s: &StoryView, counts: &[(StoryTag, usize)], fits: usize) -> Vec<StoryTag> {
     let mut own = tags(s);
-    if s.game == Game::Boxing {
+    if s.game != Game::BarFight {
         return own;
     }
     let count = |tag: StoryTag| counts.iter().find(|c| c.0 == tag).map_or(0, |c| c.1);
@@ -256,14 +382,21 @@ pub fn turn_words(s: &StoryView, i: usize, names: &[String; 2]) -> Option<String
     Some(format!("{head} {}", facts.join(", ")))
 }
 
-/// Whether `s` earns `tag`. Bar Fight's own four are read off its turns, so a boxing fight (no turns) never earns them.
+/// Whether `s` earns `tag`. Bar Fight's own four are read off its turns, so a boxing fight (no turns) never earns them;
+/// a Stage Dive's story has read its own ([`Facts::tags`]).
 fn earns(s: &StoryView, tag: StoryTag) -> bool {
+    if s.game == Game::StageDive {
+        return s
+            .dive
+            .as_ref()
+            .is_some_and(|d| d.facts.tags.iter().any(|&t| tag_of(t) == tag));
+    }
     let won = s.winner.is_some();
     match tag {
         StoryTag::Comeback => deficit(s) >= COMEBACK - f64::from(EPS),
         StoryTag::PhotoFinish => {
             let most = match s.game {
-                Game::Boxing => PHOTO_FINISH,
+                Game::Boxing | Game::StageDive => PHOTO_FINISH,
                 Game::BarFight => BAR_PHOTO_FINISH,
             };
             won && s.winner_hp <= most
@@ -274,6 +407,20 @@ fn earns(s: &StoryView, tag: StoryTag) -> bool {
         StoryTag::FriendlyFire => s.turns.iter().any(|m| m.own_pops > 0),
         StoryTag::LastBallStanding => last_ball_standing(s),
         StoryTag::Stomp => won && s.winner_hp >= STOMP,
+        StoryTag::OneAgainstMany | StoryTag::DoubleKnockOut => false,
+    }
+}
+
+/// A tag of a Stage Dive's story as the desk has it.
+fn tag_of(tag: Tag) -> StoryTag {
+    match tag {
+        Tag::Comeback => StoryTag::Comeback,
+        Tag::PhotoFinish => StoryTag::PhotoFinish,
+        Tag::BackAndForth => StoryTag::BackAndForth,
+        Tag::LastSecondSwing => StoryTag::LastSecondSwing,
+        Tag::OneAgainstMany => StoryTag::OneAgainstMany,
+        Tag::DoubleKnockOut => StoryTag::DoubleKnockOut,
+        Tag::Stomp => StoryTag::Stomp,
     }
 }
 
@@ -315,10 +462,19 @@ fn ko(s: &StoryView) -> Option<f32> {
     (ko.is_finite() && ko > 0.0).then_some(ko)
 }
 
-/// A Bar Fight's K.O. turn, the number the cards give it (from 1): the turn whose shot made the K.O. None without a
-/// K.O. or turns.
+/// The K.O. turn of a Bar Fight or a Stage Dive, the number the cards give it (from 1). None without a K.O., or without
+/// turns.
 pub fn ko_turn(s: &StoryView) -> Option<usize> {
+    if s.game == Game::StageDive {
+        ko(s)?;
+        return dive_ko(s.dive.as_ref()?).map(|i| i + 1);
+    }
     ko_mark(s).map(|(i, _)| i + 1)
+}
+
+/// A Stage Dive's K.O. turn, its place in the turns (from 0).
+fn dive_ko(d: &Told) -> Option<usize> {
+    d.marks.iter().position(|m| m.ko)
 }
 
 /// A bar's length in seconds, read off a Bar Fight's turn `i` (its place in the turns, from 0) whose first hit lands
@@ -352,10 +508,23 @@ fn ko_end(s: &StoryView, ko: f32, (i, bar): (usize, f32)) -> f32 {
 /// hit to 0.6 s after its end (a bar after its first hit, [`turn_bar`]), so that its later hits on the hit bar's
 /// eighths and the damage it left on a ball going off at the next turn's aim, which count in its pops, are in it;
 /// and the K.O. turn from its aim to its end; all kept inside 0 to that end.
+///
+/// A Stage Dive's: every turn that knocked somebody out or was a special, from 0.3 s before its start to 0.3 s after its
+/// end, and the K.O. turn to its end (or the K.O., when that comes later).
 pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     let Some(ko) = ko(s) else {
         return Vec::new();
     };
+    if s.game == Game::StageDive
+        && let Some(d) = &s.dive
+    {
+        let turn = |m: &Mark| (m.from as f32, (m.from + d.bar) as f32);
+        let end = dive_ko(d).map_or(ko, |i| turn(&d.marks[i]).1.max(ko));
+        let moments = (d.marks.iter())
+            .filter(|m| m.ko || !m.outs.is_empty() || matches!(m.play, Play::Move(slot) if slot.special()))
+            .map(|m| (turn(m).0 - DIVE_MARGIN, turn(m).1 + DIVE_MARGIN));
+        return joined(moments, end);
+    }
     if s.game == Game::BarFight
         && let Some((i, bar)) = ko_mark(s)
     {
@@ -400,9 +569,18 @@ fn joined(spans: impl Iterator<Item = (f32, f32)>, end: f32) -> Vec<(f32, f32)> 
 /// A Bar Fight's: two turns at their first hits, in the order they happen, and the K.O. The two are the first one that popped
 /// a ball of the other side ([`APART`] turns before the K.O. turn at least; else the first that broke a glass, as a duel's
 /// balls pop only at its end; else the hardest hit of the first half), and
-/// the hardest hit on another ball than that one's, as far from both.
+/// the hardest hit on another ball than that one's, as far from both. A Stage Dive's: the first hit of the middle turn (of those
+/// up to the K.O. turn), the last lead change (three quarters of the way when there was none), and the K.O.
 pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
     let ko = ko(s)?;
+    if let Some(d) = &s.dive
+        && let Some(i) = dive_ko(d)
+    {
+        let at = |k: usize| d.marks[k].t as f32;
+        // (the K.O. can be a lead change of its own)
+        let change = s.lc_t.iter().rev().find(|t| t.is_finite() && **t < ko - EPS);
+        return Some([at(i / 2), change.copied().unwrap_or(at(3 * i / 4)), ko]);
+    }
     if s.game == Game::BarFight
         && let Some((i, _)) = ko_mark(s)
     {
@@ -510,11 +688,48 @@ mod tests {
             lc_t: vec![21.2, 31.85, 37.35, 47.1],
             game: Game::Boxing,
             turns: Vec::new(),
+            dive: None,
         }
     }
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() <= 0.001
+    }
+
+    /// A Stage Dive as the timeline tells it: every turn in a sentence, each fighter by a name of its own, and what is
+    /// played at any moment.
+    #[test]
+    fn a_stage_dive_is_told_turn_by_turn() {
+        let ff =
+            bf_core::fightfile::FightFile::parse(include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml"))
+                .expect("the sample");
+        let m = crate::engine::dive::fight_of(&ff, 3).expect("a fight");
+        let told = Told::of(&m);
+        assert_eq!(told.marks.len(), m.turns.len());
+        let names: Vec<String> = (0..m.fighters.len()).map(|f| told.name_of(f)).collect();
+        assert_eq!(names[..3], ["Flute 1", "Flute 2", "Flute 3"]);
+        assert!(names[3..].iter().all(|n| n.starts_with("Euphonium ")), "{names:?}");
+        assert_eq!(told.name_of(99), "");
+        for mark in &told.marks {
+            let words = told.turn_words(mark);
+            assert!(words.starts_with(&names[mark.who]) && words.ends_with('.'), "{words}");
+            for (_, dmg, _) in &mark.hurt {
+                assert!(words.contains(&dmg.to_string()), "{words}: {dmg}");
+            }
+            assert_eq!(!mark.outs.is_empty(), words.contains(" out."), "{words}");
+            assert!(
+                told.words_at(mark.from + 0.01).is_some_and(|now| now.contains(&words)),
+                "{words}"
+            );
+        }
+        assert!(
+            told.marks.windows(2).any(|w| w[0].from == w[1].from),
+            "a missed turn takes no bar"
+        );
+        assert_eq!(told.words_at(-1.0), None);
+        let standing: usize = (0..2).map(|side| told.standing(side)).sum();
+        let outs: usize = told.marks.iter().map(|m| m.outs.len()).sum();
+        assert_eq!(standing + outs, m.fighters.len());
     }
 
     /// A ranked story won by `winner` with a deficit of `behind` shown HP at worst and `hp` shown HP left.
@@ -536,6 +751,7 @@ mod tests {
             lc_t: vec![25.0, 35.0],
             game: Game::Boxing,
             turns: Vec::new(),
+            dive: None,
         }
     }
 
@@ -729,6 +945,7 @@ mod tests {
             lc_t: vec![22.25, 34.0],
             game: Game::BarFight,
             turns,
+            dive: None,
         }
     }
 
@@ -840,6 +1057,37 @@ mod tests {
         s.game = Game::Boxing;
         s.winner_hp = 600.0;
         assert!(tags(&s).is_empty(), "{:?}", tags(&s));
+    }
+
+    /// A Bar Fight's card says what sets its fight apart: the rarest of its tags first, two at most, and none that most of
+    /// the pair's fights have. The other games' cards say all of theirs.
+    #[test]
+    fn a_bar_fights_card_shows_its_rarest_tags() {
+        use StoryTag::{BackAndForth, Comeback, LastBallStanding, PhotoFinish};
+        let mut s = bar_view();
+        s.lead[0].1 = -12.0;
+        s.winner_hp = BAR_PHOTO_FINISH;
+        s.lead_changes = 4;
+        s.turns[9].pops = 1;
+        assert_eq!(tags(&s), [Comeback, PhotoFinish, BackAndForth, LastBallStanding]);
+        let counted = tag_counts(Game::BarFight, &[&s, &bar_view()]);
+        assert_eq!(counted.iter().map(|c| c.0).collect::<Vec<_>>(), BAR_TAGS);
+        let earned: Vec<StoryTag> = counted.iter().filter(|c| c.1 == 1).map(|c| c.0).collect();
+        assert_eq!((earned, counted.iter().map(|c| c.1).sum::<usize>()), (tags(&s), 4));
+
+        let own = tags(&s);
+        let counts = |n: [usize; 4]| -> Vec<(StoryTag, usize)> { own.iter().copied().zip(n).collect() };
+        assert_eq!(telling(&s, &counts([30, 9, 12, 90]), 100), [PhotoFinish, BackAndForth]);
+        // four in ten have it: it still tells; one more and it does not
+        assert_eq!(telling(&s, &counts([41, 90, 40, 90]), 100), [BackAndForth]);
+        // among fewer than ten fights a share says nothing yet
+        assert_eq!(telling(&s, &counts([9, 8, 7, 9]), 9), [BackAndForth, PhotoFinish]);
+        // the review wall has no counts: the first two
+        assert_eq!(telling(&s, &[], 0), [Comeback, PhotoFinish]);
+        // as rare as each other: their own order
+        assert_eq!(telling(&s, &counts([5, 5, 5, 5]), 100), [Comeback, PhotoFinish]);
+        s.game = Game::Boxing;
+        assert_eq!(telling(&s, &counts([90, 90, 90, 90]), 100), tags(&s));
     }
 
     #[test]
@@ -977,37 +1225,6 @@ mod tests {
         assert!(card_times(&s).is_some_and(|t| t[0] <= t[1] && t[1] <= t[2]));
     }
 
-    /// A Bar Fight's card says what sets its fight apart: the rarest of its tags first, two at most, and none that most of
-    /// the pair's fights have. Boxing's cards say all of theirs.
-    #[test]
-    fn a_bar_fights_card_shows_its_rarest_tags() {
-        use StoryTag::{BackAndForth, Comeback, LastBallStanding, PhotoFinish};
-        let mut s = bar_view();
-        s.lead[0].1 = -12.0;
-        s.winner_hp = BAR_PHOTO_FINISH;
-        s.lead_changes = 4;
-        s.turns[9].pops = 1;
-        assert_eq!(tags(&s), [Comeback, PhotoFinish, BackAndForth, LastBallStanding]);
-        let counted = tag_counts(Game::BarFight, &[&s, &bar_view()]);
-        assert_eq!(counted.iter().map(|c| c.0).collect::<Vec<_>>(), BAR_TAGS);
-        let earned: Vec<StoryTag> = counted.iter().filter(|c| c.1 == 1).map(|c| c.0).collect();
-        assert_eq!((earned, counted.iter().map(|c| c.1).sum::<usize>()), (tags(&s), 4));
-
-        let own = tags(&s);
-        let counts = |n: [usize; 4]| -> Vec<(StoryTag, usize)> { own.iter().copied().zip(n).collect() };
-        assert_eq!(telling(&s, &counts([30, 9, 12, 90]), 100), [PhotoFinish, BackAndForth]);
-        // four in ten have it: it still tells; one more and it does not
-        assert_eq!(telling(&s, &counts([41, 90, 40, 90]), 100), [BackAndForth]);
-        // among fewer than ten fights a share says nothing yet
-        assert_eq!(telling(&s, &counts([9, 8, 7, 9]), 9), [BackAndForth, PhotoFinish]);
-        // the review wall has no counts: the first two
-        assert_eq!(telling(&s, &[], 0), [Comeback, PhotoFinish]);
-        // as rare as each other: their own order
-        assert_eq!(telling(&s, &counts([5, 5, 5, 5]), 100), [Comeback, PhotoFinish]);
-        s.game = Game::Boxing;
-        assert_eq!(telling(&s, &counts([90, 90, 90, 90]), 100), tags(&s));
-    }
-
     /// The balls a side, how many the winners kept, and the HP that fill a block, read off the turns.
     #[test]
     fn a_bar_fights_balls_are_read_off_its_turns() {
@@ -1067,5 +1284,94 @@ mod tests {
         assert_eq!(words(&s, 1), "Turn 1, Trumpet: no damage");
         assert_eq!(turn_words(&s, 13, &names), None);
         assert_eq!(turn_words(&seed_890(), 0, &names), None);
+    }
+
+    /// The sample Stage Dive ([`crate::seam::sample::dive_story`]): the FLUTES win with one left in turn 24 (0:50.8).
+    fn dive_view() -> StoryView {
+        crate::seam::sample::dive_story(7)
+    }
+
+    /// `s` with other facts and turns.
+    fn told(s: &StoryView, change: impl FnOnce(&mut Told)) -> StoryView {
+        let mut told = Told::clone(s.dive.as_ref().expect("what a Stage Dive tells"));
+        change(&mut told);
+        StoryView {
+            dive: Some(Arc::new(told)),
+            ..s.clone()
+        }
+    }
+
+    /// A Stage Dive's tags are the ones its story has, in the desk's order and words; the other games never read them.
+    #[test]
+    fn dive_tags() {
+        assert_eq!(tags_for(Game::StageDive), DIVE_TAGS);
+        assert_eq!(DIVE_TAGS, Tag::ALL.map(tag_of));
+        assert_eq!(DIVE_TAGS.map(StoryTag::words), Tag::ALL.map(Tag::words));
+        let base = dive_view();
+        assert_eq!(tags(&base), [StoryTag::OneAgainstMany]);
+        assert_eq!(ko_turn(&base), Some(24));
+        let all = told(&base, |t| t.facts.tags = Tag::ALL.to_vec());
+        assert_eq!(tags(&all), DIVE_TAGS);
+        assert!(tags(&told(&base, |t| t.facts.tags.clear())).is_empty());
+        let untold = StoryView {
+            dive: None,
+            ..base.clone()
+        };
+        assert!(tags(&untold).is_empty());
+        assert_eq!(ko_turn(&untold), None);
+        // a Bar Fight reads its own
+        let mut bar = bar_view();
+        bar.dive = all.dive;
+        assert!(!has(&bar, StoryTag::OneAgainstMany) && !has(&bar, StoryTag::DoubleKnockOut));
+    }
+
+    /// What a real fight tells: everybody's name and side, a mark for every turn, and the story's own tags.
+    #[test]
+    fn a_real_fight_is_told() {
+        let mut draft = crate::engine::dive::won_sample();
+        let seed = draft.seed.take().expect("a seed that is won");
+        let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+        let m = crate::engine::dive::fight_of(&ff, seed).expect("a fight");
+        let t = Told::of(&m);
+        assert_eq!(t.fighters.len(), 6);
+        assert_eq!((t.fighters[0].0.as_str(), t.fighters[5].1), ("FLUTE", 1));
+        assert_eq!(t.marks.len(), m.turns.len());
+        assert_eq!(dive_ko(&t).map(|i| t.marks[i].sn), m.ko().map(|o| o.sn));
+        assert_eq!(t.facts.tags, stage_dive::tags(&m));
+    }
+
+    #[test]
+    fn dive_highlights_and_card_times() {
+        // the turns with a knock-out (11, 14, 17, 20, 24) or a special (7, 8, 12, 15, 22), each from 0.3 s before its start
+        // to 0.3 s after its end; joined where they follow each other, and none past the K.O. turn's end
+        let base = dive_view();
+        let d = base.dive.clone().expect("what it tells");
+        let from = |n: usize| d.marks[n - 1].from as f32;
+        let end = |n: usize| (d.marks[n - 1].from + d.bar) as f32;
+        let mut want: Vec<(f32, f32)> = [(7, 8), (11, 12), (14, 15), (17, 17), (20, 20), (22, 22), (24, 24)]
+            .map(|(a, b)| (from(a) - 0.3, end(b) + 0.3))
+            .to_vec();
+        want[6].1 = end(24);
+        let spans = highlights(&base);
+        assert_eq!(spans.len(), want.len(), "{spans:?}");
+        for (got, want) in spans.iter().zip(want) {
+            assert!(near(got.0, want.0) && near(got.1, want.1), "{got:?} is not {want:?}");
+        }
+        // the middle turn's hit, the last lead change before the K.O. (turn 15) and the K.O.; without a change the hit
+        // three quarters of the way
+        let hit = |n: usize| d.marks[n - 1].t as f32;
+        assert_eq!(card_times(&base), Some([hit(12), hit(15), hit(24)]));
+        let still = StoryView {
+            lc_t: Vec::new(),
+            ..base.clone()
+        };
+        assert_eq!(card_times(&still), Some([hit(12), hit(18), hit(24)]));
+        // no K.O., no highlights
+        let s = StoryView {
+            t_ko: None,
+            winner: None,
+            ..told(&base, |t| t.marks.iter_mut().for_each(|m| m.ko = false))
+        };
+        assert!(highlights(&s).is_empty() && card_times(&s).is_none() && ko_turn(&s).is_none());
     }
 }

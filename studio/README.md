@@ -14,15 +14,17 @@ gives the one line the owner may ask a session to add to it.
 | `bf-core` | Shared types, the bar and beat grid, deterministic maths (`dmath`), the numpy-compatible random generator | nothing |
 | `bf-sim` | The boxing fight engine | core |
 | `bf-barfight` | The Bar Fight engine: a fight file and a seed into a match, teams of balls trading two-bar turns of shots on a page of music | core |
-| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim, barfight |
-| `bf-picture` | The renderer | core, barfight |
+| `bf-dive` | The Stage Dive engine: a fight file and a seed into a match, fighters on a festival stage taking one-bar turns, each with four moves of its own | core |
+| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim, barfight, dive |
+| `bf-picture` | The renderer | core, barfight, dive |
+| `bf-dive-art` | What Stage Dive's fighters look like and how their moves are drawn, one file a fighter | core, dive, picture, content |
 | `bf-sound` | Synthesis and mixing | core |
-| `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, picture, sound |
+| `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, dive, picture, sound |
 | `bf-shows` | Bar Fight's shows: how each fighter's four attacks are drawn, a file each, and the bench to look at them, `show` (guide: `docs/studio/bar-fight/shows.md`) | core, barfight, picture, content |
-| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, story, picture, sound, content, shows |
-| `bf-cli` | The `ballfight` command line | core, sim, barfight, story, picture, sound, content, shows, export |
+| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows |
+| `bf-cli` | The `ballfight` command line | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows, export |
 | `bf-pack` | Packaging: the pinned ffmpeg and its checked download, the package folder, the install and its shortcuts, removal, `update.toml` and version numbers; the `ballfight-pack` command | nothing |
-| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, story, picture, sound, content, shows, export, pack |
+| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows, export, pack |
 
 ## Building and testing
 
@@ -41,7 +43,7 @@ cargo test --workspace
   one crate, `cargo test -p bf-core --test rng_vectors` one test file. CI
   (`.github/workflows/studio.yml`) runs two Windows jobs, after a short one that picks the machine: GitHub's Windows
   machines, or the owner's PC for a manual run that asks for it while the repository variable `BF_PC_RUNNER` is "on".
-  The first builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight` and `bf-pack`, fetches
+  The first builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight`, `bf-dive` and `bf-pack`, fetches
   the app's own pinned ffmpeg with `ballfight-pack fetch-ffmpeg` (the archive named in `packaging/ffmpeg.toml`, about
   258 MB, downloaded only when the runner's cache does not hold it; every checksum is checked on each run), checks
   that it has the `libx264` and `aac` encoders, runs the command line's `render_is_reproducible` and, with
@@ -59,9 +61,8 @@ cargo test --workspace
   600 MB) is not uploaded anywhere.
   When the app's tests fail, a step after them repeats the failed tests, the panics, compile errors and the last 30
   lines of their output as annotations on the run, so the failure can be read without opening the log; a second such
-  step does the same for the `bf-core`/`bf-sim`/`bf-barfight`/`bf-pack` tests, the ffmpeg fetch, the pinned encode
-  and the package,
-  titled with the failed step's id. A test that
+  step does the same for the `bf-core`/`bf-sim`/`bf-barfight`/`bf-dive`/`bf-pack` tests, the ffmpeg fetch, the
+  pinned encode and the package, titled with the failed step's id. A test that
   needs something a hosted runner may lack says "not run here: <reason>" in its output instead of passing quietly
   (today: the render tests when no usable ffmpeg is found, and the two `store::library` tests of a folder that
   cannot be read, `a_folder_that_cannot_be_read_is_named` and `an_output_folder_that_cannot_be_read_is_named`, when
@@ -111,8 +112,10 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 - A Bar Fight fight file (`game = "bar_fight"`, sample `fights/bar/trumpet_vs_tuba.toml`) is taken by `sim` (its
   `--out` is the match as `.json`), `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash`, fought
   from the file's seed or `--seed N` (`--rec` is refused); `levels`, `bench`, `moves`, `events` and `arenas` are boxing
-  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in either game. A new
+  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in every game. A new
   fighter goes to Boxing first: a file of a fighter its game has no moves for is refused in one line by every command.
+- A Stage Dive fight file (`game = "stage_dive"`, samples `fights/dive/`) is taken by the same commands in the same way;
+  its `balance` plays the match from many seeds and says which side, if any, needs one more fighter.
 
 - `bench` measures this PC: fights a second (record off, seeds 1 to 2,000, all workers and one), one frame on one
   thread (every 10th frame: mean, 95th percentile, slowest), the frame by stage, all 1,830 frames on all workers

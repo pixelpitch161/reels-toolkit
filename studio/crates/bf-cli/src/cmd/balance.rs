@@ -16,11 +16,19 @@
 //! A Bar Fight's handicap is written only when the balance's answer is in the band (ruling R44). When it is not,
 //! nothing is written: the result is said as ever, then one line says why, with the figures of the handicap the file
 //! has (on the same 3,000 seeds as the answer's) beside the answer's, and the command fails.
+//!
+//! A Stage Dive has two dials in place of a handicap (design `docs/studio/2026-12-23-stage-dive-full-health-design.md`,
+//! section 4): Pace, how hard everybody hits, so that a normal fight ends when the video needs it, and Home, how hard
+//! each side hits, so that a stage helps the side it suits up to 60 wins of 100 and no more. `balance` finds both with
+//! test fights of the file's match-up on its stage (`bf_dive::dial`), as the desk does by itself, and says how its
+//! fights go with them; `--write` stores them as the `pace` and `home` lines of the file's `[stage_dive]` table.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bf_core::fightfile::{FightFile, Game};
+use bf_dive::dial::{Dials, Trouble, dial, trouble};
 use bf_sim::Setup;
 use bf_story::balance::CONFIRM_OFFSET;
 use bf_story::{
@@ -29,28 +37,41 @@ use bf_story::{
 };
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, Fail, fighters, load_fight_text, note, num, say, say_json, temp_beside, write_whole};
+use crate::cmd::dive;
+use crate::{Ctx, Done, Fail, fighters, load_game_text, note, num, say, say_json, stopped, temp_beside, write_whole};
 
 #[derive(clap::Args)]
 pub struct Args {
     /// The fight file.
     fight: PathBuf,
-    /// Store the handicap found in the fight file.
+    /// Store the handicap found in the fight file (a Stage Dive's Pace and Home).
     #[arg(long)]
     write: bool,
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let (ff, text) = load_fight_text(&a.fight)?;
-    if a.write && set_handicap(&text, [1.0, 1.0]).is_none() {
-        return Err(one_line_handicap(&a.fight));
+    let (ff, text) = load_game_text(&a.fight)?;
+    if a.write {
+        // (before the long wait)
+        let can = match ff.game {
+            Game::StageDive => set_dials(&text, 1.0, &[1.0, 1.0]).is_some(),
+            Game::Boxing | Game::BarFight => set_handicap(&text, [1.0, 1.0]).is_some(),
+        };
+        if !can {
+            return Err(one_line(&a.fight, ff.game));
+        }
     }
     let h = match ff.game {
         Game::Boxing => boxing(a, ctx, &ff)?,
         Game::BarFight => bar_fight(a, ctx, &ff)?,
+        Game::StageDive => return stage_dive(a, ctx, &ff, &text),
     };
     if a.write {
-        write_handicap(&a.fight, &text, &ff, h)?;
+        let want = FightFile {
+            handicap: h.to_vec(),
+            ..ff
+        };
+        write_back(&a.fight, &text, set_handicap(&text, h), &want)?;
         if !ctx.json {
             say(&format!("saved the handicap in {}", a.fight.display()));
         }
@@ -258,6 +279,91 @@ fn result_json(
     })
 }
 
+/// The balance of a Stage Dive file, said on stdout: the dials of its match-up on its stage and how its fights go with
+/// them. With `--write` they go into the file.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile, text: &str) -> Done {
+    let setup = dive::setup(ff, &a.fight, 0)?;
+    let t0 = Instant::now();
+    note("balance: test fights of this match-up on its stage");
+    let dials = dial(&setup, &|| ctx.cancel.load(Ordering::SeqCst));
+    stopped(ctx, "the balance")?;
+    note(&format!("balance: done in {:.1} s", t0.elapsed().as_secs_f64()));
+    if a.write {
+        let mut want = ff.clone();
+        (want.dive.pace, want.dive.home) = (dials.pace, dials.home.clone());
+        write_back(&a.fight, text, set_dials(text, dials.pace, &dials.home), &want)?;
+    }
+    if ctx.json {
+        say_json(&dials_json(a, ff, &dials));
+        return Ok(());
+    }
+    let (sides, form) = (&ff.dive.sides, &dials.form);
+    let was = if ff.dive.pace == 0.0 {
+        "was not set".to_string()
+    } else {
+        format!("was {:?}, {:?}", ff.dive.pace, ff.dive.home)
+    };
+    say(&format!("pace {:?}, home {:?} ({was})", dials.pace, dials.home));
+    let wins = form.wins.iter().enumerate();
+    let wins: Vec<String> = wins
+        .map(|(side, share)| format!("{} {:.0} %", dive::side_named(sides, side), 100.0 * share))
+        .collect();
+    say(&format!(
+        "{} test fights: wins {}; the middle one ends at {:.1} s, {:.0} % end on time, {:.0} % fit the series, {:.1} \
+         specials a fight",
+        form.fights,
+        wins.join(", "),
+        form.length,
+        100.0 * form.on_time,
+        100.0 * form.fits,
+        form.specials
+    ));
+    say(&match trouble(&dials) {
+        None => "fair and on time: yes".to_string(),
+        Some(Trouble::Unfair { side }) => format!(
+            "fair: no, {} wins far too often on this stage",
+            dive::side_named(sides, side.into())
+        ),
+        Some(Trouble::TooSlow) => "on time: no, its fights hardly ever end before the video does".to_string(),
+        Some(Trouble::TooFast) => "on time: no, its fights are hardly ever long enough".to_string(),
+    });
+    if a.write {
+        say(&format!("saved both in {}", a.fight.display()));
+    }
+    Ok(())
+}
+
+/// The dials of the file as JSON, with how its fights go.
+fn dials_json(a: &Args, ff: &FightFile, dials: &Dials) -> Value {
+    let all = |x: &[f64]| x.iter().map(|x| num(*x)).collect::<Vec<_>>();
+    let form = &dials.form;
+    json!({
+        "fight": a.fight.display().to_string(),
+        "game": Game::StageDive.word(),
+        "kind": ff.dive.kind,
+        "stage": ff.dive.stage,
+        "sides": ff.dive.sides,
+        "was": {"pace": num(ff.dive.pace), "home": all(&ff.dive.home)},
+        "pace": num(dials.pace),
+        "home": all(&dials.home),
+        "form": {
+            "fights": form.fights,
+            "ended": num(form.ended),
+            "on_time": num(form.on_time),
+            "fits": num(form.fits),
+            "wins": all(&form.wins),
+            "length": num(form.length),
+            "specials": num(form.specials),
+        },
+        "trouble": trouble(dials).map(|t| match t {
+            Trouble::Unfair { .. } => "unfair",
+            Trouble::TooSlow => "too_slow",
+            Trouble::TooFast => "too_fast",
+        }),
+        "written": a.write,
+    })
+}
+
 /// The confirmation figures as JSON.
 fn stats_json(s: &Stats) -> Value {
     json!({
@@ -274,38 +380,52 @@ fn stats_json(s: &Stats) -> Value {
     })
 }
 
-/// Stores `h` as the handicap of the fight file at `path`, whose text was `text` when it was read.
-fn write_handicap(path: &Path, text: &str, ff: &FightFile, h: [f64; 2]) -> Done {
+/// Writes `new_text` over the fight file at `path`, whose text was `text` when it was read: the same with the balance's
+/// answer in it, so that it reads as `want`.
+fn write_back(path: &Path, text: &str, new_text: Option<String>, want: &FightFile) -> Done {
     let now = std::fs::read_to_string(path)
         .map_err(|e| Fail(format!("the fight file {} cannot be read again ({e}).", path.display())))?;
     if now != text {
         return Err(Fail(format!(
-            "the fight file {} was changed while the balance ran, so the handicap was not written; run it again.",
+            "the fight file {} was changed while the balance ran, so nothing was written; run it again.",
             path.display()
         )));
     }
-    let mut want = ff.clone();
-    want.handicap = h.to_vec();
-    let new_text = set_handicap(text, h)
-        .filter(|t| FightFile::parse(t).is_ok_and(|f| f == want))
-        .ok_or_else(|| one_line_handicap(path))?;
+    let new_text = new_text
+        .filter(|t| FightFile::parse(t).is_ok_and(|f| f == *want))
+        .ok_or_else(|| one_line(path, want.game))?;
     let tmp = temp_beside(path);
     let wrote =
         write_whole(&tmp, new_text.as_bytes()).and_then(|()| std::fs::rename(&tmp, path).map_err(|e| e.to_string()));
     if let Err(why) = wrote {
         let _ = std::fs::remove_file(&tmp);
         return Err(Fail(format!(
-            "the handicap could not be written into {} ({why}); the file is as it was.",
+            "the balance's answer could not be written into {} ({why}); the file is as it was.",
             path.display()
         )));
     }
     Ok(())
 }
 
-/// The refusal of `--write` for a fight file whose handicap is not one line of its own.
-fn one_line_handicap(path: &Path) -> Fail {
+/// The refusal of `--write` for a fight file in which what it stores is not one line of its own.
+fn one_line(path: &Path, game: Game) -> Fail {
+    let (what, line, place, example) = match game {
+        Game::StageDive => (
+            "Pace and Home",
+            "lines `pace = a` and `home = [a, b]`",
+            "in its table [stage_dive]",
+            "pace = 0.0",
+        ),
+        Game::Boxing | Game::BarFight => (
+            "the handicap",
+            "line `handicap = [a, b]`",
+            "before its first table",
+            "handicap = [1.0, 1.0]",
+        ),
+    };
     Fail(format!(
-        "the fight file {} has no line `handicap = [a, b]` of its own before its first table, so --write cannot store \n         the handicap without rewriting the rest of the file; write the handicap on one line (for example \n         handicap = [1.0, 1.0]) and run it again.",
+        "the fight file {} has no {line} of its own {place}, so --write cannot store {what} without rewriting the rest \
+         of the file; write it on one line (for example {example}) and run it again.",
         path.display()
     ))
 }
@@ -313,26 +433,46 @@ fn one_line_handicap(path: &Path) -> Fail {
 /// `text` with the value of its top-level `handicap = [..]` line replaced by `h`, or `None` when the file has no
 /// such line before its first table.
 fn set_handicap(text: &str, h: [f64; 2]) -> Option<String> {
-    let mut at = 0;
+    set_value(text, None, "handicap", &format!("{h:?}"))
+}
+
+/// `text` with the values of the `pace` and `home` lines in its table `[stage_dive]` replaced, or `None` when it
+/// doesn't have both.
+fn set_dials(text: &str, pace: f64, home: &[f64]) -> Option<String> {
+    let table = Some("[stage_dive]");
+    let text = set_value(text, table, "pace", &format!("{pace:?}"))?;
+    set_value(&text, table, "home", &format!("{home:?}"))
+}
+
+/// `text` with the value of its line `key = ..` replaced by `value`: a list on one line or a single word or number. The
+/// line is before the first table, or in the one that starts with the line `table`. `None` when there is no such line.
+fn set_value(text: &str, table: Option<&str>, key: &str, value: &str) -> Option<String> {
+    let (mut at, mut here) = (0, table.is_none());
     for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_start();
+        let trimmed = line.trim();
         if trimmed.starts_with('[') {
-            return None; // the first table: top-level keys end here
-        }
-        if let Some(rest) = trimmed.strip_prefix("handicap") {
-            let rest = rest.trim_start();
-            if let Some(value) = rest.strip_prefix('=') {
-                let open = line.len() - value.len() + (value.len() - value.trim_start().len());
-                if !line[open..].starts_with('[') {
-                    return None;
-                }
-                let close = open + line[open..].find(']')?;
-                let mut out = String::with_capacity(text.len() + 16);
-                out.push_str(&text[..at + open]);
-                out.push_str(&format!("[{:?}, {:?}]", h[0], h[1]));
-                out.push_str(&text[at + close + 1..]);
-                return Some(out);
-            }
+            // a table starts (or a list goes on, which holds no keys)
+            table?;
+            here = Some(trimmed) == table || here && trimmed.starts_with(['"', '[']) && trimmed.contains(['"', ',']);
+        } else if here
+            && let Some(rest) = line.trim_start().strip_prefix(key)
+            && let Some(old) = rest.trim_start().strip_prefix('=')
+        {
+            let from = line.len() - old.trim_start().len();
+            let ends: &[char] = if line[from..].starts_with('[') {
+                &[']']
+            } else if table.is_none() {
+                return None;
+            } else {
+                &[' ', '\t', '\r', '\n', '#']
+            };
+            let list = ends == [']'];
+            let to = match line[from..].find(ends) {
+                Some(n) => from + n + usize::from(list),
+                None if list => return None,
+                None => line.len(),
+            };
+            return Some(format!("{}{value}{}", &text[..at + from], &text[at + to..]));
         }
         at += line.len();
     }
@@ -341,7 +481,7 @@ fn set_handicap(text: &str, h: [f64; 2]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::set_handicap;
+    use super::{set_dials, set_handicap};
 
     #[test]
     fn only_the_value_changes() {
@@ -360,5 +500,30 @@ mod tests {
         );
         assert_eq!(set_handicap("handicap = [\n 1.0,\n 1.0,\n]\n", [2.0, 3.0]), None);
         assert_eq!(set_handicap("handicaps = 3\n", [2.0, 3.0]), None);
+    }
+
+    #[test]
+    fn the_dials_go_into_their_own_table() {
+        let text =
+            "pace = 9.0\n[music]\nhome = [9.0]\n\n[stage_dive]\nkind = \"duel\"\npace = 0.0 # not set\nhome = []\n";
+        assert_eq!(
+            set_dials(text, 1.25, &[1.0, 0.9]).as_deref(),
+            Some(
+                "pace = 9.0\n[music]\nhome = [9.0]\n\n[stage_dive]\nkind = \"duel\"\npace = 1.25 # not set\nhome = [1.0, \
+                 0.9]\n"
+            )
+        );
+        // (the last line has no end, and a list before them goes over several lines)
+        let text = "[stage_dive]\nsides = [\n  [\"FLUTE\"],\n  [\"TUBA\"],\n]\nhome = [1.0]\npace = 2";
+        assert_eq!(
+            set_dials(text, 1.5, &[1.0, 1.0]).as_deref(),
+            Some("[stage_dive]\nsides = [\n  [\"FLUTE\"],\n  [\"TUBA\"],\n]\nhome = [1.0, 1.0]\npace = 1.5")
+        );
+        // Not in another table, and not without both.
+        assert_eq!(
+            set_dials("[stage_dive]\nkind = 1\n[music]\npace = 1.0\nhome = []\n", 1.0, &[]),
+            None
+        );
+        assert_eq!(set_dials("[stage_dive]\npace = 1.0\n", 1.0, &[]), None);
     }
 }

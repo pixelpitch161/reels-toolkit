@@ -35,13 +35,10 @@ impl<T: Clone + Default> Img<T> {
     }
 }
 
-impl<T: Clone> Img<T> {
+impl<T: Copy> Img<T> {
     /// A `w x h` image whose every pixel is `px` (`px.len()` channels): `Image.new(mode, (w, h), px)`.
     pub fn filled(w: usize, h: usize, px: &[T]) -> Self {
-        let mut data = Vec::with_capacity(w * h * px.len());
-        for _ in 0..w * h {
-            data.extend_from_slice(px);
-        }
+        let data = px.repeat(w * h);
         Img {
             w,
             h,

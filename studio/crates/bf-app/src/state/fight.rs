@@ -6,7 +6,7 @@
 //! the sentence about it is `ViewModel::fight_problem` from the moment its generation begins, so nothing is asked of the
 //! engine but the description (ruling R94).
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::{BarSettings, DiveSettings, Game};
 
 use super::kept::Found;
 use super::{AppState, Effect, FightKey, MusicKey, TakeView, TuningAsk};
@@ -21,6 +21,11 @@ use crate::seam::Command;
 
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
+/// Who a Stage Dive is between beyond its pair: the kind of fight and every side's fighters. Another of either is another
+/// match-up, described again like other fighters.
+fn line_up(dive: &DiveSettings) -> (&str, &[Vec<String>]) {
+    (&dive.kind, &dive.sides)
+}
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
@@ -33,16 +38,28 @@ impl AppState {
 
     /// When what feeds the fight differs from what fed the current generation, a new generation begins: another
     /// game counts as other fighters do, so the match-up is described again, and as the drafted captions name the
-    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. A Bar Fight's card, its line-up
+    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. A Stage Dive's other kind of match
+    /// or other fighters in its places count as other fighters too, and so does any change to a Stage Dive whose
+    /// description found a problem (its start or counts may be what did not fit). A Bar Fight's card, its line-up
     /// card, shows each side's balls, so another Balls a side draws it again (Task 20's decision 4). When only the
     /// music settings changed and a seed is chosen, a new take of that seed is asked for.
+    ///
+    /// A Stage Dive's two dials are its Balance's: a change of the fight forgets them, and once Balance has set them the
+    /// draft has them whatever its match went through meanwhile.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
         };
         if self.fed.as_ref() != Some(&key) {
             let new_game = self.fed.as_ref().is_some_and(|fed| fed.game != key.game);
-            let new_matchup = new_game || self.fed.as_ref().is_none_or(|fed| fed.fighters != key.fighters);
+            let new_matchup = new_game
+                || self.fed.as_ref().is_none_or(|fed| {
+                    fed.fighters != key.fighters
+                        || fed.dive.as_ref().map(line_up) != key.dive.as_ref().map(line_up)
+                        // a Stage Dive the description refused (a start or counts that do not fit) is asked again
+                        // once its settings change, as only the description lifts the problem
+                        || (self.vm.fight_problem.is_some() && fed.dive != key.dive)
+                });
             let new_balls = !new_matchup
                 && self
                     .fed
@@ -51,11 +68,16 @@ impl AppState {
             if new_game {
                 self.vm.draft.captions_edited = false;
             }
+            self.vm.draft.dive.undial();
             self.fed = Some(key);
             self.begin_generation(new_matchup, None, fx);
             if new_balls {
                 self.redraw_card(fx);
             }
+        }
+        if let Some(found) = &self.vm.balance.dive {
+            let d = &mut self.vm.draft.dive;
+            (d.pace, d.home) = (found.pace, found.home.clone());
         }
         let music = self.music_key();
         if self.music.as_ref() != Some(&music) {
@@ -86,9 +108,10 @@ impl AppState {
         self.music = Some(self.music_key());
     }
 
-    /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's settings), the bars it is
-    /// played at and the handicap; and in boxing, when either fighter's notes are its weapon, the theme (it gives the
-    /// key and the chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the roster arrives.
+    /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's or a Stage Dive's
+    /// settings), the bars it is played at and the handicap; and in boxing or a Stage Dive, when either fighter's
+    /// notes are its weapon, the theme (it gives the key and the chord loops), the chord loop and the music seed
+    /// (ruling M2-R14). `None` until the roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
         self.key_of(&self.vm.draft)
     }
@@ -108,13 +131,24 @@ impl AppState {
             fighters: d.fighters.clone(),
             game: d.game,
             bar: match d.game {
-                Game::Boxing => None,
+                Game::Boxing | Game::StageDive => None,
                 Game::BarFight => Some(d.bar),
+            },
+            dive: match d.game {
+                Game::Boxing | Game::BarFight => None,
+                // the dials are the app's own answer to all this, and a stage's name feeds nothing
+                Game::StageDive => Some(DiveSettings {
+                    name: String::new(),
+                    pace: 0.0,
+                    home: Vec::new(),
+                    ..d.dive.settings(&d.fighters)
+                }),
             },
             bars: d.game_bars(),
             handicap: d.handicap,
-            // a Bar Fight's match is the same whoever's notes play it (Task 20's decision 5)
-            music: (d.game == Game::Boxing && notes_are_a_weapon)
+            // a Bar Fight's match is the same whoever's notes play it (Task 20's decision 5); a Stage Dive's search
+            // key counts them as boxing's does
+            music: (d.game != Game::BarFight && notes_are_a_weapon)
                 .then(|| (d.theme.clone(), d.chord_loop, d.music_seed)),
         })
     }
@@ -152,7 +186,8 @@ impl AppState {
             self.title_card = None;
             self.vm.pair_rules.clear();
             self.vm.pair_music = None;
-            self.vm.fight_problem = self.vm.no_moves(&self.vm.draft.fighters, self.vm.draft.game);
+            let d = &self.vm.draft;
+            self.vm.fight_problem = self.vm.no_moves(&d.everyone_in(d.game), d.game);
             self.described = self.generation;
             self.fighters_known = false;
             self.held = false;
@@ -173,21 +208,30 @@ impl AppState {
     /// search starts. A balance or measurement that failed starts nothing more in its generation, and the pair the app
     /// opened with waits (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
     /// captions and the request never get here with anything new to start, as they feed no fight.
+    ///
+    /// A Stage Dive is balanced while its two dials are not set, whatever its handicap, and measured with those it has.
+    /// While its setup sheet is open the search waits: Done lets it go.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
         if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed || self.vm.waiting {
             return;
         }
         let b = &self.vm.balance;
-        if b.stats.is_none() && b.running.is_none() && !self.vm.balance.measuring && !self.balance_stopped {
-            if self.vm.draft.handicap == [1.0, 1.0] && !self.keeps_handicap() {
-                self.auto_balance(fx);
-            } else {
+        // a Stage Dive's Balance (`dive_balance.rs`) counts as numbers
+        let numbers = b.stats.is_some() || b.dive.is_some();
+        if !numbers && b.running.is_none() && !b.measuring && !self.balance_stopped {
+            let set = match self.vm.draft.game {
+                Game::Boxing | Game::BarFight => self.vm.draft.handicap != [1.0, 1.0] || self.keeps_handicap(),
+                Game::StageDive => self.vm.draft.dive.pace > 0.0,
+            };
+            if set {
                 self.measure(fx);
+            } else {
+                self.auto_balance(fx);
             }
             return;
         }
-        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.vm.balance.measuring);
-        if ready && self.vm.shortlist.state == SearchState::Idle {
+        let ready = numbers || (self.balance_stopped && b.running.is_none() && !b.measuring);
+        if ready && self.vm.shortlist.state == SearchState::Idle && self.vm.desk.sheet.is_none() {
             self.start_search(fx);
         }
     }
@@ -241,7 +285,7 @@ impl AppState {
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
         let d = &self.vm.draft;
         (
-            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game),
+            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game, d.dive_kind()),
             self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
         )
     }
@@ -313,7 +357,24 @@ impl AppState {
             return;
         }
         let d = &mut self.vm.draft;
-        d.fighters[side] = name.to_string();
+        let mut pair = d.fighters.clone();
+        let was = std::mem::replace(&mut pair[side], name.to_string());
+        // nobody is in a Free For All twice: who was here takes the other's spot
+        for there in d.dive.others.iter_mut().filter(|there| *there == name) {
+            there.clone_from(&was);
+        }
+        self.new_pair(pair);
+        let mut dive = self.vm.draft.dive.clone();
+        if game == Game::StageDive {
+            self.new_stage(&mut dive);
+            self.vm.draft.dive = dive;
+        }
+    }
+
+    /// Two other fighters in the corners: a new match-up, from its own start (`start_pair`).
+    pub(super) fn new_pair(&mut self, pair: [String; 2]) {
+        let d = &mut self.vm.draft;
+        d.fighters = pair;
         // The request row the draft was started from (hidden) goes once the two are not its pair any more, so this
         // video never answers it; what the request fields show stays, to keep or clear by hand.
         if d.request.fight.as_deref().is_some_and(|fight| {
@@ -351,9 +412,10 @@ impl AppState {
         }
     }
 
-    /// The fighters change corners; each keeps its handicap and, if it plays bass, the bass. When each order has a kit
-    /// config of its own (HORN against TROMBONE) and the draft is not a file that was opened, the match-up starts from
-    /// the new order's config instead (its handicap, parts and loop).
+    /// The fighters change corners; each keeps its handicap, if it plays bass the bass, and its Stage Dive side
+    /// (`DiveDraft::swap_sides`). When each order has a kit config of its own (HORN against TROMBONE) and the draft
+    /// is not a file that was opened, the match-up starts from the new order's config instead (its handicap, parts
+    /// and loop).
     pub(super) fn swap_sides(&mut self) {
         self.forget_pages();
         let d = &mut self.vm.draft;
@@ -362,6 +424,8 @@ impl AppState {
         d.bass = d.bass.map(|side| 1 - side);
         // the requester picked a fighter, not a corner
         d.request.pick = d.request.pick.map(|side| 1 - side);
+        // a Stage Dive's sides go with their fighters (kept whatever the game, as the draft keeps them)
+        d.dive.swap_sides();
         let now = self.vm.draft.fighters.clone();
         let before = [now[1].clone(), now[0].clone()];
         // both orders written apart: the other order is another kit config, not this one swapped
@@ -777,22 +841,25 @@ pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
 }
 
 /// The handicap a match-up of `fighters` starts from in `game`: in boxing the kit pair's own (ruling M3-R6), else
-/// even; a Bar Fight always from even, as the kit pairs' handicaps were found for boxing.
+/// even; a Bar Fight always from even, as the kit pairs' handicaps were found for boxing; a Stage Dive has no
+/// handicap (design 8.4), so even too.
 pub(crate) fn start_handicap(roster: &Roster, fighters: &[String; 2], game: Game) -> [f64; 2] {
     let even = [1.0, 1.0];
     match game {
         Game::Boxing => roster.start_of(fighters).map_or(even, |start| start.handicap),
-        Game::BarFight => even,
+        Game::BarFight | Game::StageDive => even,
     }
 }
 
-/// Whether the request row's fight `fight` names the two `fighters`, in either order (`requests::roster_name`).
+/// Whether the request row's fight `fight` has the two `fighters` as its pair, in either order
+/// (`requests::split_match`'s pair key, `requests::roster_name`).
 fn names_pair(fight: &str, fighters: &[String; 2], roster: &Roster) -> bool {
-    use crate::model::requests::{roster_name, split_fight};
-    let Some((a, b)) = split_fight(fight) else {
+    use crate::model::requests::{roster_name, split_match};
+    let Some(asked) = split_match(fight) else {
         return false;
     };
-    let (Some(a), Some(b)) = (roster_name(&a, roster), roster_name(&b, roster)) else {
+    let [a, b] = asked.pair();
+    let (Some(a), Some(b)) = (roster_name(a, roster), roster_name(b, roster)) else {
         return false;
     };
     let [left, right] = fighters;

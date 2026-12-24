@@ -123,7 +123,7 @@ fn draw(seed: u64, k: usize, bar: i64, salt: u64) -> f64 {
 }
 
 /// The note of `xs` nearest `m` (the lower of two as near) that is not in `avoid`; of all of `xs` when every one is.
-fn nearest(xs: &[i32], m: i32, avoid: &[i32]) -> Option<i32> {
+pub(super) fn nearest(xs: &[i32], m: i32, avoid: &[i32]) -> Option<i32> {
     let pick = |skip: bool| {
         xs.iter()
             .copied()
@@ -138,6 +138,86 @@ fn step(xs: &[i32], m: i32, n: i32) -> i32 {
     let Some(from) = nearest(xs, m, &[]) else { return m };
     let i = xs.iter().position(|x| *x == from).unwrap_or(0) as i32;
     xs[(i + n).clamp(0, xs.len() as i32 - 1) as usize]
+}
+
+/// The scale over `chord` from `lo` to `hi` in the key of `h` (every semitone where the harmony has no answer).
+///
+/// In a minor key with a raised seventh (harmonic and melodic minor) the leading note is kept for the chords that hold
+/// it (the dominant); over every other chord the tune takes the natural seventh, as a player does.
+pub(super) fn scale_over(h: &Harmony, chord: &str, lo: i32, hi: i32) -> Vec<i32> {
+    let mut xs = match spelled(h, chord) {
+        Some(pcs) => (lo..=hi).filter(|m| pcs.contains(&m.rem_euclid(12))).collect(),
+        None => h.scale_notes(lo, hi, Some(chord)).unwrap_or_default(),
+    };
+    let leading = (h.key_pc + 11).rem_euclid(12);
+    let minor = h.scale.contains(&3) && h.scale.contains(&11) && !h.scale.contains(&10);
+    if minor && !h.chord_pcs(chord).is_ok_and(|pcs| pcs.contains(&leading)) {
+        for m in &mut xs {
+            if m.rem_euclid(12) == leading {
+                *m -= 1;
+            }
+        }
+        xs.retain(|m| *m >= lo);
+        xs.dedup();
+    }
+    if xs.is_empty() { (lo..=hi).collect() } else { xs }
+}
+
+/// The key's scale over `chord` as pitch classes, each note of the chord that the key lacks in the place of the
+/// key's note of the same letter: over D flat 7 in F minor the chord's C flat takes the place of C, over A7 in D
+/// minor C sharp the place of C, over a D flat chord in C minor D flat the place of D. (The harmony's own rule
+/// always raises the step under the chord's note, which is right for a raised note and leaves the step over a
+/// lowered one grinding a semitone above the band's chord: Aedan, 2026-12-03, "the contrabassoon sounds out of
+/// tune".) `None` for a scale that is not seven notes or a chord the harmony cannot read: the harmony's rule.
+fn spelled(h: &Harmony, chord: &str) -> Option<Vec<i32>> {
+    // the letters C D E F G A B, counted from 0, and their natural pitch classes
+    const NATURAL: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    if h.scale.len() != 7 {
+        return None;
+    }
+    let parsed = bf_core::harmony::parse_chord(chord).ok()?;
+    let root_letter = "CDEFGAB".find(chord.chars().next()?)? as i32;
+    // the key's own letter: a natural where there is one, else as keys are usually written (C sharp and G
+    // sharp minor, D flat and A flat major, E flat, F sharp, B flat)
+    let minor = h.scale.contains(&3);
+    let tonic = match h.key_pc.rem_euclid(12) {
+        1 => i32::from(!minor),
+        3 => 2,
+        6 => 3,
+        8 => {
+            if minor {
+                4
+            } else {
+                5
+            }
+        }
+        10 => 6,
+        pc => NATURAL.iter().position(|n| *n == pc)? as i32,
+    };
+    // the key's notes by letter
+    let mut pcs = [0i32; 7];
+    for (i, step) in h.scale.iter().enumerate() {
+        pcs[(tonic + i as i32).rem_euclid(7) as usize] = (h.key_pc + step).rem_euclid(12);
+    }
+    let key = pcs;
+    for iv in parsed.intervals {
+        let c = (parsed.root + iv).rem_euclid(12);
+        if key.contains(&c) {
+            continue;
+        }
+        // which letter over the chord's root the note is: its second, third, fourth, fifth, sixth or seventh
+        let over = match iv.rem_euclid(12) {
+            0 => 0,
+            1 | 2 => 1,
+            3 | 4 => 2,
+            5 => 3,
+            6..=8 => 4,
+            9 => 5,
+            _ => 6,
+        };
+        pcs[(root_letter + over).rem_euclid(7) as usize] = c;
+    }
+    Some(pcs.to_vec())
 }
 
 /// Whether two pitches grind: a semitone apart in any octave.
@@ -202,87 +282,9 @@ impl<'a> Writer<'a> {
         &chords[(bar.max(0) as usize).min(chords.len() - 1)]
     }
 
-    /// The scale over bar `bar`'s chord from `lo` to `hi` (every semitone where the harmony has no answer).
-    ///
-    /// In a minor key with a raised seventh (harmonic and melodic minor) the leading note is kept for the chords that
-    /// hold it (the dominant); over every other chord the tune takes the natural seventh, as a player does.
+    /// The scale over bar `bar`'s chord from `lo` to `hi` ([`scale_over`]).
     fn scale(&self, bar: i64, lo: i32, hi: i32) -> Vec<i32> {
-        let h = self.b.harmony;
-        let chord = self.chord(bar);
-        let mut xs = match self.spelled(chord) {
-            Some(pcs) => (lo..=hi).filter(|m| pcs.contains(&m.rem_euclid(12))).collect(),
-            None => h.scale_notes(lo, hi, Some(chord)).unwrap_or_default(),
-        };
-        let leading = (h.key_pc + 11).rem_euclid(12);
-        let minor = h.scale.contains(&3) && h.scale.contains(&11) && !h.scale.contains(&10);
-        if minor && !h.chord_pcs(chord).is_ok_and(|pcs| pcs.contains(&leading)) {
-            for m in &mut xs {
-                if m.rem_euclid(12) == leading {
-                    *m -= 1;
-                }
-            }
-            xs.retain(|m| *m >= lo);
-            xs.dedup();
-        }
-        if xs.is_empty() { (lo..=hi).collect() } else { xs }
-    }
-
-    /// The key's scale over `chord` as pitch classes, each note of the chord that the key lacks in the place of the
-    /// key's note of the same letter: over D flat 7 in F minor the chord's C flat takes the place of C, over A7 in D
-    /// minor C sharp the place of C, over a D flat chord in C minor D flat the place of D. (The harmony's own rule
-    /// always raises the step under the chord's note, which is right for a raised note and leaves the step over a
-    /// lowered one grinding a semitone above the band's chord: Aedan, 2026-12-03, "the contrabassoon sounds out of
-    /// tune".) `None` for a scale that is not seven notes or a chord the harmony cannot read: the harmony's rule.
-    fn spelled(&self, chord: &str) -> Option<Vec<i32>> {
-        // the letters C D E F G A B, counted from 0, and their natural pitch classes
-        const NATURAL: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
-        let h = self.b.harmony;
-        if h.scale.len() != 7 {
-            return None;
-        }
-        let parsed = bf_core::harmony::parse_chord(chord).ok()?;
-        let root_letter = "CDEFGAB".find(chord.chars().next()?)? as i32;
-        // the key's own letter: a natural where there is one, else as keys are usually written (C sharp and G
-        // sharp minor, D flat and A flat major, E flat, F sharp, B flat)
-        let minor = h.scale.contains(&3);
-        let tonic = match h.key_pc.rem_euclid(12) {
-            1 => i32::from(!minor),
-            3 => 2,
-            6 => 3,
-            8 => {
-                if minor {
-                    4
-                } else {
-                    5
-                }
-            }
-            10 => 6,
-            pc => NATURAL.iter().position(|n| *n == pc)? as i32,
-        };
-        // the key's notes by letter
-        let mut pcs = [0i32; 7];
-        for (i, step) in h.scale.iter().enumerate() {
-            pcs[(tonic + i as i32).rem_euclid(7) as usize] = (h.key_pc + step).rem_euclid(12);
-        }
-        let key = pcs;
-        for iv in parsed.intervals {
-            let c = (parsed.root + iv).rem_euclid(12);
-            if key.contains(&c) {
-                continue;
-            }
-            // which letter over the chord's root the note is: its second, third, fourth, fifth, sixth or seventh
-            let over = match iv.rem_euclid(12) {
-                0 => 0,
-                1 | 2 => 1,
-                3 | 4 => 2,
-                5 => 3,
-                6..=8 => 4,
-                9 => 5,
-                _ => 6,
-            };
-            pcs[(root_letter + over).rem_euclid(7) as usize] = c;
-        }
-        Some(pcs.to_vec())
+        scale_over(self.b.harmony, self.chord(bar), lo, hi)
     }
 
     /// A pitch for a note of fighter `k` over the sixteenths `s..s + len`: the one of `pools` (tried in order)
@@ -2360,11 +2362,11 @@ pub(crate) mod tests {
         // D minor: the key's notes with the natural seventh
         assert_eq!(pcs(2), [0, 2, 4, 5, 7, 9, 10]);
         // a chord whose own root the key lacks (E flat, the lowered second): E gives way, D stays
-        let mut flat2 = w.spelled("Eb").unwrap();
+        let mut flat2 = spelled(b.harmony, "Eb").unwrap();
         flat2.sort_unstable();
         assert_eq!(flat2, [1, 2, 3, 5, 7, 9, 10]);
         // E7 raises two notes: G sharp for G, B for B flat
-        let mut e7 = w.spelled("E7").unwrap();
+        let mut e7 = spelled(b.harmony, "E7").unwrap();
         e7.sort_unstable();
         assert_eq!(e7, [1, 2, 4, 5, 8, 9, 11]);
     }

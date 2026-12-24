@@ -25,16 +25,27 @@ impl ViewModel {
         last.and_then(FightRecord::page).unwrap_or(self.settings.bar)
     }
 
-    /// How the draft's pair stands: Can't make, and who is left out, when the draft's game has no moves for it;
-    /// Checking while it balances, the judgement of its balance numbers once it has them, else the health check's of
-    /// the pair (in either order) in the draft's game for this version, else Not checked yet. A Bar Fight's check with
-    /// other balls a side or on another page says nothing of this one ([`Self::measured_elsewhere`]).
+    /// How the draft's pair stands: Can't make, and who is left out, when the draft's game has no moves for it (or for
+    /// who is in a Stage Dive's places); Checking while it balances, the judgement of its balance numbers once it has
+    /// them, else the health check's of the pair (in either order) in the draft's game for this version, else Not
+    /// checked yet. A Bar Fight's check with other balls a side or on another page says nothing of this one
+    /// ([`Self::measured_elsewhere`]). A Stage Dive stands by its own Balance only: fair, or Can't make with why; Not
+    /// checked yet before it.
     pub fn pair_health(&self) -> Health {
-        if let Some(reason) = self.left_out(&self.draft.fighters, self.draft.game) {
+        if let Some(reason) = self.left_out(&self.draft.everyone_in(self.draft.game), self.draft.game) {
             return Health::CantMake { reason };
         }
         if self.balance.running.is_some() {
             return Health::Checking;
+        }
+        if self.draft.game == Game::StageDive {
+            return match &self.balance.dive {
+                Some(d) => match &d.trouble {
+                    None => health::fair_dive(&d.shares),
+                    Some(why) => Health::CantMake { reason: why.clone() },
+                },
+                None => Health::Unchecked,
+            };
         }
         let game = self.draft.game;
         if let Some(stats) = &self.balance.stats {

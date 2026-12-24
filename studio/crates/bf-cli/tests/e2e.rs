@@ -30,7 +30,7 @@ use std::time::Instant;
 
 use bf_core::fightfile::RETIRED;
 use bf_testdata::{reference, repo_root};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // ---------------------------------------------------------------- shared set-up
@@ -302,6 +302,67 @@ fn imported_episode_renders() {
     )
     .ok("render");
     assert_finished(&ran, "flute_vs_trombone", &root);
+}
+
+/// A Stage Dive renders through `ballfight render`: the 3 v 3 sample (`fights/dive/flutes_vs_euphoniums.toml`,
+/// its own seed) makes the whole 61 s video, its folder holding the mp4, the line-up card's `cover.png`
+/// (1080 x 1920), `caption.txt` and the fight file; every check is reported and passes (a failed one is only
+/// noted), Stage Dive's own `hits_on_beat`, `ko_in_window` and `same_ending` among them.
+#[test]
+#[ignore = "a whole 61 s Stage Dive render, about three minutes in release on 4 threads: run it by name"]
+fn stage_dive_whole_render() {
+    if !have_ffmpeg("stage_dive_whole_render") {
+        return;
+    }
+    let root = TempRoot::new("stage dive");
+    let fight = repo_root().join("studio/fights/dive/flutes_vs_euphoniums.toml");
+    let ran = ballfight(&root.0, &[&"render", &fight, &"--out", &root.join("out"), &"--json"]).ok("render");
+    let v = ran.json();
+    let name = "flute_vs_euphonium";
+    let folder = PathBuf::from(v["folder"].as_str().expect("the folder"));
+    assert_eq!(folder, root.join("out").join(name));
+    let checks = v["checks"].as_array().expect("the checks");
+    let names: Vec<&str> = checks.iter().filter_map(|c| c["name"].as_str()).collect();
+    for c in checks {
+        println!("  {}: {}", c["name"], c["summary"]);
+        assert_eq!(c["pass"], Value::Bool(true), "{c}");
+    }
+    assert_eq!(
+        names,
+        [
+            "safezone",
+            "levels",
+            "loudness",
+            "hits_on_beat",
+            "ko_in_window",
+            "same_ending",
+            "loop_picture",
+            "loop_audio",
+            "mp4_size",
+            "mp4_streams",
+            "mp4_keyframes",
+            "mp4_length",
+            "mp4_loop_picture",
+            "mp4_loop_audio"
+        ]
+    );
+    let mut want = vec![
+        "caption.txt".to_string(),
+        "cover.png".to_string(),
+        format!("{name}.mp4"),
+        format!("{name}.toml"),
+    ];
+    want.sort();
+    assert_eq!(entries(&folder), want);
+    assert_eq!(png_size(&folder.join("cover.png")), (1080, 1920));
+    let caption = std::fs::read_to_string(folder.join("caption.txt")).unwrap();
+    assert!(
+        caption.contains("STAGE DIVE") && caption.contains("#stagedive"),
+        "{caption}"
+    );
+    let secs = duration(&folder.join(format!("{name}.mp4")));
+    assert!((secs - 61.01).abs() < 0.01, "ffprobe says {secs} s");
+    assert_eq!(entries(&root.join("out")), [name]);
 }
 
 /// A Studio-native fight makes a passing video: `search --stop 3` on the example without its seed, then
@@ -1661,10 +1722,51 @@ fn bar_fight_refuses_a_fighter_without_moves() {
         text.replace("\"TUBA\"", &format!("\"{name}\""))
             .replace("\nTUBA =", &format!("\n\"{name}\" ="))
     };
-    // the developers' fighter has no Bar Fight shots
+    // the developers' fighter has no Bar Fight moves
     let ff = root.join("new.toml");
     std::fs::write(&ff, with("TARGET DUMMY")).unwrap();
+    refused_by_every_command(&root, &ff, "fighters: TARGET DUMMY has no Bar Fight moves yet.");
+    let nobody = root.join("nobody.toml");
+    std::fs::write(&nobody, with("KAZOO")).unwrap();
+    let said = ballfight(&root.0, &[&"story", &nobody]).refused("story of nobody");
+    assert!(said.contains("KAZOO") && !said.contains("Bar Fight"), "{said}");
+    assert_eq!(entries(&root.0), ["new.toml", "nobody.toml"], "nothing was written");
+}
+
+/// The same of a Stage Dive, whether the fighter leads a side or only stands on one.
+#[test]
+fn stage_dive_refuses_a_fighter_without_moves() {
+    let root = TempRoot::new("stage dive without moves");
+    let samples = [
+        ("flutes_vs_euphoniums.toml", "FLUTE", "fighters"),
+        ("free_for_all.toml", "VIOLIN", "stage_dive.sides"),
+    ];
+    for (sample, was, field) in samples {
+        let text = std::fs::read_to_string(repo_root().join("studio/fights/dive").join(sample)).unwrap();
+        let with = |name: &str| {
+            text.replace(&format!("\"{was}\""), &format!("\"{name}\""))
+                .replace(&format!("\n{was} ="), &format!("\n\"{name}\" ="))
+        };
+        let ff = root.join(sample);
+        std::fs::write(&ff, with("TARGET DUMMY")).unwrap();
+        refused_by_every_command(
+            &root,
+            &ff,
+            &format!("{field}: TARGET DUMMY has no Stage Dive moves yet."),
+        );
+        std::fs::write(&ff, with("KAZOO")).unwrap();
+        let said = ballfight(&root.0, &[&"story", &ff]).refused("story of nobody");
+        assert!(said.contains("KAZOO") && !said.contains("Stage Dive moves"), "{said}");
+    }
+    assert_eq!(entries(&root.0), samples.map(|s| s.0), "nothing was written");
+}
+
+/// Every command that takes a fight file refuses `ff` in one line that ends with `said` of the file, before any work.
+#[track_caller]
+fn refused_by_every_command(root: &TempRoot, ff: &Path, said: &str) {
     let out = root.join("out");
+    let end = format!("{}: {said}", ff.file_name().unwrap().to_string_lossy());
+    let ff = &ff;
     let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 14] = [
         &[&"sim", &ff, &"--out", &out],
         &[&"story", &ff],
@@ -1686,16 +1788,8 @@ fn bar_fight_refuses_a_fighter_without_moves() {
         let ran = ballfight(&root.0, args);
         assert_eq!(ran.stderr.trim().lines().count(), 1, "{what}: {}", ran.stderr);
         let said = ran.refused(&what);
-        assert!(
-            said.ends_with("new.toml: fighters: TARGET DUMMY has no Bar Fight moves yet."),
-            "{what}: {said}"
-        );
+        assert!(said.ends_with(&end), "{what}: {said}");
     }
-    let nobody = root.join("nobody.toml");
-    std::fs::write(&nobody, with("KAZOO")).unwrap();
-    let said = ballfight(&root.0, &[&"story", &nobody]).refused("story of nobody");
-    assert!(said.contains("KAZOO") && !said.contains("shots"), "{said}");
-    assert_eq!(entries(&root.0), ["new.toml", "nobody.toml"], "nothing was written");
 }
 
 /// `frame` draws a Bar Fight's frame from the match of its seed (the Bar Fight plan's Task 17): `--t` picks the frame
@@ -2206,4 +2300,168 @@ fn bench_text_names_the_numbers() {
     assert_eq!(lines.len(), 2, "{}", ran.stdout);
     assert!(lines[0].starts_with("machine: "), "{}", ran.stdout);
     assert!(lines[1].starts_with("fights: fights_per_second "), "{}", ran.stdout);
+}
+
+// ---------------------------------------------------------------- Stage Dive (2026-12-17)
+
+/// The example as a Stage Dive: three Flutes against three Trombones in a line, on Auto.
+fn as_stage_dive(text: String) -> String {
+    let text = text.replacen(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"stage_dive\"\n",
+        1,
+    );
+    let table = "\n[stage_dive]\nkind = \"teams\"\n\
+                 sides = [[\"FLUTE\", \"FLUTE\", \"FLUTE\"], [\"TROMBONE\", \"TROMBONE\", \"TROMBONE\"]]\n\
+                 stage = \"plain\"\nname = \"\"\nmap = []\nstart = \"line\"\nsquares = []\npace = 0.0\nhome = []\n\n\
+                 [pair_rules]\n";
+    let out = text.replacen("\n[pair_rules]\n", table, 1);
+    assert!(
+        out.contains("game = \"stage_dive\"") && out.contains("[stage_dive]"),
+        "the example changed"
+    );
+    out
+}
+
+/// `frame` draws a Stage Dive file's frame at a time, the same bytes twice, scaled up with `--up`; a recording is
+/// refused in one line.
+#[test]
+fn frame_draws_a_stage_dive() {
+    let root = TempRoot::new("dive frame");
+    let file = fight_file(&root, "dive.toml", as_stage_dive);
+    let frame = |name: &str, more: &[&dyn AsRef<std::ffi::OsStr>]| {
+        let png = root.join(name);
+        let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = vec![&"frame", &file, &"--seed", &"65", &"--out", &png];
+        args.extend_from_slice(more);
+        (ballfight(&root.0, &args), png)
+    };
+    let (ran, a) = frame("a.png", &[&"--t", &"30"]);
+    assert!(ran.ok("frame").stdout.contains("frame 900 of seed 65"));
+    assert_eq!(png_size(&a), (360, 640));
+    let (ran, b) = frame("b.png", &[&"--frame", &"900"]);
+    ran.ok("frame again");
+    assert_eq!(sha256(&a), sha256(&b), "the same frame twice");
+    let (ran, up) = frame("up.png", &[&"--t", &"51", &"--up"]);
+    ran.ok("frame --up");
+    assert_eq!(png_size(&up), (1080, 1920));
+    let rec = root.join("rec.png");
+    let ran = ballfight(
+        &root.0,
+        &[&"frame", &file, &"--rec", &ep392(), &"--t", &"1", &"--out", &rec],
+    );
+    let line = ran.refused("a recording");
+    assert!(line.contains("Stage Dive") && line.contains("--seed"), "{line}");
+}
+
+/// The Stage Dive sample `name`, a file of `fights/dive`.
+fn dive_sample(name: &str) -> PathBuf {
+    repo_root().join(format!("studio/fights/dive/{name}.toml"))
+}
+
+/// `sim` plays a Stage Dive seed, a line a turn, and writes the match as JSON; `search` finds fits for the 3 v 3
+/// sample; `story` of the best says it fits, with its turn strip; `hash` gives the same line twice. The seed of every
+/// sample file fits.
+#[test]
+fn stage_dive_sim_story_search() {
+    let root = TempRoot::new("dive sim story search");
+    let file = dive_sample("flutes_vs_euphoniums");
+    let out = root.join("match.json");
+    let ran = ballfight(&root.0, &[&"sim", &file, &"--seed", &"3", &"--out", &out]).ok("sim");
+    let lines: Vec<&str> = ran.stdout.lines().collect();
+    assert!(lines[0].starts_with("t1 "), "{}", ran.stdout);
+    for words in [" walks ", ", plays ability ", ", plays LV2 ", " is out"] {
+        assert!(ran.stdout.contains(words), "no {words:?} in {}", ran.stdout);
+    }
+    assert!(lines.last().unwrap().contains("saved"), "{}", ran.stdout);
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let turns = m["turns"].as_array().expect("turns").len();
+    assert_eq!(m["kind"], "teams");
+    assert_eq!(m["fighters"].as_array().unwrap().len(), 6);
+    assert_eq!(lines.len(), turns + 1, "a line a turn and the outcome: {}", ran.stdout);
+    // a recording is boxing's
+    let line = ballfight(&root.0, &[&"story", &file, &"--rec", &ep392()]).refused("a recording");
+    assert!(line.contains("Stage Dive") && line.contains("--seed"), "{line}");
+
+    let found = ballfight(&root.0, &[&"search", &file, &"--max", &"300", &"--json"]).ok("search");
+    let v = found.json();
+    assert!(v["fits"].as_u64().unwrap() >= 10, "{v}");
+    let best = &v["best"];
+    assert_eq!(best["fits"], true, "{best}");
+    assert_eq!((&best["game"], &best["stage"]), (&json!("stage_dive"), &json!("twin")));
+    let seed = best["seed"].as_u64().unwrap().to_string();
+    let told = ballfight(&root.0, &[&"story", &file, &"--seed", &seed]).ok("story");
+    for words in [
+        "A (FLUTE x3) against B (EUPHONIUM x3), 3 v 3 on Twin islands, seed ",
+        " wins by K.O. at ",
+        "\nfits the series: yes, ",
+        "\nturn strip: ",
+    ] {
+        assert!(told.stdout.contains(words), "no {words:?} in {}", told.stdout);
+    }
+    let told = ballfight(&root.0, &[&"story", &file, &"--seed", &seed, &"--json"]).ok("story --json");
+    let st = told.json();
+    assert_eq!(st["fits"], true);
+    assert_eq!(st["seed"], best["seed"]);
+    assert_eq!(st["score"], best["score"]);
+    assert!(!st["turns"].as_array().unwrap().is_empty());
+
+    let hash = |what: &str| {
+        ballfight(&root.0, &[&"hash", &file, &"--seeds", &"1,2"])
+            .ok(what)
+            .stdout
+    };
+    let once = hash("hash");
+    assert_eq!(once, hash("hash again"));
+    let lines: Vec<&str> = once.lines().collect();
+    assert_eq!(lines.len(), 2, "{once}");
+    assert!(lines[0].starts_with("FLUTE EUPHONIUM 1 "), "{once}");
+    assert_eq!(lines[0].split(' ').count(), 7, "{once}");
+
+    for sample in ["flutes_vs_euphoniums", "trumpet_vs_tuba_duel", "pairs", "free_for_all"] {
+        let told = ballfight(&root.0, &[&"story", &dive_sample(sample)]).ok(sample);
+        assert!(
+            told.stdout.contains("fits the series: yes"),
+            "{sample}: {}",
+            told.stdout
+        );
+    }
+}
+
+/// `balance` of a Stage Dive finds its two dials, with which more of its fights fit than before; `--write` puts them into
+/// the file's own table and changes nothing else.
+#[test]
+fn stage_dive_balance_sets_the_dials() {
+    let root = TempRoot::new("dive balance");
+    let file = fight_file(&root, "dive.toml", as_stage_dive);
+    let before = std::fs::read_to_string(&file).unwrap();
+    let fits = |what: &str| {
+        let found = ballfight(&root.0, &[&"search", &file, &"--max", &"200", &"--json"]).ok(what);
+        found.json()["fits"].as_u64().expect("how many fit")
+    };
+    let without = fits("search without dials");
+    let v = ballfight(&root.0, &[&"balance", &file, &"--json"]).ok("balance").json();
+    let (pace, home) = (v["pace"].as_f64().unwrap(), v["home"].as_array().unwrap());
+    assert!((0.1..10.0).contains(&pace) && home.len() == 2, "{v}");
+    assert_eq!((&v["written"], &v["was"]["pace"]), (&json!(false), &json!(0.0)), "{v}");
+    assert!(v["form"]["on_time"].as_f64().unwrap() > 0.1, "{v}");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        before,
+        "nothing is written unasked"
+    );
+
+    let text = ballfight(&root.0, &[&"balance", &file, &"--write"])
+        .ok("balance --write")
+        .stdout;
+    assert!(text.contains("test fights: wins A (FLUTE x3) "), "{text}");
+    let home: Vec<String> = home.iter().map(|h| format!("{:?}", h.as_f64().unwrap())).collect();
+    let after = before
+        .replace("\npace = 0.0\n", &format!("\npace = {pace:?}\n"))
+        .replace("\nhome = []\n", &format!("\nhome = [{}]\n", home.join(", ")));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
+    let with = fits("search with its dials");
+    assert!(
+        with >= 10 && with > without,
+        "{with} of 200 fit, {without} without them"
+    );
 }

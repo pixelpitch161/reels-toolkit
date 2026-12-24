@@ -1,0 +1,13 @@
+# Run rings: round one enemy to the square behind it; in the back row; and round one in a corner
+* run rings; SOPRILLO SAX:a>4,2 + OBOE | TUBA + HARP; plain 0,2 0,5 | 3,2 5,5; 1: -3.5..2 /0.5
+run rings at the back; SOPRILLO SAX:a>4,0 | TUBA; plain 1,0 | 3,0; 1: -1.5..1 /0.25
+run rings in a corner; SOPRILLO SAX:a | TUBA; plain 2,2 | 4,4; 1: -3.5..1.5 /0.5
+# YOUR OWN SIZE: with the turn of the marble, and until both are as big as ever
+* your own size; SOPRILLO SAX:2>1,2,a>3,4 | TUBA:>2,3; plain 0,2 | 2,2; 1: -3..9.5 /0.5
+your own size at the back; SOPRILLO SAX:2>1,0 | TUBA; plain 0,0 | 3,0; 1: -1..3 /0.5
+# SMALL WORLD: one stays out there, and the next one comes in
+* small world; SOPRILLO SAX:3>2,2 | TUBA:- | HARP:>3,2; plain 2,3 | 5,0 | 5,4; 1: -2.2..9.7 /0.5
+small world at the edge; SOPRILLO SAX:3>0,0 | TUBA:-; plain 0,1 | 4,0; 1: -2..5 /0.5
+# 33 CENTIMETRES: the enemy walks with it inside, and then it pops out
+* 33 centimetres; SOPRILLO SAX:low>0,2 | TUBA:>4,2; plain 0,3 | 2,2; 1: -2..10 /0.5
+33 centimetres at the back; SOPRILLO SAX:low>1,0 | TUBA:>4,0; plain 0,1 | 3,0; 1: -1..9.5 /0.5

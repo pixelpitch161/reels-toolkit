@@ -157,14 +157,14 @@ pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     handicap(&mut block(col, "handicap", w, HANDICAP_BLOCK + series_h), vm, w, out);
     col.add_space(BLOCK_GAP);
     let cells = match vm.draft.game {
-        Game::Boxing => numbers(stats),
+        Game::Boxing | Game::StageDive => numbers(stats),
         Game::BarFight => bar_numbers(&vm.draft, stats),
     };
     number_box(&mut block(col, "numbers", w, BOX_H), cells, w);
     col.add_space(BLOCK_GAP);
     let ko = &mut block(col, "ko times", w, KO_BLOCK_REST + hist_h);
     match vm.draft.game {
-        Game::Boxing => ko_times(ko, stats, w, hist_h),
+        Game::Boxing | Game::StageDive => ko_times(ko, stats, w, hist_h),
         Game::BarFight => ko_by_turn_chart(ko, &vm.draft, stats, w, hist_h),
     }
 }
@@ -495,7 +495,7 @@ fn handicap(ui: &mut Ui, vm: &ViewModel, w: f32, out: &mut Vec<Action>) {
     ui.add_space(ROW_GAP);
     let note = take(ui, w, SMALL_H);
     let words = match vm.draft.game {
-        Game::Boxing => NOTE,
+        Game::Boxing | Game::StageDive => NOTE,
         Game::BarFight => BAR_NOTE,
     };
     text_in(ui, note, Align::Min, words, small(), MUTED);

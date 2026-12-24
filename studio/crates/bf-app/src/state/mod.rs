@@ -8,12 +8,14 @@
 
 pub mod autopilot;
 pub mod desk;
+pub mod dive_balance;
 pub mod episodes;
 pub mod events;
 pub mod fight;
 pub mod health;
 pub mod history;
 mod kept;
+pub mod match_sheet;
 pub mod pictures;
 pub mod post;
 pub mod queue_run;
@@ -27,9 +29,9 @@ pub mod upkeep;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::{BarSettings, DiveSettings, Game};
 
-use crate::model::balance::BalanceStats;
+use crate::model::balance::{BalanceStats, DiveBalance};
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::history::History;
 use crate::model::library::{FolderState, LibraryEntry};
@@ -51,6 +53,8 @@ use crate::wording::NO_DEVICE;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct BalanceView {
     pub stats: Option<BalanceStats>,
+    /// A Stage Dive's Balance: its two dials and how its fights go with them, in place of `stats`.
+    pub dive: Option<DiveBalance>,
     /// A balance run in progress: steps done, of total (`(0, 0)` until the first progress arrives).
     pub running: Option<(u32, u32)>,
     /// The numbers of the draft's own handicap are asked for and have not come yet.
@@ -138,6 +142,8 @@ pub struct ViewModel {
     pub health: health::HealthView,
     /// What the desk shows open (UR1).
     pub desk: crate::model::desk::DeskView,
+    /// Stage Dive's stages of the user's own, and the stage menu's switch.
+    pub stages: crate::model::stages::StageBook,
 
     /// The To post drawer: the video its panel shows and what was copied (Task 13).
     pub post: post::PostView,
@@ -165,22 +171,24 @@ impl ViewModel {
     }
 
     /// Why `fighters` (roster names, left first) cannot play `game`: the sentence about the first of them that it has
-    /// no moves for ([`wording::no_moves`]). `None` when it has moves for both, before the roster is here, and for a
-    /// name the roster lacks (what is wrong with a lost fighter is said elsewhere).
-    pub fn no_moves(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+    /// no moves for ([`wording::no_moves`]). `None` when it has moves for them all, before the roster is here, and for a
+    /// name the roster lacks (what is wrong with a lost fighter is said elsewhere). A Stage Dive is asked about everyone
+    /// in it ([`Draft::everyone_in`]), a fight of the other games is its pair's.
+    pub fn no_moves(&self, fighters: &[String], game: Game) -> Option<String> {
         let lacking = self.roster.as_ref()?.without_moves(fighters, game);
         lacking.first().map(|f| wording::no_moves(game, &f.name))
     }
 
-    /// Whether the draft's game has no moves for one of its pair. The fights panel says why, once on the screen, with the
-    /// way out; everything else is short or silent.
+    /// Whether the draft's game has no moves for one of its fighters. The fights panel says why, once on the screen, with
+    /// the way out; everything else is short or silent.
     pub fn pair_has_no_moves(&self) -> bool {
-        self.no_moves(&self.draft.fighters, self.draft.game).is_some()
+        self.no_moves(&self.draft.everyone_in(self.draft.game), self.draft.game)
+            .is_some()
     }
 
     /// [`Self::no_moves`] in a few words, for a line of a list and a switch that cannot turn: who of `fighters` `game`
     /// leaves out ("Trombone is Boxing only for now.").
-    pub fn left_out(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+    pub fn left_out(&self, fighters: &[String], game: Game) -> Option<String> {
         let lacking = self.roster.as_ref()?.without_moves(fighters, game);
         wording::left_out_by_name(&lacking, game)
     }
@@ -194,7 +202,7 @@ impl ViewModel {
     /// boxing, so a Bar Fight never goes back to it (ruling R47). `None` for a pair with no kit config.
     pub fn series_handicap(&self) -> Option<[f64; 2]> {
         match self.draft.game {
-            Game::Boxing => self.roster.as_ref()?.series_handicap(&self.draft.fighters),
+            Game::Boxing | Game::StageDive => self.roster.as_ref()?.series_handicap(&self.draft.fighters),
             Game::BarFight => None,
         }
     }
@@ -640,6 +648,8 @@ pub enum Action {
     FilterEpisodes(crate::model::episodes::EpisodeFilter),
     /// Episodes' game chips: only the videos of one game, or of both (`None`).
     FilterEpisodeGame(Option<Game>),
+    /// Episodes' match chips, with the game chip Stage Dive on: only one kind of match, or every kind (`None`).
+    FilterEpisodeKind(Option<crate::model::draft::Kind>),
     /// A row of Episodes clicked (Task 15).
     SelectEpisode(crate::model::episodes::EpisodeKey),
     /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
@@ -666,6 +676,8 @@ pub enum Action {
     Autopilot(autopilot::AutopilotAction),
     /// The review wall's actions (`review.rs`).
     Wall(review::WallAction),
+    /// A Stage Dive's setup sheet (`match_sheet.rs`).
+    Match(match_sheet::MatchAction),
 }
 
 /// What the state asks for in return.
@@ -686,6 +698,8 @@ pub enum Effect {
     SaveRequests(String),
     /// Each requested pair's last health check (`store::health`).
     SaveHealth(crate::model::health::HealthBook),
+    /// The user's own stages (`store::stages`).
+    SaveStages(crate::model::stages::StageBook),
     /// Keep the autopilot's book in `config/autopilot.toml`.
     SaveAutopilot(crate::model::autopilot::AutopilotBook),
     /// Keep the PC from sleeping (true) or let it sleep again (false) (`platform::keep_awake`).
@@ -700,8 +714,12 @@ pub(crate) struct FightKey {
     pub fighters: [String; 2],
     /// The game: another one is another match-up of the same pair (described again, like other fighters).
     pub game: Game,
-    /// A Bar Fight's balls a side, cover and mix; `None` in boxing, which they do not feed.
+    /// A Bar Fight's balls a side, cover and mix; `None` in the other games, which they do not feed.
     pub bar: Option<BarSettings>,
+    /// A Stage Dive's match as its fight file sets it (`DiveDraft::settings`: the kind, the sides, the stage and the
+    /// start), without the dials the app sets; `None` in the other games. Its kind and its fighters are another match-up
+    /// (described again).
+    pub dive: Option<DiveSettings>,
     /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
     pub bars: u32,
     pub handicap: [f64; 2],
@@ -803,6 +821,8 @@ pub struct AppState {
     wall: review::Wall,
     /// Held videos, idle time and keeping the PC awake (`timing.rs`).
     timing: timing::Timing,
+    /// How many times a Stage Dive's dice were rolled: each roll's seed (`match_sheet.rs`).
+    dice_rolls: u64,
 }
 
 impl AppState {
@@ -861,6 +881,7 @@ impl AppState {
                 ..Default::default()
             },
             desk: Default::default(),
+            stages: Default::default(),
 
             post: Default::default(),
             episodes: Default::default(),
@@ -924,6 +945,7 @@ impl AppState {
             autopilot: autopilot::Lane::default(),
             wall: review::Wall::default(),
             timing: timing::Timing::default(),
+            dice_rolls: 0,
         }
     }
 
@@ -1102,6 +1124,7 @@ impl AppState {
             a @ (Action::EpisodeSearch(_)
             | Action::FilterEpisodes(_)
             | Action::FilterEpisodeGame(_)
+            | Action::FilterEpisodeKind(_)
             | Action::SelectEpisode(_)
             | Action::TickEpisode { .. }
             | Action::ReopenEpisode(_)
@@ -1113,6 +1136,7 @@ impl AppState {
             | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
             Action::Autopilot(a) => self.autopilot_action(a, &mut fx),
             Action::Wall(a) => self.wall_action(a, &mut fx),
+            Action::Match(a) => self.match_action(a, &mut fx),
         }
         // the files shown from To post are counted while it stays open (`post.rs`)
         if self.vm.view != View::Desk || self.vm.desk.drawer != Some(crate::model::desk::Drawer::ToPost) {
@@ -1157,12 +1181,17 @@ impl AppState {
         }
     }
 
-    /// Puts `view` on screen, and nothing more: the review wall, when it is the one left, pauses and goes silent.
+    /// Puts `view` on screen, and nothing more: the review wall, when it is the one left, pauses and goes silent, and
+    /// Stage Dive's setup sheet, when the desk is left, closes as Done.
     /// The app's own changes of view come here (a fight that was opened, an update's closing words), the owner's go
     /// through `go`.
     fn show_view(&mut self, view: View, fx: &mut Vec<Effect>) {
         if self.vm.view == View::Review && view != View::Review {
             self.wall_left(fx);
+        }
+        if view != View::Desk && self.vm.desk.sheet.is_some() {
+            // Stage Dive's setup sheet belongs to the desk: leaving it is Done
+            self.match_action(match_sheet::MatchAction::Done, fx);
         }
         self.vm.view = view;
     }
@@ -1196,10 +1225,11 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n} fights in {s} s"
-    ///    (without the time when it is not a real one, widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet", or the names alone for a pair the game has no moves for
-    ///    ([`ViewModel::pair_has_no_moves`]).
+    /// 8. a Stage Dive's balance found something wrong with the match: what;
+    /// 9. there are balance numbers (a Stage Dive's too): "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n}
+    ///    fights in {s} s" (without the time when it is not a real one, widget rule 9);
+    /// 10. "{Left} vs {Right}, not balanced yet", or the names alone for a pair the game has no moves for
+    ///     ([`ViewModel::pair_has_no_moves`]).
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1234,15 +1264,20 @@ impl AppState {
         if let Some(story) = &vm.take.story {
             return format!("Seed {} is ready", story.seed);
         }
-        if let Some(stats) = &vm.balance.stats {
-            let n = wording::thousands(u64::from(stats.fights));
+        if let Some(trouble) = vm.balance.dive.as_ref().and_then(|d| d.trouble.as_ref()) {
+            return trouble.clone();
+        }
+        let numbers = (vm.balance.stats.as_ref().map(|s| (s.fights, s.seconds)))
+            .or_else(|| vm.balance.dive.as_ref().map(|d| (d.fights, d.seconds)));
+        if let Some((fights, seconds)) = numbers {
+            let n = wording::thousands(u64::from(fights));
             // (a Bar Fight starts from even hands, so its numbers are most often only measured)
             let done = match vm.draft.game {
-                Game::Boxing => "Balanced on",
+                Game::Boxing | Game::StageDive => "Balanced on",
                 Game::BarFight => "Measured",
             };
-            return if stats.seconds.is_finite() && stats.seconds.is_sign_positive() {
-                format!("{done} {n} fights in {}", wording::seconds(stats.seconds))
+            return if seconds.is_finite() && seconds.is_sign_positive() {
+                format!("{done} {n} fights in {}", wording::seconds(seconds))
             } else {
                 format!("{done} {n} fights")
             };
@@ -1261,6 +1296,7 @@ fn empty_draft() -> Draft {
         fighters: [String::new(), String::new()],
         game: Game::Boxing,
         bar: BarSettings::DEFAULT,
+        dive: Default::default(),
         theme: String::new(),
         bars: 34,
         handicap: [1.0, 1.0],
@@ -1311,11 +1347,19 @@ mod desk_tests;
 // The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
 // three views (they share `tests`'s helpers, which are `pub(super)`).
 #[cfg(test)]
+mod dive_balance_tests;
+#[cfg(test)]
+mod dive_moves_tests;
+#[cfg(test)]
+mod dive_request_tests;
+#[cfg(test)]
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod match_sheet_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]

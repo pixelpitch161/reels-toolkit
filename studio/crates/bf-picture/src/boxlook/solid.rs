@@ -219,22 +219,22 @@ fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3], tie: f
     let m = view.axes();
     let nc: V3 = std::array::from_fn(|r| v3::dot(f.n, m[r]));
     let ink = col.map(|c| c as u8);
-    let n = pts.len();
+    let mut cuts: Vec<f64> = Vec::with_capacity(8);
     for y in cy0..=cy1 {
         let py = y as f64;
-        for x in cx0..=cx1 {
-            let px = x as f64;
-            let mut inside = false;
-            for a in 0..n {
-                let (p, q) = (pts[a], pts[(a + n - 1) % n]);
-                if (p.1 > py) != (q.1 > py) && px < (q.0 - p.0) * (py - p.1) / (q.1 - p.1) + p.0 {
-                    inside = !inside;
-                }
+        // where the outline crosses the row: a pixel is inside when an odd number of crossings lie past its centre
+        cuts.clear();
+        let mut q = pts[pts.len() - 1];
+        for &p in &pts {
+            if (p.1 > py) != (q.1 > py) {
+                cuts.push((q.0 - p.0) * (py - p.1) / (q.1 - p.1) + p.0);
             }
-            if !inside {
-                continue;
-            }
-            let z = view.plane_depth(nc, k, px, py);
+            q = p;
+        }
+        cuts.sort_by(f64::total_cmp);
+        let column = |x: f64| x.ceil().clamp(cx0 as f64, (cx1 + 1) as f64) as usize;
+        for x in cuts.as_chunks::<2>().0.iter().flat_map(|c| column(c[0])..column(c[1])) {
+            let z = view.plane_depth(nc, k, x as f64, py);
             let z = if z.is_nan() { zmax } else { z.clamp(zmin, zmax) } as f32;
             let i = y * W + x;
             let held = fr.dep.data[i];

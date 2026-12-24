@@ -1,0 +1,16 @@
+# Clean cut: right through one of them, through two, and through one in the corner
+* clean cut; VIOLIN:a>4,2 | TUBA; plain 1,2 | 3,2; 1: -3.75..1.75 /0.5
+through two; VIOLIN:a>4,3 + FLUTE | TUBA + HARP; plain 1,3 0,0 | 2,3 3,3; 1: -3.5..2 /0.5
+round the corner; VIOLIN:a | TUBA; plain 1,2 | 0,4; 1: -3.5..2 /0.5
+clean cut on stones; VIOLIN:a | TUBA; stones 0,1 | 1,1; 1: -3.5..2 /0.5
+# DUEL AT DAWN
+* duel at dawn; VIOLIN:2 | TUBA; plain 2,2 | 3,2; 1: -3.75..1.75 /0.5
+duel in the alley; VIOLIN:2 | TUBA; alley 1,6 | 1,5; 1: -3.5..2 /0.5
+duel over the gap; VIOLIN:2 | TUBA; pit 1,4 | 2,4; 1: -3.5..2 /0.5
+# TREMOLO: eight miss, one does not, and whoever steps over them is cut
+* tremolo; VIOLIN:3>1,3 | TUBA:>4,3; plain 0,3 | 3,2; 1: -3.5..5.25 /0.5
+tremolo in a crowd; VIOLIN:3>1,4 + FLUTE | TUBA + HARP:>4,1; plain 0,4 0,0 | 3,3 4,3; 1: -3.5..10 /0.75
+# BY A THREAD: three steps and a hit, and it falls; or it falls on the Violin's next turn
+* by a thread; VIOLIN:low>1,3 | TUBA:a>2,3; plain 0,3 | 4,2; 1: -3.5..6 /0.5
+it hangs at the back; VIOLIN:low>1,3 | TUBA:a>3,1; plain 0,3 | 4,0; 1: -3.5..6 /0.75
+it falls anyway; VIOLIN:low | TUBA:-; plain 0,3 | 3,3; 1: 3..8.5 /0.5

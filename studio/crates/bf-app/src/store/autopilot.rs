@@ -62,6 +62,7 @@ pub fn save_autopilot(path: &Path, book: &AutopilotBook) -> io::Result<()> {
 mod tests {
     use std::path::PathBuf;
 
+    use bf_core::fightfile::Game;
     use chrono::NaiveDate;
 
     use super::*;
@@ -113,6 +114,7 @@ mod tests {
                 rematch: false,
                 game: bf_core::fightfile::Game::Boxing,
                 bar: Default::default(),
+                dive: None,
             },
             uneven: Some((0, 0.63)),
             stage,
@@ -185,6 +187,29 @@ mod tests {
         writer.flush();
         assert!(writer.problems().is_empty());
         assert_eq!(load_autopilot(&path), (book(), None));
+    }
+
+    /// Task 23c: a plan saved before the match chip (the 1.28.0 book, `tests/compat/autopilot-1.28.0.toml`) loads as
+    /// before, no pair with a chip, and is written back byte for byte.
+    #[test]
+    fn an_old_plan_loads_and_writes_back_byte_identical() {
+        let frozen = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compat/autopilot-1.28.0.toml");
+        let saved = std::fs::read(&frozen).expect("the 1.28.0 autopilot book");
+        let root = TempRoot::new("autopilot-old-plan");
+        let path = root.paths().autopilot();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &saved).unwrap();
+        let (book, notice) = load_autopilot(&path);
+        assert_eq!(notice, None);
+        let run = book.run.as_ref().expect("its run");
+        assert!(!run.pairs.is_empty());
+        assert!(
+            run.pairs
+                .iter()
+                .all(|p| p.show.dive.is_none() && p.show.game == Game::Boxing)
+        );
+        save_autopilot(&path, &book).unwrap();
+        assert!(std::fs::read(&path).unwrap() == saved, "written back byte for byte");
     }
 
     #[test]

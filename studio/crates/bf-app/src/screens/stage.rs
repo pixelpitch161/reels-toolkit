@@ -114,7 +114,7 @@ pub fn caption(vm: &ViewModel) -> String {
     }
     let Some(story) = &take.story else {
         let card = match vm.draft.game {
-            Game::Boxing => "Title card",
+            Game::Boxing | Game::StageDive => "Title card",
             Game::BarFight => "Line-up card",
         };
         return format!("{card}, also saved as the cover image");

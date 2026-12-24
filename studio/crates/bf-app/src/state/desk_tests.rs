@@ -20,14 +20,14 @@ fn one_row_open_at_a_time() {
     assert_eq!(s.vm.desk.open, None);
 }
 
-/// The recipe's rows follow the game (design 8.1): the Mode row first in each, and a Bar Fight's Page row where
-/// boxing has Show. The Mode row offers every game, by its shown name.
+/// The recipe's rows follow the game (design 8.1): the Mode row first in each, and a Bar Fight's Page row or a Stage
+/// Dive's Match row where boxing has Show. The Mode row offers every game, by its shown name.
 #[test]
 fn rows_per_game() {
     use bf_core::fightfile::Game;
 
-    use crate::model::draft::{GAMES, game_name};
-    use RecipeRow::{Balance, Caption, Fighters, Mode, Music, Page, Request, Show};
+    use crate::model::draft::{GAMES, game_name, offered};
+    use RecipeRow::{Balance, Caption, Fighters, Match, Mode, Music, Page, Request, Show};
 
     assert_eq!(
         RecipeRow::rows(Game::Boxing),
@@ -36,6 +36,10 @@ fn rows_per_game() {
     assert_eq!(
         RecipeRow::rows(Game::BarFight),
         [Mode, Request, Fighters, Page, Balance, Music, Caption]
+    );
+    assert_eq!(
+        RecipeRow::rows(Game::StageDive),
+        [Mode, Request, Fighters, Match, Balance, Music, Caption]
     );
     let names = |game| -> Vec<&str> { RecipeRow::rows(game).iter().map(|r| r.name()).collect() };
     assert_eq!(
@@ -46,8 +50,17 @@ fn rows_per_game() {
         names(Game::BarFight),
         ["Mode", "Request", "Fighters", "Page", "Balance", "Music", "Caption"]
     );
-    assert_eq!(GAMES.map(game_name), ["Boxing", "Bar Fight"]);
+    assert_eq!(
+        names(Game::StageDive),
+        ["Mode", "Request", "Fighters", "Match", "Balance", "Music", "Caption"]
+    );
+    assert_eq!(GAMES.map(game_name), ["Boxing", "Bar Fight", "Stage Dive"]);
     for game in GAMES {
+        assert_eq!(
+            offered(game),
+            GAMES,
+            "every game is offered, whichever a switch stands at"
+        );
         assert_eq!(RecipeRow::rows(game).first(), Some(&Mode), "{game:?}");
     }
 
@@ -64,6 +77,13 @@ fn rows_per_game() {
     assert_eq!(s.vm.desk.open, Some(Mode), "the Mode row stays open to flip back");
     s.dispatch(Action::OpenRow(Some(Show)));
     assert_eq!(s.vm.desk.open, None, "a row the game does not show does not open");
+    // a Stage Dive: Page closes, Mode stays
+    s.dispatch(Action::OpenRow(Some(Page)));
+    s.dispatch(Action::SetGame(Game::StageDive));
+    assert_eq!(s.vm.desk.open, None, "Page is Bar Fight's");
+    s.dispatch(Action::OpenRow(Some(Mode)));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.desk.open, Some(Mode));
 }
 
 #[test]

@@ -14,10 +14,11 @@ use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::{Draft, game_name, is_default, mood_in};
+use crate::model::draft::{DiveDraft, Draft, Kind, game_name, is_default, mood_in};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
 use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, state_of};
+use crate::model::stages::{StageChoice, shapes_for};
 
 /// How far a run may go on its own (the trust dial).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -144,16 +145,18 @@ pub enum MakeAs {
     #[default]
     Boxing,
     BarFight,
+    StageDive,
 }
 
 impl MakeAs {
-    pub const ALL: [MakeAs; 3] = [MakeAs::AsAsked, MakeAs::Boxing, MakeAs::BarFight];
+    pub const ALL: [MakeAs; 4] = [MakeAs::AsAsked, MakeAs::Boxing, MakeAs::BarFight, MakeAs::StageDive];
 
     pub fn words(self) -> &'static str {
         match self {
             MakeAs::AsAsked => "As asked",
             MakeAs::Boxing => game_name(Game::Boxing),
             MakeAs::BarFight => game_name(Game::BarFight),
+            MakeAs::StageDive => game_name(Game::StageDive),
         }
     }
 
@@ -163,6 +166,7 @@ impl MakeAs {
             MakeAs::AsAsked => asked.unwrap_or(Game::Boxing),
             MakeAs::Boxing => Game::Boxing,
             MakeAs::BarFight => Game::BarFight,
+            MakeAs::StageDive => Game::StageDive,
         }
     }
 
@@ -172,6 +176,7 @@ impl MakeAs {
             MakeAs::AsAsked => ", each as asked",
             MakeAs::Boxing => "",
             MakeAs::BarFight => ", as Bar Fights",
+            MakeAs::StageDive => ", as Stage Dives",
         }
     }
 }
@@ -261,11 +266,75 @@ pub struct PairShow {
     /// the owner's menus. Left out of a boxing pair's saved run, and of a Bar Fight's at the game's own start.
     #[serde(default, skip_serializing_if = "is_default")]
     pub bar: BarSettings,
+    /// A Stage Dive pair's kind of fight and its stage. Only a Stage Dive pair has them, so a run saved before it is
+    /// saved as it was.
+    #[serde(default, deserialize_with = "chip_or_new", skip_serializing_if = "Option::is_none")]
+    pub dive: Option<MatchChip>,
+}
+
+/// A Stage Dive pair's settings on the run plan: the kind of fight and the stage its video is on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MatchChip {
+    pub kind: Kind,
+    /// The stage its video is on.
+    #[serde(default)]
+    pub stage: StageChoice,
+    /// The app chose that stage ([`any_stage`]).
+    #[serde(default)]
+    pub any: bool,
+    /// What its dice roll: where everyone starts, and who else is in a Free For All.
+    #[serde(default)]
+    pub roll: u32,
+}
+
+impl Default for MatchChip {
+    /// Teams, as the setup sheet starts, on the plain square.
+    fn default() -> MatchChip {
+        MatchChip {
+            kind: DiveDraft::default().kind,
+            stage: StageChoice::Plain,
+            any: false,
+            roll: 0,
+        }
+    }
+}
+
+/// A saved run's chip; one this version can't read (the first Stage Dive's) as a new one.
+fn chip_or_new<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<MatchChip>, D::Error> {
+    Ok(Some(MatchChip::deserialize(d).unwrap_or_default()))
+}
+
+/// Any ready stage with a shape of its own that a fight of `kind` fits on, by the dice of `roll`; never the one called
+/// `last`.
+pub fn any_stage(kind: Kind, last: Option<&str>, roll: u32) -> StageChoice {
+    let of_kind = DiveDraft {
+        kind,
+        ..DiveDraft::default()
+    };
+    let stages: Vec<StageChoice> = (shapes_for(of_kind.heads()).into_iter())
+        .map(StageChoice::of_key)
+        .filter(|stage| Some(stage.name()) != last)
+        .collect();
+    match stages.len() {
+        0 => StageChoice::Plain,
+        n => stages[bf_core::rng::Generator::new(u64::from(roll)).choice_index(n)].clone(),
+    }
+}
+
+/// The name of the stage the newest Stage Dive was on, when the history knows it.
+pub fn last_stage(history: &History) -> Option<String> {
+    let dives = history
+        .fights
+        .iter()
+        .filter_map(|f| Some((f.made, f.details.as_ref()?.dive.as_ref()?)));
+    let (_, newest) = dives.max_by_key(|(made, _)| *made)?;
+    Some(newest.stage.clone()).filter(|name| !name.is_empty())
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
 /// (in its mood when it has moods) and REMATCH when it is one; theme and tempo don't show, so
-/// changing them keeps the picture. A Bar Fight's card has no arena: its game and its balls a side stand in for it.
+/// changing them keeps the picture. A Bar Fight's card has no arena: its game and its balls a side stand in for it, and
+/// a Stage Dive's kind of fight, stage and dice with its game.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
@@ -275,6 +344,8 @@ pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
             (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
         }
         Game::BarFight => (fighters, show.game.word(), show.bar.balls, show.rematch).hash(&mut hasher),
+        // a Stage Dive's card shows its match's line-up
+        Game::StageDive => (fighters, show.game.word(), &show.dive, show.rematch).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -472,16 +543,17 @@ pub struct PlanRow {
     /// The game its pair is made in (the row's switch); its health is that game's.
     pub game: Game,
     pub health: Health,
-    /// It can be ticked: Fair, Uneven, Unchecked or Checking.
+    /// It can be ticked: Fair, made fair by the app, Uneven, Unchecked or Checking.
     pub tickable: bool,
     /// Why it is unticked or skipped, in words: an Uneven pair's health line, the reason a pair can't be made, the
     /// fighter the app lacks.
     pub why: Option<String>,
 }
 
-/// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas left
-/// out, each in the game `game` gives its pair (a pair the app lacks a fighter of is boxing's) with its `health` in
-/// that game. Fair, Uneven, Unchecked and Checking pairs can be ticked; Can't make and Not in the app cannot.
+/// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas and
+/// Stage Dive requests (teams, a Free For All, a stage) left out, each in the game `game` gives its pair
+/// (a pair the app lacks a fighter of is boxing's) with its `health` in that game. Fair, Uneven, Unchecked and
+/// Checking pairs can be ticked; Can't make and Not in the app cannot.
 pub fn plan_rows(
     rows: &[RequestRow],
     history: &History,
@@ -490,7 +562,9 @@ pub fn plan_rows(
 ) -> Vec<PlanRow> {
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| row.kind != RequestKind::OtherIdea && state_of(row, history) == RequestState::Open)
+        .filter(|(_, row)| {
+            row.kind != RequestKind::OtherIdea && row.extra.is_none() && state_of(row, history) == RequestState::Open
+        })
         .map(|(index, row)| {
             let fighters = match &row.pair {
                 Pair::Fighters(f) => Some(f.clone()),
@@ -499,7 +573,11 @@ pub fn plan_rows(
             let game = fighters.as_ref().map_or(Game::Boxing, &game);
             let h = health(row, game);
             let (tickable, why) = match &h {
-                Health::Fair { .. } | Health::Unchecked | Health::Checking => (fighters.is_some(), None),
+                Health::Fair { .. }
+                | Health::FairAll { .. }
+                | Health::MadeFair
+                | Health::Unchecked
+                | Health::Checking => (fighters.is_some(), None),
                 Health::Uneven { .. } => {
                     let names = fighters.clone().unwrap_or_default();
                     let names = names.map(|n| crate::wording::display_name(&n));
@@ -837,7 +915,7 @@ mod tests {
     }
     use crate::model::health::{self, Health};
     use crate::model::history::{FightDetails, FightRecord, History, RequestLink, VideoFacts};
-    use crate::model::requests::{Pair, RequestKind, RequestRow};
+    use crate::model::requests::{Extra, Pair, RequestKind, RequestRow};
 
     fn s(text: &str) -> String {
         text.to_string()
@@ -1037,6 +1115,7 @@ mod tests {
             fight: s(fight),
             kind,
             pair,
+            extra: Extra::default(),
             people: 2,
             asks: Vec::new(),
             last_asked: String::new(),
@@ -1193,6 +1272,7 @@ mod tests {
                 tempo_bpm: 120.0,
                 theme: s(theme),
                 handicap: vec![1.0, 1.0],
+                dive: None,
             }),
             video: Some(VideoFacts {
                 game: bf_core::fightfile::Game::Boxing,
@@ -1229,6 +1309,31 @@ mod tests {
         assert_eq!(recent_venues(&history), [s(VENUES[4]), s(main), s(main)]);
         assert_eq!(recent_moods(&history), [s(VENUE_MOODS[1]), s(VENUE_MOODS[2])]);
         assert_eq!(themes_since(&history, 200), [s("march"), s("jazz"), s("rock")]);
+    }
+
+    /// A Stage Dive video is no boxing video either: boxing's house rules count none of its arenas or moods (as
+    /// `a_bar_fight_video_uses_no_arena_or_mood`).
+    #[test]
+    fn a_stage_dive_video_uses_no_arena_or_mood() {
+        let main = VENUES[1];
+        let stage_dive = |id: u64, made: u64, venue: &str, mood: Option<&str>| {
+            let mut f = video(id, made, venue, mood, "jazz");
+            if let Some(v) = f.video.as_mut() {
+                v.game = Game::StageDive;
+            }
+            f
+        };
+        let history = History {
+            fights: vec![
+                video(1, 100, main, Some(VENUE_MOODS[2]), "old"),
+                stage_dive(2, 300, VENUES[4], None),
+                stage_dive(3, 400, main, Some(VENUE_MOODS[1])),
+                video(4, 200, VENUES[7], None, "rock"),
+            ],
+            next_id: 5,
+        };
+        assert_eq!(recent_venues(&history), [s(VENUES[7]), s(main)]);
+        assert_eq!(recent_moods(&history), [s(VENUE_MOODS[2])]);
     }
 
     /// The house rules' arenas and moods are boxing's: a Bar Fight has none (its video's facts keep the draft's
@@ -1269,6 +1374,7 @@ mod tests {
                 rematch: false,
                 game: Game::Boxing,
                 bar: Default::default(),
+                dive: None,
             },
             uneven: None,
             stage,

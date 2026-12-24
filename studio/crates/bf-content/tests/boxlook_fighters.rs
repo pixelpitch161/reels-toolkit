@@ -339,3 +339,89 @@ fn a_supersampled_trumpets_instrument_is_as_wide_as_at_1x() {
     }
     out("trumpet_supersampled_and_1x", &img);
 }
+
+/// FLUTE (thin), TRUMPET (its look caps its sprite at 19 px) and CONTRABASS (padded) drawn on finished pictures by
+/// `Kit::ball_on` at a token's, a card's and a close-up's size: the ball `Kit::draw` draws, to the byte.
+#[test]
+fn real_fighters_on_a_finished_picture() {
+    let names = ["FLUTE", "TRUMPET", "CONTRABASS"];
+    let arts = names
+        .iter()
+        .map(|n| bf_content::ball_art(n, 0).expect("a fighter's ball art"))
+        .collect();
+    let opts = KitOptions {
+        bg: [0.0; 3],
+        ..KitOptions::default()
+    };
+    let kit = Kit::new(PAGE, Grid::new(120.0), arts, opts).expect("a kit");
+    let radii = [5.0, 12.0, 20.0, 48.0];
+    for (art, name) in names.iter().enumerate() {
+        for r in radii {
+            let ball = Ball {
+                yaw: Some(12.0),
+                glow: 0.4,
+                ..Ball::new(art, (355.0, 317.0, 22.0))
+            };
+            let view = kit.ortho_view((360.0, 320.0), r / 22.0, (0.0, 0.0));
+            let s = view.to_screen(355.0, 317.0, 22.0);
+            let rp = kit
+                .draw(
+                    &shot(&kit, view.clone(), &[], &[], std::slice::from_ref(&ball)),
+                    &Planks,
+                )
+                .balls[0]
+                .rp;
+            assert!((rp - r).abs() < 1e-9);
+            let (want, _) = grab(&kit, &shot(&kit, view, &[], &[], std::slice::from_ref(&ball)));
+            let mut img: Rgb8 = Img::new(360, 640, 3);
+            let look = BallOn {
+                yaw: Some(12.0),
+                glow: 0.4,
+                ..BallOn::default()
+            };
+            kit.ball_on(&mut img, art, s, rp, &look);
+            assert!(img.data.iter().any(|&b| b > 0));
+            let same = img.data.iter().zip(&want.data).all(|(&a, &b)| f32::from(a) == b);
+            assert!(same, "{name} at {r}");
+        }
+    }
+    // the sheet: every size on a dark and on a light half, each fighter a column; the last row half see-through
+    let mut img: Rgb8 = Img::filled(360, 640, &[18, 15, 30]);
+    for y in 320..640 {
+        for x in 0..360 {
+            img.px_mut(x, y).copy_from_slice(&[226, 214, 190]);
+        }
+    }
+    for half in [0.0, 320.0] {
+        for art in 0..names.len() {
+            let x = 60.0 + 120.0 * art as f64;
+            for (r, y, dx) in [
+                (48.0, 58.0, 0.0),
+                (20.0, 140.0, -28.0),
+                (12.0, 140.0, 14.0),
+                (5.0, 140.0, 40.0),
+            ] {
+                kit.ball_on(&mut img, art, (x + dx, half + y), r, &BallOn::default());
+            }
+            for (alpha, glow, dx) in [(0.5, 0.0, -28.0), (1.0, 0.8, 28.0)] {
+                let look = BallOn {
+                    alpha,
+                    glow,
+                    ..BallOn::default()
+                };
+                kit.ball_on(&mut img, art, (x + dx, half + 200.0), 24.0, &look);
+            }
+        }
+    }
+    // Boxing's view of the same three, to compare with
+    let balls: Vec<Ball> = (0..3)
+        .map(|k| Ball::new(k, (240.0 + 120.0 * k as f64, 320.0, 22.0)))
+        .collect();
+    let view = kit.view((360.0, 330.0), 1.0, 0.0, (0.0, 0.0));
+    let surfaces = surfaces();
+    out(
+        "ball_on_in_the_world",
+        &kit.draw(&shot(&kit, view, &surfaces, &[], &balls), &Planks).img,
+    );
+    out("ball_on", &img);
+}

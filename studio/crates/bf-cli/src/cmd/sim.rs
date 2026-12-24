@@ -5,6 +5,10 @@
 //! among its side's balls, from 1), its fighter, what it played and what that did to each ball (`t13 A2 TRUMPET
 //! FANFARE -> B1 -212 pop`), then how the match ended, naming the K.O. turn as the fight cards do (the turn whose
 //! shot made the K.O.). `--json` gives the match's own `ko_turn` and `t_ko`, as its record has them.
+//!
+//! A Stage Dive file (`game = "stage_dive"`) plays the seed's match instead, prints one line a turn ("t13 A1 FLUTE
+//! walks 2, plays LV2 FLUTTER TONGUE: B2 EUPHONIUM -120; B2 EUPHONIUM is out") and the outcome, and `--out` writes the
+//! match as JSON.
 
 use std::path::{Path, PathBuf};
 
@@ -14,9 +18,10 @@ use bf_barfight::{Match, Play, Side, Turn};
 use bf_core::fightfile::{FightFile, Game};
 use serde_json::json;
 
+use crate::cmd::dive;
 use crate::{
-    Ctx, Done, load_fight, match_hash, match_json, new_file, say, say_json, secs, seed_of, stopped, write_new,
-    write_new_with,
+    Ctx, Done, json_text, load_game, match_hash, match_json, new_file, say, say_json, secs, seed_of, stopped,
+    write_new, write_new_with,
 };
 
 #[derive(clap::Args)]
@@ -26,16 +31,18 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N")]
     seed: Option<u64>,
-    /// The file to write (a new file): a boxing fight's recording (.bfrec), a Bar Fight's match (.json).
+    /// The file to write (a new file): a boxing fight's recording (.bfrec), a Bar Fight's or a Stage Dive's match
+    /// (.json).
     #[arg(long, value_name = "FILE")]
     out: PathBuf,
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let ff = load_game(&a.fight)?;
     match ff.game {
         Game::Boxing => boxing(a, ctx, &ff),
         Game::BarFight => bar_fight(a, ctx, &ff),
+        Game::StageDive => stage_dive(a, ctx, &ff),
     }
 }
 
@@ -106,6 +113,48 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
         m.turns.len(),
         a.out.display()
     ));
+    Ok(())
+}
+
+/// `sim` of a Stage Dive: a line a turn, the outcome, and the match as JSON in `--out`.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    new_file(&a.out)?;
+    let m = dive::play(ff, &a.fight, seed)?;
+    stopped(ctx, "the match")?;
+    let value = dive::match_json(&m)?;
+    write_new(&a.out, format!("{}\n", json_text(&value)).as_bytes())?;
+    let sides = &ff.dive.sides;
+    if ctx.json {
+        say_json(&json!({
+            "game": Game::StageDive.word(),
+            "seed": seed,
+            "kind": m.kind.word(),
+            "winner": m.winner,
+            "winner_side": m.winner.map(|w| dive::letter(usize::from(w)).to_string()),
+            "t_ko": m.t_ko(),
+            "turns": m.turns.len(),
+            "hash": dive::match_hash(&m)?,
+            "out": a.out.display().to_string(),
+        }));
+    } else {
+        for line in dive::turn_lines(&m) {
+            say(&line);
+        }
+        let outcome = match (m.winner, m.t_ko()) {
+            (Some(w), Some(t)) => format!(
+                "{} wins by K.O. at {}",
+                dive::side_named(sides, usize::from(w)),
+                secs(t)
+            ),
+            _ => "nobody wins before the video ends".to_string(),
+        };
+        say(&format!(
+            "seed {seed}: {outcome}, {} turns; saved {}",
+            m.turns.len(),
+            a.out.display()
+        ));
+    }
     Ok(())
 }
 

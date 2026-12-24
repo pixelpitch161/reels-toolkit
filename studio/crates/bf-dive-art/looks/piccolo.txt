@@ -1,0 +1,15 @@
+# Crack shot: with somebody beside, in the back row, and over a gap
+* crack shot; PICCOLO:a>1,4 + HARP | TUBA + OBOE; plain 0,5 5,5 | 3,3 4,3; 1: -3.5..2 /0.5
+crack shot at the back; PICCOLO:a | TUBA; plain 2,3 | 4,0; 1: -1.25..1.5 /0.25
+crack shot over a gap; PICCOLO:a | TUBA; twin 1,3 | 2,6; 1: -3.5..2 /0.5
+# FAIR GAME: somebody tips over at the end, over a gap, and its end
+* fair game; PICCOLO:2 + HARP:- | TUBA:- + FLUTE:-; plain 1,5 5,5 | 5,3 2,3; 1: -3.5..6 /0.5
+fair game for two rounds; PICCOLO:2,-,- | TUBA:-,-; plain 1,1 | 1,4; 1: 4..15 /1
+fair game over a gap; PICCOLO:2,- | TUBA:-,-; twin 1,2 | 3,4; 1: -3.5..9 /0.5
+# OVER THE BAND: the ring goes along, and it jumps down again
+* over the band; PICCOLO:3,a | TUBA:>2,3; plain 1,4 | 4,2; 1: -3.5..8 /0.5
+over the band on a small stage; PICCOLO:3,- | TUBA:-; twin 1,6 | 2,1; 1: -3.5..8 /0.5
+# GLASS SHATTER: three steps, everybody, and over a gap
+* glass shatter; PICCOLO:low | TUBA:>2,4; plain 1,4 | 4,2; 1: -3.5..5 /0.5
+glass for four; PICCOLO:low,- + HARP:- | TUBA:>4,2 + FLUTE:>1,3; plain 1,5 5,5 | 4,1 2,1; 1: 0..15 /1
+glass over a gap; PICCOLO:low,- | TUBA:>3,6; twin 1,8 | 3,3; 1: -1.5..7 /0.5

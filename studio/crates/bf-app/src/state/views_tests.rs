@@ -92,7 +92,7 @@ fn a_reopened_episode_lands_on_the_desk_with_its_fight() {
     draft.fighters = ["FLUTE".to_string(), "TUBA".to_string()];
     draft.seed = Some(890);
     s.apply(Event::FightOpened {
-        draft,
+        draft: Box::new(draft),
         title: "Flute vs Tuba, seed 890".to_string(),
     });
     assert_eq!(s.vm.view, View::Desk);

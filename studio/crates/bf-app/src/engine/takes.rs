@@ -42,6 +42,9 @@
 //! **Failures.** Every failure is `TakeFailed` with a plain sentence. A panic on the worker is caught there and is
 //! also `TakeFailed` ("Something went wrong while making the take, so it stopped. Try again."), unless a newer take
 //! has replaced it. The engine's ending silences every take; a soundtrack being built then finishes by itself.
+//!
+//! **A Stage Dive take** is made the same way from its own parts ([`dive::take`]): its match, its story, its
+//! picture and its soundtrack.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -61,7 +64,7 @@ use bf_story::{BarSheet, BeatSheet, Candidate, Story};
 
 use super::convert::{self, plain};
 use super::search::story_view;
-use super::{Ctx, files, panic_sentence};
+use super::{Ctx, dive, files, panic_sentence};
 use crate::model::TakeId;
 use crate::model::draft::Draft;
 use crate::model::story::StoryView;
@@ -751,6 +754,9 @@ impl Worker {
             }
             return Ok(());
         }
+        if ff.game == Game::StageDive {
+            return self.make_dive(ctx, &ff, seed, key);
+        }
         if ff.game == Game::BarFight {
             return self.make_bar(ctx, &ff, seed, key);
         }
@@ -768,7 +774,7 @@ impl Worker {
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
-        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game);
+        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game, None);
         let colors = setup.fighters.map(|f| f.color);
         if !me.heard(ctx) {
             return Ok(());
@@ -837,7 +843,7 @@ impl Worker {
         }
         let sheet = BarSheet::new();
         let candidate = bf_story::bar::judge(&m, &sheet);
-        let view = story_view(&candidate, m.clock.t_aim(1), sheet.hp_x, Game::BarFight);
+        let view = story_view(&candidate, m.clock.t_aim(1), sheet.hp_x, Game::BarFight, None);
         if !me.heard(ctx) {
             return Ok(());
         }
@@ -932,9 +938,48 @@ fn audio_of(st: &Soundtrack, names: [&str; 2], buses: [&str; 2]) -> AudioTake {
     }
 }
 
+impl Worker {
+    /// Makes a Stage Dive take ([`dive::take`]) after the kept takes were looked in: its picture, then its sound in
+    /// the soundtrack turn, kept and sent as a boxing take's are.
+    fn make_dive(&self, ctx: &Ctx, ff: &FightFile, seed: u64, key: String) -> Result<(), String> {
+        let (me, take) = (&*self.me, self.take);
+        let (m, candidate) = dive::take::fight(ff, seed)?;
+        let view = dive::take::view(&m, &candidate);
+        if !me.heard(ctx) {
+            return Ok(());
+        }
+        let frames = dive::take::frames(&m, ff)?;
+        if !self.picture(ctx, view.clone(), frames.clone()) {
+            return Ok(());
+        }
+        let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
+            return Ok(());
+        };
+        let (audio, music) = dive::take::sound(&m, ff, &candidate)?;
+        drop(turn);
+        if !me.heard(ctx) {
+            return Ok(());
+        }
+        let gone = keep(
+            &mut lock(&self.kept),
+            Kept {
+                key,
+                story: view,
+                frames,
+                audio: audio.clone(),
+                music: music.clone(),
+            },
+            self.keep,
+        );
+        drop(gone);
+        me.say(ctx, Event::TakeSound { take, audio, music });
+        Ok(())
+    }
+}
+
 /// Every line of `checks` that fails is passed with a note saying so: the render lets every check through once
 /// its fix has run ([`bf_export::checks::never_stop`]), so Music says the video will be made all the same.
-fn let_through(checks: &mut [CheckLine]) {
+pub(super) fn let_through(checks: &mut [CheckLine]) {
     for line in checks.iter_mut().filter(|l| !l.pass) {
         line.pass = true;
         line.note = format!(
@@ -1817,7 +1862,7 @@ mod tests {
         let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
         assert_eq!(
             *story,
-            story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight)
+            story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight, None)
         );
         // (whether this seed fits is the search's business: it changes with every change of the rules)
         assert!(!story.turns.is_empty(), "{story:?}");

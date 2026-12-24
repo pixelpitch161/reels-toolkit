@@ -22,6 +22,7 @@ pub fn has_moves(game: Game, name: &str) -> bool {
         // the roster is Boxing's own table: every fighter comes with its weapon and its three abilities
         Game::Boxing => roster().iter().any(|f| f.name == name),
         Game::BarFight => bf_barfight::kit::kit(name).is_some(),
+        Game::StageDive => bf_dive::kit::kit(name).is_some(),
     }
 }
 
@@ -43,20 +44,23 @@ fn no_moves(game: Game, name: &str) -> String {
     match game {
         Game::Boxing => format!("{name} has no Boxing moves yet"),
         Game::BarFight => BarError::NoKit(name.to_string()).to_string(),
+        Game::StageDive => bf_dive::kit::no_moves(name),
     }
 }
 
-/// Whether the fight file `ff` can be played as far as moves go: its game has moves for each of its fighters. Asked
-/// before any work on a fight file ([`crate::validate`] does not: a file is opened, and a draft saved, whoever its
-/// game has moves for).
+/// Whether the fight file `ff` can be played as far as moves go: its game has moves for each of its fighters, in a Stage
+/// Dive for everyone on its sides (the pair leads the first two; no other game's file has sides). Asked before any work
+/// on a fight file ([`crate::validate`] does not: a file is opened, and a draft saved, whoever its game has moves for).
 ///
 /// # Errors
 /// The first fighter its game has no moves for ("fighters: TARGET DUMMY has no Bar Fight moves yet").
 pub fn check_moves(ff: &FightFile) -> Result<(), ContentError> {
-    match without_moves(ff.game, &ff.fighters) {
-        Some(name) => Err(ContentError::field("fighters", no_moves(ff.game, name))),
+    let asked = |field: &str, fighters: &[String]| match without_moves(ff.game, fighters) {
+        Some(name) => Err(ContentError::field(field, no_moves(ff.game, name))),
         None => Ok(()),
-    }
+    };
+    asked("fighters", &ff.fighters)?;
+    (ff.dive.sides.iter()).try_for_each(|side| asked("stage_dive.sides", side))
 }
 
 #[cfg(test)]
@@ -65,21 +69,33 @@ mod tests {
 
     use super::*;
 
-    /// The developer fighter: on the roster, with no Bar Fight kit.
+    /// The developer fighter: on the roster, with no Bar Fight kit and no Stage Dive row.
     const DUMMY: &str = crate::fighters::DEV[0];
+    /// The games besides Boxing, which leave out whoever they have no moves for.
+    const OTHERS: [Game; 2] = [Game::BarFight, Game::StageDive];
 
-    /// Each game answers from its own moves: Boxing for every fighter of the roster, Bar Fight for the fighters of its
-    /// table and nobody else. A name nobody has is in neither.
+    /// Each game answers from its own moves: Boxing for every fighter of the roster, Bar Fight and Stage Dive for the
+    /// fighters of their tables and nobody else. A name nobody has is in none of them.
     #[test]
     fn each_game_answers_from_its_own_moves() {
+        let dive = &bf_dive::kit::KITS;
         for f in roster() {
             assert!(has_moves(Game::Boxing, &f.name), "{} boxes", f.name);
             let kits = KITS.iter().filter(|k| k.fighter == f.name).count();
             assert_eq!(has_moves(Game::BarFight, &f.name), kits == 1, "{}: {kits} kits", f.name);
+            let rows = dive.iter().filter(|k| k.key == f.name).count();
+            assert_eq!(
+                has_moves(Game::StageDive, &f.name),
+                rows == 1,
+                "{}: {rows} rows",
+                f.name
+            );
         }
-        assert!(has_moves(Game::BarFight, "FLUTE"));
-        assert!(!has_moves(Game::BarFight, DUMMY), "{DUMMY} has no kit");
-        for game in [Game::Boxing, Game::BarFight] {
+        for game in OTHERS {
+            assert!(has_moves(game, "FLUTE"), "{game:?}");
+            assert!(!has_moves(game, DUMMY), "{game:?}: {DUMMY} has no moves");
+        }
+        for game in [Game::Boxing, Game::BarFight, Game::StageDive] {
             assert!(!has_moves(game, "NOBODY"), "{game:?}");
             assert!(!has_moves(game, "Flute"), "{game:?}: a roster name is in capitals");
         }
@@ -90,11 +106,13 @@ mod tests {
     #[test]
     fn a_game_offers_the_fighters_it_has_moves_for() {
         assert_eq!(offered(Game::Boxing), available());
-        let mut all = available().into_iter();
-        let bar = offered(Game::BarFight);
-        assert!(bar.contains(&"FLUTE") && !bar.contains(&DUMMY), "{bar:?}");
-        for name in &bar {
-            assert!(all.any(|n| n == *name), "{name} is out of the roster's order");
+        for game in OTHERS {
+            let mut all = available().into_iter();
+            let some = offered(game);
+            assert!(some.contains(&"FLUTE") && !some.contains(&DUMMY), "{game:?}: {some:?}");
+            for name in &some {
+                assert!(all.any(|n| n == *name), "{game:?}: {name} is out of the roster's order");
+            }
         }
     }
 
@@ -103,14 +121,16 @@ mod tests {
     #[test]
     fn the_first_fighter_without_moves_is_named() {
         let pair = |a: &str, b: &str| [a.to_string(), b.to_string()];
-        assert_eq!(without_moves(Game::BarFight, &pair("FLUTE", "TUBA")), None);
-        assert_eq!(without_moves(Game::BarFight, &pair("FLUTE", DUMMY)), Some(DUMMY));
-        assert_eq!(without_moves(Game::BarFight, &pair(DUMMY, "NOBODY")), Some(DUMMY));
+        for game in OTHERS {
+            assert_eq!(without_moves(game, &pair("FLUTE", "TUBA")), None, "{game:?}");
+            assert_eq!(without_moves(game, &pair("FLUTE", DUMMY)), Some(DUMMY), "{game:?}");
+            assert_eq!(without_moves(game, &pair(DUMMY, "NOBODY")), Some(DUMMY), "{game:?}");
+            assert_eq!(without_moves(game, &pair("NOBODY", DUMMY)), Some(DUMMY), "{game:?}");
+        }
         assert_eq!(without_moves(Game::Boxing, &pair("FLUTE", DUMMY)), None);
-        for game in [Game::Boxing, Game::BarFight] {
+        for game in [Game::Boxing, Game::BarFight, Game::StageDive] {
             assert_eq!(without_moves(game, &pair("NOBODY", "TUBA")), None, "{game:?}");
         }
-        assert_eq!(without_moves(Game::BarFight, &pair("NOBODY", DUMMY)), Some(DUMMY));
     }
 
     /// A fight file of a fighter its game has no moves for is refused by its name, on the fighters' field. The same two
@@ -135,5 +155,37 @@ mod tests {
         ff.fighters[1] = "NOBODY".to_string();
         assert_eq!(check_moves(&ff), Ok(()));
         assert!(crate::validate(&ff).is_err_and(|e| e.to_string().contains("NOBODY")));
+    }
+
+    /// A Stage Dive is asked about everyone in it: the pair, and whoever else is on its sides, each by its shown name.
+    /// The other games' files have no sides, so what is on them there is asked of nobody but the pair.
+    #[test]
+    fn a_stage_dive_is_asked_about_everyone_on_its_sides() {
+        let mut ff = crate::starter("FLUTE", "TROMBONE")
+            .expect("the pair's written fight")
+            .clone();
+        let sides = |names: &[&str]| -> Vec<Vec<String>> { names.iter().map(|n| vec![n.to_string()]).collect() };
+        ff.game = Game::StageDive;
+        ff.dive.kind = "free_for_all".to_string();
+        ff.dive.sides = sides(&["FLUTE", "TROMBONE", "TUBA"]);
+        assert_eq!(check_moves(&ff), Ok(()));
+        let said = |ff: &FightFile| check_moves(ff).map_err(|e| e.to_string());
+        ff.dive.sides = sides(&["FLUTE", "TROMBONE", DUMMY]);
+        assert_eq!(
+            said(&ff),
+            Err("stage_dive.sides: TARGET DUMMY has no Stage Dive moves yet".to_string())
+        );
+        ff.fighters[1] = DUMMY.to_string();
+        ff.dive.sides = sides(&["FLUTE", DUMMY]);
+        assert_eq!(
+            said(&ff),
+            Err("fighters: TARGET DUMMY has no Stage Dive moves yet".to_string())
+        );
+        // whoever else has no moves here (a fighter added tomorrow too) is refused by the name it is shown by
+        for f in roster().iter().filter(|f| !has_moves(Game::StageDive, &f.name)) {
+            ff.fighters[1] = f.name.clone();
+            let shown = bf_core::roster::shown_name(&f.name);
+            assert_eq!(said(&ff), Err(format!("fighters: {shown} has no Stage Dive moves yet")));
+        }
     }
 }

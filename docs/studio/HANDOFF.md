@@ -320,8 +320,8 @@ version on this PC; no download, no token in the app).
    1.8.0 and 1.8.1, whose checks were red for two releases). The two jobs run on GitHub's Windows machines for every push and
    pull request (since 2026-11-26, to keep this PC free); a manual run can ask for this PC's runner instead
    (`tools/pc-runner/README.md`).
-   The first job (`windows`) builds the command line, tests bf-core, bf-sim, bf-barfight and bf-pack, fetches the
-   pinned ffmpeg, runs bf-cli's `render_is_reproducible`, `the_encode_is_pinned` and `the_faster_clip_is_pinned`,
+   The first job (`windows`) builds the command line, tests bf-core, bf-sim, bf-barfight, bf-dive and bf-pack,
+   fetches the pinned ffmpeg, runs bf-cli's `render_is_reproducible`, `the_encode_is_pinned` and `the_faster_clip_is_pinned`,
    renders a 3 s clip of the example episode, builds the app, tests it without a window (`-p bf-app --lib --bins
    --test compat`) and makes and checks the package (each step runs even when an earlier one failed, unless it needs
    that step's output); the second (`checks`) runs `cargo fmt --all --check`, `cargo clippy --release --workspace
@@ -2047,7 +2047,8 @@ hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, 
 
 **Every new fighter, attack, special, effect and arena must work in every arena: the original, the twelve venues,
 the Main Event's moods and any arena added later** (the owner's rule, Dec 10, after GLASS SHATTER's glass floor
-was lost in the new arenas). Before a branch with any of those merges:
+was lost in the new arenas). It is Boxing's rule: Bar Fight and Stage Dive are outside it, each with one look of its own
+(Stage Dive's is the festival). Before a branch with any of those merges:
 
 1. Run the every-arena check from `studio/`: `ballfight arenas <fight file> --fighter K` (K = 0 or 1, the fighter
    with the new work; `--at 9.6,10.1 --only-at` for chosen moments) or `ballfight arenas <any fight file> --roster
@@ -2093,6 +2094,10 @@ low special once its side is under 250); the notes printed on the page are cover
 loses: the search keeps the matches whose K.O. lands between 0:48.5 and 0:53.5 of the 61 s video. A follow cam glides with every shot, and Composer 2
 writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
 
+**The switches show the games in `OFFERED`** (`bf-app/src/model/draft.rs`). A game that is in the code before it is ready
+is left out there and nowhere else: a file of it still opens, and the command line still makes one. All three games are
+offered since Dec 24, 2026, when Aedan asked to merge Bar Fight (#124) and Stage Dive (#126) and to install both.
+
 **Bar Fight is outside the every-arena rule** (the section above): it has one look, the counter of a soda bar, and no arenas
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
 else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.
@@ -2101,7 +2106,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   (Aedan, Dec 22, 2026: "For future reference when adding new fighters, it will only be to the Boxing mode first. They
   can be added to the other modes when I ask."). One function says who has moves in which game, each game from its own
   kits: `bf_content::has_moves(game, fighter)` (`bf-content/src/moves.rs`), in Boxing the whole roster, in Bar Fight the
-  fighters in `bf_barfight::kit::KITS`. Nothing else works it out: the app's roster carries the answer
+  fighters in `bf_barfight::kit::KITS`, in Stage Dive those in `bf_dive::kit::KITS` (a Stage Dive is asked about
+  everyone in it, not only its pair). Nothing else works it out: the app's roster carries the answer
   (`RosterEntry::has_moves`, filled once in `engine/content.rs`) for the desk's fighter list, the autopilot, the request
   list and whatever starts by itself, the engine asks it for every draft and job, and `ballfight` for every fight file
   it is given and every pair it lists. A fighter without moves is left out of a game's lists ("1 fighter is Boxing only
@@ -2319,6 +2325,136 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `the_chord_balance_is_pythons`, 4 bf-export tests and 17 bf-app lib tests (Windows paths and the environment);
   `starters::the_crossovers_soundtracks_and_frames_are_the_kits` needs this PC's reference cache.
 
+## Stage Dive (Dec 17 to 24)
+
+Stage Dive is the Studio's third game: a full health fight on a festival stage of any shape. Everybody has 1000 health.
+One at a time a fighter walks up to three squares and plays a move of its own on the big beat; at zero health the last
+hit sends it into the crowd, and the last side standing wins. The search keeps the fights whose last knock-out lands
+between 0:49 and 0:53 of the 61 s video.
+
+Design: `docs/studio/2026-12-23-stage-dive-full-health-design.md` (approved by Aedan on Dec 23, 2026). Every fighter's
+ability and three specials, all 196 of them, stand in `docs/studio/stage-dive/moves.csv`: they are the second set, which
+Aedan asked for after the first videos ("I want to make sure each attack is unique and interesting ... Review every
+fighter and give them all unique attacks") and approved as a page. What he wants kept: walking before attacking, moves in
+time with the music, the visuals. The first version of the game (pushing each other off the edge) and its crate are gone;
+its design (`2026-12-17-stage-dive-design.md`) still holds for the desk's flow, the festival and the cards.
+
+**Stage Dive is outside the every-arena rule**, like Bar Fight: it has one look, the festival, and no arenas. In its place
+every move has to work on every stage shape. It must not change a byte of Boxing or of Bar Fight, in files, matches,
+frames, sound or searches.
+
+- **The rules in short.** A turn is one bar at every tempo; turn n hits on video beat 4(n + 1) and starts three beats
+  before (`bf-dive/src/clock.rs`). One on one, teams of 2 to 4 a side, or a Free For All of 3 to 6. Thirteen ready
+  stages (the plain square goes by the number of fighters) and stages of the user's own: `#` floor, `=` bridge, `.` gap.
+  LV2 opens at 0:12, LV3 at 0:24, each back after three own turns; LOW comes once, at 300 health or less. After an LV2 or
+  LV3 the side's next turn is a normal hit. Eight percent luck in a hit.
+- **What makes a move here.** Every fighter has a small world of its own (a king, a plumber, a tugboat, a moth) and four
+  tricks nobody else has. A special is never its ability again, only bigger, and no move is another fighter's. Much of
+  what they do stays on the stage and acts in everybody's turns: a marcher, a cobra in its basket, fog, a brick on a head.
+- **Everything is on a note.** A move may say when its hits land; the record writes them down at the nearest thirty-second
+  note or note of a triplet (`in_time` in `bf-dive/src/tape.rs`), and the check `hits_on_beat` refuses a video that has a
+  step or a hit elsewhere. Give a run of quick hits even steps (0.25, 0.125, a third), in the rules and in the drawing.
+- **The three dials.** Even is each fighter's own strength over all stages, measured once (`bf-dive/data/tuning.json`,
+  written by `cargo run --release -p bf-dive --example tune`, about an hour; `-- rough` in ten minutes after many
+  changes; it moves every fight). Pace and Home are found for each match-up on its stage with a few hundred test fights in
+  half a second (`bf-dive/src/dial.rs`): Pace makes a normal fight end when the video needs it, Home lets a stage help a
+  side up to 60 wins of 100 and no more. The fight file keeps both.
+- **The fight file.** `game = "stage_dive"` and a `[stage_dive]` table (`DiveSettings`,
+  `bf-core/src/fightfile/dive.rs`): `kind` (`duel`, `teams`, `free_for_all`), `sides` (a list of roster names a side),
+  `stage` (`plain`, a ready stage's key, or `own` with `name` and `map`), `start` (`line`, `wall`, `arrow`, `apart`,
+  `dice` or `hand`), `squares` (one `[column, row]` a fighter), `pace` and `home`. Format 2, written only for a Stage
+  Dive, refused in another game's file; `fighters` holds the first fighter of the first two sides. Samples:
+  `studio/fights/dive/`. After a change of the moves, the tuning or the record run `cargo run --release -p bf-dive
+  --example matches`: it picks their seeds and the six recorded fights of `bf-dive/tests/matches/` again.
+- **Where the code lives.**
+  - `bf-dive`, the engine (depends only on bf-core; under `no_std_maths` like the others). `fighters/<name>.rs` holds all
+    of a fighter: its kit (names, texts, reach), what its four moves do, and what of it stays on the stage; `fighters/mod.rs`
+    lists the 49 (`KITS`, `MOVES`). `moves.rs` is what a move is (its aim, its walk, what goes along), `lasting.rs` what
+    stays and the questions it is asked (`Lasts`), `state.rs` a fight in progress, `blows.rs` hits, `shoves.rs` everything
+    that moves somebody, `turns.rs` the start, the walk and the end of a turn, `brain.rs` (a fighter tries every move from
+    every square it can walk to and takes the best), `tape.rs` luck, time and the log, `play.rs` (`run(&Setup) -> Match`,
+    and `staged` to order what is played), `record.rs` (`Match`, the log that everything downstream reads), `judge.rs`
+    (what Find fights asks), `stage.rs`, `lineup.rs`, `lights.rs`, `clock.rs`.
+  - `bf-dive-art`, the drawings: `fighters/<name>.rs` draws the four moves of the rules' file of the same name;
+    `shapes/` holds what more than one of them needs (little animals, pieces of the floor, things made of blocks, helpers
+    that walk by the beat). It lies over bf-content, so that a changed drawing is seen quickly: `build_dive_picture` is
+    here, and the app, the command line and the render job call this one.
+  - `bf-story` `stage_dive.rs`: facts, timeline marks, tags, the story score.
+  - `bf-picture` `boxlook/`: the drawing kit that gives another game's own place Boxing's quality (camera, lit surfaces
+    and solids, glass balls, light, effects, post chain, text). Its module docs are its manual.
+  - `bf-picture` `dive/`, the picture of a fight, drawn with that kit (below).
+  - `bf-content`: `dive_soundtrack.rs` (the match's sound), `composer2/dive.rs` (the tune: only the mover plays, and a low
+    note for what hits by itself), `dive_picture.rs`, `starter.rs` (`draft_dive_captions`).
+  - `bf-export`: `dive_job.rs` (`run_dive_job`) and `checks/dive.rs` (steps and hits on the beat, the K.O. in its
+    window, the same ending, loudness, levels).
+  - `bf-cli`: `cmd/dive.rs`. `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
+    Stage Dive; `levels`, `bench`, `moves`, `events` and `arenas` are Boxing only.
+  - `bf-app`: `engine/dive/` (finder, takes, frames, balance, render job) and `engine/fill.rs` (Auto's opponents and
+    partners); the setup sheet behind the recipe's Match row with the stage menu and the stage builder
+    (`screens/match_sheet.rs`, `state/match_sheet.rs`, `widgets/stage_map.rs`); the user's own stages in
+    `config/stages.toml` (`model/stages.rs`); requests with teams (`split_match`, `model/requests.rs`); the autopilot's
+    kind and fill (`MatchChip`, `model/autopilot.rs`).
+- **From the rules to a drawing.** The rules tell what happens in words of the fighter's own: `fight.tell(me,
+  say("bowl").at(square).whom(foes))` for the move being played, `fight.does(it, say("bite").on(foe))` for something that
+  stays. The record keeps them (`What::Does`, `Comes`, `Goes`), `dive/moves/script.rs` sorts them by move and by thing
+  (`Played`, `Stay`), and the drawing asks for them by name (`it.all("bite")`, each with its beat). A drawing is an `Art`
+  (`dive/moves/mod.rs`): one function draws a move, one what stays, and two say what becomes of the balls (`Body`). They
+  draw with `Fx` (`dive/fx.rs`) and with `dive/tricks/` (a health bar as a thing, a fighter as a card, what is in the glass,
+  the LED wall, a piece of the stage cut out and moved, the whole picture bent). Everything is a pure function of the beat.
+- **The picture's files** (`bf-picture/src/dive/`; each module's docs say more): `director.rs` reads the match and writes
+  the cue sheet (`cue.rs`, `Cues`), and only the numbers and the script read the log beside it; `mod.rs` (`DivePicture`),
+  `geo.rs` (a square is 100 units, a ball's radius 42, y toward the camera), `scene.rs`, `places.rs` (who is where when),
+  `camera.rs` (the whole video's camera plan, the hit stop, the shakes); the place: `festival.rs`, `sheet.rs`, `led.rs`,
+  `show.rs`, `floor.rs`, `pits.rs` (fog and lamps in the gaps nobody can get to: Aedan did not want a crowd there),
+  `crowd.rs`, `people.rs`; the fighters: `fighters.rs`, `life.rs`, `moments.rs`, `numbers.rs`, `victory.rs`; the screen:
+  `hud.rs`, `banner.rs`, `cards.rs`, `neon.rs`, `runs.rs`, `pen.rs`.
+- **Two things at once.** Who has to climb out of somewhere first (`Takes::Climb`) does that before anything else can have its
+  walk or its turn; who gets back onto the stage in the middle of its own walk takes its steps after that (`turns.rs`); and
+  whatever an instrument plays that has to wait for a way waits for the next note (`Tape::write`).
+- **How loud everybody is.** The master puts each instrument in its place over the band, as in boxing. In a Stage Dive many hit
+  on the same beats, so it holds the peaks where they stand before the loudness is set, and then puts everybody back in their
+  places once more (`polish::Plan::hold_peaks`; boxing doesn't, and its sound stays as it is). Without that, busy fights at
+  fast tempos came out half a dB too quiet and their drums 2 to 3 dB under their place.
+- **Rules of the show, from Aedan:** no fighter speaks during a move (no bubbles, written lines or voices; the special's
+  name on the LED wall stays), no words popping up over the stage, no crowd sounds, only the mover's own ring shows its
+  aim, the camera does not bounce to the beat, the end shows the winner on the stage and nothing else. A creature or a
+  thing has to be known at one glance: look at it enlarged, and beside Boxing's when Boxing has the same one.
+- **A fighter without moves.** New fighters come to Boxing first, and to Bar Fight and Stage Dive only when Aedan asks
+  (Aedan, 2026-12-22). `bf_content::has_moves` (`bf-content/src/moves.rs`) is the one question everything asks: the
+  desk's list, the setup sheet's places and auto fills, requests, the autopilot, an opened file and every `ballfight`
+  command. The Mic (roster key VOICE) and the ten fighters of Dec 22 have no Stage Dive moves.
+- **To give a fighter its moves:**
+  1. Its four rows in `docs/studio/stage-dive/moves.csv`; its file in `bf-dive/src/fighters/` (kit, moves, what stays, its
+     own tests: copy the build of a fighter with moves of the same kind) and its two lines in `fighters/mod.rs`; then the
+     counts in the tests (49 and 196; bf-content's `tests/dive_kits.rs` compares the table with the kits).
+  2. `a_long_look` in `play/random.rs` with `DIVE_KEYS=<ROSTER KEY> DIVE_FIGHTS=3000` (it is ignored: ask for it): it says
+     which fights break a rule of the game, and how. Most faults of a new move are found by it and by nothing else.
+  3. Its file in `bf-dive-art/src/fighters/`, a line in `fighters/mod.rs` there, and its scenes in `looks/<name>.txt`: each of
+     the four moves once with a `*`, and the odd cases (from the other side, in the back row, two enemies, a gap beside it).
+     Then `any_fight_can_be_drawn` in `tests/look/any.rs` with `DIVE_LOOK_ANY=1000..3000`: it goes through fights by the dice
+     and names every moment that can't be drawn. What a move meets in a fight (its own thing taken away by an enemy, nobody
+     left to hit) is in no scene. And `any_fight_is_on_the_beat` in bf-export's `checks/dive.rs` with
+     `DIVE_BEAT_ANY=1000..9000`: every step and hit of those fights is on a note, in the picture and in the music.
+  4. Its Even number: the tune example, which moves every fighter's; then the matches example.
+- **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-dive-art --test look --
+  --ignored moves` draws the scenes of `looks/*.txt` as contact sheets (`DIVE_LOOK=flute,marching` keeps some), `clips` films
+  them with their sound, `stills` draws moments of the sample fights, `strip` the camera's way, `timings` a frame against
+  Boxing's. The head of `tests/look/main.rs` lists every variable, that of `stage.rs` how a scene is written.
+- **Tests, and what is pinned.** Rules: bf-dive's own, every fighter's in its file; `play/random.rs` checks the rules over
+  fights by the dice, and `tests/matches/` holds six recorded fights. Picture: `dive::` in bf-picture, which measure rules
+  on fights the real engine plays, not hashes: a change of the engine can move their numbers; bf-dive-art's `look` tests
+  go through every scene of `looks/` and a few fights by the dice. Sound: bf-content `src/dive_soundtrack/tests.rs`. Render: bf-export
+  `tests/dive_job.rs`. Command line: the `stage_dive_*` tests of bf-cli `tests/e2e.rs` (`stage_dive_whole_render` is
+  ignored). Desk: `engine::dive`, `engine::fill`, and `state`'s `match_sheet`, `dive_balance` and `dive_request` tests. CI
+  runs them except bf-cli's and bf-app's `tests/ui/`, which run on the PC through `PC-Tests:` lines.
+- **Known, and left:**
+  - A match-up can be so one-sided on a stage that no dials help. Balance says so and offers the stage where it goes best.
+  - A match-up's fights are much alike from seed to seed: there are only eight percent of luck.
+  - Once in some two hundred fights somebody goes out by its own move's fault while that move is still going on; what is
+    left of the move is played without it.
+  - Speaker towers (Aedan: "with potential for things like the Speakers Towers in the future") are not built; what stands
+    on a square already blocks walking and lines, so they have their place.
+
 ## The colour designs (Dec 9)
 
 Forty-eight fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
@@ -2467,7 +2603,8 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    Boxing first** (Aedan, Dec 22, 2026): it needs nothing for Bar Fight. That game has no moves for it, so it does not
    offer it anywhere, says "Boxing only for now" where somebody looks for it, and none of its tests asks for a kit. Add
    nothing there until Aedan asks for the fighter in that mode; the steps are then in the Bar Fight section, "Giving a
-   fighter its moves here".
+   fighter its moves here". Stage Dive works the same way ("To give a fighter its moves" in its section): only when
+   Aedan asks, and `bf-content/tests/dive_kits.rs` passes without them.
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take

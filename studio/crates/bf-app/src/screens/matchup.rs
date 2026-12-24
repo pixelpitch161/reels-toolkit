@@ -188,7 +188,7 @@ pub(crate) fn tempo_controls(
             }
             None => {
                 let note = match draft.game {
-                    Game::Boxing => format!("{played} bars fit in 61 seconds"),
+                    Game::Boxing | Game::StageDive => format!("{played} bars fit in 61 seconds"),
                     Game::BarFight => bar::tempo_line(draft.tempo_bpm()),
                 };
                 let w = ui.available_width();

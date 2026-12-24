@@ -23,6 +23,7 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
         tempo_bpm: 130.0,
         theme: theme.to_string(),
         handicap: vec![1.0, 1.0],
+        dive: None,
     };
     let id =
         s.vm.history
@@ -671,6 +672,8 @@ fn a_check_of_another_page_is_not_this_ones() {
         failed: None,
         checked: 100,
         fed: format!("{}, 34 bars", page_words(bar)),
+        dive: None,
+        shares: Vec::new(),
     };
     let elsewhere = [
         BarSettings { balls: 1, ..here },

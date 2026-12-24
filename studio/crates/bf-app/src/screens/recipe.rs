@@ -8,7 +8,9 @@
 //! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
 //!
 //! The Mode row, first, switches the game (design 8.1); a Bar Fight's Fighters row adds Balls a side, and its Page
-//! row, where boxing has Show, holds the page preview and the Cover and Note heads sliders (design 8.2).
+//! row, where boxing has Show, holds the page preview and the Cover and Note heads sliders (design 8.2). A Stage Dive's
+//! Match row stands there instead and sums the match up; its click opens the setup sheet over the desk
+//! (`screens::match_sheet`).
 
 use egui::accesskit::Role;
 use egui::{
@@ -20,12 +22,12 @@ use bf_core::fightfile::{BALLS, BarSettings, Game};
 
 use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
-use crate::model::draft::{GAMES, ShowChoices, VENUE_NAMES, VENUES_SHOWN, game_name, mood_in, mood_name, venue_name};
+use crate::model::draft::{ShowChoices, VENUE_NAMES, VENUES_SHOWN, game_name, mood_in, mood_name, offered, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry, Section};
 use crate::model::shortlist::FilterSpec;
-use crate::screens::{balance, matchup, more, seeds, settings};
+use crate::screens::{balance, match_sheet, matchup, more, seeds, settings};
 use crate::state::queue_run::why_not_add;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -182,13 +184,14 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
             match vm.draft.game {
                 Game::Boxing => pair,
                 Game::BarFight => format!("{pair} · {} a side", vm.draft.bar.balls),
+                Game::StageDive => dive_sides(vm),
             }
         }
         RecipeRow::Show => {
             let d = &vm.draft;
             let mut parts = vec![venue_name(&d.venue)];
             parts.extend(mood_in(&d.venue, &d.venue_mood).map(|m| mood_name(&m)));
-            if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters, d.game) {
+            if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters, d.game, d.dive_kind()) {
                 parts.push("REMATCH".to_string());
             }
             parts.join(" · ")
@@ -201,6 +204,8 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
                 wording::percent(bar.mix)
             )
         }
+        RecipeRow::Match => vm.draft.dive.summary(&vm.draft.fighters),
+        RecipeRow::Balance if vm.draft.game == Game::StageDive => match_sheet::verdict(vm).words,
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
@@ -212,7 +217,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
             let theme = vm.theme().map_or_else(|| vm.draft.theme.clone(), |t| t.display.clone());
             // (a Bar Fight counts its turns in bars: the whole number is what its rows and the plan say)
             match vm.draft.game {
-                Game::Boxing => format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm()),
+                Game::Boxing | Game::StageDive => format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm()),
                 Game::BarFight => format!("{theme} · {:.0} bpm", vm.draft.tempo_bpm()),
             }
         }
@@ -234,10 +239,23 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
     }
 }
 
+/// Who fights whom in a Stage Dive: "Flutes vs Trombones", "Flute's team vs Tuba's team"; a Free For All's first two and
+/// how many more, "Flute vs Trombone +2".
+fn dive_sides(vm: &ViewModel) -> String {
+    let sides = vm.draft.dive.lineup(&vm.draft.fighters);
+    let name = |i: usize| sides.get(i).map(|side| wording::side_name(side)).unwrap_or_default();
+    let more = match sides.len() {
+        0..=2 => String::new(),
+        n => format!(" +{}", n - 2),
+    };
+    format!("{} vs {}{more}", name(0), name(1))
+}
+
 /// In the health's place while the pair was only checked with other balls a side or on another page.
 pub const NOT_THIS_PAGE: &str = "Not measured for this page yet";
 
-/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%").
+/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"); a Stage Dive's is the setup sheet's own
+/// ([`match_sheet::verdict`]).
 fn health_line(vm: &ViewModel) -> String {
     let h = vm.pair_health();
     if h == Health::Unchecked && vm.measured_elsewhere() {
@@ -325,6 +343,8 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
         RecipeRow::Fighters => fighters(ui, vm, out),
         RecipeRow::Show => show_section(ui, vm, pictures_w, out),
         RecipeRow::Page => page_section(ui, vm, pictures_w, out),
+        // its click opens the setup sheet over the desk (`screens::match_sheet`), never controls under its line
+        RecipeRow::Match => {}
         RecipeRow::Balance => balance_section(ui, vm, out),
         RecipeRow::Music => music(ui, vm, out),
         RecipeRow::Caption => captions(ui, vm, out),
@@ -340,7 +360,7 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
 fn has_more(row: RecipeRow) -> bool {
     match row {
         RecipeRow::Fighters | RecipeRow::Balance | RecipeRow::Music | RecipeRow::Caption => true,
-        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => false,
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page | RecipeRow::Match => false,
     }
 }
 
@@ -370,19 +390,20 @@ fn labelled(ui: &mut Ui, (label, label_w): (&str, f32), add: impl FnOnce(&mut Ui
 // Mode
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The game, a switch between the games the app makes (`GAMES`), and what a flip does: each game keeps what was found in
-/// it for the pair (`AppState::set_game`); or who the other game leaves out, as there is nothing to find there.
+/// The game, a switch between the games the app offers (`offered`), and what a flip does: each game keeps what was found
+/// in it for the pair (`AppState::set_game`); or who another game leaves out, as there is nothing to find there.
 fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    let options: Vec<(&str, Option<&str>)> = GAMES.iter().map(|&game| (game_name(game), None)).collect();
-    let chosen = GAMES.iter().position(|&game| game == vm.draft.game);
+    let games = offered(vm.draft.game);
+    let options: Vec<(&str, Option<&str>)> = games.iter().map(|&game| (game_name(game), None)).collect();
+    let chosen = games.iter().position(|&game| game == vm.draft.game);
     let w = ui.available_width();
     if let Some(i) = buttons::segmented(ui, GAME, &options, chosen, w)
         && Some(i) != chosen
     {
-        out.push(Action::SetGame(GAMES[i]));
+        out.push(Action::SetGame(games[i]));
     }
     let left_out =
-        (GAMES.iter().filter(|&&game| game != vm.draft.game)).find_map(|&game| vm.left_out(&vm.draft.fighters, game));
+        (games.iter().filter(|&&game| game != vm.draft.game)).find_map(|&game| vm.left_out(&vm.draft.fighters, game));
     let words = left_out.unwrap_or_else(|| MODE_LINE.to_string());
     wrapped(ui, RichText::new(words).font(small()).color(MUTED));
 }
@@ -521,7 +542,8 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         }
     });
     match vm.draft.game {
-        Game::Boxing => {}
+        // Balls a side is Bar Fight's; a Stage Dive's head counts are its Match row's (plan Task 22)
+        Game::Boxing | Game::StageDive => {}
         Game::BarFight => balls_a_side(ui, vm, out),
     }
     // The pair's own rules (what the Match-up screen listed), only when it has some.
@@ -531,7 +553,9 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             wrapped(ui, RichText::new(rule).font(body()).color(TEXT));
         }
     }
-    if let Some(words) = will_not_work(vm) {
+    if vm.draft.game == Game::StageDive && vm.fight_problem.is_none() && match_sheet::verdict(vm).wrong {
+        match_sheet::verdict_line(ui, vm, out);
+    } else if let Some(words) = will_not_work(vm) {
         wrapped(ui, RichText::new(words).font(body()).color(TEXT_STRONG));
         ui.horizontal_wrapped(|ui| {
             if buttons::boxed(ui, ANYWAY).clicked() {
@@ -575,13 +599,14 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
 /// When the pair will not work (US23), why, in one line: its health is Uneven or Can't make, or a finished search
 /// found no fit. Nothing for a pair the draft's game has no moves for: no fight of it can be made anyway, and the desk
-/// says so with the ways out (`ViewModel::no_moves`).
+/// says so with the ways out (`ViewModel::no_moves`); nor for a Stage Dive its stage does not do for, which has a line
+/// of its own (`match_sheet::verdict`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
     if vm.pair_has_no_moves() {
         return None;
     }
     let h = vm.pair_health();
-    if matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
+    if vm.draft.game != Game::StageDive && matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
         return Some(format!("{}. The fights may not fit the story.", health_line(vm)));
     }
     seeds::finds_no_fit(vm).then(|| {
@@ -1082,8 +1107,13 @@ fn share_slider(
 // Balance, Music and Caption
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The health line and the win split; for a pair that cannot fight in this game only the line, which says why.
-fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
+/// The health line and the win split; for a pair that cannot fight in this game only the line, which says why. A Stage
+/// Dive has no win split: its line says who wins how often, or what is wrong, with a stage where it works.
+fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    if vm.draft.game == Game::StageDive {
+        match_sheet::verdict_line(ui, vm, out);
+        return;
+    }
     let words = match vm.balance.running {
         Some((done, total)) if total > 0 => format!("Balancing {done} of {total}"),
         Some(_) => "Balancing".to_string(),
@@ -1219,6 +1249,7 @@ fn add_to_queue(ui: &mut Ui, vm: &ViewModel, why: Option<String>, out: &mut Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::draft::GAMES;
 
     #[test]
     fn the_find_field_ranks_shown_names_first() {
@@ -1346,6 +1377,40 @@ mod tests {
         assert_eq!(summary(&vm, RecipeRow::Mode), "Bar Fight");
         assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone · 2 a side");
         assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Note heads 80%");
+    }
+
+    /// A Stage Dive's rows sum its match up in a line each: who fights whom, and the kind of fight, its stage and whom
+    /// that likes.
+    #[test]
+    fn a_stage_dive_in_two_lines() {
+        use crate::model::draft::Kind;
+        use crate::model::stages::StageChoice;
+
+        let mut vm = crate::fixtures::recipe::vm();
+        vm.draft.game = Game::StageDive;
+        let lines = |vm: &ViewModel| [RecipeRow::Fighters, RecipeRow::Match].map(|row| summary(vm, row));
+        assert_eq!(lines(&vm)[0], "Flutes vs Trombones");
+        assert!(lines(&vm)[1].starts_with("Teams 3 v 3 · The plain square"));
+        let field = StageChoice::of_key("field");
+        let liked = crate::model::stages::liked(&field)[0];
+        vm.draft.fighters[1] = liked.to_string();
+        vm.draft.dive.mates[0] = vec!["CLARINET".to_string()];
+        vm.draft.dive.stage = field;
+        assert_eq!(
+            lines(&vm),
+            [
+                format!("Flute's team vs {}", wording::several(liked)),
+                format!("Teams 3 v 3 · The big field · likes {}", wording::display_name(liked)),
+            ]
+        );
+        vm.draft.fighters[1] = "EUPHONIUM".to_string();
+        vm.draft.dive.kind = Kind::FreeForAll;
+        vm.draft.dive.stage = StageChoice::of_key("corners");
+        assert_eq!(lines(&vm)[0], "Flute vs Euphonium +2");
+        assert!(lines(&vm)[1].starts_with("Free For All of 4 · Four corners"));
+        vm.draft.dive.kind = Kind::Duel;
+        assert_eq!(lines(&vm)[0], "Flute vs Euphonium");
+        assert!(lines(&vm)[1].starts_with("One on one · Four corners"));
     }
 
     /// Only the rows with more controls than the recipe shows offer More; the Mode and Page rows show all of theirs.

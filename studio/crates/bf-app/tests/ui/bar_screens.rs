@@ -91,6 +91,7 @@ fn as_bar_fight(vm: &mut ViewModel, id: u64) {
         theme: "big_top".to_string(),
         handicap: vec![1.0, 1.0],
         game: Game::BarFight,
+        dive: None,
     });
 }
 

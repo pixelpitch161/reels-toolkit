@@ -1,0 +1,20 @@
+# Lefty loosey: from the side, then the leak squirts when the plumber hits somebody else, and once in the back row
+* lefty loosey; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: -3.75..1.75 /0.5
+lefty close; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: -2.25..0.0 /0.25
+lefty pop; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: 0.0..1.375 /0.125
+the leak squirts; CONTRABASSOON:a>1,3,a>1,3 | TUBA:-,-; plain 0,3 | 3,3; 1: 7.25..10 /0.25
+lefty at the back; CONTRABASSOON:a>1,1 | TUBA; twin 0,1 | 2,0; 1: -3.5..2 /0.5
+# SPIN CYCLE: the wash and the last spin through its friend, then both of them slower, and one with gaps in its way
+* spin cycle; CONTRABASSOON:2>0,3 + OBOE | TUBA:- + HARP; plain 0,3 0,0 | 2,3 4,3; 1: -3.75..4.25 /0.5
+the wash; CONTRABASSOON:2 | TUBA; plain 0,3 | 2,3; 1: -3.75..1.0 /0.25
+the last spin; CONTRABASSOON:2>0,3 + OBOE | TUBA:- + HARP; plain 0,3 0,0 | 2,3 4,3; 1: 1.0..4.75 /0.25
+spin over gaps; CONTRABASSOON:2>1,3 + OBOE | TUBA:- + HARP; pit 1,3 0,0 | 3,4 5,4; 1: 0.0..4.5 /0.5
+# PIPE DREAM: a pipe between two and what a later hit does, one of them walks, and one alone
+* pipe dream; CONTRABASSOON:3>1,3 + TRUMPET:a | TUBA:- + HARP; plain 0,3 0,0 | 3,3 5,1; 1: -2.75..9.25 /0.5
+the pipe; CONTRABASSOON:3>1,3 + TRUMPET:a | TUBA:- + HARP; plain 0,3 0,0 | 3,3 5,1; 1: -1.25..1.5 /0.25
+the pipe walks; CONTRABASSOON:3>1,3 + TRUMPET:a | TUBA:>2,5 + HARP; plain 0,3 0,0 | 3,3 5,1; 1: 2.0..4.75 /0.25
+pipe for one; CONTRABASSOON:3>1,3 | TUBA; plain 0,3 | 3,3; 1: -2..3.5 /0.5
+# ROYAL FLUSH: two at once, then one alone more slowly, and at the edge of gaps
+* royal flush; CONTRABASSOON:low>1,3 + OBOE | TUBA + HARP; plain 1,3 0,0 | 4,2 5,3; 1: -3.75..2.25 /0.5
+the flush; CONTRABASSOON:low>1,3 | TUBA; plain 1,3 | 3,1; 1: -3.5..1.75 /0.25
+flush at a gap; CONTRABASSOON:low>1,1 | TUBA; twin 1,1 | 1,3; 1: -2.5..2 /0.5
