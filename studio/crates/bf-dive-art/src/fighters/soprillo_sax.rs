@@ -686,7 +686,7 @@ fn world(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 
 /// When it jumps, how small it is in somebody else's ball, and how long it flies out of there.
 const JUMPS: f64 = -0.62;
-const TINY: f64 = 0.5;
+const TINY: f64 = 0.56;
 const FLIES: f64 = 0.62;
 /// How big a ball is with two of them in it.
 const STUFFED: f64 = 1.32;
@@ -800,10 +800,22 @@ fn rattles(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         // it goes wild in there, from wall to wall; the glass is over it
         let page = s.inside(foe);
         let at = page.point(bounces(it, b, r));
+        let streak: Vec<P3> = (0..7)
+            .map(|i| (b - 0.045 * f64::from(6 - i)).max(0.0))
+            .map(|b| nearer(page.point(bounces(it, b, r)), 0.3 * r))
+            .collect();
+        fx.trail(&streak, 0.9 * TINY * MID, CANARY, 0.9);
         let small = Card::new(it.by, page.moved(nearer(at, 0.4 * r)));
         fx.card(small.size(TINY).roll(330.0 * b));
         let glass = Card::glass(foe, page.moved(nearer(c, 0.75 * r)));
         fx.card(glass.size(r / MID).fade(0.2));
+        // (a rim of its own, so it is seen how small it is, and that it is another one)
+        let mut rim = Tool::new(page.moved(nearer(at, 0.8 * r)));
+        let round: Vec<(f64, f64)> = (0..=18)
+            .map(|i| polar((0.0, 0.0), f64::from(i) * dmath::TAU / 18.0, TINY * MID))
+            .collect();
+        rim.taper(&round, 1.2, 1.2, CANARY).flat();
+        fx.tool(rim);
         // it bangs against the glass, and that flashes
         let bang = (4.0 * b).floor();
         let (a, since) = (wall(it, bang as i64), b - bang / 4.0);
