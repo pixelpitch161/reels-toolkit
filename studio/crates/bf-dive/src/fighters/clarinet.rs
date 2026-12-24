@@ -122,7 +122,9 @@ impl Lasts for Own {
             fight.later(at, |fight| swats_again(fight, it, foe));
             over = at + 0.5;
         }
-        if who == it.by || m.heard == sn && m.paws <= 1 {
+        // (a turn that is missed goes by without beats: the Clarinet hasn't played again then)
+        let played = who == it.by && fight.now.beats > 0;
+        if played || m.heard == sn && m.paws <= 1 {
             fight.later(over, |fight| fight.end(it));
         }
     }
@@ -245,19 +247,22 @@ fn stabs_from(fight: &Fight, foe: usize, dir: Dir) -> Option<At> {
     })
 }
 
-/// Up to three ways it can march past each enemy near enough: best of all with two squares before it.
+/// Up to three ways it can march past each enemy near enough: best of all with two squares before it. It only stands behind him,
+/// where he hides it, if there is nowhere else.
 fn pawns(fight: &Fight, me: usize) -> Vec<Aim> {
     let ways = |foe: usize| {
-        let all = [0, 2, 4, 6].map(Dir).into_iter();
-        let behind = |q: At| u8::from(fight.field.sq(q).r < fight.field.sq(fight.at(foe)).r);
-        let mut all: Vec<(u8, Dir)> = all
+        let row = |q: At| fight.field.sq(q).r;
+        let mut all: Vec<(bool, u8, Dir)> = ([0, 2, 4, 6].map(Dir).into_iter())
             .filter_map(|dir| {
                 let q = stabs_from(fight, foe, dir)?;
-                Some((2 * to_the_edge(fight, q, dir).abs_diff(2) + 3 * behind(q), dir))
+                let hidden = row(q) < row(fight.at(foe));
+                Some((hidden, to_the_edge(fight, q, dir).abs_diff(2), dir))
             })
             .collect();
-        all.sort_by_key(|w| w.0);
-        all.into_iter().take(3).map(move |w| Aim::Dance(foe, w.1))
+        all.sort_by_key(|w| (w.0, w.1));
+        let hidden = all.first().is_some_and(|w| w.0);
+        all.retain(|w| w.0 == hidden);
+        all.into_iter().take(3).map(move |w| Aim::Dance(foe, w.2))
     };
     fight.near(me, 3).into_iter().flat_map(ways).collect()
 }
@@ -421,6 +426,7 @@ fn rhapsody(fight: &mut Fight, me: usize, aim: Aim) {
 mod tests {
     use super::super::testing::*;
     use super::*;
+    use crate::record::Play;
 
     #[test]
     fn it_jumps_like_a_knight_and_only_onto_somebody() {
@@ -443,6 +449,9 @@ mod tests {
         turn(&mut fight, 1, &[], None);
         assert_eq!(losses(&fight, 1).len(), 1, "nobody has hit it");
         assert_eq!(fight.stays_of(0).count(), 1);
+        fight.of_mut(0).freeze = true;
+        assert_eq!(turn(&mut fight, 0, &[], None), Play::Missed);
+        assert_eq!(fight.stays_of(0).count(), 1, "it hasn't played again");
         turn(&mut fight, 0, &[], Some((Slot::Ability, Aim::Foe(1))));
         assert_eq!(losses(&fight, 1).len(), 3, "the hit, and the paw");
         assert_eq!(fight.stays_of(0).count(), 0, "the Clarinet has played again");
@@ -451,8 +460,10 @@ mod tests {
     #[test]
     fn its_pawn_marches_to_the_edge_and_the_queen_sweeps_a_line() {
         let mut fight = on_stage(&[("CLARINET", (3, 1)), ("TUBA", (3, 4))]);
-        let aim = Aim::Dance(1, Dir(2));
-        assert!(pawns(&fight, 0).contains(&aim));
+        // (it could march to the front too, but then the Tuba would stand before it)
+        let aim = Aim::Dance(1, Dir(0));
+        let all = pawns(&fight, 0);
+        assert!(all.contains(&aim) && !all.contains(&Aim::Dance(1, Dir(2))), "{all:?}");
         turn(&mut fight, 0, &[], Some((Slot::Lv3, aim)));
         assert_eq!(losses(&fight, 1).len(), 1);
         // (it steps into her lines and stands there)
