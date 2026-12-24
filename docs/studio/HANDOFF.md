@@ -1899,7 +1899,8 @@ old Piano (PIANO ROLL), the same byte for byte.
 - **The six ways not to dare** come in any order after the first (it has not seen the key), none twice before all have been (`State::holes`).
 - **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
 - **In the Main Event** the great cloth with the question hangs where the red key is, so `Look::needs_the_back` has it rolled up seven beats before the ending's A, if the question has hung for three seconds by then, at the latest at `t_reassemble`. The bomb's one white frame
-  is left out there (the Main Event has no white flashes).
+  is left out there (`PictureCtx::no_white_flash`). The Main Event Remaster does the same with its question, and its ribbon has the red key in its middle too (test
+  `the_pianos_red_key_is_seen_in_the_remaster`).
 - **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
 - **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
   before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle

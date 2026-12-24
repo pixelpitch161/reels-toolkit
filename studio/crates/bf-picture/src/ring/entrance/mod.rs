@@ -309,14 +309,7 @@ impl Entrance {
             (1, down(q0))
         };
         // both are gone when the fighters go back (after a late K.O. the question has no time left)
-        // (or, for an ending that is played behind them, when the question has had its time: at the latest when its words are
-        // gone in the other arenas)
-        let asked = p.show.cap_comment.last().filter(|c| c.t1 > c.t0 + 1.0);
-        let from = p.looks.iter().filter_map(|l| l.needs_the_back()).reduce(f64::min);
-        let gone = asked
-            .zip(from)
-            .map_or(g.t_glide, |(c, from)| from.max(c.t0 + 3.0).min(c.t1).min(g.t_glide));
-        let u = u.min(up(gone, 0.3));
+        let u = u.min(up(p.question_goes(), 0.3));
         let art = &self.great[i];
         show::hang_great(&self.kit, img, art, u, t);
         if u >= 1.0 {
@@ -681,6 +674,23 @@ impl PictureCtx {
     /// Whether the fight is in the Main Event.
     pub fn is_main_event(&self) -> bool {
         self.entrance.is_some()
+    }
+
+    /// Whether the picture never turns white for a frame: in the Main Event and in its remaster.
+    pub fn no_white_flash(&self) -> bool {
+        self.entrance.is_some() || self.remaster.is_some()
+    }
+
+    /// When the question's cloth goes in the Main Event and in its remaster: when the fighters go back; or, for an ending
+    /// that is played behind it ([`crate::look::Look::needs_the_back`]), when the question has had its time, at the latest
+    /// when its words are gone in the other arenas.
+    pub(super) fn question_goes(&self) -> f64 {
+        let glide = self.show.grid.t_glide;
+        let asked = self.show.cap_comment.last().filter(|c| c.t1 > c.t0 + 1.0);
+        let from = self.looks.iter().filter_map(|l| l.needs_the_back()).reduce(f64::min);
+        asked
+            .zip(from)
+            .map_or(glide, |(c, from)| from.max(c.t0 + 3.0).min(c.t1).min(glide))
     }
 
     /// The line between the two halves of the VS card: its left end, and its direction to the right.

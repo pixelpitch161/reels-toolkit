@@ -940,8 +940,8 @@ pub trait Look: Send + Sync {
         None
     }
 
-    /// (the Main Event) From when on its ending is played where the great cloth hangs, in seconds of the video: the cloth is
-    /// rolled up then, not only when the fighters go back, if the question has hung there for three seconds. The reworked
+    /// (the Main Event and its remaster) From when on its ending is played where the cloth with the question hangs, in seconds
+    /// of the video: the cloth is rolled up then, not only when the fighters go back, if the question has hung there for three seconds. The reworked
     /// PIANO, whose last key stands there.
     fn needs_the_back(&self) -> Option<f64> {
         None

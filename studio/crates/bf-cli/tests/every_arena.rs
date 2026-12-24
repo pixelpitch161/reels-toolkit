@@ -141,3 +141,29 @@ fn black_water_reads_in_every_arena() {
     // the swan's water after its strike, and as it dries
     check(&ff, rec, 0, &[t + 0.6, t + 1.2]);
 }
+
+/// PIANO's red key stands where the Main Event Remaster hangs its ribbons: the move's words stand either side of it, and
+/// the question goes before the ending is played there.
+#[test]
+fn the_pianos_red_key_is_seen_in_the_remaster() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fights/dev/bold_piano2.toml");
+    let mut ff = FightFile::parse(&std::fs::read_to_string(&path).expect("the fight file")).expect("a fight");
+    ff.picture.venue = "remaster".to_string();
+    let setup = bf_sim::setup_from(&ff, bf_content::roster(), ff.seed.expect("a seed")).expect("the setup");
+    let rec = bf_sim::run(&setup, true).expect("the fight");
+    let pic = bf_content::build_picture(Arc::new(rec), &ff).expect("the picture");
+    let p = pic.ctx();
+    let says = |t: f64, words: &str| {
+        let log = pic.frame_logged((t * f64::from(p.show.grid.fps)).round() as usize).1;
+        // (over the ring: the scoreboard under it names the move too)
+        let mut over = log.boxes.iter().filter(|b| b.y1 < 200);
+        over.find(|b| b.info == words).map(|b| (b.x0, b.x1))
+    };
+    let named = p.status.iter().find(|s| s.2 == "RIGHT NOTE").expect("its low move").0 + 1.0;
+    assert_eq!(says(named, "RIGHT NOTE"), None);
+    assert!(says(named, "RIGHT").expect("the first word").1 <= 134);
+    assert!(says(named, "NOTE").expect("the second word").0 >= 216);
+    let (asked, back) = (p.show.cap_comment[0].t0, p.show.grid.t_glide);
+    assert!(says(asked + 2.5, "COMMENT THE").is_some());
+    assert!(says(back - 2.0, "COMMENT THE").is_none());
+}
