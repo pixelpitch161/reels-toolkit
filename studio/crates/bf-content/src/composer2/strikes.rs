@@ -23,7 +23,6 @@ use bf_barfight::cues::{self, Shown};
 use bf_barfight::kit::{self, Flight, Form, Landing, Trick};
 use bf_barfight::{Match, Play};
 use bf_core::harmony::Harmony;
-use bf_picture::page::strike;
 use bf_sound::music::bar::{BarScore, BarTurn, Blow, Force, SEAM_IN};
 use bf_sound::voice::engine2::play::Technique;
 
@@ -74,7 +73,7 @@ pub struct Call {
     pub gestures: Vec<f64>,
     pub corners: Vec<f64>,
     /// How often the side has fired this special before; of an ordinary attack, which ends another way every time, the
-    /// number the picture goes by ([`strike::nth`]).
+    /// number the picture goes by ([`Match::nth`]).
     pub before: u32,
 }
 
@@ -102,7 +101,7 @@ impl Call {
         let before = if form.is_some() {
             m.turns[..k].iter().filter(same).count()
         } else {
-            strike::nth(m, k)
+            m.nth(k)
         };
         Some(Call {
             shown,
@@ -1279,8 +1278,8 @@ mod tests {
                     flight,
                     landing: kit.attack.landing,
                     form: special.map(|s| s.form),
-                    leaves: cues::leaves(kit.fighter, attack, flight),
-                    gestures: cues::gestures(kit.fighter, attack).to_vec(),
+                    leaves: cues::leaves(kit.fighter, attack, 0, flight),
+                    gestures: cues::gestures(kit.fighter, attack, 0).to_vec(),
                     corners: Vec::new(),
                     before: 0,
                 }
@@ -1298,7 +1297,12 @@ mod tests {
                     .into_iter()
                     .flatten()
                     .find(|r| r.fighter == call.shown.fighter);
-                (1..=row.map_or(0, |r| r.again.len() as u32)).map(move |before| Call { before, ..call.clone() })
+                (1..=row.map_or(0, |r| r.again.len())).map(move |nth| Call {
+                    before: nth as u32,
+                    leaves: cues::leaves(call.shown.fighter, 0, nth, call.flight),
+                    gestures: cues::gestures(call.shown.fighter, 0, nth).to_vec(),
+                    ..call.clone()
+                })
             })
             .collect()
     }

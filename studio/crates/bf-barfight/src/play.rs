@@ -42,6 +42,7 @@ use crate::flight::Path;
 use crate::geom::dist;
 use crate::kit::{Form, Level, Special, Trick};
 use crate::page::{BALL_R, CoverGrid, Owner, cover_pieces, elsewhere, spots};
+use crate::read::ending;
 use crate::record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Knock, Mark, Match, Play, Status, Turn, Unlock, Write};
 use crate::setup::Setup;
 use crate::shot::{Planned, PlannedBite, PlannedHit, Trace, facing, tune_chord};
@@ -591,7 +592,10 @@ impl<'s> Fight<'s> {
             _ => (own, 0),
         };
         let flight = plan.traces.first().map_or(kit.attack.flight, |t| t.flight);
-        -cues::leaves(kit.fighter, attack, flight) * self.setup.clock.bar / 4.0
+        // (an ordinary attack's endings may leave at another beat)
+        let shots = (self.m.turns.iter()).filter(|t| t.side == turn.side && t.ball.is_some() && t.play == Play::Shot);
+        let nth = ending(shots.count(), self.m.seed, turn.side);
+        -cues::leaves(kit.fighter, attack, nth, flight) * self.setup.clock.bar / 4.0
     }
 
     /// The side fired its special `sp` on the own turn it is playing: an LV2 or LV3 rests two own turns and has a charge

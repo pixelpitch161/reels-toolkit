@@ -7,11 +7,12 @@
 //!
 //! What is drawn: it takes three gulps of air and blows its own bell off. The first time the bell bangs on whom it hits,
 //! mouth first, and tolls; the second only a soap bubble comes out, takes the enemy in and floats up with it, and the bell
-//! drops on both from above; the third the bell falls to pieces, its clapper flies to one neighbour and its ring to the
-//! other, and it swings and does not ring. In a felt hat it throws a mug full of orange soda (oom) and a pretzel (pah). A
-//! castle of brass shuts round every ball of its side, four sides on four beats; the drawbridge falls on the enemy across
-//! the page, tosses it, carries it to the gate, and the portcullis drops before its nose. And the enemies' half is a
-//! swimming pool: in bathing cap and goggles the tuba bounces three times on a springboard and does a belly flop.
+//! drops on both from above; the third a garden gnome has been asleep in there, and out he goes, hat first: he comes down
+//! on the enemy's head, jumps up and down on it, and then stands on the paper beside it as if nothing had been. In a felt
+//! hat it throws a mug full of orange soda (oom) and a pretzel (pah). A castle of brass shuts round every ball of its side,
+//! four sides on four beats; the drawbridge falls on the enemy across the page, tosses it, carries it to the gate, and the
+//! portcullis drops before its nose. And the enemies' half is a swimming pool: in bathing cap and goggles the tuba bounces
+//! three times on a springboard and does a belly flop.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -67,12 +68,12 @@ const WATER: Col = hex(0x4f8dff);
 
 // ---- The bell: three gulps of air, and it blows its own bell off
 
-/// What comes out of it this time: the bell; a soap bubble, and the bell after it; or the bell, and it falls to pieces.
+/// What comes out of it this time: the bell; a soap bubble, and the bell after it; or a garden gnome.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Load {
     Bell,
     Bubble,
-    Pieces,
+    Gnome,
 }
 
 /// When the bell goes that hung fire behind the bubble, beats from the one: it is down on the next beat.
@@ -82,10 +83,14 @@ const BURSTS: f64 = 0.86;
 
 fn the_bell(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let load = [Load::Bell, Load::Bubble, Load::Pieces][s.nth % 3];
+    let load = [Load::Bell, Load::Bubble, Load::Gnome][s.nth % 3];
     breath(fx, s, shot, load);
     if load == Load::Bubble {
         bubble(fx, s, shot);
+        return;
+    }
+    if load == Load::Gnome {
+        evicted(fx, s, shot);
         return;
     }
     if shot.flies() {
@@ -113,13 +118,9 @@ fn the_bell(fx: &mut Fx, s: &Strike) {
         fx.pool(shot.head, 2.6, GOLD, 0.6);
     } else if shot.age >= 0.0 {
         let (touch, way) = shot.at(1.0);
-        toll(fx, s, touch, way, shot.age, load == Load::Pieces);
-        if load == Load::Pieces {
-            pieces(fx, s, touch, way);
-        } else {
-            for b in s.blows.iter().filter(|b| b.slot == 0 && b.landed()) {
-                hums(fx, s, b);
-            }
+        toll(fx, s, touch, way, shot.age);
+        for b in s.blows.iter().filter(|b| b.slot == 0 && b.landed()) {
+            hums(fx, s, b);
         }
     }
 }
@@ -196,8 +197,8 @@ fn hoop() -> Vec<P> {
 const SHORT: f64 = 0.45;
 
 /// The bell on its mark, `age` seconds after it struck `touch` along `way`: it claps on, tolls, and is thrown off to roll away
-/// on the page, to the side that has room; `broken`, it has lost its clapper, and swings without a sound.
-fn toll(fx: &mut Fx, s: &Strike, touch: P, way: f64, age: f64, broken: bool) {
+/// on the page, to the side that has room.
+fn toll(fx: &mut Fx, s: &Strike, touch: P, way: f64, age: f64) {
     let (c, r) = (off(touch, way, 0.9, 0.0), s.reach.max(2.4));
     // thrown off after it has tolled twice
     let fly = seg(age, 0.2, 0.95);
@@ -229,11 +230,7 @@ fn toll(fx: &mut Fx, s: &Strike, touch: P, way: f64, age: f64, broken: bool) {
     } else {
         0.7
     };
-    let mut turned = way + swing + side * (fly * 1.25 * TAU + 1.2 * eo(rolls));
-    if broken {
-        // it tries, and tries again: not a sound
-        turned += 0.55 * (ring(s.since(2.0), 2.6, 0.5) + ring(s.since(3.0), 2.6, 0.5));
-    }
+    let turned = way + swing + side * (fly * 1.25 * TAU + 1.2 * eo(rolls));
     // its sound: a fat hoop out to where it reaches, the page shivering under it, and a thin one as it tolls again
     let run = seg(age, 0.0, 0.5);
     if run < 1.0 {
@@ -268,67 +265,215 @@ fn toll(fx: &mut Fx, s: &Strike, touch: P, way: f64, age: f64, broken: bool) {
         }
     }
     let clap = 0.75 * ring(age + 0.06, 4.0, 1.4);
-    bell(fx, up(p, h), turned, 1.0, sq, (!broken || age < 0.12).then_some(clap));
+    bell(fx, up(p, h), turned, 1.0, sq, Some(clap));
     if fly >= 1.0 {
         fx.dust(p, 1.2, seg(age, 0.95, 1.4), s.seed + 3);
     }
     fx.flash(up(c, 2.6), GOLD, 1.8, r, age);
 }
 
-/// What falls off the bell as it strikes: its clapper flies on to the ball beside the one it hit, its ring to the other.
-fn pieces(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
-    /// When they come off, and when they land: beats from the one.
-    const OFF: f64 = 0.25;
-    let others: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0 && !b.above).take(2).collect();
-    let from = off(touch, way, -0.3, 0.0);
-    for i in 0..2usize {
-        let lands = others.get(i).map_or(1.0, |b| 0.5 * b.slot as f64);
-        let side = if i == 0 { 1.0 } else { -1.0 };
-        let to = others.get(i).map_or(off(touch, way, 0.6, 3.4 * side), |b| {
-            polar(b.at, angle(b.at, from), 1.15)
-        });
-        let u = s.on(OFF, lands);
-        if u <= 0.0 {
-            continue;
-        }
-        let since = s.since(lands);
-        let a = angle(from, to);
-        // (it bounces off, and lies there)
-        let hop = seg(since, 0.0, 0.5);
-        let p = if u < 1.0 {
-            along(from, to, u)
+const HAT: Col = hex(0xff5145);
+const JACKET: Col = hex(0x4fa6ff);
+const SKIN: Col = hex(0xffcfa6);
+const BOOTS: Col = hex(0x8c5a34);
+/// How tall the gnome is, from his soles to the tip of his hat.
+const TALL: f64 = 3.5;
+
+/// The garden gnome, his soles at `at` and his hat to where `up_way` points, `k` his size, pressed by `flat`: a red hat, a
+/// nose, a beard, and very little below them.
+fn gnome(fx: &mut Fx, at: P3, up_way: f64, k: f64, flat: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, up_way).scaled(k * (1.0 - 0.24 * flat), k * (1.0 + 0.2 * flat)));
+    let both = |half: &[P]| -> Vec<P> {
+        let mut line = half.to_vec();
+        line.extend(half.iter().rev().map(|p| (p.0, -p.1)));
+        line
+    };
+    for y in [-0.46, 0.46] {
+        t.oval((0.2, y), 0.24, 0.46, BOOTS);
+    }
+    let body = both(&[(0.24, 0.82), (0.7, 1.06), (1.2, 1.0), (1.75, 0.66)]);
+    t.slab(&smooth(&body, 2), JACKET);
+    t.taper(
+        &[(0.62, -1.0), (0.56, 0.0), (0.62, 1.0)],
+        0.26 * k,
+        0.26 * k,
+        hex(0x35241c),
+    )
+    .flat();
+    t.oval((0.57, 0.0), 0.24, 0.28, GOLD).metal();
+    t.dot((1.9, 0.0), 0.82, SKIN);
+    let mut beard = smooth(&both(&[(1.9, 0.86), (1.5, 0.94), (1.1, 0.64), (0.84, 0.2)]), 2);
+    beard.push((1.6, 0.0));
+    t.slab(&beard, WHITE);
+    for y in [-0.34, 0.34] {
+        t.dot((2.03, y), 0.13, hex(0x1c1420)).flat();
+        // (he has been asleep in there, and is not pleased)
+        t.taper(&[(2.16, 0.5 * y), (2.3, 1.7 * y)], 0.15 * k, 0.15 * k, WHITE)
+            .flat();
+    }
+    t.dot((1.78, 0.0), 0.3, hex(0xff8d74));
+    let hat = [
+        (2.2, 1.02),
+        (2.75, 0.62),
+        (3.2, 0.26),
+        (TALL, 0.1),
+        (3.42, -0.12),
+        (3.0, -0.36),
+        (2.6, -0.7),
+        (2.2, -1.02),
+        (2.34, 0.0),
+    ];
+    t.slab(&hat, HAT);
+    fx.tool(t);
+}
+
+/// What sleeps in a tuba that nobody has cleaned for a while: a garden gnome. He flies, hat first, tock; up, and down on the
+/// enemy's head with both boots, so that its neighbours feel it too; jumps up and down on it; and then stands beside it, stiff,
+/// as they do.
+fn evicted(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    /// When he lands on its head, how often he jumps there, a jump every half beat, and when he stands on the paper.
+    const LANDS: f64 = 1.0;
+    const OFF: f64 = 2.5;
+    const STANDS: f64 = 3.0;
+    let (touch, way) = shot.at(1.0);
+    if shot.flies() {
+        let (p, a) = shot.at(lerp(shot.u, ei(shot.u), 0.3));
+        let h = MID + 0.8 + 3.0 * bump(shot.u);
+        let tail = shot.tail_at(shot.u - 1.6 / shot.len, 6.0);
+        fx.trail(MID + 0.2, &tail, 1.1, FOAM, 0.75);
+        // (over and over, hat first on the beat)
+        let turned = a - s.dir() * 2.0 * TAU * (1.0 - shot.u);
+        let mid = off(p, a, -0.5 * TALL, 0.0);
+        gnome(fx, up(off(mid, turned, -0.5 * TALL, 0.0), h), turned, 1.0, 0.0);
+        fx.pool(p, 2.4, WHITE, 0.4);
+        return;
+    }
+    if shot.age < 0.0 {
+        return;
+    }
+    let first = s.blows.iter().find(|b| b.slot == 0);
+    let c = first.filter(|b| !b.shielded).map_or(touch, |b| b.at);
+    // (whom it hits twice, the second one may take out of the glass)
+    let gone = s
+        .blows
+        .iter()
+        .any(|b| b.popped && first.is_some_and(|f| f.ball == b.ball));
+    let there = first.is_some_and(|b| !b.shielded) && !gone;
+    let reach = s.reach.max(2.4);
+    let nearest = |x: f64| {
+        (s.foes.iter().chain(&s.mates))
+            .filter(|b| dist(b.at, c) > 0.5)
+            .map(|b| dist(b.at, (c.0 + x, c.1 + 0.4)))
+            .fold(9.0, f64::min)
+    };
+    let side = if nearest(-2.4) + 0.6 >= nearest(2.4) { -1.0 } else { 1.0 };
+    // (in the page's top row the bars are over its head: there he stamps on the paper beside it, and it is the ball that hops)
+    let beside = there && c.1 < 0.42 * s.page.1;
+    let head = match (there, beside) {
+        (false, _) => (c.0, c.1 + 0.8),
+        (true, true) => (c.0 + 2.0 * side, c.1 + 1.8),
+        (true, false) => (c.0 - 0.3, c.1 - 0.8),
+    };
+    let lies = if beside { head } else { (c.0 + 2.3 * side, c.1 + 1.25) };
+    let upright = -PI / 2.0;
+    let turn = (upright - way + 3.0 * PI).rem_euclid(TAU) - PI;
+    let u = s.on(0.0, LANDS);
+    let v = s.on(OFF, STANDS);
+    let (soles, a, h) = if u < 1.0 {
+        // (it is his middle that flies, and he turns round it)
+        let from = off(touch, way, -0.5 * TALL, 0.0);
+        let to = (head.0, head.1 - 0.5 * TALL);
+        let mid = along(from, to, eo(u));
+        let mid = (mid.0, mid.1 - 2.2 * bump(u));
+        let a = way + (turn + TAU * turn.signum()) * u;
+        (off(mid, a, -0.5 * TALL, 0.0), a, MID + 1.0 + 3.2 * bump(u))
+    } else if !there {
+        (head, upright + 0.14 * ring(s.since(LANDS), 3.0, 0.9), MID + 0.2)
+    } else if s.b < OFF {
+        let hop = bump((2.0 * (s.b - LANDS)).fract());
+        (
+            (head.0, head.1 - 1.15 * hop),
+            upright - 0.1 * side * hop,
+            MID + 1.0 + 1.6 * hop,
+        )
+    } else {
+        // one somersault, and he stands there as if he had never been away
+        let p = along(head, lies, v);
+        let mid = (p.0, p.1 - 0.5 * TALL - 1.6 * bump(v));
+        let a = upright + side * TAU * eio(v) + 0.12 * ring(s.since(STANDS), 3.0, 0.5);
+        if v < 1.0 {
+            (off(mid, a, -0.5 * TALL, 0.0), a, MID + 1.0 + 1.6 * bump(v))
         } else {
-            off(to, a, -1.5 * eo(hop), 0.7 * side * hop)
-        };
-        let h = if u < 1.0 {
-            MID + 0.8 + 4.0 * bump(u)
-        } else {
-            lerp(MID + 0.8, 0.5, hop) + 2.2 * bump(hop)
-        };
-        let k = 1.0 - ei(s.on(3.2, 3.8));
-        if k < 0.05 {
-            continue;
+            (lies, a, MID + 0.2)
         }
-        let spin = side * (15.0 * s.since(OFF).min((lands - OFF) * s.beat) + 5.0 * eo(hop));
-        let mut t = Tool::new(Place::facing(up(p, h), spin).scaled(k, k));
-        if i == 0 {
-            // the clapper: a ball of brass on its rod
-            t.rod((0.0, 1.9), (0.0, 0.0), 0.15 * k, BRASS_LO)
-                .oval((0.0, 1.95), 0.3, 0.16, BRASS_LO)
-                .dot((0.0, -0.35), 0.66 * k, BRASS)
-                .metal()
-                .dot((-0.2, -0.1), 0.2 * k, WHITE)
-                .flat();
-        } else {
-            // the ring it hung by
-            let ring: Vec<P> = hoop().into_iter().map(|p| (1.7 * (p.0 + 2.98), 1.7 * p.1)).collect();
-            t.taper(&ring, 0.27 * k, 0.27 * k, BRASS).metal();
+    };
+    let jumps: &[f64] = if there { &[1.0, 1.5, 2.0, 2.5] } else { &[1.0] };
+    let lands = jumps.iter().map(|&j| fade(s.since(j), 0.16)).fold(0.0, f64::max);
+    let k = 1.0 - ei(s.on(3.5, 3.85));
+    gnome(
+        fx,
+        up(soles, h),
+        a,
+        k,
+        lands.max(fade(s.age, 0.12)).max(fade(s.since(STANDS), 0.14)),
+    );
+    fx.star(up(touch, MID + 0.5), 2.2, GOLD, s.now, s.seed + 2);
+    // both boots: the paper jumps, and all who stand on it
+    let thud = s.since(LANDS);
+    for (late, col) in [(0.0, WHITE), (0.09, GOLD)] {
+        let u = seg(thud - late, 0.0, 0.42);
+        fx.ring3(
+            up((c.0, c.1 + 0.4), LOW + 0.1),
+            0.6 + reach * eo(u),
+            0.42 * (1.0 - u),
+            col,
+            1.0 - u,
+        );
+    }
+    fx.scraps(up((c.0, c.1 + 0.4), MID), thud, 1.1, 14, 7.0, hex(0xf4ead2), s.seed + 3);
+    fx.dust((c.0, c.1 + 0.5), 0.7 * reach, seg(thud, 0.0, 0.7), s.seed + 4);
+    if there {
+        fx.dust((lies.0, lies.1 + 0.1), 1.3, seg(s.since(STANDS), 0.0, 0.45), s.seed + 5);
+    }
+    let mut had: Vec<usize> = Vec::new();
+    for b in s.blows.iter().filter(|b| b.slot > 0 && b.landed() && !b.popped) {
+        if !had.contains(&b.ball) && first.is_none_or(|f| f.ball != b.ball) {
+            had.push(b.ball);
+            let hop = bump(seg(thud, 0.0, 0.34)) + 0.35 * bump(seg(thud, 0.34, 0.56));
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (0.0, -0.8 * hop),
+                    lift: 1.6 * hop,
+                    roll: 14.0 * hop * if b.i % 2 == 0 { 1.0 } else { -1.0 },
+                    ..Pose::REST
+                },
+            );
         }
-        fx.tool(t);
-        if u < 1.0 {
-            fx.streaks(up(p, h - 0.2), a, 2.6, 0.8, WHITE, 0.8);
-        }
-        fx.star(up(to, MID + 0.6), 1.5, BRASS_HI, since, s.seed + 30 + i as u64);
+    }
+    if let Some(b) = first.filter(|_| there) {
+        let again = jumps[1..].iter().map(|&j| fade(s.since(j), 0.2)).fold(0.0, f64::max);
+        let hop: f64 = jumps.iter().map(|&j| bump(seg(s.since(j), 0.0, 0.24))).sum();
+        fx.pose(
+            b.ball,
+            if beside {
+                Pose {
+                    off: (0.0, -0.5 * hop),
+                    lift: 1.2 * hop,
+                    roll: 10.0 * hop * side,
+                    ..Pose::REST
+                }
+            } else {
+                Pose {
+                    squash: -0.34 * fade(thud, 0.2) - 0.24 * again,
+                    way: PI / 2.0,
+                    ..Pose::REST
+                }
+            },
+        );
     }
 }
 
@@ -412,7 +557,7 @@ fn bubble(fx: &mut Fx, s: &Strike, shot: &Shot) {
         );
         return;
     }
-    toll(fx, s, on, PI / 2.0, s.since(1.0), false);
+    toll(fx, s, on, PI / 2.0, s.since(1.0));
     // whom it lands on is driven into its mat
     if let Some(b) = first.filter(|b| !b.popped && !b.shielded) {
         let age = s.since(1.0);
@@ -483,6 +628,13 @@ fn breath(fx: &mut Fx, s: &Strike, shot: &Shot, load: Load) {
             (1.0, 1.0),
             Some(0.0),
         );
+        if load == Load::Gnome {
+            // somebody is in there: with every gulp his hat comes out a little further, and shakes
+            let out = (-3.1 + 2.0 * full + 0.3 * held + 0.35 * gulp) * k;
+            let shakes = 0.08 * (full + held) * sin(s.t * 60.0);
+            let soles = off(at, s.way, out, 0.6 * shakes);
+            gnome(fx, up(soles, MID + 0.7), s.way + shakes, 0.9 * k, 0.0);
+        }
         for i in 0..9u64 {
             let own = (s.t * 2.4 + i as f64 / 9.0).fract();
             let an = s.way + 1.15 * rnd2(s.seed, i);
@@ -531,6 +683,19 @@ fn breath(fx: &mut Fx, s: &Strike, shot: &Shot, load: Load) {
             return;
         }
         gone = hung;
+    }
+    if load == Load::Gnome {
+        // (the bell is still on it, and rings from the blow)
+        let k = 1.0 - ei(seg(gone, 0.55, 1.0));
+        let kick = 0.6 * fade(gone, 0.3);
+        bell(
+            fx,
+            up(polar(s.me, s.way, 2.35 - kick), MID + 0.5),
+            s.way + 0.16 * ring(gone, 3.4, 0.35),
+            k,
+            (1.0, 1.0),
+            Some(0.3 * ring(gone, 4.0, 0.4)),
+        );
     }
     let blown = fade(gone, 0.45);
     let lips = polar(s.me, s.way, 1.5);

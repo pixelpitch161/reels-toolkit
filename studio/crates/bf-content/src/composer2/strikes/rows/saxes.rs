@@ -146,7 +146,7 @@ pub(super) const ROWS: [Row; 7] = [
                     n(-3.5, 0.22, C(0)).by(FLUTTER),
                     n(-3.25, 0.22, C(1)).by(FLUTTER),
                     n(-3.0, 0.22, C(0)).by(FLUTTER),
-                    n(-2.75, 0.22, C(1)).by(FLUTTER),
+                    n(-2.5, 0.22, C(1)).by(FLUTTER),
                     n(-2.0, 0.7, C(4)).by(PING).db(-2.0),
                     n(-1.0, 0.45, C(2)).by(SWARMS),
                 ],

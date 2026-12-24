@@ -1650,24 +1650,21 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
         };
         let clear = s.shots.get(i).map_or(s.me, |t| curl(s, t).0);
         let partner = s.shots.get(i).and_then(|t| partner(s, t));
+        // a rose between its teeth
+        let (p, a) = Spine::new(&line).at(0.0);
+        let way = a + sn.nod;
+        let mouth = off(p, way, 0.78 * sn.head, 0.0);
         if breaks < 0.0 || partner.is_some() {
             if s.b < GONE {
                 sn.draw(fx, &line, 0.0);
             }
-            // a rose between its teeth, till it throws it to its partner
-            let (p, a) = Spine::new(&line).at(0.0);
-            let way = a + sn.nod;
-            let mouth = off(p, way, 0.78 * sn.head, 0.0);
             let k = pop(s.on(-2.2, -2.0));
-            let thrown = if partner.is_some() {
-                s.on(LEAVES, LEAVES + 0.35)
-            } else {
-                0.0
-            };
+            let thrown = if partner.is_some() { s.on(LEAVES, LEAVES + 0.35) } else { 0.0 };
             if let Some(b) = partner {
                 dances(fx, s, b, i);
             }
             if thrown > 0.0 {
+                // it throws it to its partner
                 let lies = (clear.0 - 0.85 * s.dir(), clear.1 + 0.8);
                 let at = along(swung(s, i, LEAVES), lies, eo(thrown));
                 let k = 1.1 * (1.0 - ei(s.on(3.3, 3.6)));
@@ -1687,6 +1684,15 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             }
         } else {
             shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
+            // (nobody to give it to: it falls on the page)
+            let falls = ei(seg(breaks, 0.0, 0.3));
+            let lies = (clear.0 + side * 1.1, clear.1 + 1.5);
+            rose(
+                fx,
+                up(along(mouth, lies, falls), lerp(MID + 0.4, LOW + 0.2, falls)),
+                turn(way + PI / 2.0, 0.4, falls),
+                1.0 - ei(s.on(3.2, 3.6)),
+            );
         }
     }
     // the charmer keeps time, and hops when they snap

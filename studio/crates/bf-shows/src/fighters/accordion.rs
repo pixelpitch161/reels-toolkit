@@ -1723,7 +1723,7 @@ fn ruffed(fx: &mut Fx, w: &Worn) {
 // ---- FULL BELLOWS: an air pump
 
 /// The beats the pump is squeezed on, and how fat its air makes an enemy.
-const STROKES: [f64; 3] = [-2.7, -1.85, -1.0];
+const STROKES: [f64; 3] = [-3.0, -2.0, -1.0];
 const FAT: [f64; 3] = [0.18, 0.22, 0.28];
 /// How long a balloon flies about, in beats.
 const FLIES: f64 = 1.55;
@@ -1801,7 +1801,7 @@ fn full_bellows(fx: &mut Fx, s: &Strike) {
     let b = s.b;
     let (at, joint) = pump(s);
     // the pump: pulled out slowly, squeezed on the beat
-    let mut open = eio(s.on(-3.7, -2.95));
+    let mut open = eio(s.on(-3.9, -3.15));
     for (i, &t) in STROKES.iter().enumerate() {
         let next = STROKES.get(i + 1).copied().unwrap_or(9.0);
         if b >= t - 0.12 {
@@ -1828,7 +1828,7 @@ fn full_bellows(fx: &mut Fx, s: &Strike) {
         let rank = rank - 0.5 * (slopes.len() as f64 - 1.0);
         let joint = (joint.0, joint.1 + 0.62 * rank);
         let start = 0.5 * blow.slot as f64;
-        let came = eio(s.on(-3.5 + 0.08 * j as f64, -2.85 + 0.08 * j as f64));
+        let came = eio(s.on(-3.75 + 0.08 * j as f64, -3.1 + 0.08 * j as f64));
         let back = eio(s.on(start + 0.02, start + 0.75));
         if came <= 0.0 || back >= 1.0 {
             continue;

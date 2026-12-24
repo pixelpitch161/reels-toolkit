@@ -5,6 +5,7 @@
 //! - Ordinary, Hmm.: twirls the brush and paints one wet stroke right up to the enemy: SPLAT. It steps back,
 //!   hmm, and adds what was missing: a moustache, and a top hat for the gentleman; the next time a gold picture frame, which
 //!   hangs crooked; it puts it straight, and then it hangs crooked the other way; and then two eyes, which look at it.
+//!   Who is gone gets a portrait from memory on the bare mat, wings and a halo to it, and that flutters off to heaven.
 //! - LV2, SAD TROMBONE (big ring): paints a giant sad face on the page round the enemy; its ball is the nose. Honk, and wah,
 //!   wah, wah, waaah: the face gets sadder and cries the whole ring wet. Who was hit has a small rain cloud of its own for as
 //!   long as it is weak.
@@ -231,11 +232,27 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
     } else {
         (c.0 + if left > right { -0.55 } else { 0.55 }, c.1 + low)
     };
-    let tip = along(along(stand, spot, dabs), polar(s.me, s.way, 1.5), home);
+    // (of one that is gone it paints a portrait from memory)
+    let dead = s.blows.first().is_some_and(|b| b.landed() && b.popped);
+    let paints = if dead {
+        eio(s.on(0.2, PORTRAIT.0)) * (1.0 - eio(s.on(1.1, 1.35)))
+    } else {
+        0.0
+    };
+    let round = eio(s.on(PORTRAIT.0, PORTRAIT.1));
+    let spot = if dead {
+        polar(c, way + PI + dir * TAU * round, 0.9)
+    } else {
+        spot
+    };
+    let tip = along(along(stand, spot, dabs.max(paints)), polar(s.me, s.way, 1.5), home);
     let k = REACHES * (1.0 - ei(seg(home, 0.75, 1.0)));
-    let ang = way + hmm + 0.12 * sin(s.b * PI) * steps * (1.0 - dabs);
+    let ang = way + hmm * (1.0 - paints) + 0.12 * sin(s.b * PI) * steps * (1.0 - dabs) * (1.0 - paints);
     let high = lerp(rises(1.0), MID + 1.0, eio(s.on(0.1, 0.5))) + 1.4 * bump(home);
     brush(fx, up(tip, high), ang, k, wet, 0.8 * fade(s.age, 0.3) + 0.5 * dabs);
+    if dead {
+        in_memory(fx, s, c, way, wet);
+    }
     let Some(b) = s.blows.first().filter(|_| stays) else {
         return;
     };
@@ -318,6 +335,70 @@ fn crooked(b: f64) -> f64 {
     let sinks = 1.0 + 0.3 * ring(b - 2.05, 2.5, 0.25);
     let put = |at: f64| eo(seg(b, at - 0.03, at + 0.12));
     0.4 * (put(PUSHES.0) - 1.0) * sways + 0.4 * eio(seg(b, 1.88, 2.05)) * (1.0 - put(PUSHES.1)) * sinks
+}
+
+/// From when to when it paints the ring of the portrait of one that is gone.
+const PORTRAIT: (f64, f64) = (0.4, 0.9);
+
+/// Whom it has painted off the page gets a portrait from memory on its bare mat at `c`: a ring, a face, two wings, a halo; and
+/// that flutters off to heaven.
+fn in_memory(fx: &mut Fx, s: &Strike, c: P, way: f64, wet: Col) {
+    let u = eio(s.on(PORTRAIT.0, PORTRAIT.1));
+    let k = 1.0 - ei(s.on(2.7, 3.2));
+    if u <= 0.02 || k < 0.05 {
+        return;
+    }
+    let dir = s.dir();
+    let rises = eio(s.on(1.6, 3.2));
+    let sways = sin(TAU * 0.75 * (s.b - 1.6)) * seg(rises, 0.0, 0.2);
+    let at = (c.0 + 0.45 * sways, c.1 - 3.0 * rises);
+    let place = Place::facing(up(at, MID + 0.2 + 2.0 * rises), 0.14 * sways);
+    let mut t = Tool::new(place.scaled(k, k));
+    let wings = pop(s.on(1.2, 1.4));
+    if wings > 0.05 {
+        let flap = 0.4 * sin(TAU * 2.0 * s.b);
+        for x in [-1.0, 1.0] {
+            let q = |a: f64, b: f64| (x * (0.7 + wings * (a - 0.7)), wings * b);
+            t.slab(
+                &[
+                    q(0.7, 0.35),
+                    q(1.45, 0.95 + flap),
+                    q(2.15, 0.95 + 1.6 * flap),
+                    q(2.05, 0.45 + 1.3 * flap),
+                    q(1.75, 0.12 + flap),
+                    q(1.35, -0.2 + 0.5 * flap),
+                    q(0.7, -0.35),
+                ],
+                WHITE,
+            );
+        }
+    }
+    let filled = 0.9 * pop(s.on(PORTRAIT.1 - 0.02, PORTRAIT.1 + 0.12));
+    if filled > 0.05 {
+        t.oval((0.0, 0.0), filled, filled, mix(wet, WHITE, 0.72));
+    }
+    let ring: Vec<P> = (0..=28)
+        .map(|i| polar((0.0, 0.0), way + PI + dir * TAU * u * f64::from(i) / 28.0, 0.9))
+        .map(|(x, y)| (x, -y))
+        .collect();
+    t.taper(&ring, 0.15, 0.15, wet);
+    let face = pop(s.on(0.95, 1.08));
+    if face > 0.05 {
+        for x in [-0.33, 0.33] {
+            t.oval((x, 0.18), 0.12 * face, 0.19 * face, INK).flat();
+        }
+        let smile = [(-0.36, -0.2), (-0.18, -0.4), (0.18, -0.4), (0.36, -0.2)];
+        t.taper(&smooth(&smile, 4), 0.06 * face, 0.06 * face, INK).flat();
+    }
+    let halo = pop(s.on(1.42, 1.56));
+    if halo > 0.05 {
+        let round: Vec<P> = (0..=20)
+            .map(|i| polar((0.0, 0.0), TAU * f64::from(i) / 20.0, 1.0))
+            .map(|(x, y)| (0.62 * halo * x, 1.42 + 0.2 * halo * y))
+            .collect();
+        t.taper(&round, 0.09, 0.09, hex(0xffd84a));
+    }
+    fx.tool(t);
 }
 
 /// A top hat for the gentleman at `c`, its band in the colour `wet`: it drops onto him on 1.5, and he loses it as it is `gone`.

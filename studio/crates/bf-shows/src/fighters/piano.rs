@@ -1582,7 +1582,8 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     let small_open =
         eo(s.on(-3.6, -3.35)) * (1.0 - eo(s.on(-2.35, -2.15))) + eo(s.on(2.8, 2.95)) * (1.0 - eo(s.on(3.5, 3.65)));
     // with everybody in it it shuts from both sides
-    let shut = eio(s.on(SHUTS.0, SHUTS.1)) * (1.0 - eo(s.on(FLICKS, FLICKS + 0.14)));
+    // (it opens again over ten frames: it is the biggest white thing there is, and all at once it is a flash)
+    let shut = eio(s.on(SHUTS.0, SHUTS.1)) * (1.0 - eio(s.on(FLICKS, FLICKS + 0.34)));
     let mid = 0.5 * (from + to);
     let (first, last) = (lerp(from, mid, shut), lerp(to, mid, shut));
     let half = dir * 0.02;

@@ -11,7 +11,7 @@
 //! - **what goes off** a bar later, of a shot that sticks or lies in wait.
 //!
 //! An ordinary attack comes back turn after turn, so it has up to three of these: the same joke with another ending each
-//! time ([`Row::again`]), by the number the picture goes by (`bf_picture::page::strike::nth`).
+//! time ([`Row::again`]), by the number the picture goes by (`bf_barfight::Match::nth`).
 //!
 //! A row is written in the chord of the moment ([`P`]), never in fixed notes, so it is in key in every song, and in
 //! beats, so it keeps its place at every tempo. The families have a file each. Every fighter a Bar Fight offers has a

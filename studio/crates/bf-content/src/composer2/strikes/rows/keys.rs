@@ -537,9 +537,9 @@ pub(super) const ROWS: [Row; 6] = [
             // FULL BELLOWS: three strokes of a pump; balloons; and let go: all over the room
             own(
                 &[
-                    n(-3.67, 0.8, C(0)).by(DRAWN),
-                    n(-2.7, 0.5, C(0)).by(AIR).db(5.0),
-                    n(-1.85, 0.5, C(1)).by(AIR).db(5.0),
+                    n(-3.8, 0.7, C(0)).by(DRAWN),
+                    n(-3.0, 0.5, C(0)).by(AIR).db(5.0),
+                    n(-2.0, 0.5, C(1)).by(AIR).db(5.0),
                     n(-1.0, 0.48, C(2)).by(AIR).db(5.0),
                 ],
                 &[

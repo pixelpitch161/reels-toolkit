@@ -559,7 +559,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         b: age / beat,
         beat,
         seed: m.seed.wrapping_mul(0x9E37_79B9).wrapping_add(u64::from(turn.n) * 7919) & 0xFFFF_FFFF,
-        nth: nth(m, k),
+        nth: m.nth(k),
         held: stop(turn, d.bar()),
         level,
         who,
@@ -617,29 +617,6 @@ fn waits(turn: &Turn, b: f64) -> f64 {
 pub(super) fn leaves_a_blow(m: &Match, k: usize) -> bool {
     let n = m.turns[k].n;
     (m.turns.get(k + 1)).is_some_and(|next| next.hits.iter().any(|h| h.from_turn == n && h.t < next.t_one))
-}
-
-/// Which time it is that the side that shoots in the turn `k` fires this attack (the ordinary one, or its special of the
-/// same level), for an attack that is another one every time: 0 the first time; then, in every second match the other
-/// way round, 1 and 2; then 3 ... Hardly any match has a third time: so each of three endings is seen in some matches.
-pub fn nth(m: &Match, k: usize) -> usize {
-    let n = times_before(m, k);
-    let round = n - n % 3;
-    if n > round && (m.seed ^ (m.turns[k].side.index() as u64)) & 1 == 1 {
-        round + 3 - n % 3
-    } else {
-        n
-    }
-}
-
-/// How many times the side that shoots in the turn `k` has fired the same attack before it: the ordinary one, or its special
-/// of the same level.
-fn times_before(m: &Match, k: usize) -> usize {
-    let what = |j: usize| m.fired(j).map(|f| f.special.level);
-    let shot = |turn: &Turn| turn.ball.is_some() && !matches!(turn.play, Play::Lost | Play::Over);
-    (m.turns[..k].iter().enumerate())
-        .filter(|(j, turn)| turn.side == m.turns[k].side && shot(turn) && what(*j) == what(k))
-        .count()
 }
 
 /// What a status gives, if it gives something.
@@ -850,7 +827,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
             let w = Worn {
                 what,
                 level,
-                nth: nth(m, k),
+                nth: m.nth(k),
                 ball: st.ball,
                 at: place(st.ball),
                 glass: lifted(d.color(m.balls[st.ball].side)),

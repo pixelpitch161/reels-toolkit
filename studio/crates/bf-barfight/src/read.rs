@@ -1,6 +1,6 @@
 //! What a match's record means, read once for everybody: which special a turn really fired ([`Match::fired`]), whether it
-//! fired the fighter's normal attack ([`Match::fires_attack`]), and every blow with the way it came from
-//! ([`Match::blows`]). The picture, the shows, the band and the camera ask here instead of each working it out again.
+//! fired the fighter's normal attack ([`Match::fires_attack`]), which of its endings an attack has ([`Match::nth`]), and
+//! every blow with the way it came from ([`Match::blows`]). The picture, the shows, the band and the camera ask here instead of each working it out again.
 //!
 //! A turn is asked for by its place in [`Match::turns`] ([`Turn::index`]).
 
@@ -74,6 +74,18 @@ struct Touched {
 /// How near a hit lies to the touch that made it, in page units: rounding, squared.
 const SAME: f64 = 1e-6;
 
+/// Which ending an attack has that `side` has fired `before` times in the match of `seed`: 0 the first time; then, in
+/// every second match the other way round, 1 and 2; then 3 ... Hardly any match has a third time: so each of three
+/// endings is seen in some matches.
+pub(crate) fn ending(before: usize, seed: u64, side: Side) -> usize {
+    let round = before - before % 3;
+    if before > round && (seed ^ (side.index() as u64)) & 1 == 1 {
+        round + 3 - before % 3
+    } else {
+        before
+    }
+}
+
 impl Turn {
     /// Its place in [`Match::turns`].
     pub fn index(&self) -> usize {
@@ -103,6 +115,18 @@ impl Match {
                 special,
                 copied: true,
             })
+    }
+
+    /// Which time it is that the side that shoots in the turn `k` fires this attack (the ordinary one, or its special of
+    /// the same level), for an attack that is another one every time: see [`ending`].
+    pub fn nth(&self, k: usize) -> usize {
+        let what = |j: usize| self.fired(j).map(|f| f.special.level);
+        let shot = |turn: &Turn| turn.ball.is_some() && !matches!(turn.play, Play::Lost | Play::Over);
+        let side = self.turns[k].side;
+        let before = (self.turns[..k].iter().enumerate())
+            .filter(|(j, turn)| turn.side == side && shot(turn) && what(*j) == what(k))
+            .count();
+        ending(before, self.seed, side)
     }
 
     /// The middle of the ball `ball` at the time `t`: where the match put it, or where the last blow before then knocked it

@@ -66,7 +66,7 @@ const GREEN_HI: Col = hex(0x7ad39a);
 const GREEN_LO: Col = hex(0x17462f);
 const MAPLE: Col = hex(0x8a4636);
 const BRASS: Col = hex(0xe8bc5c);
-const PRINT: Col = hex(0x17121c);
+const PRINT: Col = hex(0x30214f);
 
 /// The beat a shot lands on, from the one: an eighth, exactly.
 fn lands(s: &Strike, shot: &Shot) -> f64 {
