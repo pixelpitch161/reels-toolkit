@@ -231,6 +231,19 @@ impl Fight {
         hits.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
     }
 
+    /// For how many more beats the move being played still takes `v` along, or anything else in this turn does: what sends it
+    /// somewhere over that move sets off then.
+    pub fn still_moves(&self, v: usize) -> f64 {
+        let Some(tape) = self.tape.as_ref() else { return 0.0 };
+        let now = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
+        let moves = now.filter(|e| match e.what {
+            What::Move { who, .. } => who == v,
+            What::Swap { who, with } => who == v || with == v,
+            _ => false,
+        });
+        moves.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
     /// Moves the time on by a few `beats`, or back.
     pub fn nudge(&mut self, beats: f64) {
         if let Some(tape) = &mut self.tape {
