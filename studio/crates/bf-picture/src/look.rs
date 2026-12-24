@@ -709,10 +709,10 @@ pub trait Look: Send + Sync {
         0.0
     }
 
-    /// Opt-in: pixels its own side banners (N4) stand higher than every fighter's: 0 by default. PIANO: they stand over its red key,
-    /// which they would cover.
-    fn bold_banner_up(&self, p: &PictureCtx) -> f64 {
-        0.0
+    /// Opt-in: the words of its own side banner (N4) for the move `name` stand either side of something in the picture: `None` (the
+    /// default) is one run of words. PIANO: its red key is in the middle of RIGHT NOTE.
+    fn bold_banner_parted(&self, p: &PictureCtx, name: &str) -> Option<crate::bold::BannerParted> {
+        None
     }
 
     /// Opt-in: side banners (N4) for a move that is no special, `(from, to, name)`: none by default. BASS DRUM: KICK DRUM, its standard

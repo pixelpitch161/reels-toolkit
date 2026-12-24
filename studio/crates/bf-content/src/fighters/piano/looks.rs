@@ -363,8 +363,8 @@ impl Look for PianoLooks {
         self.now().bold_banner_wait(p, name)
     }
 
-    fn bold_banner_up(&self, p: &PictureCtx) -> f64 {
-        self.now().bold_banner_up(p)
+    fn bold_banner_parted(&self, p: &PictureCtx, name: &str) -> Option<bold::BannerParted> {
+        self.now().bold_banner_parted(p, name)
     }
 
     fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {

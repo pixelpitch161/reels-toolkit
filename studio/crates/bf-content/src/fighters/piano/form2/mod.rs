@@ -4,7 +4,9 @@
 //! what flies in `hammers.rs`. Here is who is in front of whom.
 
 use bf_core::event::Event;
+use bf_core::roster::RIGHT_NOTE;
 use bf_core::show::HITSTOP;
+use bf_picture::bold::BannerParted;
 use bf_picture::camera::Cam;
 use bf_picture::font::{self, ADV};
 use bf_picture::img::{Img, RgbF};
@@ -57,8 +59,8 @@ enum Item {
     Grand(u8),
 }
 
-/// The top edge of the banner of a special: over the red key, which it is about.
-const BANNER: f64 = 58.0;
+/// How long the banner of RIGHT NOTE is there (seconds).
+const BANNER: f64 = 2.6;
 
 /// How high its ball lies on the desk of the grand piano (ring units).
 const DESK: f64 = 0.25;
@@ -366,6 +368,23 @@ impl Elise {
                 }
             }
         }
+    }
+
+    /// The red key stands in the middle of the banner that is about it: RIGHT, the key, NOTE.
+    fn over_banner(&self, s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall]) {
+        let on = |r: &read::Right| s.t > r.t0 && s.t < r.t0 + BANNER;
+        if s.tail.is_some() || self.d.bang(s.t).is_some() || !self.d.right.as_ref().is_some_and(on) {
+            return;
+        }
+        let (front, rest) = self.own(s);
+        let free = |x: i32, y: i32| {
+            !drawn.iter().any(|d| {
+                let (dx, dy) = (f64::from(x) + 0.5 - d.s.0, f64::from(y) + 0.5 - d.s.1);
+                dx * dx + dy * dy < (d.rp + 6.0) * (d.rp + 6.0)
+            }) && front.cv.get(x, y).is_none()
+                && !rest.iter().any(|b| b.cv.get(x, y).is_some())
+        };
+        lay_bytes(img, &self.red(s)[1], free);
     }
 
     /// How far the red key is down (pixels).
@@ -698,7 +717,7 @@ impl Hooks for Elise {
         }
         let s = self.scene(p, f);
         let Some(n) = &s.tail else { return };
-        lay_bytes(img, &finale::red_again(n));
+        lay_bytes(img, &finale::red_again(n), |_, _| true);
     }
 
     /// Black with soot: whoever sat on the red key, for a while; itself, for good.
@@ -768,13 +787,19 @@ impl Hooks for Elise {
         out
     }
 
-    fn bold_banner_up(&self, _p: &PictureCtx) -> f64 {
-        [100.0, 140.0][self.k] - BANNER
+    fn bold_banner_parted(&self, _p: &PictureCtx, name: &str) -> Option<BannerParted> {
+        (name == RIGHT_NOTE).then_some(BannerParted {
+            y: 100.0,
+            chars: 5,
+            until: 132,
+            from: 218,
+        })
     }
 
     /// The number of whoever is shut in stands on their bump.
-    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, _d: &[DrawnBall]) {
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         let s = self.scene(p, f);
+        self.over_banner(&s, img, drawn);
         if !self.d.inside(s.t) || f.t >= p.t_hs {
             return;
         }
@@ -853,10 +878,10 @@ impl Hooks for Elise {
     }
 }
 
-/// Lays a drawing on the finished picture.
-fn lay_bytes(img: &mut Img<u8>, b: &Board) {
+/// Lays a drawing on the finished picture where `ok` says so.
+fn lay_bytes(img: &mut Img<u8>, b: &Board, ok: impl Fn(i32, i32) -> bool) {
     b.cv.each(|x, y, c| {
-        if x >= 0 && y >= 0 && (x as usize) < img.w && (y as usize) < img.h {
+        if x >= 0 && y >= 0 && (x as usize) < img.w && (y as usize) < img.h && ok(x, y) {
             img.px_mut(x as usize, y as usize).copy_from_slice(&c);
         }
     });
