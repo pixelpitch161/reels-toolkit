@@ -300,6 +300,11 @@ impl Tool {
         self.part(Form::Poly(pts), col)
     }
 
+    /// A flat plate with these corners in the world, whichever way it stands: one side of a box.
+    pub fn side(&mut self, pts: &[P3], col: V3) -> &mut Tool {
+        self.part(Form::Poly(pts.to_vec()), col)
+    }
+
     /// An ellipse round `c`, `rx` by `ry`.
     pub fn oval(&mut self, c: (f64, f64), rx: f64, ry: f64, col: V3) -> &mut Tool {
         let pts: Vec<(f64, f64)> = (0..20)

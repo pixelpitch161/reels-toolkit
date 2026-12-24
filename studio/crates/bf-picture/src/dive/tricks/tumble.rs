@@ -3,8 +3,9 @@
 use bf_core::dmath;
 
 use super::super::air::P3;
-use super::super::fx::Place;
+use super::super::fx::{Fx, Place, Tool};
 use crate::boxlook::Solid;
+use crate::camera::V3;
 
 /// A turn about an edge on the floor: 0 degrees it stands, 90 it lies on its side, on the other side of that edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +65,43 @@ impl Tumble {
             x: self.turned(page.x),
             y: self.turned(page.y),
         }
+    }
+}
+
+impl Fx<'_> {
+    /// A cube `side` wide in `col`, tipped as `tips` says: of concrete, a crate, a die. Its outline is a tool's.
+    pub fn cube(&mut self, tips: &Tumble, side: f64, col: V3) {
+        let h = 0.5 * side;
+        let e = tips.edge;
+        let mid = (e.0 - h * dmath::cos(tips.way), e.1 - h * dmath::sin(tips.way), e.2 + h);
+        let mut cube = Tool::new(Place::facing(tips.point(mid), 0.0));
+        for (x, y, z) in [
+            (1.0, 0.0, 0.0),
+            (-1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, -1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            (0.0, 0.0, -1.0),
+        ] {
+            let out = tips.turned((x, y, z));
+            // (the camera looks down at 45 degrees from the front)
+            if out.1 + out.2 < 0.02 {
+                continue;
+            }
+            let at = |i: f64, j: f64| {
+                tips.point((
+                    mid.0 + h * (x + i * y + j * z),
+                    mid.1 + h * (y + i * z + j * x),
+                    mid.2 + h * (z + i * x + j * y),
+                ))
+            };
+            let lit = 0.62 + 0.38 * out.2.max(0.0) - 0.10 * out.0;
+            cube.side(
+                &[at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
+                col.map(|v| v * lit),
+            );
+        }
+        self.tool(cube);
     }
 }
 
