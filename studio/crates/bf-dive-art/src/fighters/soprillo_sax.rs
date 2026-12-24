@@ -94,8 +94,11 @@ fn knob(fx: &mut Fx, at: (f64, f64), k: f64) -> P3 {
     up(at, h + 1.0)
 }
 
-/// A fat zigzag through `pts` with the teeth of a drawn lightning, `w` wide: another one for each `flick`.
-fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, a: f64, flick: u64) {
+/// A drawn lightning through `pts`, `w` wide with teeth `teeth` big: another one for each `flick`.
+fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, teeth: f64, flick: u64) {
+    if w < 0.5 {
+        return;
+    }
     let mut line: Vec<(P3, f64)> = Vec::new();
     let mut side = if flick.is_multiple_of(2) { 1.0 } else { -1.0 };
     let last = pts.len().saturating_sub(2);
@@ -104,11 +107,15 @@ fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, a: f64, flick: u64) {
         // (as it is seen: what goes up on the page is higher or further back)
         let (x, y) = (q.0 - p.0, 0.7 * (q.1 - p.1) - 0.7 * (q.2 - p.2));
         let long = dmath::hypot(x, y).max(1.0);
-        let n = (long / 34.0).round().max(2.0) as u64;
+        let n = (long / (1.8 * teeth)).round().max(2.0) as u64;
         for j in 0..n {
             let r = |k: u64| dice((flick % 1000) as u32, 97 * i as u64 + 7 * j + k);
             let u = (j as f64 + 0.35 * (r(0) - 0.5) * f64::from(u8::from(j > 0))) / n as f64;
-            let off = if j == 0 { 0.0 } else { side * (15.0 + 9.0 * r(1)) };
+            let off = if j == 0 {
+                0.0
+            } else {
+                side * teeth * (0.8 + 0.45 * r(1))
+            };
             side = -side;
             let at = between(p, q, u);
             let (dx, dy) = (-y / long * off, x / long * off);
@@ -122,14 +129,14 @@ fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, a: f64, flick: u64) {
         first.1 = 0.25 * w;
     }
     for (p, _) in line.iter().step_by(2) {
-        fx.glow(*p, 2.2 * w, CANARY, 0.4 * a);
+        fx.glow(*p, 2.2 * w, CANARY, 0.4);
     }
     let band = Band {
         pts: line.into(),
         col: CANARY,
         core: 0.34,
         ink: true,
-        a,
+        a: 1.0,
     };
     fx.band(band, 1);
 }
@@ -269,7 +276,7 @@ fn run_rings(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         way.extend(t.who.iter().map(|&w| nearer(s.mid(w), 1.1 * MID)));
         way.push(nearer(up(z, 34.0), 6.0));
         let k = 1.0 - seg(b, 0.45, 0.7);
-        zigzag(fx, &way, 25.0 * k.sqrt(), 1.0, flick);
+        zigzag(fx, &way, 25.0 * k.sqrt(), 19.0, flick);
         fx.lane(a, z, 60.0, CANARY, 0.5 * k);
     }
     for h in p.blows.iter().filter(|h| b >= h.b) {
@@ -594,18 +601,14 @@ fn shock_from_below(fx: &mut Fx, s: &Scene, who: usize, u: f64, seed: u32) {
     }
     let foot = s.foot(who);
     let flick = (14.0 * u).floor() as u64;
-    if u < 0.5 {
-        let a = 1.0 - seg(u, 0.3, 0.5);
-        for k in 0..3u64 {
-            let way = (k as f64 + 0.5) * dmath::PI / 3.0;
-            let from = polar(foot, way, 74.0);
-            fx.bolt(
-                &[up(from, 3.0), nearer(up(foot, MID + 20.0), 30.0)],
-                13.0,
-                CANARY,
-                a,
-                flick + 9 * k,
-            );
+    if u < 0.55 {
+        // one from each side, over the ball
+        let k = 1.0 - seg(u, 0.3, 0.55);
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let from = (foot.0 + side * 60.0, foot.1 + 26.0);
+            let over = (foot.0 + side * 14.0, foot.1 + 4.0);
+            let pts = [up(from, 3.0), nearer(up(over, MID + 36.0), 30.0)];
+            zigzag(fx, &pts, 17.0 * k.sqrt(), 14.0, flick + 9 * i as u64);
         }
     }
     fx.blow(
@@ -646,27 +649,25 @@ fn world(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let d = dice(it.id, 1000 * tick + 31 * q.r as u64 + q.c as u64);
         fx.square(q, CANARY, hot * (0.18 + 0.5 * d * d));
     }
-    // sparks dance on them, other ones every half beat
-    let many: u32 = if b < 1.0 { 20 } else { 13 };
+    // sparks dance on them: each one hops on a square, and half a beat later there is another one elsewhere
+    let half = (out.len() / 2).max(1);
+    let many = (if b < 1.0 { 18 } else { 12 }).min(2 * half);
     let flick = (12.0 * b).floor() as u64;
     for i in 0..many {
-        let tick = (2.0 * b + 0.5 * f64::from(i % 2)).floor() as u64;
-        let of = |n: u64| dice(it.id, 7919 * tick + 13 * u64::from(i) + 5000 * n);
-        let Some(&q) = out.get((of(0) * out.len() as f64) as usize) else {
+        let u = 2.0 * b + 0.5 * (i % 2) as f64;
+        let of = |n: u64| dice(it.id, 7919 * u.floor() as u64 + 5000 * n + n.min(1) * 13 * i as u64);
+        // (never two on the same square: every other one of them for the odd ones)
+        let Some(&q) = out.get(2 * (((of(0) * half as f64) as usize + 11 * (i / 2)) % half) + i % 2) else {
             continue;
         };
-        let u = 2.0 * b + 0.5 * f64::from(i % 2);
-        let a = k * (1.0 - seg(u - u.floor(), 0.55, 1.0));
+        let v = u - u.floor();
+        let high = 6.0 + (6.0 + 22.0 * of(2)) * bump(v);
         let (x, y) = s.at(q);
-        let way = of(1) * dmath::PI;
-        let (p0, p1) = (polar((x, y), way, 42.0), polar((x, y), way, -42.0));
-        fx.bolt(
-            &[up(p0, 4.0), up((x, y), 22.0 + 20.0 * of(2)), up(p1, 4.0)],
-            8.0,
-            CANARY,
-            a,
-            flick + 3 * u64::from(i),
-        );
+        // (from side to side rather than to the front: it is seen better so)
+        let way = (of(1) - 0.5) * 1.1;
+        let (l, r) = (polar((x, y), way, -42.0), polar((x, y), way, 42.0));
+        let pts = [up(l, 3.0), up((x, y), high), up(r, 3.0)];
+        zigzag(fx, &pts, 9.5 * k * bump(v).sqrt(), 10.0, flick + 3 * i as u64);
     }
     let _ = ring(fx, s, inside, 1.0, k, b, it.id);
     fx.shock(s.at(inside[0]), 230.0, seg(b, 0.0, 0.7), CANARY);
@@ -681,8 +682,10 @@ fn world(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 
 /// When it jumps, how small it is in somebody else's ball, and how long it flies out of there.
 const JUMPS: f64 = -0.62;
-const TINY: f64 = 0.4;
+const TINY: f64 = 0.5;
 const FLIES: f64 = 0.62;
+/// How big a ball is with two of them in it.
+const STUFFED: f64 = 1.32;
 
 fn dives(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(t) = p.told("dives") else { return };
@@ -767,20 +770,16 @@ fn diving(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
 }
 
-/// Where the little one is in the other one's ball, on that page, and which way up.
-fn bounces(it: &Stay, b: f64) -> ((f64, f64), f64) {
-    // to and fro between the walls, never the same way twice
-    let zig = |x: f64| 2.0 * (2.0 * (x - (x + 0.5).floor())).abs() - 1.0;
-    let calm = if out_at(it).is_some_and(|o| b > o - 0.5) {
-        0.4
-    } else {
-        1.0
-    };
-    let (x, y) = (zig(1.7 * b + 0.2), zig(2.3 * b + 0.55));
-    (
-        (22.0 * calm * x, -2.0 + 19.0 * calm * y),
-        300.0 * wave(0.45 * b) + 130.0 * b,
-    )
+/// Which way the wall is that the little one bangs against for the `k`th time, four times a beat.
+fn wall(it: &Stay, k: i64) -> f64 {
+    2.4 * k as f64 + 1.1 * dice(it.id, k.rem_euclid(1 << 20) as u64)
+}
+
+/// Where the little one is in the other one's ball, on that page, if that ball is `r` big: from wall to wall.
+fn bounces(it: &Stay, b: f64, r: f64) -> (f64, f64) {
+    let k = (4.0 * b).floor();
+    let of = |k: i64| polar((0.0, 0.0), wall(it, k), r - TINY * MID - 2.0);
+    along(of(k as i64), of(k as i64 + 1), 4.0 * b - k)
 }
 
 /// When it pops out, if it does.
@@ -794,32 +793,24 @@ fn rattles(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if b < ends
         && let Some((c, r)) = s.ball(foe)
     {
-        let (at, roll) = bounces(it, b);
+        // it goes wild in there, from wall to wall; the glass is over it
         let page = s.inside(foe);
-        let tick = (6.0 * b).floor() as u64;
-        // yellow flashes in there
-        if tick % 2 == 0 {
-            let mut t = Tool::new(page);
-            t.dot(at, 15.0, mix(CANARY, WHITE, 0.4)).hot();
-            fx.inside(t);
-            fx.glow(c, 1.5 * r, CANARY, 0.5);
-        }
-        fx.inside(
-            Card::instrument(it.by, page.moved(page.point(at)))
-                .size(0.62)
-                .roll(roll),
-        );
-        // it bangs against the glass
-        let bang = (3.4 * b).floor();
-        let a = dice(it.id, bang as u64) * dmath::TAU;
-        let age = (b - bang / 3.4) * s.beat;
-        let wall = |k: f64| nearer((c.0 + k * r * dmath::cos(a), c.1, c.2 + k * r * dmath::sin(a)), 0.7 * r);
-        fx.star(wall(1.0), 20.0, CANARY, age, u64::from(it.id) + bang as u64);
+        let at = page.point(bounces(it, b, r));
+        let small = Card::new(it.by, page.moved(nearer(at, 0.4 * r)));
+        fx.card(small.size(TINY).roll(330.0 * b));
+        let glass = Card::glass(foe, page.moved(nearer(c, 0.75 * r)));
+        fx.card(glass.size(r / MID).fade(0.2));
+        // it bangs against the glass, and that flashes
+        let bang = (4.0 * b).floor();
+        let (a, since) = (wall(it, bang as i64), b - bang / 4.0);
+        let hit = nearer((c.0 + r * dmath::cos(a), c.1, c.2 + r * dmath::sin(a)), 0.9 * r);
+        fx.star(hit, 22.0, CANARY, since * s.beat, u64::from(it.id) + bang as u64);
+        fx.glow(c, 1.6 * r, CANARY, 0.7 * (1.0 - seg(since, 0.0, 0.2)));
         for i in 0..3u32 {
             // lines of the shaking beside the ball
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
             let a = 0.35 * f64::from(i) - 0.2;
-            let k = 1.0 - seg((3.4 * b).rem_euclid(1.0), 0.2, 0.7);
+            let k = 1.0 - seg((2.0 * b).rem_euclid(1.0), 0.2, 0.7);
             if k > 0.0 {
                 fx.arc3(
                     c,
@@ -839,7 +830,7 @@ fn rattles(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         }
         let age = (b - t.b) * s.beat;
         let (c, r) = s.ball(foe).unwrap_or((s.mid(foe), MID));
-        let a = 0.5 + 2.4 * t.b;
+        let a = wall(it, (4.0 * t.b).round() as i64);
         let at = nearer((c.0 + r * dmath::cos(a), c.1, c.2 + r * dmath::sin(a)), 0.8 * r);
         fx.star(at, 40.0, CANARY, age, u64::from(it.id) + (4.0 * t.b) as u64);
         fx.embers(at, -a, age, 0.4, 8, 260.0, CANARY, u64::from(it.id));
@@ -947,7 +938,8 @@ fn rattled(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         return Body {
             by: (5.0 * k * wave(5.3 * b), 0.0, 5.0 * k * wave(3.4 * b).abs()),
             roll: 9.0 * k * wave(4.1 * b + 0.2),
-            squash: (1.0 + 0.16 * presses, 1.0 + 0.16 * presses),
+            // (there are two of them in it now)
+            scale: lerp(1.0, STUFFED, spring(seg(b, 0.0, 0.5))) + 0.16 * presses,
             ..Body::SAME
         };
     }
@@ -958,6 +950,7 @@ fn rattled(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let u = b - ends;
     let slows = 1.0 - seg(u, 0.0, 1.7);
     Body {
+        scale: lerp(STUFFED + 0.16, 1.0, eo(seg(u, 0.0, 0.25))),
         turn: 1500.0 * (1.0 - slows * slows),
         roll: 13.0 * slows * wave(2.4 * u),
         squash: (1.0 - 0.08 * slows, 1.0 + 0.08 * slows),
