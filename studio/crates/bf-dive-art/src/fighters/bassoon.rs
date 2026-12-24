@@ -9,13 +9,16 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => under_the_rug(fx, s, p, b),
         Slot::Lv2 => hops_off(fx, s, p, b),
-        Slot::Lv3 | Slot::Low => {}
+        Slot::Lv3 => kick_me(fx, s, p, b),
+        Slot::Low => {}
     }
 }
 
 fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    if it.came.name == "brooms" {
-        brooms(fx, s, it, b);
+    match it.came.name.as_str() {
+        "brooms" => brooms(fx, s, it, b),
+        "note" => note(fx, s, it, b),
+        _ => {}
     }
 }
 
@@ -23,22 +26,24 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => swept_under(s, p, b, who),
         Slot::Lv2 => gets_wet(s, p, b, who),
-        Slot::Lv3 | Slot::Low => Body::SAME,
+        Slot::Lv3 => kicks(s, p, b, who),
+        Slot::Low => Body::SAME,
     }
 }
 
 fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
-    if it.came.name == "brooms" {
-        whacks(s, it, b, who)
-    } else {
-        Body::SAME
+    match it.came.name.as_str() {
+        "brooms" => whacks(s, it, b, who),
+        "note" => is_kicked(s, it, b, who),
+        _ => Body::SAME,
     }
 }
 
-/// Its long pointed shoes and its stockings.
+/// Its long pointed shoes, its stockings, and the soles.
 const SHOE: V3 = [92.0, 206.0, 70.0];
 const SHOE_LIGHT: V3 = [176.0, 240.0, 120.0];
 const SOCK: V3 = [34.0, 108.0, 62.0];
+const SOLE_GREEN: V3 = [28.0, 84.0, 48.0];
 /// Straw, light and dark, and the stick of a broom.
 const STRAW: V3 = [250.0, 206.0, 96.0];
 const STRAW_DARK: V3 = [198.0, 140.0, 50.0];
@@ -263,6 +268,14 @@ fn shoe(c: &mut Critter, p: P3, hip: f64, tiptoe: f64, tone: f64) {
             green,
         )
         .nearer(0.5)
+        .limb(
+            (heel.0 - 3.0, r, heel.2 + 11.0),
+            (heel.0 + 9.0, r, heel.2 + 9.0),
+            5.0,
+            5.0,
+            SHOE_LIGHT.map(|v| v * tone),
+        )
+        .nearer(4.0)
         .ball((a + 65.0, r, h + 31.0), 6.0, GOLD)
         .nearer(1.0);
 }
@@ -795,6 +808,385 @@ fn whacks(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
                 ));
             }
         }
+    }
+    body
+}
+
+// ---- KICK ME
+
+const PAPER: V3 = [252.0, 250.0, 244.0];
+const TAPE: V3 = [255.0, 214.0, 58.0];
+const BOOT: V3 = [226.0, 34.0, 44.0];
+const SOLE: V3 = [70.0, 40.0, 48.0];
+
+/// When the note is stuck on, in the beats of the move: that is when it comes to stay.
+const SLAP: f64 = -0.75;
+/// When the leg goes back, and how long the enemy is in the air.
+const WINDS_UP: f64 = -0.55;
+const FLIES: f64 = 1.0;
+
+/// A boot in profile on the page of `t`, its toe toward `side` (1: right), its heel at `at`, `k` big.
+fn boot(t: &mut Tool, at: (f64, f64), side: f64, k: f64) {
+    let p = |x: f64, y: f64| (at.0 + side * k * x, at.1 + k * y);
+    t.slab(
+        &[
+            p(-13.0, 24.0),
+            p(5.0, 24.0),
+            p(5.0, 3.0),
+            p(19.0, -2.0),
+            p(24.0, -10.0),
+            p(22.0, -15.0),
+            p(-13.0, -15.0),
+        ],
+        BOOT,
+    )
+    .slab(
+        &[
+            p(-14.0, -14.0),
+            p(24.0, -14.0),
+            p(24.0, -20.0),
+            p(5.0, -20.0),
+            p(3.0, -17.0),
+            p(-3.0, -17.0),
+            p(-4.0, -23.0),
+            p(-14.0, -23.0),
+        ],
+        SOLE,
+    )
+    .slab(
+        &[p(-15.0, 26.0), p(7.0, 26.0), p(7.0, 18.0), p(-15.0, 18.0)],
+        [255.0, 116.0, 104.0],
+    );
+}
+
+/// The note at `at`, leaning by `roll`, `k` big: white paper with a red boot on it, and a strip of yellow tape. Its lower end
+/// lifts by `flaps`.
+fn paper(fx: &mut Fx, at: P3, roll: f64, k: f64, flaps: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::sized(Place::facing(at, roll), k);
+    let low = -34.0 + 9.0 * flaps;
+    t.slab(
+        &[
+            (-27.0, 34.0),
+            (27.0, 34.0),
+            (27.0, low + 12.0),
+            (16.0, low),
+            (-27.0, low),
+        ],
+        PAPER,
+    )
+    .slab(
+        &[(27.0, low + 12.0), (16.0, low), (15.0, low + 12.0)],
+        [206.0, 204.0, 214.0],
+    );
+    boot(&mut t, (-4.0, -1.0 + 4.0 * flaps), 1.0, 0.98);
+    t.slab(&[(-17.0, 45.0), (16.0, 42.0), (17.0, 27.0), (-16.0, 30.0)], TAPE);
+    fx.tool(t);
+}
+
+/// Where the note is on the ball of `who`, `roll` being how far that is turned.
+fn on_its_back(s: &Scene, who: usize, roll: f64) -> P3 {
+    let (co, si) = (dmath::cos(roll), dmath::sin(roll));
+    let (x, y) = (27.0, -15.0);
+    Place::facing(behind(s.mid(who), -48.0), 0.0).point((x * co + y * si, y * co - x * si))
+}
+
+/// The side of `p` with more of the stage: 1 to the right, -1 to the left.
+fn inward(s: &Scene, p: P3) -> f64 {
+    if p.0 > s.geo.whole().0 + 1.0 { -1.0 } else { 1.0 }
+}
+
+/// How big the note is on somebody's ball.
+const NOTE: f64 = 0.76;
+
+/// The Bassoon holds the note up, slaps it on the enemy's ball, and kicks.
+fn kick_me(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(foe) = p.told("note").and_then(|t| t.who.first().copied()) else {
+        return;
+    };
+    let (me, m) = (s.mid(p.who), s.mid(foe));
+    let way = angle((me.0, me.1), (m.0, m.1));
+    let side = if m.0 >= me.0 - 1.0 { 1.0 } else { -1.0 };
+    // a long thin arm with the note, up in the air and then smack
+    if (-3.4..-0.25).contains(&b) {
+        let out = eo(seg(b, -3.4, -2.9)) * (1.0 - seg(b, -0.55, -0.25));
+        // (in the back row, where there is little room, beside its ball)
+        let high = (headroom(s, me) - me.2 - 78.0).clamp(6.0, 78.0);
+        let aside = (1.1 * (78.0 - high)).min(66.0) * inward(s, me);
+        let shows = moved(me, (side * 14.0 + aside, 0.0, high + 5.0 * wave(b)));
+        let back = moved(shows, (-34.0 * side, 0.0, 0.0));
+        let on = on_its_back(s, foe, 0.0);
+        let hand = between(
+            between(shows, back, eo(seg(b, -1.35, -1.05))),
+            on,
+            ei(seg(b, -1.02, SLAP)),
+        );
+        let hand = behind(between(me, hand, out), -24.0);
+        if b < SLAP {
+            // (held by its corner, so that everybody sees the boot, and then flat under its hand)
+            let (k, flat) = (lerp(1.3, NOTE, seg(b, -1.0, SLAP)) * out, seg(b, -0.95, SLAP));
+            let held = lerp(1.0, 0.0, flat) * k;
+            let at = moved(hand, (side * 18.0 * held, 0.0, 44.0 * held));
+            paper(fx, at, 0.12 * wave(b), k, 0.0);
+        }
+        arm(
+            fx,
+            moved(me, (side * 20.0, 0.0, 12.0)),
+            hand,
+            side,
+            b >= SLAP - 0.02,
+            out,
+        );
+    }
+    slap(fx, s, on_its_back(s, foe, 0.0), b - SLAP);
+    // the leg it stands on, and the one that kicks
+    if (WINDS_UP - 0.25..1.1).contains(&b) {
+        let k = lerp(0.4, 1.0, seg(b, WINDS_UP - 0.25, WINDS_UP) * (1.0 - seg(b, 0.8, 1.1)));
+        let far = dist((me.0, me.1), (m.0, m.1)).max(60.0);
+        let mut c = Critter::new(up((me.0, me.1), 0.0), way, 1.0);
+        shoe(&mut c, (-6.0, 13.0, 0.0), 40.0 * k, 0.0, 0.66);
+        c.draw(fx);
+        // (the kicking one before both balls)
+        let mut c = Critter::new(behind(up((me.0, me.1), 0.0), -70.0), way, 1.0);
+        let hip = me.2 - MID + 14.0;
+        let nod = 1.25 * eo(seg(b, WINDS_UP, -0.16)) - 2.25 * ei(seg(b, -0.16, 0.0)) - 0.5 * eo(seg(b, 0.0, 0.25))
+            + 1.4 * seg(b, 0.35, 0.8);
+        let long = (far - 44.0) * k;
+        c.from((0.0, -8.0, hip), 0.0, nod);
+        kicking_leg(&mut c, long, k);
+        c.draw(fx);
+    }
+    if b >= 0.0 {
+        let at = between(me, m, 0.62);
+        let at = up((at.0, at.1), 34.0);
+        fx.blow(at, Some(way), SHOE_LIGHT, 1.25, b * s.beat, p.sn.into());
+        bop(fx, at, 1.3, b, p.sn);
+    }
+}
+
+/// A leg `long` from its hip down, with its long pointed shoe.
+fn kicking_leg(c: &mut Critter, long: f64, k: f64) {
+    let p = |a: f64, h: f64| (k * a, 0.0, -long + k * h);
+    c.bend(
+        &[(0.0, 0.0, 0.0), (6.0, 0.0, -0.5 * long), p(-2.0, 0.0)],
+        7.5 * k,
+        7.0 * k,
+        SOCK,
+    )
+    .bend(
+        &[p(-14.0, -13.0), p(14.0, -14.0), p(40.0, -13.0)],
+        5.0 * k,
+        5.0 * k,
+        SOLE_GREEN,
+    )
+    .nearer(5.0)
+    .limb(p(-17.0, -14.0), p(-15.0, -20.0), 6.0 * k, 5.5 * k, SOLE_GREEN)
+    .nearer(5.0)
+    .bend(
+        &[p(-12.0, -5.0), p(12.0, -7.0), p(34.0, -7.0)],
+        10.5 * k,
+        10.0 * k,
+        SHOE,
+    )
+    .nearer(6.0)
+    .bend(
+        &[p(32.0, -7.0), p(52.0, -6.0), p(65.0, 3.0), p(66.0, 16.0)],
+        9.4 * k,
+        3.6 * k,
+        SHOE,
+    )
+    .nearer(7.0)
+    .limb(p(-9.0, 7.0), p(5.0, 7.0), 5.6 * k, 5.6 * k, SHOE_LIGHT)
+    .nearer(8.0)
+    .ball(p(65.0, 20.0), 6.5 * k, GOLD)
+    .nearer(8.0);
+}
+
+/// A thin green arm from `from` to a hand at `to`, which holds something or lies flat on it.
+fn arm(fx: &mut Fx, from: P3, to: P3, side: f64, flat: bool, k: f64) {
+    let place = Place::facing(behind(to, -6.0), 0.0);
+    let mut t = Tool::new(place);
+    let root = (from.0 - to.0, 0.71 * ((from.2 - to.2) - (from.1 - to.1)));
+    let elbow = (0.5 * root.0 - 16.0 * side, 0.5 * root.1 + 10.0);
+    let wrist = (-10.0 * side, -20.0);
+    t.taper(&[root, elbow, wrist], 6.0 * k, 5.4 * k, SOCK);
+    t.rod((wrist.0 - 7.0, wrist.1), (wrist.0 + 7.0, wrist.1 + 3.0), 6.0 * k, GOLD);
+    // four fingers: round the edge of the paper, or spread on it
+    let palm = (-6.0 * side, -9.0);
+    t.dot(palm, 11.5 * k, SHOE);
+    let fingers: [(f64, f64); 4] = if flat {
+        [(-20.0, 8.0), (-6.0, 17.0), (8.0, 13.0), (15.0, 1.0)]
+    } else {
+        [(8.0, -3.0), (9.0, -10.0), (6.0, -17.0), (-10.0, 6.0)]
+    };
+    for f in fingers {
+        t.rod(palm, (palm.0 + 0.9 * side * f.0, palm.1 + 0.9 * f.1), 4.8 * k, SHOE);
+    }
+    fx.tool(t);
+}
+
+/// Short strokes round a hand that has just smacked down at `at`.
+fn slap(fx: &mut Fx, s: &Scene, at: P3, b: f64) {
+    if let Some(u) = after(b, 0.0, 0.4) {
+        let mut t = Tool::new(Place::facing(behind(at, -40.0), 0.2));
+        for i in 0..7 {
+            let a = f64::from(i) * dmath::TAU / 7.0;
+            let (p, q) = (lerp(30.0, 56.0, eo(u)), lerp(44.0, 66.0, eo(u)));
+            t.rod(polar((0.0, 0.0), a, p), polar((0.0, 0.0), a, q), 4.6 * (1.0 - u), TAPE)
+                .flat();
+        }
+        fx.tool(t);
+        fx.flash(at, WHITE, 0.8, 70.0, b * s.beat);
+    }
+}
+
+/// A soft bump: two rings of dust and little stars that fly off.
+fn bop(fx: &mut Fx, at: P3, size: f64, b: f64, seed: u32) {
+    if let Some(u) = after(b, 0.0, 0.7) {
+        for i in 0..5 {
+            let a = (f64::from(i) + dice(seed, i as u64)) * dmath::TAU / 5.0;
+            let far = size * 62.0 * eo(u);
+            let q =
+                Place::facing(behind(at, -40.0), 0.0).point((far * dmath::cos(a), far * dmath::sin(a) - 30.0 * u * u));
+            little_star(
+                fx,
+                q,
+                size * 11.0 * (1.0 - u),
+                3.0 * u,
+                if i % 2 == 0 { TAPE } else { BOOT },
+            );
+        }
+    }
+}
+
+/// The note on somebody's back: it flaps, and everybody who comes past swings a boot. In the end it comes off.
+fn note(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&foe) = it.came.who.first() else { return };
+    let first = it.came.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+    let roll = tossed(s, it, b, first).1;
+    let left = b - it.goes;
+    if left < 0.0 {
+        let hop = 0.35 * bump(seg(b, 0.0, 0.3));
+        let flaps = 0.5 + 0.5 * wave(0.5 * b);
+        paper(
+            fx,
+            on_its_back(s, foe, roll),
+            0.16 + roll + 0.05 * wave(b),
+            NOTE * (1.0 + hop),
+            flaps,
+        );
+    } else {
+        // off it comes, and down, from side to side
+        let u = seg(left, 0.0, 1.5);
+        let from = on_its_back(s, foe, 0.0);
+        let rocks = wave(1.3 * u) * (1.0 - u);
+        let at = (
+            from.0 + 34.0 * rocks + 20.0 * u,
+            from.1 + 12.0 * u,
+            lerp(from.2, 14.0, u * u),
+        );
+        paper(fx, at, 0.16 + 0.7 * rocks, NOTE * (1.0 - seg(left, 1.6, 2.0)), 0.5);
+    }
+    for (i, kick) in it.all("kick").enumerate() {
+        let (at, m) = (b - kick.b, s.mid(foe));
+        let q = kick.sq.first().map_or((m.0, m.1), |&q| s.at(q));
+        let from = kick.who.get(1).map_or(up(q, MID), |&by| s.mid(by));
+        let side = if m.0 >= from.0 - 1.0 { 1.0 } else { -1.0 };
+        let hit = between(up((from.0, from.1), 34.0), up((m.0, m.1), 34.0), 0.56);
+        // (a troll has feet enough of his own)
+        if (-0.35..0.45).contains(&at) && kick.n < 1.5 {
+            let k = seg(at, -0.35, -0.2) * (1.0 - seg(at, 0.25, 0.45));
+            let swing = ei(seg(at, -0.2, 0.0));
+            let hip = moved(from, (0.0, 0.0, -14.0));
+            let foot = between(moved(hip, (-30.0 * side, 0.0, -10.0)), hit, swing);
+            let foot = behind(foot, -50.0);
+            let mut t = Tool::sized(Place::facing(foot, side * lerp(0.7, -0.75, swing)), 1.25 * k);
+            let leg = (
+                0.71 * (hip.0 - foot.0) / 1.25,
+                0.6 * (hip.2 - foot.2 - hip.1 + foot.1) / 1.25,
+            );
+            t.rod(
+                (-4.0 * side, 22.0),
+                (leg.0.clamp(-46.0, 46.0), leg.1.clamp(26.0, 52.0)),
+                6.5,
+                SOLE,
+            );
+            boot(&mut t, (0.0, 0.0), side, 1.0);
+            fx.tool(t);
+        }
+        if at >= 0.0 {
+            let way = angle((from.0, from.1), (m.0, m.1));
+            fx.blow(hit, Some(way), BOOT, 0.7, at * s.beat, u64::from(it.id) * 16 + i as u64);
+            bop(fx, hit, 0.9, at, it.id * 16 + i as u32);
+        }
+    }
+}
+
+/// How high the one with the note is thrown up by all that kick it, and how far it is turned (radians): after the slap, by the
+/// first kick from `first`, and by those who come past.
+fn tossed(s: &Scene, it: &Stay, b: f64, first: (f64, f64)) -> (f64, f64) {
+    let foe = it.came.who.first().map_or(first, |&v| s.foot(v));
+    let side = |from: (f64, f64)| if foe.0 >= from.0 - 1.0 { 1.0 } else { -1.0 };
+    let u = seg(b, -SLAP, -SLAP + FLIES);
+    let (mut high, mut roll) = (132.0 * bump(u), dmath::TAU * eo(u) * side(first));
+    for kick in it.all("kick") {
+        let u = seg(b - kick.b, 0.0, 0.7);
+        let from = kick.sq.first().map_or(first, |&q| s.at(q));
+        high += 62.0 * bump(u);
+        roll += 0.6 * bump(u) * (1.0 - u) * side(from);
+    }
+    (
+        high,
+        if u >= 1.0 {
+            roll - dmath::TAU * side(first)
+        } else {
+            roll
+        },
+    )
+}
+
+/// The Bassoon stands on one leg and leans back to kick; the enemy jumps when it is slapped.
+fn kicks(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(foe) = p.told("note").and_then(|t| t.who.first().copied()) else {
+        return Body::SAME;
+    };
+    if who != p.who {
+        return Body::SAME;
+    }
+    let side = if s.mid(foe).0 >= s.mid(who).0 - 1.0 { 1.0 } else { -1.0 };
+    let stands = seg(b, WINDS_UP - 0.25, WINDS_UP) * (1.0 - seg(b, 0.8, 1.1));
+    let back = eo(seg(b, WINDS_UP, -0.16)) * (1.0 - ei(seg(b, -0.16, 0.0)));
+    let forth = hop(b, -0.1, 0.5);
+    Body {
+        roll: side * (16.0 * back - 26.0 * forth),
+        by: (side * (-10.0 * back + 12.0 * forth), 0.0, 30.0 * stands),
+        ..Body::SAME
+    }
+}
+
+/// The one with the note: slapped, kicked up into the air, and bumped by everybody who comes past. Those lean into it.
+fn is_kicked(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let first = it.came.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+    if it.came.who.first() == Some(&who) {
+        let (high, roll) = tossed(s, it, b, first);
+        let slapped = hop(b, 0.0, 0.3);
+        let lands = hop(b, FLIES - SLAP - 0.02, FLIES - SLAP + 0.3);
+        let sore = there(b, FLIES - SLAP + 0.2, FLIES - SLAP + 0.9, 0.2);
+        return Body {
+            by: (4.0 * wave(5.0 * b) * sore, 7.0 * slapped, high),
+            roll: roll.to_degrees(),
+            squash: (1.0 + 0.16 * lands + 0.12 * slapped, 1.0 - 0.22 * lands - 0.1 * slapped),
+            ..Body::SAME
+        };
+    }
+    let mut body = Body::SAME;
+    for kick in it.all("kick").filter(|k| k.who.get(1) == Some(&who)) {
+        let k = hop(b - kick.b, -0.3, 0.45);
+        let foe = kick.who.first().map_or(first, |&v| s.foot(v));
+        let side = if foe.0 >= s.foot(who).0 - 1.0 { 1.0 } else { -1.0 };
+        body.roll -= 18.0 * side * k;
     }
     body
 }

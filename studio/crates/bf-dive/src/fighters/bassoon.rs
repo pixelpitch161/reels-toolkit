@@ -128,16 +128,14 @@ impl Lasts for Own {
         (new != at).then(|| Own::Troll { at: new, after, turns }.into())
     }
 
-    /// Its friends had better go round it, and everybody else past it.
+    /// The other sides had better go past it. (Its friends can't help it: they go as they would.)
     fn floor(&self, fight: &Fight, it: It, who: usize, floor: &mut Floor) {
-        let Own::Note { on, .. } = *self else { return };
-        let on = usize::from(on);
-        if who == on {
-            return;
-        }
-        let kick = KICK * fight.field.average * fight.field.strength[it.by];
-        for q in fight.round_about(fight.at(on), 1) {
-            floor.cost[q] += if fight.against(who, on) { -0.5 * kick } else { kick };
+        if let Own::Note { on, .. } = *self
+            && fight.against(who, on.into())
+        {
+            for q in fight.round_about(fight.at(on.into()), 1) {
+                floor.cost[q] -= 0.5 * KICK * fight.field.average * fight.field.strength[it.by];
+            }
         }
     }
 
