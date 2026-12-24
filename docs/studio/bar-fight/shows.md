@@ -1,9 +1,9 @@
 # Bar Fight's shows: how a fighter's attacks are drawn
 
 Every fighter of Bar Fight has four attacks: an ordinary one and three specials (LV2, LV3, LOW). A **show** is the file that
-draws them. TRUMPET and TUBA have theirs; the other 48 files are stubs, and this page is for whoever writes them.
+draws them. All fifty have theirs. This page is for whoever changes one, or draws a new fighter's.
 
-What is there today for a fighter without a show, and what a show makes of it:
+What there is of a fighter without a show, and what a show makes of it:
 
 ![TROMBONE without a show: its four attacks in nine moments](before.png)
 
@@ -124,8 +124,8 @@ target", there is no idea yet. The eight that are drawn:
 | IF THE CROWN FITS | a crash that hits its target four times | A crown four times too big drops round the enemy, and two giant gloves hammer it smaller until it fits. |
 | TUBA, The bell | a blast round the target | Three gulps of air and it blows its own bell off, which tolls on whom it hits. |
 | OOMPAH | two shots | In a felt hat it throws a full stein (oom) and a pretzel (pah). |
-| BRASS WALL | a dome over every ball of its side | A bank vault locks round each of them, wedge by wedge, and spins its wheel. |
-| SUBSONIC | it hits every enemy ball | It pumps the page like a loudspeaker until the paper is water. A whale answers under every ball and blows it off its back. |
+| BRASS WALL | a dome over every ball of its side | A castle of brass goes up round each of them, and its drawbridge comes down: on you. |
+| SUBSONIC | it hits every enemy ball | In a bathing cap and goggles it bounces on a springboard, higher every time. The page is a swimming pool, the enemy bathes in it, and the heaviest one there is comes down on its belly. |
 
 ![TRUMPET's show](trumpet.png)
 
@@ -169,7 +169,7 @@ clockwise on the screen (0 is to the right, `PI / 2` down). Times are in seconds
 | `on(b0, b1)` | How far through the beats `b0` to `b1` it is, 0 to 1: `eo(s.on(-4.0, -3.5))` |
 | `since(b)`, `since_eighth(n)` | Seconds since the beat `b`, since the `n`th eighth from the hit |
 | `who`, `me`, `way` | The ball that shoots, its middle, the way it looks |
-| `aim`, `to`, `spot()` | The ball it aims at, if it does; where it goes, always; where its first hit or blast lands, on a note too |
+| `aim`, `to`, `spot()` | The ball it aims at, if it does; where it goes, always; where its first hit or blast lands, on a note too: the **rim** of the ball it strikes, not its middle |
 | `reach` | How far its blast reaches round where it lands (0 without one) |
 | `level` | Which special of its fighter's this is (a copied one says what it copies), none for the ordinary attack |
 | `held` | How long the picture stands still on the hit, seconds (0 where nothing lands) |
@@ -178,7 +178,7 @@ clockwise on the screen (0 is to the right, `PI / 2` down). Times are in seconds
 | `given`, `walls`, `marks` | What it gives to balls, the walls it writes, the places it marks on the page |
 | `foes`, `mates` | The balls standing as it lands: the other side's and its own (itself among them) |
 | `col`, `dark`, `seed` | Its side's colour and the dark one; this turn's own number for what chance decides |
-| `nth` | How many times this side has fired this very attack before in this match: 0, 1, 2 ... An ordinary attack comes six to ten times, so let it be another one each time: `match s.nth % 3`. Never by chance: chance shows the same twice running |
+| `nth` | How many times this side has fired this very attack before in this match: 0, 1, 2 ... An ordinary attack comes six to ten times, so let it be another one each time: `match s.nth % 3`. Never by chance: chance shows the same twice running. (The first is always 0; in every other match, and on the other side, 2 comes before 1.) What a ball wears is told it too (`w.nth`) |
 | `side`, `dir()`, `page` | 0 on the left or 1 on the right; 1 or -1 to match; how big the page is |
 | `front(y, speed)` | Where a wave's front is in the page's row `y`, so that it meets every ball on that ball's own hit |
 
@@ -198,7 +198,7 @@ A **shot** (`s.shots`) is one thing in the air, from where it leaves to where it
 A **blow** (`s.blows`) is one hit on one ball: `ball`, `at` (the ball's middle), `rim` (where on it), `way` (which way it
 drives), `age`, `now`, `held` (how long the ball is pressed before it is let go: 0 for all but what lands on the one), `slot`
 (which eighth), `size` (`Small`, `Middle`, `Big`), `above` (from above: nothing flew), `kind` (why it was hit: `HitKind::Own`, or
-the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped` (the ball is gone), `shell` and `knocked` (its glass
+the blast's `Ring`, a `Piece`, a `Jump`, a `Glance` at the neighbour ...), and how it ends: `popped` (the ball is gone), `shell` and `knocked` (its glass
 bursts, and it goes on in its next one at another place, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a
 dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and
 `s.marks` have `at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a
@@ -536,7 +536,8 @@ A frame keeps its six strongest. `fx.dim(k)` takes the lamp down.
 ### The balls
 
 `pose` never moves a ball in the game: it is back in its place as soon as no show poses it. Several poses of one ball
-add up.
+add up: a loop over `s.blows` that poses by the turn's beat moves a ball twice as far when two blows strike it. Pose it once a ball,
+or by the blow's own `b.age`.
 
 | | |
 |---|---|
@@ -674,6 +675,7 @@ real instruments in the balls. `--help` lists everything. What you will use:
 | `--attack ordinary` (`lv2`, `lv3`, `low`) | One attack, drawn bigger |
 | `--at=-3,-1,0,0.5` or `--at=-1:1:0.1` | These moments, in beats from the hit; a run of them |
 | `--end hit` (`pop`, `dome`, `friend`, `miss`, `many`; `note` finds none under the rules of today) | A turn that ends so |
+| `--nth 2` | The second of an ordinary attack's three endings (1, 2 or 3) |
 | `--side B`, `--balls 1`, `--vs PIANO`, `--bpm 160`, `--pick 2` | From the right-hand side; how many a side; the enemy; the tempo; the second turn that fits |
 | `--ball 26`, `--zoom 0.5` | How big the balls are (without it as big as the video's camera has them then); the whole page's zoom |
 | `--cell 240x200`, `--whole`, `--look me` | What each cell shows; the whole frame; the shooter all the time |
@@ -721,8 +723,8 @@ out of sight (`fx.seen(p, r)`).
 ## Before you say it is done
 
 1. The sheet of all four, at its plain size: would somebody who does not know the fighter say what happens in each row? Forget
-   what it should be and ask what you would **call** it. TUBA's whale was a mask with two eyes first, TRUMPET's tongue a pink
-   tube, the beer a heap of bones. It was never the details: the outline was wrong. Think it filled in black. If it is not what it
+   what it should be and ask what you would **call** it. A whale was a mask with two eyes first, a tongue a pink
+   tube, a beer a heap of bones. It was never the details: the outline was wrong. Think it filled in black. If it is not what it
    is then, draw its outline again.
 2. Beside TUBA's sheet above: as big, as solid, as colourful? Are the four as different from each other as those are?
 3. `--at 0`: would that one frame stop somebody who scrolls?
