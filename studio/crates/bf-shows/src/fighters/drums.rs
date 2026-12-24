@@ -16,19 +16,20 @@ use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, rnd, seg, sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, land, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, land,
+    mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(clap_trap).hit(CLAP),
     lv2: Act::new(head_empty).marks(emptied).hit(PLOP),
-    lv3: Act::new(hat_trick).marks(tricked).hit(BOOM),
+    lv3: Act::new(hat_trick).marks(tricked).hit(CLAP),
     low: Act::new(applause).marks(rims).hit(CLAP),
     wears: Some(tenant),
 };
 
-/// The cymbals are the star of it, and what presses the ball.
+/// The cymbals (or the hat) are the star of it, and what presses the ball.
 const CLAP: Hit = Hit {
     star: 0.0,
     jolt: 0.0,
@@ -42,14 +43,6 @@ const PLOP: Hit = Hit {
     light: 0.0,
     chips: 0.0,
     dust: 0.0,
-    jolt: 0.0,
-    ..Hit::FULL
-};
-
-/// The hat over it; and out of it again.
-const BOOM: Hit = Hit {
-    star: 0.0,
-    chips: 0.0,
     jolt: 0.0,
     ..Hit::FULL
 };
@@ -465,7 +458,7 @@ fn behind(fx: &mut Fx, y: &Toy, k: f64) {
     let pl = y.place(BEHIND);
     let mut t = Tool::new(pl);
     // its tail comes round and plays on its hat
-    let top = NECK + HEAD * (BROW + 0.6) + y.hat.max(0.0).min(0.4);
+    let top = NECK + HEAD * (BROW + 0.6) + y.hat.clamp(0.0, 0.4);
     let hold = (-1.5 * k, (top - 0.05 + 0.25 * y.tail) * k);
     let tail = smooth(
         &[
@@ -615,13 +608,16 @@ fn clap_trap(fx: &mut Fx, s: &Strike) {
             pressed(fx, s, b.ball, b.glass, c);
         }
     }
-    lands(fx, s, &[0]);
+    blasts(fx, s);
 }
 
-/// The blows that it does not strike itself, a blast's or what flies on from a ball that popped, look as they do
-/// everywhere: all but those on the eighths `own`.
-fn lands(fx: &mut Fx, s: &Strike, own: &[usize]) {
-    for b in s.blows.iter().filter(|b| !own.contains(&b.slot)) {
+/// The blows of its blast on the balls round the one it claps look as they do everywhere.
+fn blasts(fx: &mut Fx, s: &Strike) {
+    for b in s
+        .blows
+        .iter()
+        .filter(|b| matches!(b.kind, HitKind::Ring | HitKind::Splash))
+    {
         let hit = Hit {
             light: 0.0,
             dust: 0.0,
@@ -1347,7 +1343,7 @@ fn throws(fx: &mut Fx, s: &Strike, n: usize, at: f64, (from, to): (P, P)) {
     let hop = seg(age, 0.62 * s.beat, 1.0 * s.beat);
     let high = 2.6 * bump(u) + 0.5 * bump(hop);
     let p = along((from.0, from.1 - 0.7), to, u);
-    let spin = (1.0 - u) * 9.0 * if n % 2 == 0 { -1.0 } else { 1.0 };
+    let spin = (1.0 - u) * 9.0 * if n.is_multiple_of(2) { -1.0 } else { 1.0 };
     let lies = [1.15, 0.4, 1.3][n] * s.dir();
     let lit = 1.0 - seg(age, 0.9 * s.beat, 1.5 * s.beat);
     let long = 1.5 + 0.7 * bump(u) + 0.35 * ring(age - 0.62 * s.beat, 5.0, 0.7);
@@ -1623,7 +1619,7 @@ fn nothing_in_it(fx: &mut Fx, at: P3, roll: f64, k: f64) {
     let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
     let mut wall = egg(o, (FRONT_R, FRONT_R), 0.0, to + 0.5 * PI, PI, 14);
     wall.extend(egg(FAR, (BACK_R, BACK_R), 0.0, to - 0.5 * PI, PI, 14));
-    t.slab(&wall, RED);
+    t.slab(&wall, RED).flat();
     let zig: Vec<P> = (0..=6)
         .map(|i| {
             let a = to + PI * (f64::from(i) / 6.0 - 0.5);
@@ -2055,7 +2051,7 @@ fn applause(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let c = s.blows.first().map_or(s.spot(), |b| b.at);
     fx.dim(0.34 * s.on(-2.4, -0.6) * (1.0 - s.on(1.6, 3.4)));
-    lands(fx, s, &[0]);
+    blasts(fx, s);
     // the small one is nearer to us: it is drawn over the big one's cymbals
     the_big_one(fx, s, c);
     let stops = STOPS.map(|p| (c.0 + p.0 * s.dir(), c.1 + p.1));
