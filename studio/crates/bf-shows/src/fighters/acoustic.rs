@@ -2,13 +2,16 @@
 //! and it sticks on top of his own ball the whole time. SMASH HIT, JUST TUNING and LOST PICK come from his new world in
 //! Boxing; its giant hand has no place in the bar, so there is WRONG PICK instead.
 //!
-//! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy to look inside: the ball bursts up through its belly and
-//!   wears it, what was in it flies on (a sock, the keys, a comb), and out of the sound hole comes the lodger and moves out:
-//!   a mouse with its bundle, a dust bunny, or, very slowly, a snail.
-//! - LV2 [`just_tuning`]: a tuning peg, pearl button, cog, a bit of string and all, goes into the enemy's side, and he tunes it.
-//!   Creak, creak, creak: with every turn a wheel jumps out of the ball. Let go, and it is a car: lamps on, it races round its
-//!   mat till it has run down, and loses one of them. (If the ball bursts at once, its four wheels roll away, and the last one
-//!   comes back to the bare mat and lies down there like a coin.)
+//! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy, one of three ways by count. The ball bursts up through its
+//!   belly, wears it and makes it go round as a hula hoop, its neighbours skip over the neck, and at the end of that the
+//!   lodger has the ride of its life, a mouse with its bundle or a snail; or it slips in under the ball, which bounces on
+//!   its strings, higher each time, with a dust bunny; or it is an axe, and the
+//!   ball stands on the chopping block: two halves, that clap together again and get a plaster.
+//! - LV2 [`just_tuning`]: a tuning key as big as the ball, two loops like a wind-up toy's and a bit of string, goes into the
+//!   enemy's side, and he tunes it. Creak, creak, creak: out jump four wheels, a nose with lamps, a tail with a wing. Let go,
+//!   and it is a toy racing car with the ball at the wheel: it races round its mat till it has run down, and loses a wheel.
+//!   (If the ball bursts at once, its four wheels roll away, and the last one comes back to the bare mat and lies down there
+//!   like a coin.)
 //! - LV3 [`wrong_pick`]: he needs a pick. He gets a toothpick (with cheese), a pickaxe, and a pickup truck, which picks the
 //!   enemy up.
 //! - LOW [`lost_pick`]: a guitar as big as the page is shaken out: a coin, the other sock, and then every pick there is, but
@@ -16,10 +19,10 @@
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    smooth,
+    smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, hex, jagged, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, MID, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, jagged, mix, up,
 };
 
 /// The show.
@@ -131,9 +134,9 @@ const SKINS: [Skin; 3] = [
         guard: hex(0x7a3b22),
     },
     Skin {
-        top: hex(0x3d4260),
-        edge: hex(0x23253a),
-        guard: hex(0xf2ead8),
+        top: hex(0xf8f1e2),
+        edge: hex(0x3a63c2),
+        guard: hex(0x6f9df0),
     },
     Skin {
         top: hex(0x4fb3a5),
@@ -388,21 +391,82 @@ fn splinters(fx: &mut Fx, c: P, out: f64, seed: u64) {
     fx.tool(t);
 }
 
+/// Three things one can do to somebody with a guitar.
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    /// Over the head: he wears it.
+    Hat,
+    /// Under the feet: he bounces on its strings.
+    Trampoline,
+    /// It is an axe, and he stands on the block.
+    Axe,
+}
+
 fn smash_hit(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let which = (s.seed / 3) % 3;
-    let skin = SKINS[(s.seed % 3) as usize];
     let blow = s.blows.first();
     let c = blow.map_or_else(|| shot.at(1.0).0, |b| b.at);
     let dome = blow.is_some_and(|b| b.shielded);
+    // (a dome, or nobody at all: it breaks on that as a guitar does)
+    let plain = blow.is_none_or(|b| b.shielded || b.kind != HitKind::Own);
+    let (what, skin) = match s.nth % 3 {
+        1 if !plain => (Use::Trampoline, SKINS[2]),
+        2 if !plain => (Use::Axe, SKINS[1]),
+        0 => (Use::Hat, SKINS[0]),
+        k => (Use::Hat, SKINS[3 - k]),
+    };
     // body first, its neck trailing back to him, and always a little up the page
     let lies = angle(c, s.me) - 0.35 * s.dir();
     let n = clock(s);
+    // where its body is as it lands: round him, under him, or with its edge on him
+    let lands = if what == Use::Axe { polar(c, lies, BITES) } else { c };
+    if what == Use::Axe {
+        block(fx, s, c, n);
+    }
+    thrown(fx, s, shot, skin, lands, lies, what);
+    if s.now >= EVE {
+        match what {
+            Use::Hat => worn(fx, s, c, lies, skin, 2 * ((s.nth as u64 / 3) % 2), n, dome),
+            Use::Trampoline => bounces(fx, s, c, lies, skin, n),
+            Use::Axe => split(fx, s, c, lies, skin, n),
+        }
+    }
+    // what was in it flies on, and hangs there
+    for piece in s.shots.iter().filter(|p| p.from_hit) {
+        // (while the picture stands still they are still in the guitar)
+        if piece.gone < 0.02 {
+            continue;
+        }
+        let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
+        let (at, h, roll) = if piece.flies() {
+            (piece.head, MID + 1.0 + 3.0 * bump(u), 9.0 * piece.gone)
+        } else {
+            let slip = ei(seg(piece.age / s.beat, 1.6, 2.2));
+            let rest = off(piece.at(1.0).0, piece.way, 0.25, 0.0);
+            (
+                (rest.0, rest.1 + 1.6 * slip),
+                MID + 0.6,
+                0.35 * ring(piece.age, 5.0, 0.8) + 0.3,
+            )
+        };
+        let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(1.2, 1.2));
+        match (what, s.nth % 3) {
+            (Use::Axe, _) => firewood(&mut t),
+            (Use::Trampoline, _) => keys(&mut t),
+            (_, 0) => sock(&mut t, TEAL),
+            _ => comb(&mut t),
+        }
+        fx.tool(t);
+    }
+}
+
+/// He takes one out from behind his back, swings it back over his head, and lets it go: over the page, end over end, until its
+/// body is at `lands` and its neck points along `lies`.
+fn thrown(fx: &mut Fx, s: &Strike, shot: &Shot, skin: Skin, lands: P, lies: f64, what: Use) {
     let held = s.on(-3.6, -3.1);
     // over his head; in the top row it hangs under him, or the picture's edge has it
     let over = if s.me.1 < TOP { 0.5 * PI } else { -0.5 * PI };
     let swing = if s.me.1 < TOP { -s.dir() } else { s.dir() };
-    // he takes one out from behind his back, swings it back, and lets it go
     let mut pose = looking(s);
     if s.b < -2.0 {
         let lift = eo(s.on(-3.1, -2.7));
@@ -427,7 +491,7 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
     }
     man(fx, s, pose);
     if shot.flies() && s.now < EVE {
-        // over the page, end over end, out of the very swing he had it in
+        // out of the very swing he had it in
         let u = ei(shot.u).max(0.55 * shot.u);
         let back = over - 0.85 * swing;
         let from = polar(s.me, back, 0.9 + 0.95 * (NUT - 0.4));
@@ -435,43 +499,309 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
         let spin = back + PI + swing * turns * u;
         // (it turns about where it is heaviest)
         let heavy = |c: P, a: f64| polar(c, a, 1.4);
-        let mid = along(heavy(from, back + PI), heavy(c, lies), u);
-        fx.streaks(up(mid, MID), angle(s.me, c), 2.6, 1.3, WHITE, 0.6 * seg(u, 0.0, 0.2));
-        let mut t = Tool::new(Place::page(lerp(4.2, MID + 0.6, u) + 3.0 * bump(u)));
+        let mid = along(heavy(from, back + PI), heavy(lands, lies), u);
+        fx.streaks(
+            up(mid, MID),
+            angle(s.me, lands),
+            2.6,
+            1.3,
+            WHITE,
+            0.6 * seg(u, 0.0, 0.2),
+        );
+        // (one that slips in under him comes down low)
+        let low = if what == Use::Trampoline { 0.9 } else { MID + 0.6 };
+        let mut t = Tool::new(Place::page(lerp(4.2, low, u) + 3.0 * bump(u)));
         guitar(&mut t, skin, lerp(0.95, 1.0, u), true, |p: P| {
             off(mid, spin, p.0 - 1.4, p.1)
         });
         fx.tool(t);
     }
-    if s.now >= EVE {
-        worn(fx, s, c, lies, skin, which, n, dome);
+}
+
+/// It has slipped in under the ball, and he bounces on its strings, higher each time, and turns over in the air; and with him,
+/// at the other end, a dust bunny out of the sound hole.
+fn bounces(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, n: f64) {
+    let Some(first) = s.blows.first() else { return };
+    // when he comes down: on the beats, and on his own mat at last; or where a blow bursts him
+    let bursts = s
+        .blows
+        .iter()
+        .find(|b| b.ball == first.ball && b.popped)
+        .map(|b| s.b - b.age / s.beat);
+    let mut downs = vec![0.0, 1.0, 2.0, 3.0];
+    if let Some(at) = bursts {
+        downs.retain(|d| *d < at - 0.05);
+        downs.push(at);
     }
-    // what was in it flies on, and hangs there
-    for (i, piece) in s.shots.iter().filter(|p| p.from_hit).enumerate() {
-        // (while the picture stands still they are still in the guitar)
-        if piece.gone < 0.02 {
-            continue;
+    let since = n - downs.iter().rfind(|d| n >= **d).copied().unwrap_or(0.0);
+    // the guitar gives under him and springs back; then it slips out and goes home
+    let on_it = n < 2.95;
+    let give = if on_it { fade(since, 0.45) } else { 0.0 };
+    let home = ei(seg(n, 2.55, 3.45));
+    let at = along(c, s.me, home);
+    let way = lies + 0.09 * ring(since * s.beat, 3.0, 0.6) * f64::from(u8::from(on_it)) + 5.0 * home * s.dir();
+    let k = (1.0 - 0.06 * give) * (1.0 - 0.75 * seg(n, 3.2, 3.5));
+    let turn = |p: P| off(at, way, p.0, p.1);
+    if n < 3.5 {
+        let mut t = Tool::new(Place::page(0.8));
+        guitar(&mut t, skin, k, true, turn);
+        fx.tool(t);
+        // its strings, still ringing
+        for i in 0..4 {
+            let y = 0.3 * (f64::from(i) - 1.5);
+            let swing = (0.16 + 0.42 * give) * give;
+            let line: Vec<(P, f64)> = (0..=14)
+                .map(|j| {
+                    let x = lerp(-0.6, 4.6, f64::from(j) / 14.0);
+                    let wave = bump(f64::from(j) / 14.0) * swing * sin(s.t * 90.0 + 1.7 * f64::from(i));
+                    (turn((k * x, k * (y + wave))), 0.05)
+                })
+                .collect();
+            fx.band(1.0, line, WHITE, 0.6, true, 1.0);
         }
-        let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
-        let (at, h, roll) = if piece.flies() {
-            (piece.head, MID + 1.0 + 3.0 * bump(u), 9.0 * piece.gone)
+        // and the ring of it
+        for side in [-1.0, 1.0] {
+            if give > 0.05 && n >= 0.0 {
+                let a = way + side * 0.5 * PI;
+                fx.arc3(
+                    up(c, 1.2),
+                    2.0 + 1.3 * (1.0 - give),
+                    a - 0.5,
+                    a + 0.5,
+                    0.13,
+                    WHITE,
+                    give,
+                );
+            }
+        }
+    }
+    let gone = s.blows.iter().any(|b| b.ball == first.ball && b.popped && b.landed());
+    if !gone {
+        // up he goes: a little, more, and once more, over and over
+        let i = downs.iter().rposition(|d| n >= *d).unwrap_or(0);
+        if let Some(&next) = downs.get(i + 1) {
+            let from = if i == 0 { s.held / s.beat } else { downs[i] };
+            let long = next - downs[i];
+            let u = seg(n, from, next);
+            let high = [2.1, 3.0, 2.2][i.min(2)] * long.min(1.0);
+            let whole = [1.0, 2.0, 1.0][i.min(2)];
+            fx.pose(
+                first.ball,
+                Pose {
+                    off: (0.0, -high * bump(u)),
+                    lift: 1.7 * high * bump(u),
+                    squash: 0.16 * bump(seg(u, 0.0, 0.35)) - 0.24 * fade(u, 0.12),
+                    way: 0.5 * PI,
+                    roll: 360.0 * whole * u * s.dir(),
+                    ..Pose::REST
+                },
+            );
         } else {
-            let slip = ei(seg(piece.age / s.beat, 1.6, 2.2));
-            let rest = off(piece.at(1.0).0, piece.way, 0.25, 0.0);
-            (
-                (rest.0, rest.1 + 1.6 * slip),
-                MID + 0.6,
-                0.35 * ring(piece.age, 5.0, 0.8) + 0.3,
+            fx.pose(
+                first.ball,
+                Pose {
+                    squash: -0.22 * ring((n - 3.0) * s.beat, 3.0, 0.5),
+                    way: 0.5 * PI,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+    // the dust bunny
+    if n > 0.1 && n < 3.5 {
+        let u = since.clamp(0.0, 1.0);
+        let up_ = if on_it { bump(seg(u, 0.04, 0.96)) } else { 0.0 };
+        let seat = turn((4.1 * k, 0.0));
+        let to = if cos(lies) >= 0.0 { -1.0 } else { 1.0 };
+        let small = pop(seg(n, 0.1, 0.4)) * (1.0 - home);
+        if small > 0.1 {
+            let hop = (seat.0, seat.1 - 0.5 - 2.4 * up_, MID + 0.8 + 2.0 * up_);
+            lodger(fx, hop, to, 1, 0.0);
+        }
+    }
+}
+
+/// How far from the ball's middle the axe's is as it strikes, and once it has bitten.
+const BITES: f64 = 2.62;
+const BITTEN: f64 = 1.72;
+
+/// The chopping block that comes up under the enemy: cream wood with its rings, bark all round. It sinks away in the end.
+fn block(fx: &mut Fx, s: &Strike, c: P, n: f64) {
+    let k = pop(s.on(-1.75, -1.45)) * (1.0 - ei(seg(n, 3.35, 3.8)));
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(0.35));
+    let bark: Vec<P> = (0..28)
+        .map(|i| {
+            let a = f64::from(i) * TAU / 28.0;
+            polar(
+                c,
+                a,
+                k * (2.3 + 0.1 * sin(3.0 * a) + if i % 2 == 0 { 0.09 } else { -0.07 }),
             )
-        };
-        let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(1.1, 1.1));
-        match (i as u64 + s.seed) % 3 {
-            0 => sock(&mut t, TEAL),
-            1 => keys(&mut t),
-            _ => comb(&mut t),
+        })
+        .collect();
+    t.slab(&bark, hex(0x6b3d22));
+    t.dot(c, 1.92 * k, hex(0xffe6b8));
+    for (r, col) in [
+        (1.6, 0xc98a48),
+        (1.46, 0xffe6b8),
+        (1.12, 0xc98a48),
+        (0.98, 0xffe6b8),
+        (0.6, 0xc98a48),
+        (0.46, 0xffe6b8),
+    ] {
+        t.dot((c.0 + 0.08, c.1 - 0.05), r * k, hex(col)).flat();
+    }
+    if n > 0.0 {
+        // the cut in it
+        let a = angle(c, s.me) - 0.35 * s.dir();
+        let long = 1.5 * eo(seg(n, 0.1, 0.25)) * k;
+        t.slab(
+            &[
+                polar(c, a, long),
+                off(c, a, 0.0, 0.13),
+                polar(c, a + PI, long),
+                off(c, a, 0.0, -0.13),
+            ],
+            hex(0x4a2a1c),
+        )
+        .flat();
+    }
+    fx.tool(t);
+    fx.dust(c, 2.0, seg(s.since(-1.6), 0.0, 0.45), s.seed + 61);
+}
+
+/// Half a ball, its round side along `way` from `at`; `open` how much of the cut one sees.
+fn half_ball(fx: &mut Fx, at: P3, way: f64, open: f64, glass: Col) {
+    let mut t = Tool::new(Place::along(at, way));
+    let round: Vec<P> = (0..=12)
+        .map(|i| polar((0.0, 0.0), PI * (f64::from(i) / 12.0 - 0.5), 1.04))
+        .collect();
+    t.slab(&round, glass);
+    t.oval((0.66, 0.32), 0.13, 0.2, mix(glass, WHITE, 0.85)).flat();
+    let face = 0.1 + 0.34 * open;
+    t.oval((0.0, 0.0), face, 1.04, hex(0xfff6df));
+    t.oval((0.0, 0.0), 0.68 * face, 0.8, mix(glass, WHITE, 0.45)).flat();
+    t.oval((0.0, 0.0), 0.3 * face, 0.34, mix(glass, INK, 0.45)).flat();
+    fx.tool(t);
+}
+
+/// Chop: the axe goes through him into the block and stays there, and he falls in two halves, that rock on their backs. They
+/// look at each other, hop together, clap, and a plaster goes on it. Where he burst, the block puts out a leaf.
+fn split(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, n: f64) {
+    let Some(first) = s.blows.first() else { return };
+    let since = s.now - s.held;
+    let cut = eo(seg(since, 0.0, 0.07));
+    let gone = s.blows.iter().any(|b| b.ball == first.ball && b.popped && b.landed());
+    // the axe, still trembling; then it is pulled out and lies beside the block, so that one sees what it did
+    let out = eio(seg(n, 0.6, 1.0));
+    let home = ei(seg(n, 2.75, 3.5));
+    let at = along(polar(c, lies, lerp(BITES, BITTEN, cut) + 2.7 * out), s.me, home);
+    let way = lies + 0.14 * ring(since.max(0.0), 6.0, 0.7) + 4.0 * home * s.dir();
+    if n < 3.5 {
+        let k = 1.0 - 0.75 * seg(n, 3.2, 3.5);
+        let mut t = Tool::new(Place::page(if cut < 1.0 { MID + 0.4 } else { 1.2 }));
+        guitar(&mut t, skin, k, true, |p: P| off(at, way, p.0, p.1));
+        fx.tool(t);
+    }
+    fx.chips(up(c, MID + 1.0), None, s.age, 0.9, 12, 7.5, hex(0xffe3ad), s.seed);
+    if gone {
+        // a leaf, and another one
+        let k = pop(seg(s.b, 1.3, 1.7)) * (1.0 - ei(seg(n, 3.3, 3.7)));
+        if k > 0.05 {
+            let mut t = Tool::new(Place::facing(up((c.0, c.1 + 0.2), MID), 0.1 * sin(3.0 * s.t)).scaled(k, k));
+            let green = hex(0x6fce4a);
+            t.taper(&[(0.0, 0.0), (0.06, 0.7), (0.0, 1.25)], 0.13, 0.09, green);
+            for side in [-1.0, 1.0] {
+                t.slab(
+                    &[
+                        (0.0, 1.15),
+                        (0.45 * side, 1.75),
+                        (1.15 * side, 1.95),
+                        (0.95 * side, 1.35),
+                        (0.4 * side, 1.1),
+                    ],
+                    green,
+                );
+            }
+            fx.tool(t);
+        }
+        return;
+    }
+    if since <= 0.0 {
+        return;
+    }
+    // apart, and together again
+    let back = eio(seg(n, 2.35, 2.75));
+    if n < 2.75 {
+        let wide = lerp(0.12, 1.42, pop(seg(since, 0.0, 0.22))) * (1.0 - back);
+        let hop = bump(back) + 0.7 * bump(seg(since, 0.0, 0.22));
+        let rocks = 0.34 * ring(since, 2.4, 1.5) * (1.0 - back);
+        // (they shiver a little before they dare)
+        let shiver = 0.05 * sin(70.0 * s.t) * bump(seg(n, 1.7, 2.3));
+        for side in [-1.0, 1.0] {
+            let to = lies + side * 0.5 * PI;
+            let at = off(c, to, wide + shiver, -0.25 * side * wide);
+            let at = (at.0, at.1 - 0.5 * hop);
+            let open = (1.0 - back) * eo(seg(since, 0.05, 0.25));
+            half_ball(fx, up(at, MID + 0.5 + 1.5 * hop), to + side * rocks, open, first.glass);
+        }
+        fx.pose(
+            first.ball,
+            Pose {
+                size: 0.0,
+                ..Pose::REST
+            },
+        );
+        return;
+    }
+    // clap
+    let clap = n - 2.75;
+    fx.dust(c, 1.6, seg(clap * s.beat, 0.0, 0.4), s.seed + 62);
+    let pose = Pose {
+        squash: -0.24 * ring(clap * s.beat, 3.0, 0.5),
+        way: lies + 0.5 * PI,
+        ..Pose::REST
+    };
+    fx.pose(first.ball, pose);
+    let k = pop(seg(clap, 0.12, 0.3)) * (1.0 - ei(s.on(4.1, 4.4)));
+    if k > 0.05 {
+        // (one, across the crack)
+        let mut t = Tool::new(Place::facing(up(c, MID + 1.0), lies + 0.5 * PI).scaled(k, k));
+        t.slab(&chip((-0.92, -0.29), (0.92, 0.29), 0.2), hex(0xffbf94));
+        t.bar(-0.3, -0.21, 0.3, 0.21, hex(0xfff3e0)).flat();
+        for x in [-0.66, -0.48, 0.48, 0.66] {
+            t.dot((x, 0.0), 0.05, hex(0xc9764e)).flat();
         }
         fx.tool(t);
     }
+}
+
+/// A split log.
+fn firewood(t: &mut Tool) {
+    t.slab(&chip((-0.8, -0.36), (0.62, 0.36), 0.12), hex(0x9a5f33));
+    t.oval((0.62, 0.0), 0.26, 0.38, hex(0xffe3ad));
+    t.oval((0.62, 0.0), 0.12, 0.2, hex(0xd9a35f)).flat();
+    t.bar(-0.6, 0.02, 0.2, 0.09, hex(0x5e351d)).flat();
+}
+
+/// How often the guitar has gone round him at the beat `n`, and how fast it goes (1 at its fastest): it gets going, goes
+/// round, and runs out.
+fn goes_round(n: f64) -> (f64, f64) {
+    const SOFT: f64 = 0.3;
+    let u = seg(n, 1.05, 3.2);
+    let v = u.min(1.0 - u);
+    let slow = v * v / (2.0 * SOFT * (1.0 - SOFT));
+    let far = if u < SOFT {
+        slow
+    } else if u > 1.0 - SOFT {
+        1.0 - slow
+    } else {
+        (u - 0.5 * SOFT) / (1.0 - SOFT)
+    };
+    (2.0 * far, (v / SOFT).min(1.0))
 }
 
 /// The ball looks out of the guitar it wears; its lodger moves out.
@@ -485,7 +815,10 @@ fn worn(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, which: u64, n: f64
     // it rocks on him, and falls in two in the end
     let rock = 0.16 * ring(s.now, 3.0 / s.beat / 2.0, 1.6 * s.beat);
     let apart = ei(s.on(3.3, 4.0)) + if dome { 1.4 * eo(s.on(0.0, 1.0)) } else { 0.0 };
-    let way = lies + rock;
+    // and what does one do with a ring round one's belly? One makes it go round
+    let hula = on.is_some();
+    let (rounds, going) = if hula { goes_round(n) } else { (0.0, 0.0) };
+    let way = lies + rock + s.dir() * TAU * rounds;
     let h = 1.25;
     let jolt = 1.0 + 0.1 * fade(s.now, 0.12);
     for up_side in [1.0, -1.0] {
@@ -510,13 +843,37 @@ fn worn(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, which: u64, n: f64
         fx.tool(t);
     }
     if let Some(b) = on {
+        // (he keeps it up with his hips, always away from the neck; whoever sits near enough skips over that)
         fx.pose(
             b.ball,
             Pose {
-                roll: -40.0 * ring(s.now, 1.5 / s.beat, 1.6 * s.beat),
+                off: polar((0.0, 0.0), way + PI, 0.34 * going),
+                roll: -40.0 * ring(s.now, 1.5 / s.beat, 1.6 * s.beat) + 16.0 * going * sin(way),
                 ..Pose::REST
             },
         );
+        for f in s.foes.iter().filter(|f| f.ball != b.ball && dist(c, f.at) < HEAD + 0.6) {
+            let short = turn(angle(c, f.at), way, 1.0) - angle(c, f.at);
+            let hop = going * bump(seg(short * s.dir(), -1.5, 1.1));
+            fx.pose(
+                f.ball,
+                Pose {
+                    off: (0.0, -0.75 * hop),
+                    lift: 2.2 * hop,
+                    squash: 0.14 * hop,
+                    way: 0.5 * PI,
+                    ..Pose::REST
+                },
+            );
+        }
+        // the wind of it, behind the neck
+        for r in [3.4, 4.9, 6.1] {
+            let behind = way - s.dir() * 0.16;
+            let (a0, a1) = (behind - s.dir() * 0.75 * going, behind);
+            if going > 0.3 {
+                fx.arc3(up(c, 1.2), r, a0.min(a1), a0.max(a1), 0.12, WHITE, 0.75 * going);
+            }
+        }
         if apart < 0.5 {
             splinters(fx, c, pop(seg(s.now, 0.0, 0.1)), s.seed);
         }
@@ -546,20 +903,26 @@ fn worn(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, which: u64, n: f64
             fx.band(MID + 0.4, curl, BONE, 0.7, true, 1.0);
         }
     }
-    // out of the sound hole comes who lived there, goes down the neck and hops off its end
-    if (1.2..4.5).contains(&n) && !dome {
-        let slow = if which == 2 { 0.3 } else { 1.0 };
-        let rise = pop(seg(n, 1.2, 1.6));
-        let walk = slow * seg(n, 1.7, 3.6);
+    // out of the sound hole comes who lived there, goes down the neck and hops off its end (as it all goes round it is
+    // slung out there, and has the ride of its life)
+    let comes = if hula { 0.55 } else { 1.2 };
+    if (comes..4.5).contains(&n) && !dome {
+        let slow: f64 = if which == 2 { 0.3 } else { 1.0 };
+        let rise = pop(seg(n, comes, comes + 0.35));
+        let walk = if hula {
+            slow.max(0.8) * eio(seg(n, 1.05, 1.9))
+        } else {
+            slow * seg(n, 1.7, 3.6)
+        };
         let leap = if which == 2 { 0.0 } else { seg(n, 3.5, 3.9) };
         let on_it = off(c, way, lerp(HOLE, HEAD, walk) + 1.3 * leap, 0.0);
         let to = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
         let at = (on_it.0, on_it.1 - 0.45 * rise + 0.45 * leap);
-        let going = (n > 1.7 && which != 2) as u8 as f64;
+        let walks = (n > 1.7 && which != 2 && !hula) as u8 as f64;
         let mut p = up(at, MID + 0.8 + 1.4 * bump(leap));
         p.1 += 0.5 * (1.0 - rise);
         if rise > 0.05 {
-            lodger(fx, p, to, which, going * (s.now - 1.7 * s.beat));
+            lodger(fx, p, to, which, walks * (s.now - 1.7 * s.beat));
         }
     }
 }
@@ -592,59 +955,40 @@ fn half(t: &mut Tool, skin: Skin, up_side: f64, turn: impl Fn(P) -> P) {
 
 // ---- JUST TUNING
 
-/// Mother-of-pearl, and its shade.
+/// Mother-of-pearl.
 const PEARL: Col = hex(0xfff0cf);
-const PEARL_LO: Col = hex(0xefb98a);
 
-/// A tuning peg off a guitar's head, its post along x to its end at the origin: a button of pearl, a cog, and round the post
-/// what is left of a string. `face` is how much of its button looks at us, -1 to 1.
+/// The key he tunes with, its post along x to its end at the origin: two big loops of pearl like a toy's, a collar, and round
+/// the post what is left of a string. `face` is how much of its loops looks at us, -1 to 1.
 fn peg(fx: &mut Fx, at: P3, way: f64, face: f64, k: f64) {
     let mut t = Tool::new(Place::along(at, way).scaled(k, k));
-    t.rod((-1.5, 0.0), (0.0, 0.0), 0.17, hex(0xb7c4dc)).metal();
+    t.rod((-1.2, 0.0), (0.0, 0.0), 0.2, hex(0xd3ddec)).metal();
     // the string's loose end, a curl
     let curl: Vec<P> = (0..=12)
         .map(|i| f64::from(i) / 12.0)
         .map(|u| {
             (
-                -0.5 - 0.62 * u + 0.16 * sin(9.0 * u),
-                -0.2 - 1.05 * u + 0.12 * cos(9.0 * u),
+                -0.4 - 0.5 * u + 0.16 * sin(9.0 * u),
+                -0.2 - 0.95 * u + 0.12 * cos(9.0 * u),
             )
         })
         .collect();
-    t.taper(&curl, 0.07, 0.045, GOLD);
-    // its button: seen flat, or on its edge
-    let wide = 0.3 + 0.7 * face.abs();
-    t.oval((-2.08, 0.0), 0.68, 1.06 * wide, PEARL_LO);
-    t.oval((-2.12, 0.0), 0.52, 0.86 * wide, PEARL).flat();
-    t.oval((-2.26, 0.36 * wide), 0.17, 0.3 * wide, WHITE).flat();
-    t.bar(-1.52, -0.3 * wide, -1.34, 0.3 * wide, hex(0xb7c4dc));
-    // the cog that turns it, its teeth running
-    t.bar(-1.3, -0.46, -0.98, 0.46, GOLD).metal();
-    for i in 0..3 {
-        let y = -0.3 + 0.3 * f64::from(i) + 0.1 * face;
-        t.bar(-1.3, y - 0.04, -0.98, y + 0.04, hex(0x8a5a1c)).flat();
+    t.taper(&curl, 0.08, 0.055, GOLD);
+    // its two loops: seen flat, or on their edge
+    let wide = 0.22 + 0.78 * face.abs();
+    for y in [-0.8 * wide, 0.8 * wide] {
+        t.oval((-1.86, y), 0.76, 0.84 * wide, PEARL);
     }
-    for (i, x) in [-0.74, -0.56, -0.38].into_iter().enumerate() {
+    t.oval((-1.7, 0.0), 0.5, 0.42 * wide, PEARL);
+    for y in [-0.86 * wide, 0.86 * wide] {
+        t.oval((-1.88, y), 0.36, 0.42 * wide, hex(0x4a2140)).flat();
+    }
+    t.bar(-1.3, -0.36, -1.0, 0.36, GOLD).metal();
+    for (i, x) in [-0.74, -0.54, -0.34].into_iter().enumerate() {
         let col = if i % 2 == 0 { GOLD } else { hex(0xffe08a) };
-        t.rod((x - 0.05, -0.24), (x + 0.05, 0.24), 0.085, col);
+        t.rod((x - 0.05, -0.26), (x + 0.05, 0.26), 0.095, col);
     }
     fx.tool(t);
-}
-
-/// A string laid across a ball, `up_to` how far round it is by now.
-fn loops(fx: &mut Fx, c: P, way: f64, on: f64, up_to: f64) {
-    if up_to <= 0.0 {
-        return;
-    }
-    let half = (1.0 - on * on).max(0.0).sqrt();
-    let string: Vec<(P, f64)> = (0..=10)
-        .map(|i| {
-            let x = lerp(-1.0, 1.0, up_to * f64::from(i) / 10.0);
-            let round = (1.0 - x * x).max(0.0).sqrt();
-            (off(c, way, on + 0.2 * round * half, 1.02 * half * x), 0.09)
-        })
-        .collect();
-    fx.band(MID + 0.4, string, PEARL, 0.55, true, 1.0);
 }
 
 /// A small plate with its corners off, from (`x0`, `y0`) to (`x1`, `y1`).
@@ -661,8 +1005,18 @@ fn chip((x0, y0): P, (x1, y1): P, r: f64) -> [P; 8] {
     ]
 }
 
-/// Where the four wheels of the car sit, its nose along x: the first that comes out is the left one in front.
-const WHEELS: [P; 4] = [(0.74, 1.24), (0.74, -1.24), (-0.74, 1.24), (-0.74, -1.24)];
+/// Where the four wheels of the car sit, its nose along x, and how big each is: a hot rod's, the hind ones fat. The first is
+/// the one it loses.
+const WHEELS: [(P, f64); 4] = [
+    ((1.3, 1.2), 0.98),
+    ((1.3, -1.2), 0.98),
+    ((-1.12, 1.26), 1.28),
+    ((-1.12, -1.26), 1.28),
+];
+
+/// Its paint, and the stripes on it.
+const CREAM: Col = hex(0xfff1d6);
+const STRIPE: Col = hex(0x14a89c);
 
 /// A toy's wheel, `long` and `wide` (halves): a white wall round it, its tread running as it has `rolled`. As far as it lies
 /// on its side (`flat`) one sees its hub.
@@ -698,34 +1052,79 @@ fn wheel(t: &mut Tool, (x, y): P, k: f64, rolled: f64, flat: f64) {
     }
 }
 
-/// The wound-up car under its ball, seen from above: `nose` first, how far each of its wheels is out, how far its bumper and
-/// its lamps are (`front`), `rolled` how far it has run. One of its wheels comes off in the end.
-fn wheels(fx: &mut Fx, at: P, nose: f64, out: [f64; 4], front: f64, rolled: f64, loose: f64) {
-    let mut t = Tool::new(Place::along(up(at, 1.0), nose));
-    for (i, &(x, y)) in WHEELS.iter().enumerate() {
-        let k = out[i];
-        if k > 0.05 {
-            t.rod((x, 0.5 * y.signum()), (x, y * k.min(1.0)), 0.1, CHROME_LO)
-                .metal();
+/// The toy car round its ball, seen from above, its nose first: how far its wheels, its nose and its tail are out (`out`),
+/// `rolled` how far it has run. One of its wheels comes off in the end (`loose`).
+fn car(fx: &mut Fx, at: P, nose: f64, out: [f64; 3], rolled: f64, loose: f64) {
+    let [feet, front, back] = out;
+    let mut t = Tool::new(Place::along(up(at, 0.9), nose));
+    if feet > 0.05 {
+        for (i, &((x, y), k)) in WHEELS.iter().enumerate() {
+            if !(i == 0 && loose > 0.0) {
+                wheel(
+                    &mut t,
+                    (x * lerp(0.6, 1.0, feet), y * feet.min(1.1)),
+                    k * feet.min(1.15),
+                    rolled,
+                    0.0,
+                );
+            }
         }
-        if k > 0.05 && !(i == 0 && loose > 0.0) {
-            wheel(&mut t, (x, lerp(0.6 * y.signum(), y, k)), k, rolled, 0.0);
+    }
+    // the tail: two pipes, and a wing across it
+    let (xb, xf) = (lerp(-0.6, -1.72, back), lerp(0.6, 2.26, front));
+    if back > 0.05 {
+        for y in [-0.52, 0.52] {
+            t.rod((xb + 0.2, y), (xb - 0.34, y), 0.17, CHROME).metal();
+        }
+    }
+    if front > 0.05 || back > 0.05 {
+        t.slab(
+            &[
+                (xb, -0.74),
+                (xb + 0.24, -0.98),
+                (xf - 0.8, -0.94),
+                (xf - 0.16, -0.64),
+                (xf, -0.28),
+                (xf, 0.28),
+                (xf - 0.16, 0.64),
+                (xf - 0.8, 0.94),
+                (xb + 0.24, 0.98),
+                (xb, 0.74),
+            ],
+            CREAM,
+        );
+        for y in [-0.24, 0.24] {
+            t.bar(xb + 0.06, y - 0.14, xf - 0.1, y + 0.14, STRIPE).flat();
+        }
+    }
+    if back > 0.05 {
+        t.bar(xb - 0.2, -1.36 * back, xb + 0.2, 1.36 * back, STRIPE);
+        for y in [-1.36, 1.36] {
+            t.bar(xb - 0.3, y * back - 0.13, xb + 0.34, y * back + 0.13, CREAM);
         }
     }
     if front > 0.05 {
-        let x = lerp(0.8, 1.22, front);
-        t.slab(&chip((x - 0.16, -0.86 * front), (x + 0.16, 0.86 * front), 0.12), CHROME)
-            .metal();
-        for y in [-0.52, 0.52] {
-            t.oval((x + 0.14, y * front), 0.17, 0.24, hex(0xffe04a)).hot();
+        // its lamps, two eyes wide open, and the windscreen before its driver
+        for y in [-0.56, 0.56] {
+            t.oval((xf - 0.2, y * front), 0.27, 0.25, hex(0xffe04a)).hot();
         }
+        t.slab(
+            &[
+                (0.86, -0.72 * front),
+                (1.24, -0.56 * front),
+                (1.24, 0.56 * front),
+                (0.86, 0.72 * front),
+            ],
+            hex(0x9fe6ff),
+        )
+        .flat();
     }
     fx.tool(t);
     if loose > 0.0 {
         // it rolls on by itself, round a bend, and lies down
         let a = nose + 0.9 * loose;
-        let k = out[0];
-        let on = off(at, nose, WHEELS[0].0, -WHEELS[0].1 * k);
+        let k = feet * WHEELS[0].1;
+        let on = off(at, nose, WHEELS[0].0.0, -WHEELS[0].0.1 * feet);
         let at = off(on, a, 3.1 * eo(loose), 0.0);
         let mut t = Tool::new(Place::along(up(at, 0.7), a));
         wheel(&mut t, (0.0, 0.0), k, 9.0 * eo(loose), eo(seg(loose, 0.6, 1.0)));
@@ -761,7 +1160,7 @@ fn scattered(fx: &mut Fx, s: &Strike, c: P, way: f64, n: f64) {
             up(at(u), 0.7 + 1.6 * bump(seg(u, 0.0, 0.25))),
             angle(p, q) + spins,
         ));
-        wheel(&mut t, (0.0, 0.0), 1.05, 7.0 * eo(u), flat);
+        wheel(&mut t, (0.0, 0.0), 1.3, 7.0 * eo(u), flat);
         fx.tool(t);
     }
 }
@@ -784,7 +1183,7 @@ fn tracks(fx: &mut Fx, s: &Strike) {
         return;
     }
     let way = angle(s.me, first.at);
-    for side in [-1.24, 1.24] {
+    for side in [-1.26, 1.26] {
         let steps = 90;
         let pts: Vec<P> = (0..=steps)
             .map(|i| {
@@ -854,8 +1253,16 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         // it clanks off the dome, or there is nothing left to wind up: there it lies
         let u = seg(s.age, 0.0, 0.6);
         let at = if burst {
-            // (clear of the mat: its wheels have that)
-            along(rim, (c.0 - 1.4 * s.dir(), c.1 + 2.3), eo(u))
+            // (clear of the mat, which its wheels have, and of whoever stands about)
+            let near = |p: P| {
+                let others = s.foes.iter().filter(|f| dist(f.at, c) > 0.5);
+                others.map(|f| dist(f.at, p)).fold(9.0, f64::min)
+            };
+            let spots = [2.2, 3.1, 4.0, 1.4].map(|a| polar(c, way + a * s.dir(), 2.9));
+            let free = spots
+                .into_iter()
+                .fold(spots[0], |a, b| if near(b) > near(a) + 0.4 { b } else { a });
+            along(rim, free, eo(u))
         } else {
             off(polar(c, way, -1.9), way, -1.8 * eo(u), 1.0 * u)
         };
@@ -896,31 +1303,12 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
                 },
             );
         }
-        // what it is being made into: a wheel jumps out as the peg goes in, and one more at every creak; with the last of
-        // them the lamps
-        let out = [0.06, 0.5, 1.0, 1.5].map(|k| pop(seg(n, k, k + 0.2)));
-        let front = pop(seg(n, 1.62, 1.84));
-        wheels(fx, polar(c, way + 0.5 * PI, shake), way, out, front, 0.0, 0.0);
-        peg(
-            fx,
-            up(polar(rim, way + 0.5 * PI, shake), MID + 0.5),
-            way,
-            cos(PI * wound),
-            1.3,
-        );
-        // a string goes round it with every turn
-        if !popped {
-            for j in 0..3_u8 {
-                let laid = (wound - f64::from(j)).clamp(0.0, 1.0);
-                loops(
-                    fx,
-                    off(c, way + 0.5 * PI, shake, 0.0),
-                    way,
-                    0.42 * (f64::from(j) - 1.0),
-                    laid,
-                );
-            }
-        }
+        // what it is being made into: four wheels jump out at the first creak, its nose and lamps at the next, and its tail with
+        // a wing on it at the last
+        let out = [0.5, 1.0, 1.5].map(|k| pop(seg(n, k, k + 0.24)));
+        car(fx, polar(c, way + 0.5 * PI, shake), way, out, 0.0, 0.0);
+        let behind = -0.72 - 1.0 * out[2];
+        peg(fx, up(off(c, way, behind, shake), MID + 0.5), way, cos(PI * wound), 1.3);
         if creak > 0.0 {
             // the turn of it, and how tight it is
             for side in [0.0, PI] {
@@ -965,8 +1353,8 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         // its lamps go before it
         let on = (1.0 - seg(n, 3.3, 3.6)) * out;
         for side in [-0.5, 0.5] {
-            let lamp = off(here, nose, 1.3, side);
-            let far = off(here, nose, 4.4, 1.9 * side);
+            let lamp = off(here, nose, 2.1, side);
+            let far = off(here, nose, 5.0, 1.9 * side);
             fx.light().poly(
                 &[
                     lamp,
@@ -978,7 +1366,7 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
                 0.32 * on,
             );
         }
-        wheels(fx, here, nose, [out; 4], out, 14.0 * run, seg(n, 3.45, 4.3));
+        car(fx, here, nose, [out; 3], 14.0 * run, seg(n, 3.45, 4.3));
     }
     // (if a blow in between breaks it, the wheels and the key drive on without it)
     if !popped {
@@ -1010,7 +1398,7 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         fx.puff(up(at, 0.8), 0.5, hex(0xe9dfc9), 0.16 * (i as f64 + 1.0), s.seed + i);
     }
     // in the end the key drops out of its back
-    let back = polar(here, nose, -0.72 - 0.9 * down);
+    let back = polar(here, nose, -1.72 - 0.9 * down);
     let fallen = (back.0, back.1 + 0.7 * down);
     peg(
         fx,
