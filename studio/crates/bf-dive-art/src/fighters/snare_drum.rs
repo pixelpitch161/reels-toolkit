@@ -277,6 +277,13 @@ fn falls(told: &Told) -> bool {
     told.n > BOUNCES.len() as f64
 }
 
+/// How deep the skin is pressed in by whoever comes down on it, 0 to 1.
+fn pressed(told: &Told, b: f64) -> f64 {
+    skin(told)
+        .map(|t| seg(b, t - 0.05, t) * (1.0 - seg(b, t + 0.02, t + 0.1)))
+        .fold(0.0, f64::max)
+}
+
 /// How high it goes over the hat with each bounce, floor units: less where the picture ends.
 fn bouncy(s: &Scene, at: (f64, f64)) -> f64 {
     (headroom(s, up(at, 0.0)) - ON_THE_HAT - 66.0).clamp(26.0, 120.0)
@@ -304,10 +311,7 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     let high = bouncy(s, here);
-    let pressed = BOUNCES
-        .iter()
-        .map(|&t| 1.0 - (seg(b, t - 0.06, t) - seg(b, t, t + 0.08)).abs())
-        .fold(0.0, |a: f64, k| a.max(if k >= 1.0 { 0.0 } else { k }));
+    let pressed = pressed(told, b);
     let mut its = Body::SAME;
     let at: P3 = if b < JUMPS_ON {
         // it gathers itself
@@ -336,10 +340,11 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         up(here, 0.0)
     };
     if b > JUMPS_ON && b < 0.0 {
-        its.squash = (its.squash.0 + 0.2 * pressed, its.squash.1 - 0.24 * pressed);
+        its.squash = (its.squash.0 + 0.24 * pressed, its.squash.1 - 0.3 * pressed);
         its.ring = 0.0;
     }
-    its.by = (at.0 - now.0, at.1 - now.1, at.2);
+    // (it sinks into the skin with it)
+    its.by = (at.0 - now.0, at.1 - now.1, at.2 - 16.0 * pressed);
     its
 }
 
@@ -350,7 +355,7 @@ fn bounce_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         it.draw(fx);
         return;
     };
-    it.press = skin(told).map(|t| hop(b, t - 0.02, t + 0.16)).fold(0.0, f64::max);
+    it.press = pressed(told, b);
     if b > 0.35 {
         // it beats the dust off its hat
         it.drums(b, 4.0);
@@ -359,6 +364,17 @@ fn bounce_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let &[here, _] = told.sq.as_slice() else { return };
     let here = s.at(here);
     let seed = u64::from(p.sn);
+    // its way through the air: up on the hat, up and down on it, and down to the floor
+    if let Some(&foe) = told.who.first().filter(|_| (JUMPS_ON..0.0).contains(&b)) {
+        let way: Vec<P3> = (0..=6)
+            .rev()
+            .map(|i| 0.032 * f64::from(i))
+            .filter(|ago| b - ago > JUMPS_ON)
+            .filter_map(|ago| s.ball_at(foe, s.t - ago * s.beat))
+            .map(|q| behind(q.0, 50.0))
+            .collect();
+        fx.trail(&way, 34.0, s.color(foe), 0.8);
+    }
     for (i, t) in skin(told).enumerate() {
         if let Some(u) = after(b, t, 0.45) {
             let skin = up((here.0, here.1 + 6.0), ON_THE_HAT - 6.0);
