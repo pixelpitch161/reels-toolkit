@@ -348,9 +348,10 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let hand = its_hand(s, p.who, side);
     let (size, long) = (0.86, 74.0);
     let grip = |page: Place| page.point((0.0, size * (62.0 + 0.72 * long)));
-    let k = spring(seg(b, -3.9, -3.5));
+    // (not before its turn: it may still be under one of its hats)
+    let k = spring(seg(b, -3.0, -2.7));
     if b < SMACK {
-        let wind = eo(seg(b, -3.2, -2.6));
+        let wind = eo(seg(b, -2.95, -2.55));
         let u = ei(seg(b, -2.5, SMACK));
         let back = moved(hand, (side * (16.0 - 24.0 * wind), 0.0, 10.0 + 54.0 * wind));
         let at = between(back, spot, u);
@@ -656,18 +657,31 @@ const GAME: (f64, f64) = (-2.45, -0.62);
 struct Game {
     mid: (f64, f64),
     ends: Vec<(f64, f64)>,
+    /// Whether there is floor on all sides of it: they go round it. In a corner or at a gap they only swap.
+    open: bool,
 }
 
 impl Game {
     fn of(s: &Scene, t: &Told) -> Option<Game> {
         let (hats, foe) = (t.sq.get(1..4)?, t.sq.get(4)?);
         let ends = hats.iter().map(|&q| s.at(q)).collect();
-        Some(Game { mid: s.at(*foe), ends })
+        let (c, r) = (i32::from(foe.c), i32::from(foe.r));
+        let open = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .all(|d| s.geo.on(c + d.0, r + d.1));
+        Some(Game {
+            mid: s.at(*foe),
+            ends,
+            open,
+        })
     }
 
     /// Where hat `i` stands at beat `b`, and which way it slides there how fast.
     fn at(&self, i: usize, b: f64) -> ((f64, f64), f64, f64) {
         let place = |b: f64| {
+            if !self.open {
+                return self.swaps(i, seg(b, GAME.0, GAME.1));
+            }
             // it starts where another one ends, and goes round once more, two of them one way and one the other
             let (from, to) = (self.ends[(i + 1) % 3], self.ends[i]);
             let turns = if i == 1 { -dmath::TAU } else { dmath::TAU };
@@ -688,6 +702,18 @@ impl Game {
         };
         let (now, was) = (place(b), place(b - 0.03));
         (now, angle(was, now), dist(was, now) / 0.03)
+    }
+
+    /// Hat `i` by the short ways, `u` of the game: over the place of the one to its own, each past the others in a bend of
+    /// its own.
+    fn swaps(&self, i: usize, u: f64) -> (f64, f64) {
+        let stops = [self.ends[(i + 1) % 3], self.ends[(i + 2) % 3], self.ends[i]];
+        let leg = usize::from(u >= 0.5);
+        let (from, to) = (stops[leg], stops[leg + 1]);
+        let e = eased(2.0 * u - leg as f64);
+        let bend = [30.0, -30.0, 6.0][i] * bump(e);
+        let at = along(from, to, e);
+        polar(at, angle(from, to) + 0.5 * PI, bend)
     }
 }
 
@@ -882,8 +908,7 @@ fn wrong(it: &Stay) -> Option<&Told> {
 
 /// Where its own hat stands and where the empty one does. (Whoever is under a hat goes with it.)
 fn hats_at(s: &Scene, it: &Stay, b: f64) -> Option<((f64, f64), (f64, f64))> {
-    let (&own, &empty) = (it.came.sq.first()?, it.came.sq.get(1)?);
-    let mut empty = empty;
+    let mut empty = *it.came.sq.get(1)?;
     for t in it.all("carried").filter(|t| t.b <= b) {
         if let Some(way) = t.sq.chunks(2).find(|m| m[0] == empty) {
             empty = way[1];
@@ -891,8 +916,7 @@ fn hats_at(s: &Scene, it: &Stay, b: f64) -> Option<((f64, f64), (f64, f64))> {
     }
     let own = match wrong(it) {
         Some(t) => s.at(*t.sq.first()?),
-        None if b < it.goes => s.foot(it.by),
-        None => s.at(own),
+        None => s.foot(it.by),
     };
     Some((own, s.at(empty)))
 }
@@ -918,6 +942,21 @@ fn two_hats(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let beat = b.rem_euclid(2.0);
     let twitch = |at: f64| hop(beat, at, at + 0.4);
     let hit = wrong(it).map(|t| b - t.b).filter(|&u| u >= 0.0);
+    if out >= 0.0 && s.health(it.by).0 <= 0.0 {
+        // (it is out: they just fall over)
+        for (q, side) in [(own, -1.0), (empty, 1.0)] {
+            let k = 1.0 - ei(seg(out, 0.3, 0.9));
+            big_hat(
+                fx,
+                q,
+                40.0 * hop(out, 0.0, 0.5),
+                1.1 * side * eo(seg(out, 0.0, 0.5)),
+                0.0,
+                k,
+            );
+        }
+        return;
+    }
     // the one that was hit flies up, and there is nothing under it
     let (first, second) = (
         own,
@@ -964,12 +1003,10 @@ fn two_hats(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         };
         big_hat(fx, (x, y), h, 0.13 * twitch(0.0), 0.0, k * lerp(1.0, 0.62, lifts));
     }
-    let found = hit.is_some();
-    let press = 0.0;
     if out < 0.0 {
         let shake = hit.map_or(0.0, |u| 0.10 * wave(3.0 * u) * there(u, 0.1, 0.75, 0.1));
-        big_hat(fx, second, 7.0 * twitch(1.0), -0.13 * twitch(1.0) + shake, press, 1.0);
-    } else if found {
+        big_hat(fx, second, 7.0 * twitch(1.0), -0.13 * twitch(1.0) + shake, 0.0, 1.0);
+    } else if hit.is_some() {
         // it was under this one all the time
         let top = s.top(it.by).2;
         let lifts = eo(seg(out, 0.0, 0.3));
@@ -994,7 +1031,8 @@ fn two_hats(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
     }
     if (0.0..1.0).contains(&out) {
-        let q = s.foot(it.by);
+        // (where it was when it came out)
+        let q = s.foot_at(it.by, s.t - (out - 0.02) * s.beat);
         for i in 0..5u32 {
             let way = dmath::TAU * f64::from(i) / 5.0 + 0.3;
             let at = polar(q, way, 34.0 + 46.0 * eo(out));
@@ -1088,7 +1126,7 @@ fn time_stands(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // its little hat
         let (x, y, h) = s.top(p.who);
         let tips = there(b, -0.9, -0.15, 0.2);
-        let k = spring(seg(b, -3.9, -3.5)) * (1.0 - ei(seg(b, 1.2, 1.6)));
+        let k = spring(seg(b, -3.05, -2.75)) * (1.0 - ei(seg(b, 1.2, 1.6)));
         derby(
             fx,
             Place::facing((x + 20.0 * tips, y + 4.0, h - 9.0 + 30.0 * tips), 0.10 + 0.5 * tips),
