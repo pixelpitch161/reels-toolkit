@@ -8,9 +8,10 @@
 //!   Sometimes it is a pineapple, sometimes a melon that nobody could miss.
 //! - LV2, LOVE AT FIRST SHOT (trap): Cupid's arrow. The enemy falls in love with the first thing it sees, and that is a
 //!   cactus with its arms wide open. It shuffles nearer on every beat, and hugs it.
-//! - LV3, TAKE A BOW (2 shots): the old gag with the ladder. A cello bow as long as the page is high lies across its back,
-//!   it bows politely, and the bow swings round and knocks the enemy flat; it turns to see what that was, and the enemy
-//!   ducks; the enemy gets up again, relieved, and the bow comes back.
+//! - LV3, TAKE A BOW (2 shots): the old gag with the ladder. A cello bow nearly as long as the page is high lies across its
+//!   back, it bows politely, and the bow swings round: everybody in its way sees it coming, ducks flat, and comes up again,
+//!   phew, one after the other; but the enemy it was meant for does not. That one has learned, and ducks as well; it comes up
+//!   relieved, and the bow comes back.
 //! - LOW, LAST TRY, HONEST (crash): straight up out of the picture. Everybody waits. Down comes an apple as big as a house
 //!   with the arrow through it: at last it has hit one. It falls in two halves, the enemy sits in it like a pip, and the
 //!   small apple comes down on its head, unhurt.
@@ -1162,9 +1163,13 @@ const PAST: f64 = 1.5;
 const GRAZE: f64 = 1.5;
 /// How high it goes over everybody.
 const OVER: f64 = MID + 1.4;
+/// How much of it sticks out behind: so short that the picture has all of it, from its tip to its frog, before it swings.
+const BEHIND: f64 = 0.6;
+/// When it starts to come round, in beats.
+const SWINGS: f64 = -1.25;
 
-/// The great bow on its back: it turns round `mid`, its pointed end at the angle `ang` and `long` balls away, the frog as far
-/// on the other side. The stick lies ahead as it swings to `lead` (1 clockwise, -1 against it).
+/// The great bow on its back: it turns round `mid`, its pointed end at the angle `ang` and `long` balls away, the frog
+/// [`BEHIND`] of that on the other side. The stick lies ahead as it swings to `lead` (1 clockwise, -1 against it).
 fn great_bow(fx: &mut Fx, mid: P3, ang: f64, long: f64, lead: f64, k: f64) {
     // (as big at every height)
     let f = Place::page(mid.2).x.0 / Place::page(OVER).x.0;
@@ -1179,15 +1184,25 @@ fn great_bow(fx: &mut Fx, mid: P3, ang: f64, long: f64, lead: f64, k: f64) {
         y: (-s * lead * f, c * lead * f),
     };
     let mut t = Tool::new(place);
-    let (hair, stick) = (-0.62, 0.3);
-    let from = -long;
-    t.bar(from + 1.9, hair - 0.24, long - 0.5, hair + 0.2, HAIR);
-    t.bar(from + 1.9, hair - 0.1, long - 0.5, hair - 0.03, mix(HAIR, INK, 0.25))
+    let (hair, stick) = (-0.78, 0.42);
+    let from = -BEHIND * long;
+    // (a broad white ribbon of it, with a stretch of the page between it and the stick: that is what a bow looks like)
+    t.bar(from + 1.9, hair - 0.32, long - 0.4, hair + 0.3, mix(HAIR, WHITE, 0.6))
         .flat();
+    for y in [-0.14, 0.1] {
+        t.bar(
+            from + 1.9,
+            hair + y - 0.03,
+            long - 0.4,
+            hair + y + 0.03,
+            mix(HAIR, INK, 0.28),
+        )
+        .flat();
+    }
     t.taper(
         &[(from, stick), (0.0, stick - 0.1), (long - 0.9, stick)],
-        0.4 * f,
-        0.34 * f,
+        0.36 * f,
+        0.3 * f,
         WOOD,
     );
     // the pointed end: the stick bends down to the hair, an ivory plate under its nose
@@ -1197,38 +1212,38 @@ fn great_bow(fx: &mut Fx, mid: P3, ang: f64, long: f64, lead: f64, k: f64) {
                 (long - 1.6, stick + 0.33),
                 (long - 0.6, stick + 0.4),
                 (long + 0.16, stick + 0.24),
-                (long + 0.52, -0.1),
-                (long + 0.46, -0.55),
-                (long + 0.4, -0.9),
-                (long - 0.4, -0.9),
-                (long - 0.46, -0.45),
-                (long - 0.9, stick - 0.3),
-                (long - 1.6, stick - 0.33),
+                (long + 0.62, -0.1),
+                (long + 0.6, -0.66),
+                (long + 0.56, -1.12),
+                (long - 0.4, -1.12),
+                (long - 0.46, -0.5),
+                (long - 0.9, stick - 0.28),
+                (long - 1.6, stick - 0.3),
             ],
             2,
         ),
         WOOD,
     );
-    t.bar(long - 0.5, -1.14, long + 0.5, -0.86, CREAM);
+    t.bar(long - 0.52, -1.42, long + 0.66, -1.08, CREAM);
     // the frog: ebony, a pearl eye, silver at both ends
     t.slab(
         &[
             (from + 0.5, stick - 0.3),
             (from + 2.6, stick - 0.3),
-            (from + 2.35, -1.25),
-            (from + 0.75, -1.25),
+            (from + 2.35, -1.42),
+            (from + 0.75, -1.42),
         ],
         EBONY,
     );
     t.dot((from + 1.5, -0.62), 0.33 * f, WHITE).flat();
     t.dot((from + 1.44, -0.56), 0.2 * f, hex(0xffd3e4)).flat();
-    t.bar(from + 2.35, -1.1, from + 2.85, stick - 0.25, STEEL).metal();
+    t.bar(from + 2.35, -1.2, from + 2.85, stick - 0.25, STEEL).metal();
     t.bar(from - 0.45, stick - 0.45, from + 0.4, stick + 0.45, STEEL)
         .metal();
     // the silver winding of the stick
     for i in 0..5 {
         let x = from + 3.3 + 0.32 * f64::from(i);
-        t.bar(x, stick - 0.43, x + 0.2, stick + 0.43, STEEL).metal();
+        t.bar(x, stick - 0.4, x + 0.2, stick + 0.4, STEEL).metal();
     }
     t.shrink(k);
     fx.tool(t);
@@ -1241,30 +1256,37 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
     let far = dist(s.me, target);
     let long = far + PAST;
     let to = angle(s.me, target);
-    // against `dir` the page is mirrored: angles are counted from the way to the enemy, the way it bows first
+    // it stands on end on its back, its tip where the page has more room: there one sees the whole of it. Angles are counted
+    // from the way to the enemy, the way it swings first: `turns` is clockwise
     let graze = (GRAZE / far).min(0.3);
-    let up_ = -PI / 2.0;
-    let rest = ((up_ - to + PI).rem_euclid(TAU) - PI) * dir;
+    let tip = if s.me.1 < 0.46 * s.page.1 { 1.0 } else { -1.0 };
+    let turns = -tip * dir;
+    let rest = ((tip * PI / 2.0 - to + PI).rem_euclid(TAU) - PI) * turns;
     let hit = -graze;
     let nod = |b: f64| bump(s.on(b, b + 0.75));
-    let swing = if s.b < -0.8 {
-        // upright on its back; it tips with every polite bow, and leans back for the great one
-        rest + 0.2 * nod(-3.0) - 0.16 * nod(-2.0) - 0.3 * eio(s.on(-1.3, -0.85)) + 0.02 * sin(TAU * 0.5 * s.b)
-    } else if s.b < 0.0 {
-        let u = s.on(-0.8, 0.0);
-        lerp(rest - 0.3, hit, u * u)
-    } else if s.b < 0.75 {
-        hit + 0.62 * eo(s.on(0.0, 0.6))
-    } else if s.b < 1.5 {
-        // it does not come back over it, where the enemy waits for it: it gathers way below
-        lerp(hit + 0.62, graze + 0.95, eio(s.on(0.75, 1.5)))
-    } else if s.b < 2.0 {
-        let u = s.on(1.55, 2.0);
-        lerp(graze + 0.95, graze, u * u)
-    } else {
-        lerp(graze - 0.8 * eo(s.on(2.0, 2.6)), rest, eio(s.on(2.75, 3.6)))
+    let swing_at = |b: f64| {
+        let nod = |from: f64| bump(seg(b, from, from + 0.75));
+        if b < SWINGS {
+            // upright on its back; it tips with every polite bow, and leans back for the great one
+            rest + 0.2 * nod(-3.0) - 0.16 * nod(-2.0) - 0.3 * eio(seg(b, -1.75, SWINGS)) + 0.02 * sin(TAU * 0.5 * b)
+        } else if b < 0.0 {
+            // round it comes, over one after the other
+            let u = seg(b, SWINGS, 0.0);
+            lerp(rest - 0.3, hit, 0.35 * u + 0.65 * u * u * u)
+        } else if b < 0.75 {
+            hit + 0.62 * eo(seg(b, 0.0, 0.6))
+        } else if b < 1.5 {
+            // it does not come back over it, where the enemy waits for it: it gathers way below
+            lerp(hit + 0.62, graze + 0.95, eio(seg(b, 0.75, 1.5)))
+        } else if b < 2.0 {
+            let u = seg(b, 1.55, 2.0);
+            lerp(graze + 0.95, graze, u * u)
+        } else {
+            lerp(graze - 0.8 * eo(seg(b, 2.0, 2.6)), rest, eio(seg(b, 2.75, 3.6)))
+        }
     };
-    let ang = to + dir * swing;
+    let swing = swing_at(s.b);
+    let ang = to + turns * swing;
     // it is slid onto its back from below the page, and off again
     let on = eo(s.on(-4.0, -3.5));
     let gone = ei(s.on(3.6, 4.2));
@@ -1285,22 +1307,22 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
     if gone < 1.0 {
         // (what it has struck flies up, and it goes on under it)
         let under = (s.b > 0.0 && s.age > 0.0 && s.b < 0.75) || (s.b > 2.03 && s.b < 2.75);
-        great_bow(fx, up(mid, if under { LOW } else { OVER }), ang, long, dir, 1.0);
+        great_bow(fx, up(mid, if under { LOW } else { OVER }), ang, long, turns, 1.0);
     }
     // the hat comes off with every bow
     let k = pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.8, 4.1)));
-    let tip = nod(-3.0).max(nod(-2.0));
+    let doffs = nod(-3.0).max(nod(-2.0));
     hat(
         fx,
         up(
             (
-                s.me.0 + (0.4 * deep + 1.1 * tip) * dir,
-                s.me.1 - 0.72 + 0.3 * deep - 0.55 * tip,
+                s.me.0 + (0.4 * deep + 1.1 * doffs) * dir,
+                s.me.1 - 0.72 + 0.3 * deep - 0.55 * doffs,
             ),
             MID + 2.0,
         ),
         dir,
-        (0.35 * deep + 0.45 * tip) * dir,
+        (0.35 * deep + 0.45 * doffs) * dir,
         k,
     );
     // the blade the swing leaves in the air
@@ -1309,7 +1331,7 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         (u > 0.0 && u < 1.0).then_some((from, till, 1.0 - u))
     };
     for (from, till, a) in [
-        sweep(-0.55, 0.45, rest - 0.3, hit),
+        sweep(-0.7, 0.45, rest - 0.3, hit),
         sweep(1.62, 2.45, graze + 0.9, graze),
     ]
     .into_iter()
@@ -1320,35 +1342,69 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         } else {
             swing.max(till - 0.6)
         };
-        let (a0, a1) = (to + dir * lerp(from, now, 0.45), to + dir * now);
+        let (a0, a1) = (to + turns * lerp(from, now, 0.45), to + turns * now);
         for (r, w) in [(long - 0.4, 0.5), (long - 2.6, 0.34), (long - 5.0, 0.22)] {
             fx.blade(up(s.me, MID + 1.0), r, a0, a1, w, WHITE, 0.75 * a);
         }
     }
-    // everybody else bows as it comes over them
+    // everybody else sees it coming, and bows in time, one after the other; it goes over them; and up again: phew
     for b in s
         .foes
         .iter()
         .chain(&s.mates)
-        .filter(|b| b.ball != s.who && dist(b.at, target) > 0.3)
+        .filter(|b| b.ball != s.who && dist(b.at, target) > 0.3 && dist(s.me, b.at) < long + 1.0)
     {
-        let off_ = ((angle(s.me, b.at) - ang + PI).rem_euclid(TAU) - PI).abs() * dist(s.me, b.at);
-        let duck = 1.0 - seg(off_, 0.6, 3.0);
-        if duck > 0.0 && dist(s.me, b.at) < long + 1.0 {
-            fx.pose(
-                b.ball,
-                Pose {
-                    off: (0.0, 0.3 * duck),
-                    squash: -0.34 * duck,
-                    way: PI / 2.0,
-                    size: 1.0 - 0.08 * duck,
-                    ..Pose::REST
-                },
+        // (the frog goes round behind it, over its own ones)
+        let past = |t: f64| {
+            let d = angle(s.me, b.at) - (to + turns * swing_at(t));
+            // (the frog's end is shorter)
+            let half = if dist(s.me, b.at) < BEHIND * long + 1.0 {
+                PI
+            } else {
+                TAU
+            };
+            (d + 0.5 * half).rem_euclid(half) - 0.5 * half
+        };
+        let (mut low, mut glad, mut breath) = (0.0_f64, 0.0_f64, -1.0_f64);
+        let mut was = past(SWINGS);
+        for i in 1..=100 {
+            let t = SWINGS + 0.05 * f64::from(i);
+            let now = past(t);
+            if was * now <= 0.0 && (was - now).abs() < 1.0 {
+                low = low.max(eo(s.on(t - 0.55, t - 0.3)) * (1.0 - s.on(t + 0.16, t + 0.28)));
+                glad = glad.max(bump(s.on(t + 0.26, t + 0.8)));
+                breath = breath.max(s.since(t + 0.4));
+            }
+            was = now;
+        }
+        // (not while the next blow is on it, and not where a ball has gone)
+        let hit_ = (s.blows.iter()).any(|o| o.ball == b.ball && o.now > -0.05 && (o.popped || o.now < 0.7));
+        if hit_ {
+            continue;
+        }
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.0, 0.5 * low - 0.55 * glad),
+                lift: 0.9 * glad,
+                squash: -0.52 * low + 0.14 * glad,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        if (0.0..0.5).contains(&breath) {
+            let at = (b.at.0 - dir * (1.0 + 1.6 * breath), b.at.1 - 0.7 - 0.8 * breath);
+            fx.puff(
+                up(at, MID + 0.6),
+                0.5,
+                WHITE,
+                0.1 + 1.7 * breath,
+                s.seed + b.ball as u64,
             );
         }
     }
     for b in s.blows.iter().filter(|b| b.landed() && b.kind == HitKind::Own) {
-        struck(fx, s, b, dir, to);
+        struck(fx, s, b, turns, to);
     }
     // between the blows: it has learned, and ducks; then it comes up again, relieved
     let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped) else {
