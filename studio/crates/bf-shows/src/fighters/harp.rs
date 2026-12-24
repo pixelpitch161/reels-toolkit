@@ -468,7 +468,12 @@ fn glissando(fx: &mut Fx, s: &Strike) {
             Trick::Head => {
                 // (another stone, that comes gliding after it)
                 let on = eo(seg(w.age, 0.0, 0.9));
-                stone(fx, along(polar(w.at, way + PI, 3.6), w.at, on), way + 2.4 * on, gone * seg(w.age, 0.0, 0.1));
+                stone(
+                    fx,
+                    along(polar(w.at, way + PI, 3.6), w.at, on),
+                    way + 2.4 * on,
+                    gone * seg(w.age, 0.0, 0.1),
+                );
             }
             Trick::Bonk => tails(fx, w.at, way, u, s),
         }
@@ -663,7 +668,15 @@ fn tails(fx: &mut Fx, at: P, way: f64, up_: f64, s: &Strike) {
         fx.paper().oval(p, 0.5 * up_, 0.24 * up_, 0.0, hex(0x2a1814), 0.9);
         let mut t = Tool::new(Place::facing(up(p, LOW + 0.05 * f64::from(i)), wag).scaled(up_, up_));
         t.slab(
-            &[(-0.36, -0.1), (-0.16, 0.75), (-0.62, 1.5), (0.0, 1.22), (0.62, 1.5), (0.16, 0.75), (0.36, -0.1)],
+            &[
+                (-0.36, -0.1),
+                (-0.16, 0.75),
+                (-0.62, 1.5),
+                (0.0, 1.22),
+                (0.62, 1.5),
+                (0.16, 0.75),
+                (0.36, -0.1),
+            ],
             SALMON,
         );
         t.taper(&[(0.0, 0.0), (0.0, 0.8)], 0.09, 0.04, SALMON_LO).flat();
@@ -688,12 +701,14 @@ fn broom(fx: &mut Fx, at: P, h: f64, lean: f64, k: f64) {
 /// the enemy glides out of the house round `c`, turning; the brooms jump for joy; and when nobody looks it glides back.
 fn curling(fx: &mut Fx, s: &Strike, c: P, way: f64, mid: P, half: f64) {
     let there = pop(s.on(-3.1, -2.8)) * (1.0 - ei(s.on(2.3, 2.8)));
-    let jumps = eio(s.on(-0.42, -0.1));
+    let jumps = eio(s.on(-0.62, -0.25));
     let ahead = angle(mid, c);
     let ahead = if s.b < -0.1 && dist(mid, c) > 0.5 { ahead } else { way };
     for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
         let sweeps = 0.55 * sin(TAU * 3.0 * s.t / s.beat + 2.6 * i as f64) * (1.0 - jumps);
-        let front = off(mid, ahead, half + 1.35 + 0.35 * i as f64, side * 0.45 + sweeps);
+        // (up to his rim, not over it)
+        let far = (half + 1.35 + 0.35 * i as f64).min(dist(mid, c) - 1.9);
+        let front = off(mid, ahead, far, side * 0.45 + sweeps);
         let beside = off(c, way, -1.9, side * 3.1);
         let joy = bump((s.b).rem_euclid(0.5) * 2.0) * s.on(0.95, 1.0) * (1.0 - s.on(2.3, 2.35));
         let at = along(front, beside, jumps);
@@ -737,7 +752,9 @@ fn curling(fx: &mut Fx, s: &Strike, c: P, way: f64, mid: P, half: f64) {
     let to = [0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.1, -2.1]
         .into_iter()
         .map(|d| way + d)
-        .fold((way + 0.95, 0.0), |best, a| if room(a) > best.1 + 0.15 { (a, room(a)) } else { best })
+        .fold((way + 0.95, 0.0), |best, a| {
+            if room(a) > best.1 + 0.15 { (a, room(a)) } else { best }
+        })
         .0;
     let glides = eo(s.on(0.0, 1.3)) * (1.0 - eio(s.on(2.45, 3.4)));
     let turns = eo(s.on(0.0, 1.5)) + eio(s.on(2.45, 3.4));
@@ -810,7 +827,10 @@ fn bonked(fx: &mut Fx, s: &Strike, stops: P, half: f64, touch: P, way: f64, z: &
         let a = way + PI + from + PI * ei(u) * way_up(way);
         let arch = bump(ei(u));
         let at = off(polar(b, a, 1.55), way, 0.0, 1.0 * arch * -way_up(way));
-        let struck = SLAPS.iter().map(|&t| if s.b >= t { fade(s.since(t), 0.16) } else { 0.0 }).fold(0.0, f64::max);
+        let struck = SLAPS
+            .iter()
+            .map(|&t| if s.b >= t { fade(s.since(t), 0.16) } else { 0.0 })
+            .fold(0.0, f64::max);
         fish(
             fx,
             at,
@@ -823,7 +843,16 @@ fn bonked(fx: &mut Fx, s: &Strike, stops: P, half: f64, touch: P, way: f64, z: &
         for (i, &t) in SLAPS.iter().enumerate().skip(1) {
             let cheek = polar(b, way + PI + PI * i as f64, 1.0);
             fx.star(up(cheek, MID + 0.2), 1.5, WHITE, s.since(t), s.seed + 60 + i as u64);
-            fx.splash(up(cheek, MID + 0.4), None, s.since(t), 0.5, 7, 6.0, ICE, s.seed + 70 + i as u64);
+            fx.splash(
+                up(cheek, MID + 0.4),
+                None,
+                s.since(t),
+                0.5,
+                7,
+                6.0,
+                ICE,
+                s.seed + 70 + i as u64,
+            );
         }
         return;
     }
@@ -1544,7 +1573,7 @@ fn letter(s: &Strike, c: P) -> Letter {
         turn: 0.0,
         size: pop(s.on(-3.8, -3.45)),
         flap: 1.0,
-        wet: s.on(LICKS - 0.02, LICKS + 0.3),
+        wet: eio(s.on(LICKS - 0.08, LICKS + 0.28)),
         wax: 0.0,
         harp: 0.0,
         back: s.b > 2.3,
@@ -1556,7 +1585,9 @@ fn letter(s: &Strike, c: P) -> Letter {
         l.at = along(polar(s.me, w, 3.3), c, lerp(u, u * u, 0.6));
         l.turn = turn(0.0, w + PI / 2.0, 1.0);
     } else {
-        l.turn = turn(w + PI / 2.0, 0.0, pop(s.on(SCOOPS, SCOOPS + 0.34)));
+        // round it goes with him in it, its mouth to the one who licks it; and upright under the drop of wax
+        l.turn = turn(w + PI / 2.0, -d * PI / 2.0, pop(s.on(SCOOPS, SCOOPS + 0.34)));
+        l.turn = turn(l.turn, 0.0, eio(s.on(-1.5, -1.15)));
     }
     if s.b > -1.55 {
         // the flap claps over; a thick drop; and what comes down on that
@@ -1690,6 +1721,7 @@ fn sealed(fx: &mut Fx, s: &Strike) {
             0.045 * sin(80.0 * s.t) * s.on(-0.9, -0.3) * f64::from(u8::from(s.b < 0.0)),
             0.0,
         ),
+        roll: -90.0 * s.dir() * pop(s.on(SCOOPS, SCOOPS + 0.34)) * (1.0 - eio(s.on(-1.5, -1.15))),
         ..Pose::REST
     };
     if s.b >= POSTED {
@@ -1725,7 +1757,8 @@ fn clerk(fx: &mut Fx, s: &Strike, c: P, l: &Letter, torn: bool) {
     let to = |a: (P, f64), b: (P, f64), u: f64| (along(a.0, b.0, u), turn(a.1, b.1, u));
     let home = behind(s.me, s.way, 0.95);
     let pushes = behind(l.at, w, 2.3 * LETTER_K);
-    let licks = behind((c.0 - 1.75 * d, c.1 - 2.5), ahead + 0.25 * d, 0.0);
+    // (at the open flap, which stands toward it: beside him, where no bar and no banner is)
+    let licks = behind((c.0 - 3.4 * d, c.1 + 0.5), ahead, 0.0);
     let lies = ((c.0, c.1 + 0.55 + half), -PI / 2.0);
     let beside = ((c.0 - 3.1 * d, c.1 + 4.0), ahead + PI);
     let curled = ((c.0 - 0.6 * d, c.1 + 0.9), ahead + PI);
@@ -1742,25 +1775,38 @@ fn clerk(fx: &mut Fx, s: &Strike, c: P, l: &Letter, torn: bool) {
     } else if s.b < LICKS + 0.4 {
         let u = eio(s.on(SCOOPS + 0.05, LICKS - 0.12));
         (mid, way) = to(pushes, licks, u);
-        mid = polar(mid, w - d * PI / 2.0, 1.2 * bump(u));
-        // one long lick
-        let out = eo(s.on(LICKS - 0.12, LICKS + 0.02)) * (1.0 - ei(s.on(LICKS + 0.12, LICKS + 0.38)));
+        mid = polar(mid, w - d * PI / 2.0, 0.6 * bump(u));
+        // one long lick, along the flap from its one end to its other, and its head goes along
+        let along_ = eio(s.on(LICKS - 0.08, LICKS + 0.28));
+        mid.1 += d * 0.9 * (0.5 - along_) * u;
+        let out = eo(s.on(LICKS - 0.24, LICKS - 0.1)) * (1.0 - ei(s.on(LICKS + 0.28, LICKS + 0.4)));
         if out > 0.03 {
-            let (nose, on) = (polar(mid, way, half - 0.15), ahead);
-            let long = 3.1 * out;
-            let bent = [0.0, 0.33, 0.66, 1.0].map(|v| off(nose, on, v * long, d * 0.16 * sin(5.0 * v + 9.0 * s.t)));
+            let nose = polar(mid, way, half - 0.2);
+            let tip = (c.0 - 2.45 * d, c.1 + d * 1.35 * (1.0 - 2.0 * along_));
+            let tip = along(nose, tip, out);
+            // (it bends after its tip)
+            let drags = d * 0.75 * bump(along_) * out;
+            let pts = smooth(
+                &[
+                    nose,
+                    (lerp(nose.0, tip.0, 0.55), lerp(nose.1, tip.1, 0.3)),
+                    tip,
+                    (tip.0 + 0.55 * d * out, tip.1 + drags),
+                ],
+                4,
+            );
             let mut t = Tool::new(Place::page(h - 0.1));
-            t.taper(&bent, 0.24, 0.42, hex(0xf47a98));
-            t.taper(&bent[..3], 0.05, 0.05, hex(0xc4486a)).flat();
+            t.taper(&pts, 0.28, 0.52, hex(0xf47a98));
+            t.taper(&pts[..pts.len() - 4], 0.05, 0.05, hex(0xc4486a)).flat();
             fx.tool(t);
         }
         fx.splash(
-            up((c.0 + 1.2 * d, c.1 - 2.4), MID + 0.6),
-            Some(ahead - 0.6 * d),
-            s.since(LICKS + 0.05),
-            0.4,
-            5,
-            6.0,
+            up((c.0 - 2.5 * d, c.1 - 1.5 * d), MID + 0.6),
+            Some(-d * PI / 2.0),
+            s.since(LICKS + 0.22),
+            0.45,
+            7,
+            6.5,
             hex(0x9fd4ea),
             s.seed,
         );
