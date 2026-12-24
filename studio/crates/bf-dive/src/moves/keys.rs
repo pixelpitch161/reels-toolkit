@@ -302,6 +302,9 @@ fn white_noise(fight: &mut Fight, me: usize) {
         return;
     }
     let squares: Vec<At> = left.into_iter().map(|v| fight.at(v)).collect();
+    for foe in left {
+        fight.lift(foe);
+    }
     for (i, foe) in left.into_iter().enumerate() {
         fight.move_to(foe, squares[(i + 1) % squares.len()], How::Glitch);
     }

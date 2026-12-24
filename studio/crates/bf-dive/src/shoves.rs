@@ -82,8 +82,15 @@ impl Fight {
         }
     }
 
-    /// The same, but the square it leaves isn't free with that: for several who change places at once.
+    /// The same for several who change places at once, all of them [lifted](Fight::lift) before the first one goes. Who has
+    /// left the stage meanwhile stays away, and where what the first one ran into has sent somebody, the next one gets as
+    /// near as there is room.
     pub fn move_to(&mut self, v: usize, q: At, how: How) {
+        if self.of(v).away {
+            return;
+        }
+        let taken = self.who(q).is_some_and(|w| w != v && self.at(w) == q);
+        let q = if taken { self.room(v, q).unwrap_or(q) } else { q };
         self.settle(v, q, how, None);
     }
 
@@ -366,9 +373,9 @@ impl Fight {
         }
     }
 
-    /// `me` and `v` change places, unless `v` stands too firmly.
+    /// `me` and `v` change places, unless `v` stands too firmly, or one of them has left the stage.
     pub fn swap(&mut self, me: usize, v: usize) {
-        if self.of(v).dug {
+        if self.of(v).dug || self.of(v).away || self.of(me).away {
             return;
         }
         let (a, b) = (self.at(me), self.at(v));
