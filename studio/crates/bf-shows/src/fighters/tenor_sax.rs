@@ -2,9 +2,11 @@
 //! goose, as in its Boxing: the glass ball itself is the body, a long white neck comes out of its top and two orange
 //! feet slap under it. It takes what does not belong to it and hits you with it.
 //!
-//! - Ordinary, Finders keepers (straight, split): it gets up from its mat, runs over, pulls the target ring off the
-//!   enemy with its beak and smashes it over him (one time in three it flings it over his head). The ring breaks into
-//!   its quarters, which fly on into his mates; the last one it carries home.
+//! - Ordinary, Finders keepers (straight, split): it gets up from its mat, looks over its shoulder, and has a kitchen knife,
+//!   with which it cuts the enemy in slices (two roll on and sit on his mates' rims as on a glass); or a bottle off the bar,
+//!   which it smashes over his head (he stands there with a head of foam and the hiccups); or it pulls the target ring off
+//!   him with its beak and hits him with that, or flings it over him: it breaks into its quarters, which fly on into his
+//!   mates, and the last one it carries home.
 //! - LV2, MY KIDS! (3 shots): three goslings waddle over and cuddle up to the enemy. Their mother counts them, sees it,
 //!   and charges with her wings up. The goslings take that for a game and charge too.
 //! - LV3, DO NOT FEED (2 shots): a slice of toast flops on the enemy's head. A white neck comes in from outside the
@@ -503,13 +505,522 @@ const FLINGS: Goose = Goose {
 /// When it lets go of a ring it flings, in beats.
 const LETS_GO: f64 = -0.34;
 
-/// Whether it flings the ring over his head this time, as at the fair, in place of hitting him with it: one time in
-/// three.
+/// Whether it flings the ring over his head this time, as at the fair, in place of hitting him with it: every second time
+/// that it is the ring.
 fn flings(s: &Strike) -> bool {
-    !opening(s) && rnd(s.seed, 77) < 0.34
+    s.nth % 6 == 5
 }
 
+/// The turn, one of three: it has a kitchen knife; it has a bottle off the bar; it takes the ring the enemy is aimed at with.
 fn finders(fx: &mut Fx, s: &Strike) {
+    match s.nth % 3 {
+        0 => with_a_knife(fx, s),
+        1 => with_a_bottle(fx, s),
+        _ => with_his_ring(fx, s),
+    }
+}
+
+/// Its head low and far forward, as it brings a blade down.
+const CHOPS: Goose = Goose {
+    head: (1.55, 1.2),
+    tilt: -0.3,
+    lean: 0.5,
+    mean: 1.0,
+    ..UP
+};
+
+/// How the goose stands with something in its beak that it has no business to have: out of the ball, a look over its
+/// shoulder; then upright and in no hurry all the way over to him; there it stands, and looks at him; and strikes.
+fn armed(s: &Strike, d: f64, over: &Goose, low: Goose, rests: &Goose) -> Goose {
+    if (-3.0..-1.0).contains(&s.b) && !opening(s) {
+        let close = (over.at.0 - 0.45 * d, over.at.1);
+        let u = eio(s.on(-3.0, -1.35));
+        return Goose {
+            head: (0.7, 2.5),
+            tilt: 0.05,
+            mean: 1.0,
+            step: 0.42 * dist(rests.at, close) * u,
+            run: 0.7 * s.on(-3.0, -2.85) * (1.0 - s.on(-1.5, -1.35)),
+            ..UP
+        }
+        .there(along(rests.at, close, u), d);
+    }
+    finder(s, d, rests, over, low, rests, s.me)
+}
+
+/// The point (`x`, `y`) of a thing it holds, turned by `a` in its beak: a point of its own page.
+fn held(g: &Goose, a: f64, (x, y): P) -> P {
+    let m = g.tip();
+    (m.0 + x * cos(a) - y * sin(a), m.1 + x * sin(a) + y * cos(a))
+}
+
+/// A blade, its edge, its grip.
+const BLADE: Col = hex(0xf6f9ff);
+const EDGE: Col = hex(0xb4c2dc);
+const GRIP: Col = hex(0x4a2c24);
+
+/// A kitchen knife in its beak, as long as itself, that points `a` up, `k` of its size.
+fn knife(fx: &mut Fx, g: &Goose, a: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let at = |x: f64, y: f64| held(g, a, (k * x, k * y));
+    let mut t = Tool::new(g.place(NECK_H - 0.05));
+    t.slab(
+        &[
+            at(0.62, 0.36),
+            at(2.3, 0.35),
+            at(3.0, 0.22),
+            at(3.5, -0.02),
+            at(3.78, -0.3),
+            at(3.2, -0.44),
+            at(2.2, -0.53),
+            at(0.62, -0.53),
+        ],
+        BLADE,
+    );
+    t.slab(
+        &[
+            at(0.66, -0.3),
+            at(2.2, -0.3),
+            at(3.1, -0.22),
+            at(3.7, -0.28),
+            at(3.2, -0.4),
+            at(2.2, -0.49),
+            at(0.66, -0.49),
+        ],
+        EDGE,
+    )
+    .flat();
+    t.taper(&[at(-0.8, 0.02), at(0.5, 0.0)], 0.25 * k, 0.21 * k, GRIP);
+    t.slab(&[at(0.42, 0.32), at(0.7, 0.36), at(0.7, -0.53), at(0.42, -0.3)], EDGE);
+    for x in [-0.6, 0.28] {
+        t.dot(at(x, 0.01), 0.075 * k, BLADE).flat();
+    }
+    fx.tool(t);
+}
+
+/// A slice of him on `t`, round the middle of its page, `r` big: rind, pith and the wedges, as of an orange, in his colour.
+fn slice(t: &mut Tool, r: f64, glass: Col) {
+    t.dot((0.0, 0.0), r, glass);
+    t.dot((0.0, 0.0), 0.85 * r, mix(glass, WHITE, 0.82)).flat();
+    for i in 0..8 {
+        let a = TAU * (f64::from(i) + 0.5) / 8.0;
+        let wedge = [
+            polar((0.0, 0.0), a, 0.12 * r),
+            polar((0.0, 0.0), a - 0.31, 0.62 * r),
+            polar((0.0, 0.0), a - 0.24, 0.74 * r),
+            polar((0.0, 0.0), a, 0.77 * r),
+            polar((0.0, 0.0), a + 0.24, 0.74 * r),
+            polar((0.0, 0.0), a + 0.31, 0.62 * r),
+        ];
+        t.slab(&wedge, mix(glass, WHITE, 0.16)).flat();
+    }
+}
+
+/// It has a knife. Chop: and he is in slices like an orange, two of which roll on to his mates and sit on their rims as on a
+/// glass. Then he pulls himself together.
+fn with_a_knife(fx: &mut Fx, s: &Strike) {
+    /// When the slices close up again.
+    const JOINS: f64 = 1.95;
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let hit = s.blows.first();
+    let c = hit.map_or(s.aim.unwrap_or(polar(touch, way, 1.0)), |b| b.at);
+    fx.no_launch();
+    let over = CHOPS.there(s.me, d).bites((c.0 - 2.25 * d, c.1 - 0.15));
+    let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
+    let g = Goose {
+        open: 0.1,
+        ..armed(s, d, &over, over, &rests)
+    };
+    if !opening(s) {
+        slaps(fx, s, (s.me, over.at), (-2.9 * s.beat, -1.4 * s.beat));
+    }
+    slaps(fx, s, (over.at, s.me), (1.6 * s.beat, 3.4 * s.beat));
+    // the blade: level, up behind it, down; stuck in the bar, and it rings; up again, and home with it
+    let lifted = eio(s.on(-1.0, -0.5)) * (1.0 - ei(s.on(-0.38, 0.0)));
+    let shows = eo(s.on(0.55, 0.8)) * (1.0 - eio(s.on(1.35, 1.6)));
+    let a = 0.08 + 1.75 * lifted - 0.12 * s.on(-0.38, 0.0) * (1.0 - s.on(0.5, 0.7))
+        + 1.15 * shows
+        + 0.10 * ring(s.age, 6.0, 0.16)
+        + 0.04 * sin(TAU * 1.7 * s.b) * g.run;
+    let k = if opening(s) { 1.0 } else { pop(s.on(-3.42, -3.2)) } * (1.0 - ei(s.on(3.45, 3.75)));
+    if not_there_yet(s) {
+        // (the match begins with it: the knife is there already, stuck in the bar)
+        let nobody = UP.there(s.me, d).bites((s.me.0, s.me.1 - 2.9));
+        knife(fx, &nobody, -PI / 2.0, 1.0);
+    } else {
+        knife(fx, &g, a, k);
+    }
+    goose(fx, s, &g);
+    // it flashes: when one first sees it, before it strikes, and once more after
+    for (i, on) in [-3.05, -1.2, 0.9].into_iter().enumerate() {
+        let age = s.since(on);
+        if (0.0..0.45).contains(&age) && !not_there_yet(s) {
+            let u = age / 0.45;
+            let at = g.place(NECK_H).point(held(&g, a, (lerp(1.0, 3.4, eo(u)), 0.1)));
+            glint(fx, up(at, NECK_H + 0.4), 1.25 * bump(u), 0.5 * u + i as f64);
+        }
+    }
+    if let Some(u) = Some(s.on(-0.38, 0.0)).filter(|u| *u > 0.0 && s.b < 0.0) {
+        let tip = g.place(NECK_H).point(held(&g, a, (3.2, 0.0)));
+        fx.streaks(up(tip, NECK_H), PI / 2.0 - 0.5 * d, 2.8 * u, 1.0, WHITE, 0.8 * u);
+    }
+    let Some(b) = hit.filter(|b| b.landed() && !b.shielded) else {
+        return;
+    };
+    // juice
+    let juice = mix(b.glass, WHITE, 0.35);
+    fx.splash(up(c, MID), None, b.age, 0.8, 12, 7.0, juice, s.seed + 4);
+    let whole = s.b >= JOINS && !b.popped;
+    if whole {
+        fx.pose(
+            b.ball,
+            Pose {
+                squash: -0.3 * ring(s.since(JOINS), 2.6, 0.5),
+                way: 0.0,
+                ..Pose::REST
+            },
+        );
+        fx.dust((c.0, c.1 + 0.5), 1.8, seg(s.since(JOINS), 0.0, 0.4), s.seed + 5);
+    } else {
+        // four slices of him, fanned out
+        if b.now >= 0.05 {
+            fx.pose(
+                b.ball,
+                Pose {
+                    size: 0.0,
+                    ..Pose::REST
+                },
+            );
+            let falls = eo(s.on(0.02, 0.42)) + 0.08 * ring(s.since(0.42), 2.6, 0.3);
+            let closes = if b.popped { 0.0 } else { ei(s.on(JOINS - 0.4, JOINS)) };
+            let rolls = if b.popped { ei(s.on(0.95, 1.8)) } else { 0.0 };
+            for i in 0..4 {
+                let n = f64::from(i) - 1.5;
+                let far = n * (0.18 + 0.62 * falls) * (1.0 - closes);
+                let r = 0.98 * (1.0 - rolls);
+                if r < 0.05 {
+                    continue;
+                }
+                let at = (
+                    c.0 + d * far + 5.0 * rolls * n.signum() * (0.6 + 0.3 * n.abs()),
+                    c.1 + 0.34 * far.abs() * n.signum() + 0.8 * rolls,
+                );
+                let turned = 0.22 * n * falls + 4.0 * rolls * n.signum();
+                let mut t = Tool::new(Place::facing(up(at, LOW + 0.5 + 0.12 * f64::from(i)), turned));
+                slice(&mut t, r, b.glass);
+                fx.tool(t);
+            }
+        }
+        fx.pose(
+            b.ball,
+            Pose {
+                white: 0.8 * fade(b.now, 0.1),
+                ..Pose::REST
+            },
+        );
+    }
+    // two of them roll on, and stay on the rim of a mate
+    for q in s.shots.iter().filter(|q| q.from_hit) {
+        let (p, w) = q.at(1.0);
+        let mate = polar(p, w, 1.0);
+        let rim = (mate.0 - 0.80, mate.1 - 0.66);
+        let k = 1.0 - ei(s.on(2.5, 2.9));
+        if k < 0.05 {
+            continue;
+        }
+        let (at, r, turned, h) = if q.age < 0.0 {
+            (q.head, 0.95 - 0.3 * q.u, 1.1 * q.len * q.u, MID + 0.9 * bump(q.u))
+        } else {
+            let u = seg(q.age, 0.0, 0.16);
+            (
+                along(p, rim, eo(u)),
+                0.65,
+                1.1 * q.len + 0.25 * ring(q.age, 2.2, 0.4),
+                MID + 0.5,
+            )
+        };
+        let mut t = Tool::new(Place::facing(up(at, h), turned));
+        slice(&mut t, r * k, b.glass);
+        fx.tool(t);
+        fx.splash(up(p, MID), Some(w + PI), q.age, 0.6, 6, 5.0, juice, s.seed + 14);
+    }
+}
+
+/// A glint at `at`: four thin rays, `r` long, turned by `a`.
+fn glint(fx: &mut Fx, at: P3, r: f64, a: f64) {
+    if r < 0.05 {
+        return;
+    }
+    let star: Vec<P> = (0..8)
+        .map(|i| {
+            polar(
+                (0.0, 0.0),
+                f64::from(i) * TAU / 8.0,
+                if i % 2 == 0 { r } else { 0.16 * r },
+            )
+        })
+        .collect();
+    let mut t = Tool::new(Place::facing(at, 0.3 * a));
+    t.slab(&star, WHITE);
+    fx.tool(t);
+}
+
+/// A bottle, the light on it, its label, the stripe on that, its foil, and what is in it.
+const BOTTLE: Col = hex(0x23a05a);
+const BOTTLE_HI: Col = hex(0xa6f7bd);
+const LABEL: Col = hex(0xfff1cf);
+const STRIPE: Col = hex(0xe8442e);
+const FOIL: Col = hex(0xffc93c);
+const FOAM: Col = hex(0xfffaf0);
+
+/// A bottle in its beak, by the neck, that points `a` up, `k` of its size; or only the neck of it, if it is `broken`.
+fn bottle(fx: &mut Fx, g: &Goose, a: f64, k: f64, broken: bool) {
+    if k < 0.05 {
+        return;
+    }
+    let at = |x: f64, y: f64| held(g, a, (k * x, k * y));
+    let mut t = Tool::new(g.place(NECK_H - 0.05));
+    if broken {
+        t.slab(
+            &[
+                at(-0.7, 0.24),
+                at(0.72, 0.27),
+                at(1.1, 0.46),
+                at(1.75, 0.62),
+                at(1.32, 0.24),
+                at(1.62, 0.02),
+                at(1.22, -0.16),
+                at(1.9, -0.52),
+                at(1.1, -0.46),
+                at(0.72, -0.27),
+                at(-0.7, -0.24),
+            ],
+            BOTTLE,
+        );
+    } else {
+        t.slab(
+            &[
+                at(-0.7, 0.24),
+                at(0.72, 0.27),
+                at(1.1, 0.42),
+                at(1.5, 0.76),
+                at(1.75, 0.84),
+                at(4.0, 0.84),
+                at(4.2, 0.7),
+                at(4.2, -0.7),
+                at(4.0, -0.84),
+                at(1.75, -0.84),
+                at(1.5, -0.76),
+                at(1.1, -0.42),
+                at(0.72, -0.27),
+                at(-0.7, -0.24),
+            ],
+            BOTTLE,
+        );
+        t.slab(&[at(2.05, 0.8), at(3.5, 0.8), at(3.5, -0.8), at(2.05, -0.8)], LABEL)
+            .flat();
+        t.slab(&[at(2.3, 0.8), at(2.55, 0.8), at(2.55, -0.8), at(2.3, -0.8)], STRIPE)
+            .flat();
+        t.oval(at(3.02, 0.0), 0.3 * k, 0.42 * k, FOIL).flat();
+        t.taper(&[at(1.8, 0.5), at(3.9, 0.5)], 0.1 * k, 0.1 * k, BOTTLE_HI)
+            .flat();
+    }
+    t.taper(&[at(0.0, 0.1), at(0.8, 0.12)], 0.06 * k, 0.06 * k, BOTTLE_HI)
+        .flat();
+    t.taper(&[at(-0.72, 0.0), at(-0.3, 0.0)], 0.32 * k, 0.32 * k, FOIL);
+    fx.tool(t);
+}
+
+/// A piece of the bottle on `t`, round the middle of its page: green, a light edge, and on every second one a bit of the label.
+fn shard(t: &mut Tool, n: usize) {
+    t.slab(
+        &[(-0.75, -0.5), (-0.2, 0.62), (0.3, 0.3), (0.82, 0.55), (0.55, -0.45)],
+        BOTTLE,
+    );
+    if n.is_multiple_of(2) {
+        t.slab(&[(-0.52, -0.38), (-0.22, 0.24), (0.3, 0.06), (0.36, -0.34)], LABEL)
+            .flat();
+        t.slab(&[(-0.2, -0.38), (-0.02, 0.17), (0.12, 0.12), (0.02, -0.38)], STRIPE)
+            .flat();
+    } else {
+        t.taper(&[(-0.5, -0.3), (-0.2, 0.34)], 0.08, 0.05, BOTTLE_HI).flat();
+    }
+}
+
+/// It has a bottle off the bar, a full one, and smashes it over his head. The pieces fly on into his mates; he stands there
+/// with a head of foam and the hiccups.
+fn with_a_bottle(fx: &mut Fx, s: &Strike) {
+    /// When it opens its beak, and drops what it has left; and when he hiccups.
+    const DROPS: f64 = 0.7;
+    const HICCUPS: [f64; 3] = [1.25, 2.0, 2.75];
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let hit = s.blows.first();
+    let c = hit.map_or(s.aim.unwrap_or(polar(touch, way, 1.0)), |b| b.at);
+    fx.no_launch();
+    // how it lies as it hits him, and where its neck is then
+    let falls = -0.52;
+    let grip = (c.0 - d * (0.15 + 2.75 * cos(falls)), c.1 - 1.45 + 2.75 * sin(falls));
+    let over = STRIKES.there(s.me, d).bites(grip);
+    let low = Goose {
+        head: (2.0, 1.6),
+        tilt: -0.5,
+        ..STRIKES
+    }
+    .there(over.at, d);
+    let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
+    let g = armed(s, d, &over, low, &rests);
+    let g = if s.b < 0.6 { Goose { open: 0.1, ..g } } else { g };
+    if !opening(s) {
+        slaps(fx, s, (s.me, over.at), (-2.9 * s.beat, -1.4 * s.beat));
+    }
+    slaps(fx, s, (over.at, s.me), (1.6 * s.beat, 3.4 * s.beat));
+    let lifted = eio(s.on(-1.0, -0.5)) * (1.0 - ei(s.on(-0.4, 0.0)));
+    let down = s.on(-0.4, 0.0);
+    let a = lerp(0.25, falls, ei(down)) + 1.75 * lifted + 0.05 * sin(TAU * 1.7 * s.b) * g.run;
+    let k = if opening(s) { 1.0 } else { pop(s.on(-3.42, -3.2)) };
+    let broke = s.b >= 0.0 && s.age > 0.0;
+    if s.b < DROPS && !not_there_yet(s) {
+        bottle(fx, &g, a, k, broke);
+    }
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(DROPS, 1.45));
+    if s.b >= DROPS {
+        // what is left of it falls out of its beak
+        let u = seg(s.b, DROPS, DROPS + 0.45);
+        let from = low.mouth();
+        let lies = (from.0 + 0.7 * d, over.at.1 + 1.3);
+        let gone = 1.0 - ei(s.on(2.9, 3.3));
+        let hop = 0.5 * bump(seg(s.b, DROPS + 0.45, DROPS + 0.75));
+        let at = (lerp(from.0, lies.0, u), lerp(from.1, lies.1, u * u) - hop);
+        // (a goose that is not drawn holds it)
+        let nobody = Goose {
+            head: (0.0, 0.0),
+            tilt: 0.0,
+            ..UP
+        }
+        .there(at, d)
+        .bites(at);
+        bottle(fx, &nobody, falls + 5.6 * eo(u), 0.92 * gone, true);
+    }
+    if down > 0.0 && s.b < 0.0 {
+        let m = g.place(NECK_H).point(held(&g, a, (3.4, 0.0)));
+        fx.streaks(up(m, NECK_H), PI / 2.0 - 0.7 * d, 3.0 * down, 1.2, WHITE, 0.8 * down);
+    }
+    let Some(b) = hit.filter(|b| b.landed()) else {
+        return;
+    };
+    // glass and foam, all over
+    let top = (c.0 - 0.2 * d, c.1 - 0.9);
+    fx.chips(up(top, MID + 0.6), None, b.age, 1.1, 16, 9.0, BOTTLE, s.seed + 1);
+    fx.chips(up(top, MID + 0.6), None, b.age, 0.9, 7, 7.0, BOTTLE_HI, s.seed + 2);
+    fx.crown(up(c, LOW), 3.1, seg(b.age, 0.0, 0.62), FOAM, s.seed + 3);
+    fx.splash(up(top, MID + 0.6), None, b.age, 0.9, 16, 7.5, FOAM, s.seed + 5);
+    for (n, q) in s.shots.iter().filter(|q| q.from_hit).enumerate() {
+        let seed = s.seed + 20 + n as u64;
+        let spin = (9.0 + 5.0 * rnd(seed, 1)) * if n % 2 == 0 { 1.0 } else { -1.0 };
+        let (at, h, turned, k) = if q.age < 0.0 {
+            (q.head, MID + 0.8 * bump(q.u), spin * s.age, 1.0)
+        } else {
+            let (p, w) = q.at(1.0);
+            let u = seg(q.age, 0.0, 0.5);
+            let at = off(p, w, -0.4 - 1.3 * eo(u), rnd2(seed, 3) * 1.2 * u);
+            (
+                at,
+                MID * (1.0 - u) + LOW * u + 1.4 * bump(u),
+                spin * 0.4 * (0.6 + u),
+                1.0 - s.on(2.4, 2.9),
+            )
+        };
+        if k > 0.03 {
+            let mut t = Tool::new(Place::facing(up(at, h), turned).scaled(k, k));
+            shard(&mut t, n);
+            fx.tool(t);
+        }
+    }
+    if b.popped || b.shielded {
+        // nobody under it: the foam lies there, and one bubble comes out of it
+        let u = seg(s.b, 0.7, 1.7);
+        bubble(fx, (c.0, c.1 - 2.6 * u), 0.55 * pop(seg(u, 0.0, 0.3)), u);
+        return;
+    }
+    // he sways, and hiccups
+    let sways = s.on(0.4, 0.9) * (1.0 - s.on(2.9, 3.4));
+    let hic: f64 = HICCUPS.iter().map(|on| bump(seg(s.b, *on, on + 0.22))).sum();
+    let by = (0.16 * sin(TAU * 0.55 * s.b) * sways, -0.42 * hic);
+    let head = 1.0 - eo(seg(b.now, 0.0, 0.06));
+    let turned = 15.0 * sin(TAU * 0.55 * s.b) * sways;
+    fx.pose(
+        b.ball,
+        Pose {
+            off: by,
+            squash: -0.30 * fade(b.now, 0.12) * (1.0 - head) + 0.10 * hic,
+            way: PI / 2.0,
+            roll: turned,
+            white: 0.7 * fade(b.now, 0.12),
+            ..Pose::REST
+        },
+    );
+    let c = (c.0 + by.0, c.1 + by.1);
+    let k = pop(seg(s.b, 0.12, 0.45)) * (1.0 - ei(s.on(2.9, 3.5)));
+    if k > 0.05 {
+        let mut t = Tool::new(Place::facing(up(c, MID + 0.45), 0.6 * turned.to_radians()));
+        let runs = eo(s.on(0.3, 2.4));
+        for (x, y, long) in [(-0.62, 0.42, 0.62), (-0.12, 0.5, 0.36), (0.42, 0.46, 0.86)] {
+            t.taper(&[(x, y), (x, y - long * runs * k)], 0.19 * k, 0.15 * k, FOAM);
+        }
+        for (x, y, r) in [
+            (-0.72, 0.56, 0.34),
+            (0.72, 0.56, 0.33),
+            (-0.32, 0.82, 0.44),
+            (0.34, 0.84, 0.42),
+            (0.02, 1.12, 0.36),
+        ] {
+            t.dot((x, y), r * k, FOAM);
+        }
+        for (x, y, r) in [(-0.36, 0.72, 0.30), (0.32, 0.72, 0.28), (0.0, 0.62, 0.3)] {
+            t.dot((x, y), r * k, FOAM).flat();
+        }
+        fx.tool(t);
+    }
+    for on in HICCUPS {
+        let u = seg(s.b, on + 0.06, on + 0.75);
+        bubble(
+            fx,
+            (c.0 + 0.5 * d + 0.35 * sin(6.0 * u), c.1 - 1.2 - 2.0 * eo(u)),
+            0.42 * pop(seg(u, 0.0, 0.3)),
+            u,
+        );
+    }
+}
+
+/// A soap bubble at `p`, `r` big, `u` through its life: at the end it bursts.
+fn bubble(fx: &mut Fx, p: P, r: f64, u: f64) {
+    if u <= 0.0 || u >= 1.0 || r < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(p, NECK_H + 0.4), 0.0));
+    if u < 0.86 {
+        t.dot((0.0, 0.0), r, hex(0xd9f4ff)).glass(0.55);
+        t.dot((-0.3 * r, 0.32 * r), 0.24 * r, WHITE).flat();
+    } else {
+        for i in 0..6 {
+            let a = TAU * f64::from(i) / 6.0;
+            let from = polar((0.0, 0.0), a, r * (0.9 + 2.0 * (u - 0.86)));
+            let to = polar((0.0, 0.0), a, r * (1.3 + 4.0 * (u - 0.86)));
+            t.taper(&[from, to], 0.06, 0.04, WHITE);
+        }
+    }
+    fx.tool(t);
+}
+
+/// It takes the ring that he is aimed at with, and hits him with it, or flings it over him.
+fn with_his_ring(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
@@ -530,7 +1041,17 @@ fn finders(fx: &mut Fx, s: &Strike) {
     let over = STRIKES.there(s.me, d).bites((hits.0, hits.1 - HOOP.0));
     let over = if flings(s) { FLINGS.there(over.at, d) } else { over };
     let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
-    let g = finder(s, d, &near, &over, &rests, grip);
+    let low = if flings(s) {
+        over
+    } else {
+        Goose {
+            head: (2.0, 1.5),
+            tilt: -0.5,
+            ..STRIKES
+        }
+        .there(over.at, d)
+    };
+    let g = finder(s, d, &near, &over, low, &rests, grip);
     if !opening(s) {
         slaps(fx, s, (s.me, near.at), (-3.0 * s.beat, -2.1 * s.beat));
     }
@@ -653,8 +1174,9 @@ fn piece(t: &mut Tool, col: Col) {
     arc(t, (-HOOP.0, 0.0), 0.0, 1.1 * HOOP.0, HOOP.1, col);
 }
 
-/// How the goose stands through Finders keepers: `near` at the ring, `over` as it strikes, `rests` on its own mat.
-fn finder(s: &Strike, d: f64, near: &Goose, over: &Goose, rests: &Goose, grip: P) -> Goose {
+/// How the goose stands through Finders keepers: `near` at the ring, `over` as it strikes, `low` just after, `rests` on its
+/// own mat.
+fn finder(s: &Strike, d: f64, near: &Goose, over: &Goose, low: Goose, rests: &Goose, grip: P) -> Goose {
     let runs = |from: P, to: P, u: f64, dir: f64| Goose {
         step: 0.42 * dist(from, to) * u,
         ..RUN.there(along(from, to, u), dir)
@@ -730,16 +1252,6 @@ fn finder(s: &Strike, d: f64, near: &Goose, over: &Goose, rests: &Goose, grip: P
         let ends = if flings(s) { LETS_GO + 0.1 } else { 0.0 };
         return COCKED.there(close, d).to(over, ei(s.on(-0.42, ends)));
     }
-    let low = if flings(s) {
-        *over
-    } else {
-        Goose {
-            head: (2.0, 1.5),
-            tilt: -0.5,
-            ..STRIKES
-        }
-        .there(over.at, d)
-    };
     let proud = Goose {
         head: (0.95, 2.35),
         tilt: 0.3,
