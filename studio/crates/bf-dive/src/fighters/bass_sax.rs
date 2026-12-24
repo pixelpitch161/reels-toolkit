@@ -247,6 +247,17 @@ fn bumper_at(fight: &Fight, at: Squares, q: At) -> Option<At> {
     beside.into_iter().find(|&t| at.has(t))
 }
 
+/// All the bumpers there are.
+fn pads(fight: &Fight) -> Squares {
+    let mut all = Squares::NONE;
+    for s in &fight.stays {
+        if let All::BassSax(Own::Bumpers { at }) = s.own {
+            all.join(at);
+        }
+    }
+    all
+}
+
 /// Where the enemy on `q` shoots out: across the way it rattled, two squares far if it can, and not right beside a bumper.
 fn way_out(fight: &Fight, me: usize, q: At, at: Squares) -> Option<At> {
     let stage = &fight.field.stage;
@@ -259,8 +270,9 @@ fn way_out(fight: &Fight, me: usize, q: At, at: Squares) -> Option<At> {
         let two = one.and_then(|t| fight.step(t, d)).filter(|&t| fight.free(t));
         [one.map(|t| (t, d, 0.0)), two.map(|t| (t, d, 0.5))]
     });
+    let pads = pads(fight);
     let good = |(t, d, far): (At, Dir, f64)| {
-        let clear = if bumper_at(fight, at, t).is_none() { 4.0 } else { 0.0 };
+        let clear = if bumper_at(fight, pads, t).is_none() { 4.0 } else { 0.0 };
         // (away from the Bass Sax rather than at it)
         clear + across(d) + far + 0.1 * f64::from(fight.far(t, me))
     };
@@ -290,23 +302,27 @@ fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
         });
     }
     if let Some(out) = out {
-        fight.later(DING * 4.0, |fight| fight.send(foe, out, SHOT));
+        fight.later(DING * 3.0, |fight| fight.send(foe, out, SHOT));
     }
 }
 
-/// How it shoots out from between them, and how it is bumped away later.
-const SHOT: Way = Way::flies(0.5, 0.4).turning(1.0);
-const KICK: Way = Way::flies(0.4, 0.25);
+/// How the last blow shoots it out from between them, and how it is bumped away later.
+const SHOT: Way = Way::flies(0.4, 0.4).turning(1.0);
+const KICK: Way = Way::flies(0.35, 0.25);
 
 /// The bumper on `b` hits whoever came against it, and sends it a square away. Tells of the `bump`: which one, from where to
 /// where, and whom.
 fn bumps(fight: &mut Fight, it: It, who: usize, b: At) {
     let q = fight.at(who);
     let away = fight.field.stage.dir_to(b, q);
-    let out = [0, 1, -1].into_iter().find_map(|k| {
+    // (straight away from it if it can, and rather not against the next one)
+    let ways = [0, 1, -1].into_iter().filter_map(|k| {
         let t = fight.step(q, away.turned(k));
         t.filter(|&t| fight.free(t))
     });
+    let (ways, pads): (Vec<At>, Squares) = (ways.collect(), pads(fight));
+    let clear = ways.iter().find(|&&t| bumper_at(fight, pads, t).is_none());
+    let out = clear.or(ways.first()).copied();
     fight.halt(who);
     let wait = fight.still_comes(who).max(fight.still_hit(who));
     fight.later(wait, |fight| {
@@ -428,7 +444,8 @@ const ROLLS: f64 = 0.55;
 
 /// First to one side, then to one of the two next to it, then back: four sides to begin with, and two ways round.
 fn ways_round(fight: &Fight, me: usize) -> Vec<Aim> {
-    if !anybody(fight, me) {
+    // (something may have made it walk, and then there is no time for it)
+    if !anybody(fight, me) || fight.now.steps > 0 {
         return Vec::new();
     }
     let round = |d: Dir| [2, -2].map(|k| Aim::Bounce(d, d.turned(k)));

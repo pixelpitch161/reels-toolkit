@@ -210,7 +210,7 @@ fn ding(fx: &mut Fx, s: &Scene, at: (f64, f64), from: (f64, f64), b: f64, size: 
 }
 
 /// How far the one between them is off its middle, `b` beats after the big beat, towards the first bumper (1) or the other one
-/// (-1): there, back, there, back, and out.
+/// (-1): there, back, there, back, and the last one shoots it out.
 fn to_and_fro(b: f64) -> f64 {
     let last = 3.0 * DING;
     if b < 0.0 {
@@ -219,7 +219,7 @@ fn to_and_fro(b: f64) -> f64 {
         let k = (b / DING).rem_euclid(2.0);
         1.0 - 2.0 * if k < 1.0 { k } else { 2.0 - k }
     } else {
-        -(1.0 - seg(b, last, last + DING))
+        -(1.0 - eo(seg(b, last, last + 0.4)))
     }
 }
 
