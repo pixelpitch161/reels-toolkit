@@ -390,17 +390,22 @@ fn bag_burst(fight: &mut Fight, me: usize) {
     fight.comes_to_stay(me, Own::Bag { burst: None }, Span::Open, say("bag").at(at));
 }
 
-/// It bursts in the face of `foe`, and everybody else within two squares feels it, too. Tells of it: `bursts` (where, and whom
-/// it is in the face of).
+/// How long one of its pipes flies to whoever has hit it from further away, in beats.
+const PIPE: f64 = 0.35;
+
+/// It bursts in the face of `foe`, and everybody else within two squares feels it, too. Tells of it: `bursts` (where, whom it
+/// is in the face of, and for how many beats a pipe flies to that one).
 fn bursts(fight: &mut Fight, it: It, foe: usize) {
     let (me, at) = (it.by, fight.at(it.by));
     fight.spread(me, Squares::NONE);
-    fight.does(it, say("bursts").at(at).on(foe));
-    let others = fight.near_to(me, at, 2).only(|v| v != foe);
-    fight.bites(it, foe, 2.0);
-    for v in others {
+    let flies = if fight.far(at, foe) > 2 { PIPE } else { 0.0 };
+    fight.does(it, say("bursts").at(at).on(foe).n(flies));
+    for v in fight.near_to(me, at, 2).only(|v| v != foe) {
         fight.bites(it, v, 1.0);
     }
+    fight.later(flies, |fight| {
+        fight.bites(it, foe, 2.0);
+    });
 }
 
 /// Nobody has dared: it rolls after the nearest one, and goes off on the big beat, in the face of whom it has got at.
