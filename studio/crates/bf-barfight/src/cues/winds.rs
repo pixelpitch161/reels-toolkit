@@ -131,11 +131,11 @@ pub(super) const WINDS: [Row; 50] = [
             // Ole!
             Wind::from(&[A2N, A3, A3N], A4),
             // POINT TAKEN
-            Wind::from(&[A2N, A3, A3N], A4),
+            Wind::from(&[A1N, A2, A2N], A3),
             // LOVE AT FIRST SIGHT
-            Wind::from(&[A1N, A2, A2N], A4N),
+            Wind::from(&[A2, A2N, A3, A3N], A4N),
             // THE ROSE
-            Wind::from(&[A1, A2, A3], A4),
+            Wind::from(&[A1, A1N, A2], A2N),
         ],
     },
     Row {

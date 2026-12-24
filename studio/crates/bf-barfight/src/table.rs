@@ -484,7 +484,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Baritone Horn (Low brass): Ole!, the enemy charges the cape, and behind it hangs a cowbell as big as a door: its horns fly on
+    // Baritone Horn (Low brass): Ole!, the enemy charges the cape, and behind it is another thing every time: a cowbell as big as a door, a jelly it sticks in, a paper bull full of sweets
     Kit {
         fighter: "BARITONE HORN",
         attack: Attack {
@@ -495,7 +495,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // POINT TAKEN: its horns stick in a fence, a board of it takes the enemy up like a helicopter and drops it
+            // POINT TAKEN: ring the bull: one hoop on its left horn, one on its right, it hops for the third, and that is a truck's tyre
             Special {
                 level: Level::Lv2,
                 name: "POINT TAKEN",
@@ -508,7 +508,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LOVE AT FIRST SIGHT: a real bull licks the enemy, stays beside it, and sits down on it next turn
+            // LOVE AT FIRST SIGHT: a real bull licks the enemy, stays beside it, and next turn it sits down on it
             Special {
                 level: Level::Lv3,
                 name: "LOVE AT FIRST SIGHT",
@@ -521,7 +521,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // THE ROSE: the cape wraps the enemy up as a bud, and opens as a rose as big as the page
+            // THE ROSE: the cape falls over the enemy, is spun up into a bud, and opens as a rose as big as the page
             Special {
                 level: Level::Low,
                 name: "THE ROSE",
