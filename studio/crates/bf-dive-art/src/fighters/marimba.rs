@@ -1254,7 +1254,8 @@ fn conga_line(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if falls <= 0.0 || off >= 1.0 {
             continue;
         }
-        let roll = rolls(v).to_radians();
+        // (it sits a little askew)
+        let roll = rolls(v).to_radians() + if i % 2 == 0 { 0.2 } else { -0.2 };
         let (_, y, h) = s.mid(v);
         let head = crown(s.mid(v), roll, 36.0 + 10.0 * hop(b, -3.5, -3.2));
         let on = moved(behind(head, -6.0), (0.0, 0.0, 260.0 * (1.0 - ei(falls))));
@@ -1267,7 +1268,7 @@ fn conga_line(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 h + 38.0 + 210.0 * off - 330.0 * off * off,
             );
             if at.2 > 4.0 {
-                hat(fx, at, 9.0 * d(3) * off, 1.0 - ei(off), i);
+                hat(fx, at, roll + 9.0 * d(3) * off, 1.0 - ei(off), i);
             }
             continue;
         }
@@ -1349,24 +1350,52 @@ fn leg(fx: &mut Fx, foot: (f64, f64), way: f64, k: f64, winds: f64) {
     fx.tool(boot);
 }
 
-/// A striped party hat with its rim at `at`.
+/// A party hat with its rim at `at`: a pointed cone with stripes that wind up it, a frill round its foot and a tuft of paper
+/// strips on its tip. It is so high that it is a cone above the bar with the health as well.
 fn hat(fx: &mut Fx, at: P3, roll: f64, size: f64, i: usize) {
     if size < 0.05 {
         return;
     }
-    let (col, other) = (PARTY[i % 5], if i % 2 == 0 { WHITE } else { SUN });
+    const WIDE: f64 = 25.0;
+    const HIGH: f64 = 67.0;
+    let (col, other) = (PARTY[i % 5], if i % 2 == 0 { WHITE } else { PINK });
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    let edge = |y: f64| 23.0 * (1.0 - y / 58.0);
-    for (k, (a, z)) in [(0.0, 13.0), (13.0, 27.0), (27.0, 41.0), (41.0, 54.0)]
-        .into_iter()
-        .enumerate()
-    {
+    for (k, x) in [-15.0, 15.0, -8.0, 8.0, 0.0].into_iter().enumerate() {
+        let strip = PARTY[(i + 1 + k) % 5];
+        t.rod((0.0, HIGH - 6.0), (x, HIGH + 12.0 - 0.6 * f64::abs(x)), 3.0, strip);
+    }
+    t.slab(&[(-WIDE, 0.0), (-2.5, HIGH), (2.5, HIGH), (WIDE, 0.0)], col);
+    t.slab(
+        &[
+            (2.2 - WIDE, 0.0),
+            (-1.5, HIGH - 3.0),
+            (1.5, HIGH - 3.0),
+            (WIDE - 2.2, 0.0),
+        ],
+        mix(col, INK, 0.08),
+    )
+    .flat();
+    let edge = |y: f64| 2.5 + (WIDE - 2.5) * (1.0 - y / HIGH);
+    for y in [5.0, 23.5, 42.0] {
+        let (a, z) = (y, y + 8.5);
         t.slab(
-            &[(-edge(a), a), (-edge(z), z + 2.0), (edge(z), z - 2.0), (edge(a), a)],
-            if k % 2 == 1 { col } else { other },
+            &[
+                (-edge(a), a),
+                (-edge(z), z),
+                (edge(z + 11.0), z + 11.0),
+                (edge(a + 11.0), a + 11.0),
+            ],
+            other,
+        )
+        .flat();
+    }
+    for k in -3..=3 {
+        let x = f64::from(k) * 7.8;
+        t.dot(
+            (x, 0.12 * f64::abs(x) - 1.0),
+            5.6,
+            if k % 2 == 0 { other } else { PAPER },
         );
     }
-    t.dot((0.0, 56.0), 9.0, WHITE)
-        .oval((0.0, 0.0), 24.0, 5.0, mix(col, INK, 0.2));
     fx.tool(t);
 }
