@@ -276,17 +276,29 @@ impl Fight {
     }
 
     /// For how many more beats `v` is on its way to where it was sent last, as written down so far: when it gets there, not when
-    /// it sets off as [`Fight::still_moves`] has it. What stands there meets it after that.
+    /// it sets off as [`Fight::still_moves`] has it. What stands there meets it after that, but no later than the next turn
+    /// begins: that one may be its own.
     pub fn still_comes(&self, v: usize) -> f64 {
         let Some(tape) = &self.tape else { return 0.0 };
         let there = tape.log.iter().rev().find_map(|e| match e.what {
             What::Move { who, way: Some(w), .. } if who == v => Some(e.beat + if w.lands { 0.0 } else { w.beats }),
-            What::Move { who, how: How::Step, .. } if who == v => Some(e.beat),
+            What::Move {
+                who, how: How::Step, ..
+            } if who == v => Some(e.beat),
             // (the picture takes half a beat for any other way)
             What::Move { who, .. } if who == v => Some(e.beat + 0.5),
             _ => None,
         });
-        there.map_or(0.0, |t| (t - tape.beat()).max(0.0))
+        let next = self.now.hit + 1.0 + CARD;
+        there.map_or(0.0, |t| (t.min(next) - tape.beat()).max(0.0))
+    }
+
+    /// For how many more beats this turn goes on, as written down so far: a move may have played all that comes later already.
+    /// What comes over whoever plays it waits for so long.
+    pub fn still_plays(&self) -> f64 {
+        let Some(tape) = &self.tape else { return 0.0 };
+        let now = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
+        now.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
     }
 
     /// Moves the time on by a few `beats`, or back.
