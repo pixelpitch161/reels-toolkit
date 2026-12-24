@@ -381,7 +381,8 @@ impl Fight {
             // (something may have stopped it, or sent it elsewhere)
             let q = there.at(me);
             let mut idle = true;
-            for slot in some.only(|_| may_play(path)).into_iter().map(|i| Slot::ALL[i]) {
+            let now = |i: usize| may_play(path) && self.in_time(me, Slot::ALL[i], path);
+            for slot in some.only(now).into_iter().map(|i| Slot::ALL[i]) {
                 let act = self.act(me, slot);
                 for aim in act.aims(&search.there, me) {
                     idle = false;
@@ -419,7 +420,7 @@ impl Fight {
             };
             let aimed = along.map(|_| act.aims(self, me));
             for path in paths {
-                if !may_play(path) {
+                if !may_play(path) || !self.in_time(me, slot, path) {
                     continue;
                 }
                 let there = &mut search.there;
@@ -446,6 +447,12 @@ impl Fight {
             }
         }
         search.best
+    }
+
+    /// Whether `me` can walk along `path` before its move in `slot` begins, with at most eight steps a beat.
+    fn in_time(&self, me: usize, slot: Slot, path: Row) -> bool {
+        let steps = path.len();
+        steps as f64 * 0.125 <= 3.0 - self.lead(me, slot, steps as u8)
     }
 
     /// Where `me` may want to walk to: anywhere it can, or, on the run from somebody, only as far from that one as it gets.

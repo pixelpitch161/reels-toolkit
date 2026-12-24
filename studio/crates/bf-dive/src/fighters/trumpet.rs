@@ -228,13 +228,16 @@ fn carries_out(fight: &mut Fight, it: It, v: usize) {
     let to = best_of(fight.spots(from, FAR), far).filter(|&q| far(q) > far(from) && !fight.of(v).dug);
     // (where it is as far as it gets he only lifts it up and drops it)
     let to = to.unwrap_or(from);
-    fight.later(LIFTS, |fight| {
+    // (some moves send their own fighter on after the big beat)
+    let moves = fight.still_moves(v);
+    let lifts = if moves > 0.0 { LIFTS.max(moves + 0.4) } else { LIFTS };
+    fight.later(lifts, |fight| {
         fight.does(it, say("carries").on(v).at(from).at(to).n(CARRIES));
         if to != from {
             fight.send(v, to, Way::flies(CARRIES, 0.01));
         }
     });
-    fight.later(LIFTS + CARRIES, |fight| {
+    fight.later(lifts + CARRIES, |fight| {
         fight.does(it, say("dumped").on(v).at(to));
         fight.bites(it, v, 0.6);
         fight.end(it);
@@ -271,7 +274,9 @@ impl Stone {
         fight.becomes(it, Own::Stone(self));
         fight.halt(who);
         fight.does(it, say("pulls").on(who).at(fight.at(who)));
-        fight.later(0.5, |fight| {
+        // (whoever a move pushes there is still being hit by it: that comes first)
+        let slips = if fight.now.hitting { 0.0 } else { 0.5 };
+        fight.later(slips, |fight| {
             fight.bites(it, who, PULLS);
         });
     }
