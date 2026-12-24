@@ -65,9 +65,11 @@ const RINGS: f64 = 0.5;
 /// What a hiccup does to whoever the Tuba comes down on, and how far away that may be.
 const FLAT: f64 = 0.6;
 const FAR_UP: u8 = 3;
-/// When it comes down, in beats after a turn of somebody's, and how many beats it is in the air before that.
-const DOWN: f64 = 0.8;
+/// When it comes down, in beats after the big one of somebody's turn, how many beats it is in the air before that, and how
+/// long the one under it takes to pop out: all of it is over when the next one starts to walk.
+const DOWN: f64 = 0.75;
 const IN_THE_AIR: f64 = 0.7;
+const POPS: f64 = 0.25;
 
 impl Lasts for Own {
     fn on(&self) -> Option<usize> {
@@ -108,10 +110,11 @@ impl Lasts for Own {
         true
     }
 
-    /// After the next three turns, whoever's they are, it has the hiccups.
+    /// After the next three turns, whoever's they are, it has the hiccups. (Nobody sees a missed turn, and it takes no time:
+    /// that one doesn't count.)
     fn turn_ends(&self, fight: &mut Fight, it: It, _: usize) {
         let Own::Hiccups { left } = *self else { return };
-        if it.born == fight.now.sn {
+        if it.born == fight.now.sn || fight.now.beats < 4 {
             return;
         }
         fight.becomes(it, Own::Hiccups { left: left - 1 });
@@ -282,7 +285,7 @@ fn hic(fight: &mut Fight, me: usize, beats: f64, it: Option<It>) {
         };
         if let Some(out) = out.filter(|_| fight.alive(me)) {
             if fight.alive(foe) {
-                fight.send(foe, out, Way::flies(0.35, 0.35));
+                fight.send(foe, out, Way::flies(POPS, 0.3));
             }
             fight.send(me, at, Way::AT_ONCE);
         }
