@@ -335,7 +335,7 @@ impl Goose {
 /// Two white wings behind the ball round `mid`, open and beating as `(open, flap)` says.
 fn wings(fx: &mut Fx, mid: P3, side: f64, (open, flap): (f64, f64), k: f64) {
     if open < 0.05 {
-        // folded: one of them shows behind her
+        // (folded, her ball hides them)
         return;
     }
     let mut t = Tool::new(Place::facing(behind(mid, 24.0), 0.0));
