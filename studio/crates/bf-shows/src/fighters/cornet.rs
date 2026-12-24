@@ -343,12 +343,12 @@ fn gum(fx: &mut Fx, s: &Strike, at: P, end: f64, tug: f64) {
 }
 
 /// When it pumps, and when what sat in the pipe comes out.
-const PUMPS: [f64; 4] = [1.0, 1.5, 2.0, 2.5];
-const OUT: f64 = 3.0;
+const PUMPS: [f64; 3] = [1.0, 1.5, 2.0];
+const OUT: f64 = 2.5;
 const TAP: Col = hex(0x6fc3f2);
 
 /// The enemy is blocked, it seems. Up and down, up and down, as one does; and out comes what sat in the pipe: an octopus. It
-/// holds on to the rubber with every arm it has, one sucker to another, and goes home with it.
+/// holds on to the rubber, one sucker to another, and goes home with it, and waves.
 fn unblocks(fx: &mut Fx, s: &Strike, shot: &Shot, touch: P, end: f64) {
     let blow = s.blows.first();
     let ball = blow.map_or(s.who, |b| b.ball);
@@ -391,7 +391,7 @@ fn unblocks(fx: &mut Fx, s: &Strike, shot: &Shot, touch: P, end: f64) {
         return;
     }
     // PLOP
-    let gone = eio(s.on(OUT + 0.62, OUT + 1.4));
+    let gone = eio(s.on(OUT + 0.7, OUT + 1.5));
     fx.pose(
         ball,
         Pose {
@@ -425,7 +425,7 @@ fn unblocks(fx: &mut Fx, s: &Strike, shot: &Shot, touch: P, end: f64) {
         s,
         shot,
         grip(at, way, k, 0.0),
-        0.6 * (1.0 - s.on(OUT + 0.4, OUT + 0.62)),
+        0.6 * (1.0 - s.on(OUT + 0.45, OUT + 0.7)),
     );
     let h = MID + 0.8 + 1.2 * bump(gone);
     octopus(fx, up(at, h), way, k * lerp(0.6, 1.0, pop(seg(out, 0.0, 0.16))), s.t);
@@ -489,9 +489,9 @@ fn arms(fx: &mut Fx, at: P3, way: f64, k: f64, t: f64) {
             &[
                 (0.34, side * (0.16 + 0.2 * i)),
                 (0.16 - 0.04 * i, side * (0.26 + 0.38 * i)),
-                (-0.3 - 0.02 * i, side * (0.24 + 0.36 * i)),
-                (-0.66 + 0.06 * i, side * (0.18 + 0.4 * i) + w),
-                (-0.84 + 0.14 * i, side * (0.36 + 0.46 * i) + 1.6 * w),
+                (-0.12 - 0.02 * i, side * (0.25 + 0.38 * i)),
+                (-0.34 + 0.04 * i, side * (0.2 + 0.42 * i) + w),
+                (-0.5 + 0.1 * i, side * (0.34 + 0.48 * i) + 1.6 * w),
             ],
             4,
         );
