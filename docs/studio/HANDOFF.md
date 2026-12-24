@@ -1871,6 +1871,41 @@ Marimba it always was (the mallets off the ropes), byte for byte.
   TIMPANI [1.27, 0.57], UKULELE [1.96, 0.48] (22% without a K.O.).
 - **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
 
+### The Piano, reworked (Dec 23, second batch of ten): THE NOTE IT DOES NOT DARE TO PLAY
+
+Design: `2026-12-23-piano-rework-design.md` (five designers, fifteen kits, two votes, no pick rounds). A crazy little grand piano wants to play *Für Elise* to its
+end, but the last key, the A, is red and wired to a bundle of dynamite. `latest_form("PIANO")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the
+old Piano (PIANO ROLL), the same byte for byte.
+
+- **What it is:** the piano itself round its ball: the lid is its hair, two candle flames are its eyes, its grin is keys on a lip of red felt, its pedals are its feet, its wax is its health. Its
+  teeth lie as two rows of giant keys along the back ropes; the red key stands behind the top corner. Blue is its own, red is the key's alone.
+- **The engine** is `bf-sim/src/brain/piano.rs` (what it remembers, how it holds somebody: `take`, `Leg`, `Pin`; when a special's turn is: `due`, `turn_of`) and `brain/piano/`: `tune.rs`
+  WRONG NOTE (its rounds, four stages, six ways not to dare), `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
+  `pnc_`, `pnj_`, `pnr_`, described at the head of each file. `pn_pose` comes 30 times a second. Everything is counted in the band's beats from the fight's first (`now`). `TUNE` scales
+  every damage number, `FRAIL` every hit on it; one die a tune, one a big blow.
+- **Who may take whom.** It takes nobody who is in the middle of a big move (`moving`), and `piano::special(f, o)` is true while a special of its own is under way: the fighters that pick somebody up
+  ask it. **A new fighter that carries its enemy off must ask it too**: the test `nobody_takes_it_out_of_a_special` fights every opponent in its newest form. In RIGHT NOTE it takes its enemy out of the ring, onto the red
+  key, for three and a half beats (`TAKES_OUT` in `tests/all_pairings.rs`).
+- **The song does not feed its fight** any more: with form 2 the same seed is the same fight in every theme. (`MUSIC_FEEDS_FIGHT` stays true for form 1.)
+- **The names.** The specials show as CHOPSTICKS (SUSTAIN), INSIDE JOB (GLISSANDO) and RIGHT NOTE (88 KEYS) from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key,
+  `hammers.rs`, `sticks.rs`, `grand.rs` the big piano, `boom.rs` the explosion and the keys that rain down, `cat.rs`, `finale.rs` the four endings, `panel.rs` the VS card, `mod.rs` who is in front of whom. All of it is drawn on
+  `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
+- **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
+  (`Data::hush`, `after_grade`); the banner of RIGHT NOTE has the key in its middle (`bold_banner_parted`, `over_ui`).
+- **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
+- **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
+- **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
+  before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle
+  of a move ends the move (`Data::of`, `BREAKS`).
+- **The sound** is `sound/form2.rs`, `sound/form2/ends.rs` and `sound/noises.rs`: *Für Elise*, *Chopsticks* and *The Entertainer* (all public domain), in the fight's key. The A of the tune is the band's home note, and nobody plays it before
+  the Piano does: the bars it plays in get its chords instead of the theme's (`chords`), the composer's own line rests, and where it does not dare everybody is silent (`Mix::ride`, new in `bf-sound/src/mix.rs`).
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only PIANO --dmg 0.45 --seeds 8`: 55% wins over all 59 opponents, 4% of the fights end without a K.O., median K.O. 37 s, no shut-outs. Accordion, Clarinet, Euphonium, Oboe, Sub-contrabass Sax and Ukulele
+  always beat it, 16 fighters never do. Oboe and Viola are the pairs that seldom end at even settings (88% and 81% without a K.O.). Auto-balance evens the one-sided pairs tried (3,000 fights each): Oboe [1.43, 0.92], Euphonium [0.8, 0.67], Ukulele [1.04, 0.59] (16% without a K.O.), Sub-contrabass Sax [0.82, 0.55], Accordion [0.81, 0.66], Clarinet, Viola [0.92, 1.21] and Cimbasso [0.6, 0.53]; the Synth comes out even too, with the K.O. at 48 s, one second under the band.
+- **Checked.** `ballfight arenas` on the fight v the BASSOON: 21 frames, no moment that fails to read in any of the 17 arenas; `ballfight specials --only PIANO`: all three heard.
+- **Dev fights:** `fights/dev/bold_piano2.toml` (v the BASSOON: every move, won by the bomb) and `bold_piano2_lost.toml` (v the ELECTRIC GUITAR: RIGHT NOTE goes off early and it loses all the same).
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
