@@ -570,6 +570,22 @@ impl Data {
         self.bang(t).is_some_and(|b| t >= b + 0.1)
     }
 
+    /// How dark and quiet it is while it does not dare (0 to 1): from when its foot hangs over the red key until it leaps away.
+    pub(super) fn hush(&self, t: f64) -> f64 {
+        let over = |r: &Round| Some((r.hole?, r.leap.map_or(r.stamp, |l| l.t0).min(r.over).min(self.ko)));
+        let low = self
+            .right
+            .as_ref()
+            .and_then(|r| Some((r.sit?, r.boom.map_or(r.end, |b| b.0).min(self.ko))));
+        self.rounds
+            .iter()
+            .filter(|r| r.how != DARES)
+            .filter_map(over)
+            .chain(low)
+            .map(|(a, z)| ss(a, a + 0.12, t) * (1.0 - ss(z - 0.04, z + 0.06, t)))
+            .fold(0.0, f64::max)
+    }
+
     /// When the bundle went off, if it has by `t`: in the fight, or in the end.
     pub(super) fn bang(&self, t: f64) -> Option<f64> {
         [self.last, self.boom].into_iter().flatten().find(|b| t >= *b)

@@ -219,7 +219,11 @@ impl Grand {
             // nobody has played that one
             let h = comes(t - tk) * (1.15 - 1.05 * ss(push - 0.45, push, t));
             if h > 0.12 {
-                self.bumps.push(Bump { at: KNOCKS, h, new: true });
+                self.bumps.push(Bump {
+                    at: KNOCKS,
+                    h,
+                    new: true,
+                });
             }
             let shoved = 1.0 - ss(push - 0.45, push, t);
             self.roll = 5.0 * comes(t - tk).min(1.0) * shoved;
@@ -254,7 +258,9 @@ impl Grand {
     }
 
     fn board(&self, c: P2) -> Board {
-        Board::new((c.0 + self.roll, c.1), 150, 180).tilt(self.tilt).zoom(self.k)
+        Board::new((c.0 + self.roll, c.1), 150, 180)
+            .tilt(self.tilt)
+            .zoom(self.k)
     }
 
     /// The way it looks from its ball at `me` (in the ring) to the back of it: how far the strings reach.
@@ -279,7 +285,10 @@ impl Grand {
         for x in [-60.0, 60.0] {
             let y = 70.0;
             let mut c = b.sub();
-            c.poly(&[(x - 7.0, y), (x + 7.0, y), (x + 4.0, y + 20.0), (x - 4.0, y + 20.0)], LAC[0]);
+            c.poly(
+                &[(x - 7.0, y), (x + 7.0, y), (x + 4.0, y + 20.0), (x - 4.0, y + 20.0)],
+                LAC[0],
+            );
             c.line((x - 5.0, y + 2.0), (x - 3.0, y + 18.0), 1.6, LAC[2]);
             c.outline(INK);
             c.disc((x, y + 24.0), 4.5, BRASS[0]);
@@ -345,8 +354,14 @@ impl Grand {
             q.poly(&INSIDE, GOLD[2]);
             let small: Vec<P2> = INSIDE.iter().map(|q| lerp2(*q, (-4.0, -46.0), 0.07)).collect();
             q.poly(&small, GOLD[0]);
-            q.poly(&[(-64.0, -22.0), (60.0, -22.0), (56.0, -40.0), (-62.0, -40.0)], WALNUT[0]);
-            q.poly(&[(-64.0, -22.0), (60.0, -22.0), (59.0, -27.0), (-63.5, -27.0)], WALNUT[1]);
+            q.poly(
+                &[(-64.0, -22.0), (60.0, -22.0), (56.0, -40.0), (-62.0, -40.0)],
+                WALNUT[0],
+            );
+            q.poly(
+                &[(-64.0, -22.0), (60.0, -22.0), (59.0, -27.0), (-63.5, -27.0)],
+                WALNUT[1],
+            );
             // strings: long on the bass side, short on the treble side
             let tops = [
                 -78.0, -82.0, -81.0, -76.0, -68.0, -60.0, -56.0, -53.0, -50.0, -48.0, -44.0, -40.0,
@@ -395,9 +410,17 @@ impl Grand {
         for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
             let p = (side * 60.0, 0.0);
             let mut c = b.sub();
-            c.path(&[(side * 60.0, 24.0), (side * 66.0, 14.0), (side * 60.0, 3.0)], 4.4, BRASS[0]);
             c.path(
-                &[(side * 60.0 - 1.0, 23.0), (side * 66.0 - 1.0, 14.0), (side * 60.0 - 1.0, 4.0)],
+                &[(side * 60.0, 24.0), (side * 66.0, 14.0), (side * 60.0, 3.0)],
+                4.4,
+                BRASS[0],
+            );
+            c.path(
+                &[
+                    (side * 60.0 - 1.0, 23.0),
+                    (side * 66.0 - 1.0, 14.0),
+                    (side * 60.0 - 1.0, 4.0),
+                ],
                 1.4,
                 BRASS[1],
             );
@@ -450,7 +473,11 @@ impl Grand {
             let x = -73.5 + WIDE * i as f64;
             let d = 3.0 * self.down[i].clamp(0.0, 1.0);
             let lit = self.down[i] > 0.3;
-            let (top, low) = if lit { ([120, 190, 255], BLUE[2]) } else { (IV[0], IV[2]) };
+            let (top, low) = if lit {
+                ([120, 190, 255], BLUE[2])
+            } else {
+                (IV[0], IV[2])
+            };
             r(&mut c, x + 0.5, 35.0, x + WIDE - 0.5, 57.0 + d, top);
             r(&mut c, x + 0.5, 57.0 + d, x + WIDE - 0.5, 61.0 + 0.4 * d, low);
         }
@@ -509,7 +536,13 @@ fn bump(b: &mut Board, q: Bump, foe: Rgb) {
                 )
             };
             c.poly_by(
-                &[e(0.0, -0.14), e(l * 0.5, 0.0), e(l, 0.0), e(l * 0.5, 0.16), e(0.0, 0.14)],
+                &[
+                    e(0.0, -0.14),
+                    e(l * 0.5, 0.0),
+                    e(l, 0.0),
+                    e(l * 0.5, 0.16),
+                    e(0.0, 0.14),
+                ],
                 GOLD[1],
                 0.2,
             );
@@ -533,7 +566,12 @@ fn bump(b: &mut Board, q: Bump, foe: Rgb) {
     ]);
     d.poly(&p, [82, 100, 172]);
     let mut p: Vec<P2> = (0..5).map(dome).collect();
-    p.extend([(x + 9.0, y - t * 0.45), (x + 12.0, y + 7.0), (x + r * 0.7, y + 6.0), (x + r, y)]);
+    p.extend([
+        (x + 9.0, y - t * 0.45),
+        (x + 12.0, y + 7.0),
+        (x + r * 0.7, y + 6.0),
+        (x + r, y),
+    ]);
     d.poly(&p, [50, 60, 108]);
     d.poly(
         &[

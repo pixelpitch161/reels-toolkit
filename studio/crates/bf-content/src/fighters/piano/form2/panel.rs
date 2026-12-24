@@ -58,7 +58,12 @@ fn wallpaper(side: usize, slide: f64) -> Board {
         let n = across(a, a + 46.0);
         for i in -12..30 {
             let t = f64::from(i) * 24.0 + slide.rem_euclid(216.0);
-            quad(&mut b, [t + 1.0, t + 23.0], n, if i % 9 == 0 { STRIP_RED } else { STRIP });
+            quad(
+                &mut b,
+                [t + 1.0, t + 23.0],
+                n,
+                if i % 9 == 0 { STRIP_RED } else { STRIP },
+            );
         }
         for i in (-12..30).filter(|i| ![2, 6].contains(&(i % 7_i32).rem_euclid(7))) {
             let t = f64::from(i) * 24.0 + slide.rem_euclid(216.0);
@@ -68,7 +73,15 @@ fn wallpaper(side: usize, slide: f64) -> Board {
     // the lacquer's shine cuts hard through all of it
     for (x, w, col) in SHINES {
         let mut m = b.sub();
-        m.poly(&[(x + 250.0, -10.0), (x + 250.0 + w, -10.0), (x + w - 110.0, 650.0), (x - 110.0, 650.0)], col);
+        m.poly(
+            &[
+                (x + 250.0, -10.0),
+                (x + 250.0 + w, -10.0),
+                (x + w - 110.0, 650.0),
+                (x - 110.0, 650.0),
+            ],
+            col,
+        );
         let was = b.cv.clone();
         m.cv.each(|x, y, c| {
             if let Some(o) = was.get(x, y) {
@@ -84,8 +97,16 @@ fn wallpaper(side: usize, slide: f64) -> Board {
 fn teeth(b: &mut Board, side: usize, i: usize) {
     let red = REDS[side];
     let way = if side == 0 { 1.0 } else { -1.0 };
-    let [base, front, top] = if side == 0 { [0.0, 14.0, 62.0] } else { [-66.0, -52.0, -4.0] };
-    let all = if side == 0 { [-200.0, red + 21.0] } else { [red - 21.0, 700.0] };
+    let [base, front, top] = if side == 0 {
+        [0.0, 14.0, 62.0]
+    } else {
+        [-66.0, -52.0, -4.0]
+    };
+    let all = if side == 0 {
+        [-200.0, red + 21.0]
+    } else {
+        [red - 21.0, 700.0]
+    };
     quad(b, all, if side == 0 { [-3.0, 72.0] } else { [-69.0, 3.0] }, INK);
     if side == 0 {
         quad(b, all, [62.0, 69.0], FELT[0]);
@@ -142,7 +163,11 @@ fn teeth(b: &mut Board, side: usize, i: usize) {
 fn bundle(b: &mut Board, side: usize, i: usize) {
     const BIG: f64 = 1.5;
     let to = at(REDS[side], if side == 0 { 38.0 } else { -28.0 });
-    let key = if side == 0 { (to.0 + 14.0, to.1 - 12.0) } else { (to.0 - 36.0, to.1 - 14.0) };
+    let key = if side == 0 {
+        (to.0 + 14.0, to.1 - 12.0)
+    } else {
+        (to.0 - 36.0, to.1 - 14.0)
+    };
     let small = |p: P2| (p.0 / BIG, p.1 / BIG);
     let mut d = b.sub().zoom(BIG);
     let spark = (i >= DOWN).then(|| ((i - DOWN) as f64 / 7.0 + 0.2).min(1.0));
@@ -179,7 +204,13 @@ fn leg(b: &mut Board, side: usize, ball: &layout::Ball, i: usize) {
     }
     let mut l = Board::new((ball.cx, ball.cy), 300, 300).zoom(big);
     let to = ((q.0 - ball.cx) / big, (q.1 - ball.cy) / big);
-    body::pedal(&mut l, (-11.0 * way, 18.0), to, (if i >= DOWN { 20.0 } else { 30.0 }) * way, 0.85);
+    body::pedal(
+        &mut l,
+        (-11.0 * way, 18.0),
+        to,
+        (if i >= DOWN { 20.0 } else { 30.0 }) * way,
+        0.85,
+    );
     b.stamp(&l);
 }
 
@@ -241,7 +272,11 @@ pub(super) fn worn(side: usize, r: f64, i: usize) -> [Img<u8>; 2] {
     let big = r / 22.0;
     let inner = if side == 0 { 1.0 } else { -1.0 };
     let (s, kind, look) = face(side, i);
-    let board = || Board::new((half, half), half as i32, half as i32).tilt(-5.0 * inner).zoom(big);
+    let board = || {
+        Board::new((half, half), half as i32, half as i32)
+            .tilt(-5.0 * inner)
+            .zoom(big)
+    };
     let mut back = board();
     for f in [-1.0, 1.0] {
         // (the foot that is over the red key is the panel's)
@@ -263,7 +298,9 @@ pub(super) fn worn(side: usize, r: f64, i: usize) -> [Img<u8>; 2] {
         front.stamp(&e);
     }
     let dx = if side == 0 { -14.0 } else { 6.0 };
-    let mut m = Board::new((half + dx, half), half as i32, half as i32).tilt(-5.0 * inner).zoom(big);
+    let mut m = Board::new((half + dx, half), half as i32, half as i32)
+        .tilt(-5.0 * inner)
+        .zoom(big);
     body::lip(&mut m, &s);
     front.stamp(&m);
     [picture(&back, half), picture(&front, half)]

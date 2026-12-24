@@ -104,7 +104,9 @@ pub(super) fn boards(s: &Sticks, cam: &Cam, t: f64) -> Vec<Board> {
 
 /// The shadows of their tips on the floor.
 pub(super) fn shadows(arr: &mut Img<f32>, s: &Sticks, cam: &Cam, t: f64) {
-    let Some((q, gap, up)) = now(s, t).filter(|a| a.2 < 5.0) else { return };
+    let Some((q, gap, up)) = now(s, t).filter(|a| a.2 < 5.0) else {
+        return;
+    };
     let k = 1.0 - 0.1 * up;
     for side in [-0.5, 0.5] {
         let p = [q[0] + side * gap * X[0], q[1] + side * gap * X[1]];
@@ -174,7 +176,10 @@ pub(super) fn leaving(arr: &mut Img<f32>, s: &Sticks, cam: &Cam, t: f64) {
         }
         let from = at(cam, s.row, keys::along(key), 0.5, THICK);
         let to = ([252.0, 348.0][i], -40.0);
-        let c = (lerp(from.0, to.0, u * u), lerp(from.1, to.1, u * u) - 26.0 * hill(0.0, 0.6, u));
+        let c = (
+            lerp(from.0, to.0, u * u),
+            lerp(from.1, to.1, u * u) - 26.0 * hill(0.0, 0.6, u),
+        );
         let (w, l) = if i == 0 { (9.0, 24.0) } else { (6.0, 17.0) };
         let k = 1.0 + 0.8 * u;
         let p = turned(

@@ -305,7 +305,17 @@ impl Look for PianoLooks {
     }
 
     #[allow(clippy::too_many_arguments)] // the hook's signature
-    fn draw_shard(&self, p: &PictureCtx, arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64, size: f64, curl: f64) {
+    fn draw_shard(
+        &self,
+        p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        curl: f64,
+    ) {
         self.now().draw_shard(p, arr, cam, kind, pos, rot, size, curl)
     }
 
@@ -353,6 +363,10 @@ impl Look for PianoLooks {
         self.now().bold_banner_wait(p, name)
     }
 
+    fn bold_banner_up(&self, p: &PictureCtx) -> f64 {
+        self.now().bold_banner_up(p)
+    }
+
     fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
         self.now().bold_banners_more(p)
     }
@@ -398,7 +412,16 @@ impl Look for PianoLooks {
     }
 
     #[allow(clippy::too_many_arguments)] // the hook's signature
-    fn ball_after_sprite(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, arr: &mut Img<f32>, s: (f64, f64), rp: f64) {
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
         self.now().ball_after_sprite(p, kk, st, t, arr, s, rp)
     }
 

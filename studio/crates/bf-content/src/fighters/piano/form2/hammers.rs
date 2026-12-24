@@ -8,35 +8,45 @@ use super::board::*;
 
 const CREAM: [Rgb; 3] = [[250, 236, 206], [255, 252, 238], [204, 176, 132]];
 const MAPLE: [Rgb; 3] = [[214, 146, 78], [248, 198, 128], [146, 86, 42]];
-const CORE: [Rgb; 3] = [[84, 156, 255], [176, 214, 255], [40, 92, 200]];
 
 // The handle to the right, the head across it round x = 0; 40 pixels across and 54 long.
 const HANDLE: [P2; 5] = [(2.0, -3.2), (44.0, -2.6), (46.0, 0.0), (44.0, 2.6), (2.0, 3.2)];
-const WOOD: [P2; 4] = [(-5.0, 9.0), (5.5, 9.0), (6.5, 20.0), (-6.0, 20.0)];
-const HEAD: [P2; 10] = [
-    (-6.5, 12.0),
-    (-9.0, 2.0),
-    (-8.5, -9.0),
-    (-6.0, -16.5),
-    (-2.8, -20.0),
-    (2.8, -20.0),
-    (6.0, -16.5),
-    (8.5, -9.0),
-    (9.0, 2.0),
+const WOOD: [P2; 6] = [
+    (-6.0, -8.0),
+    (6.0, -8.0),
     (7.0, 12.0),
+    (5.5, 21.0),
+    (-5.5, 21.0),
+    (-7.0, 12.0),
 ];
-const HEART: [P2; 7] = [
-    (-2.6, 12.0),
-    (-3.6, 0.0),
-    (-2.4, -9.0),
-    (0.0, -12.0),
-    (2.4, -9.0),
-    (3.6, 0.0),
-    (3.0, 12.0),
+/// Where the wrong note's felt is red.
+const NOSE: [P2; 6] = [
+    (-8.6, -14.0),
+    (-7.0, -18.0),
+    (-2.6, -21.5),
+    (2.6, -21.5),
+    (7.0, -18.0),
+    (8.6, -14.0),
+];
+// The felt goes round the wood's end like a mitten: round in front, open behind.
+const HEAD: [P2; 13] = [
+    (-7.0, 9.0),
+    (-11.0, 7.0),
+    (-12.6, -2.0),
+    (-11.0, -11.0),
+    (-7.0, -18.0),
+    (-2.6, -21.5),
+    (2.6, -21.5),
+    (7.0, -18.0),
+    (11.0, -11.0),
+    (12.6, -2.0),
+    (11.0, 7.0),
+    (7.0, 9.0),
+    (0.0, 1.0),
 ];
 
 /// One on board `b`: the middle of its head at `c`, turned by `deg` (0: its handle to the right), `k` times as large; the
-/// wrong note's has a red core.
+/// wrong note's has a red nose.
 pub(super) fn on(b: &mut Board, c: P2, deg: f64, k: f64, sour: bool) {
     let put = |p: &[P2]| placed(&turned(p, deg, (0.0, 0.0)), c, k);
     let w = 1.2 + 0.5 * k;
@@ -46,7 +56,12 @@ pub(super) fn on(b: &mut Board, c: P2, deg: f64, k: f64, sour: bool) {
     let mut h = b.part(c, 56.0 * k, 56.0 * k);
     h.bevel(&put(&WOOD), MAPLE, w);
     h.bevel(&put(&HEAD), CREAM, w * 1.4);
-    h.bevel(&put(&HEART), if sour { RED } else { CORE }, w * 0.7);
+    // a staple through it; the wrong note's felt is worn red where it hits
+    if sour {
+        h.bevel(&put(&NOSE), RED, w * 0.7);
+    }
+    let staple = put(&[(-7.4, -4.0), (7.4, -4.0)]);
+    h.line(staple[0], staple[1], 1.6 * k.max(0.8), CREAM[2]);
     h.outline(INK);
     if k >= 1.4 {
         h.outline(INK);
@@ -81,7 +96,7 @@ pub(super) fn flying(arr: &mut Img<f32>, cam: &Cam, q: W2, way: W2, h: f64, deg:
     let c = px(cam, q, h);
     if sour {
         let d = px(cam, [q[0] + 0.2 * way[0], q[1] + 0.2 * way[1]], h);
-        let l = (d.0 - c.0).hypot(d.1 - c.1).max(1e-6);
+        let l = bf_core::dmath::hypot(d.0 - c.0, d.1 - c.1).max(1e-6);
         strokes(arr, c, ((d.0 - c.0) / l, (d.1 - c.1) / l), k);
     }
     hammer(arr, c, deg, k, sour);

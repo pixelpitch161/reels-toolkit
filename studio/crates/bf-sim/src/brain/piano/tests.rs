@@ -343,7 +343,11 @@ fn whole_fights_hold_together() {
             );
         }
         if of_kind(&f.events, "pnc_grip").is_empty() {
-            without.push(format!("{other} {:.0} s, {} tries", f.t, of_kind(&f.events, "pnc_start").len()));
+            without.push(format!(
+                "{other} {:.0} s, {} tries",
+                f.t,
+                of_kind(&f.events, "pnc_start").len()
+            ));
         }
         all += 1;
         sticks += usize::from(!of_kind(&f.events, "pnc_grip").is_empty());
@@ -353,7 +357,13 @@ fn whole_fights_hold_together() {
         }
         rights += usize::from(!of_kind(&f.events, "pn_a").is_empty());
     }
-    assert!(sticks * 10 >= all * 7, "{sticks} of {all} fights have CHOPSTICKS: {without:?}");
-    assert!(jobs * 10 >= all * 4, "{jobs} of {all} fights have INSIDE JOB: {no_job:?}");
+    assert!(
+        sticks * 10 >= all * 7,
+        "{sticks} of {all} fights have CHOPSTICKS: {without:?}"
+    );
+    assert!(
+        jobs * 10 >= all * 4,
+        "{jobs} of {all} fights have INSIDE JOB: {no_job:?}"
+    );
     assert!(rights >= 3, "{rights} of {all} fights have RIGHT NOTE");
 }

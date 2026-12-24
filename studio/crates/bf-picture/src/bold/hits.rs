@@ -891,7 +891,7 @@ impl PictureCtx {
             let tw = m.w as f64;
             let hgt = m.h as f64 + 14.0;
             let wd = (tw + 68.0).max(150.0);
-            let y = if b.who == 0 { 100.0 } else { 140.0 };
+            let y = self.banner_y(b.who);
             let (x0, x1) = if b.who == 0 {
                 (0.0, wd)
             } else {

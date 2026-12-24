@@ -124,7 +124,16 @@ pub(super) fn row(arr: &mut Img<f32>, cam: &Cam, row: usize, k: &Keys) {
         let low = if g < 1.0 || k.lift[j] > 0.02 { h - THICK } else { 0.0 };
         let lit = p > 0.3;
         let cols = if lit { [BLUE[1], BLUE[0], BLUE[2]] } else { ivory };
-        block(&mut c, cam, row, [i + 0.015, i + 0.985], [BACK, DEEP], [low, h], cols, 0.2);
+        block(
+            &mut c,
+            cam,
+            row,
+            [i + 0.015, i + 0.985],
+            [BACK, DEEP],
+            [low, h],
+            cols,
+            0.2,
+        );
         let line = |a: f64, b: f64, d0: f64, d1: f64| (at(cam, row, a, d0, h), at(cam, row, b, d1, h));
         let (p0, p1) = line(i + 0.1, i + 0.9, DEEP - 0.05, DEEP - 0.05);
         c.line(p0, p1, 1.4, if k.soot { [190, 186, 196] } else { WHITE });
@@ -254,39 +263,79 @@ pub(super) fn red_at(cam: &Cam) -> P2 {
 
 pub(super) fn bundle_at(cam: &Cam) -> P2 {
     let r = red_at(cam);
-    (r.0 + 60.0, r.1 + 30.0)
+    (r.0 + 72.0, r.1 + 30.0)
 }
 
-/// The red key: a white key's shape in red, on its own iron plate above the corner post. `sink`: pixels it is down (0 to 7);
-/// `glow`: a foot hangs over it.
-pub(super) fn red_key(c: P2, sink: f64, glow: bool) -> Board {
-    let mut b = Board::new(c, 30, 40);
-    b.poly(&[(-20.0, 17.0), (20.0, 17.0), (20.0, 27.0), (-20.0, 27.0)], [84, 90, 124]);
-    b.line((-19.0, 18.0), (19.0, 18.0), 1.4, [176, 184, 214]);
+/// The red key's own shape round its middle, `y` lower: a white key that has a black one on either side of it.
+pub(super) fn red_shape(y: f64) -> Vec<P2> {
+    placed(
+        &[
+            (-8.0, -18.0),
+            (8.0, -18.0),
+            (9.4, 1.0),
+            (16.6, 1.0),
+            (18.0, 16.0),
+            (-18.0, 16.0),
+            (-16.6, 1.0),
+            (-9.4, 1.0),
+        ],
+        (0.0, y),
+        1.0,
+    )
+}
+
+/// The red key on its iron plate over the corner post, with its neighbours: half a white key and a black one on either side,
+/// so that everybody sees what it is. `sink`: pixels it is down (0 to 7); `glow` (0 to 1): how hot it is.
+pub(super) fn red_key(c: P2, sink: f64, glow: f64) -> Board {
+    let mut b = Board::new(c, 46, 40);
+    b.poly(
+        &[(-37.0, 17.0), (37.0, 17.0), (37.0, 27.0), (-37.0, 27.0)],
+        [84, 90, 124],
+    );
+    b.line((-36.0, 26.0), (36.0, 26.0), 1.4, [54, 58, 84]);
     b.outline(INK);
-    let mut e = b.sub();
+    // the hollow it goes down into
+    b.poly(&[(-15.0, -18.0), (15.0, -18.0), (18.0, 24.0), (-18.0, 24.0)], INK);
     let y = sink.round();
-    let p = |v: &[P2]| placed(v, (0.0, y), 1.0);
-    let thick = 10.0 - 0.8 * sink;
+    let mut e = b.sub();
+    let thick = 9.0 - 0.8 * sink;
     e.poly(
-        &p(&[(-17.0, 16.0), (17.0, 16.0), (17.0, 16.0 + thick), (-17.0, 16.0 + thick)]),
+        &placed(
+            &[(-18.0, 15.0), (18.0, 15.0), (18.0, 16.0 + thick), (-18.0, 16.0 + thick)],
+            (0.0, y),
+            1.0,
+        ),
         RED[2],
     );
-    e.poly(
-        &p(&[(-14.0, -18.0), (14.0, -18.0), (18.0, 16.0), (-18.0, 16.0)]),
-        if glow { [255, 78, 70] } else { RED[0] },
-    );
-    e.poly(
-        &p(&[(-18.0, 14.0), (18.0, 14.0), (18.0, 18.0), (-18.0, 18.0)]),
-        [255, 96, 88],
-    );
-    e.poly(
-        &p(&[(-11.0, -15.0), (-6.0, -15.0), (-9.0, 10.0), (-14.0, 10.0)]),
-        RED[1],
-    );
-    e.line((-13.0, y - 17.4), (13.0, y - 17.4), 1.2, RED[1]);
+    let hot = |c: Rgb| -> Rgb {
+        let to = |a: u8, z: f64| (f64::from(a) + (z - f64::from(a)) * glow.clamp(0.0, 1.0)) as u8;
+        [to(c[0], 255.0), to(c[1], 116.0), to(c[2], 92.0)]
+    };
+    e.poly(&red_shape(y), hot(RED[0]));
+    e.line((-17.0, y + 15.0), (17.0, y + 15.0), 2.0, [255, 118, 106]);
+    e.line((-14.6, y + 3.0), (-15.6, y + 12.0), 1.6, RED[1]);
+    e.line((-5.4, y - 15.0), (-6.0, y - 2.0), 2.4, RED[1]);
     e.outline(INK);
     b.stamp(&e);
+    // half a white one on either side, and the black ones over the gaps
+    for side in [-1.0, 1.0] {
+        let f = |p: &[P2]| -> Vec<P2> { p.iter().map(|q| (side * q.0, q.1)).collect() };
+        let mut w = b.sub();
+        w.poly(&f(&[(19.0, 15.0), (35.0, 15.0), (35.0, 25.0), (19.0, 25.0)]), IV[2]);
+        w.poly(
+            &f(&[(15.0, -18.0), (28.0, -18.0), (35.0, 16.0), (19.0, 16.0), (17.6, 1.0)]),
+            IV[0],
+        );
+        w.line((side * 20.0, 15.0), (side * 34.0, 15.0), 1.4, WHITE);
+        w.outline(INK);
+        b.stamp(&w);
+        let mut k = b.sub();
+        k.poly(&f(&[(10.6, 0.0), (21.0, 0.0), (21.4, 5.0), (10.8, 5.0)]), [52, 58, 92]);
+        k.poly(&f(&[(9.0, -21.0), (17.6, -21.0), (21.0, 0.0), (10.6, 0.0)]), EB[0]);
+        k.line((side * 13.4, -18.0), (side * 15.8, -4.0), 1.6, EB[1]);
+        k.outline(INK);
+        b.stamp(&k);
+    }
     b
 }
 
@@ -306,7 +355,7 @@ fn wire(key: P2, to: P2) -> Vec<P2> {
     (0..=32)
         .map(|i| {
             let t = f64::from(i) / 32.0;
-            let q = lerp2((key.0 + 20.0, key.1 + 22.0), (to.0 - 14.0, to.1 - 26.0), t);
+            let q = lerp2((key.0 + 34.0, key.1 + 22.0), (to.0 - 14.0, to.1 - 26.0), t);
             let loops = 5.0 * dmath::sin(PI * t);
             let a = t * 6.0 * PI;
             (
@@ -347,7 +396,12 @@ pub(super) fn dynamite_on(b: &mut Board, c: P2, n: usize, key: Option<P2>, spark
     for dy in [-22.0, -10.0] {
         let y = c.1 + dy;
         b.poly(
-            &[(c.0 - 14.0, y), (c.0 + 14.0, y), (c.0 + 14.0, y + 4.0), (c.0 - 14.0, y + 4.0)],
+            &[
+                (c.0 - 14.0, y),
+                (c.0 + 14.0, y),
+                (c.0 + 14.0, y + 4.0),
+                (c.0 - 14.0, y + 4.0),
+            ],
             [30, 30, 44],
         );
         b.line((c.0 - 13.0, y + 1.0), (c.0 + 13.0, y + 1.0), 1.0, [104, 108, 140]);

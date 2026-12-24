@@ -296,11 +296,7 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
         d.notes.partition_point(|m| m.t < r.t0 - 0.01),
         d.notes.partition_point(|m| m.t < r.over),
     );
-    let own = || {
-        d.notes[from..to]
-            .iter()
-            .filter(move |m| m.round == Some(i) && !m.other)
-    };
+    let own = || d.notes[from..to].iter().filter(move |m| m.round == Some(i) && !m.other);
     let (inn, way) = (inner(r.row), out(r.row));
     let one = r.stage == 0;
     let foot = |key: i64| {
@@ -437,7 +433,11 @@ fn hole(n: &Now<'_>, r: &Round) -> Look {
             if x > 2.1 && left > 0.0 {
                 // the foot hides behind the other one; it looks at the ceiling: nothing was the matter
                 let u = ss(2.1, 2.4, x);
-                let hid = n.foot(sole(n.cam, r.row, if r.row == 0 { keys::D } else { keys::C }), 14.0 * way, 6.0);
+                let hid = n.foot(
+                    sole(n.cam, r.row, if r.row == 0 { keys::D } else { keys::C }),
+                    14.0 * way,
+                    6.0,
+                );
                 let a = s.feet[inn];
                 s.feet[inn] = (lerp2(a.0, (hid.0.0 + 9.0 * -way, hid.0.1), u), lerp(a.1, hid.1, u));
                 s.tilt = lerp(12.0, 0.0, u) * way;
@@ -504,10 +504,7 @@ fn hole(n: &Now<'_>, r: &Round) -> Look {
                     30.0 * dmath::cos(b),
                 );
             }
-            s.arms = [
-                (-4.0, -5.0 * dmath::sin(a)),
-                (4.0, 5.0 * dmath::sin(a)),
-            ];
+            s.arms = [(-4.0, -5.0 * dmath::sin(a)), (4.0, 5.0 * dmath::sin(a))];
             s.eyes = [eye(Flame::Wide, 0.0, 0); 2];
             s.bend = -5.0;
             s.zig = 1.0;
@@ -678,7 +675,11 @@ fn chopsticks(n: &Now<'_>, i: usize) -> Look {
     if let Some((t, _)) = c.flick.filter(|f| n.t > f.0) {
         // and turns to you
         let u = ss(t + 0.3, t + 0.5, n.t);
-        s.eyes = if u < 0.5 { n.eyes(Flame::Wide, n.foe) } else { [eye(Flame::Tall, 0.0, 0); 2] };
+        s.eyes = if u < 0.5 {
+            n.eyes(Flame::Wide, n.foe)
+        } else {
+            [eye(Flame::Tall, 0.0, 0); 2]
+        };
         s.bend = 17.0;
         s.lid_lift += 9.0 * hill(t + 0.4, t + 0.9, n.t);
     }
@@ -690,7 +691,11 @@ fn waits(n: &Now<'_>) -> Look {
     let Some(r) = &n.d.right else { return rest(n) };
     let red = red_at(n.cam);
     let way = out(r.row);
-    let shiver = if (60.0 * n.t).floor() as i64 % 2 == 0 { 0.7 } else { -0.7 };
+    let shiver = if (60.0 * n.t).floor() as i64 % 2 == 0 {
+        0.7
+    } else {
+        -0.7
+    };
     let mut s = Look {
         mouth: Mouth::Lip,
         bend: 15.0,
@@ -699,7 +704,11 @@ fn waits(n: &Now<'_>) -> Look {
         ..Look::default()
     };
     let stands = |key: i64, deg: f64| n.foot(sole(n.cam, r.row, key), deg, 0.0);
-    let pair = if r.row == 0 { [keys::F, keys::D] } else { [keys::C, keys::E] };
+    let pair = if r.row == 0 {
+        [keys::F, keys::D]
+    } else {
+        [keys::C, keys::E]
+    };
     s.feet = [stands(pair[0], 12.0), stands(pair[1], -12.0)];
     if r.sit.is_some_and(|t| n.t > t) || r.sinks[0].is_some() {
         s.eyes = n.eyes(Flame::Pin, red);
@@ -757,8 +766,16 @@ fn black(n: &Now<'_>) -> Look {
         s.lid_lift = 8.0 * hill(boom::OPENS + 0.05, boom::OPENS + 0.3, since);
         s.bend = 3.0;
         s.eyes = [
-            if since < 0.95 { eye(Flame::Out, 0.0, 0) } else { eye(Flame::Wide, 0.0, 0) },
-            if since < 1.2 { eye(Flame::Out, 0.0, 0) } else { eye(Flame::Wide, 0.0, 0) },
+            if since < 0.95 {
+                eye(Flame::Out, 0.0, 0)
+            } else {
+                eye(Flame::Wide, 0.0, 0)
+            },
+            if since < 1.2 {
+                eye(Flame::Out, 0.0, 0)
+            } else {
+                eye(Flame::Wide, 0.0, 0)
+            },
         ];
         if since > 1.3 {
             let red = red_at(n.cam);

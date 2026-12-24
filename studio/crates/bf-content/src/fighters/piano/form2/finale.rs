@@ -82,8 +82,14 @@ pub(super) fn beaten(d: &Data, from: W2, t: f64) -> Ball {
             let s = lerp(keys::along(p.1), keys::along(n.1), u * u * (3.0 - 2.0 * u));
             (s, 7.0 * dmath::sin(7.0 * (b - p.0)) * dmath::exp(-(b - p.0) / 0.7))
         }
-        (Some(p), None) => (keys::along(p.1), 5.0 * dmath::sin(7.0 * (b - p.0)) * dmath::exp(-(b - p.0) / 0.5)),
-        (None, _) => (first, 9.0 * dmath::sin(8.0 * (t - e.hs - FLIES)) * dmath::exp(-(t - e.hs - FLIES) / 0.3)),
+        (Some(p), None) => (
+            keys::along(p.1),
+            5.0 * dmath::sin(7.0 * (b - p.0)) * dmath::exp(-(b - p.0) / 0.5),
+        ),
+        (None, _) => (
+            first,
+            9.0 * dmath::sin(8.0 * (t - e.hs - FLIES)) * dmath::exp(-(t - e.hs - FLIES) / 0.3),
+        ),
     };
     Ball {
         q: on(s),
@@ -99,17 +105,18 @@ pub(super) fn goes(d: &Data, t: f64) -> W2 {
     if e.kind == Kind::Falls {
         // to its keys
         let to = keys::place(A, ROW, 3.1, 2.75);
-        let u = ss(e.hs + 0.5, (e.hs + 1.9).min(e.at(e.way().first().map_or(-4.0, |n| n.0))), t);
+        let u = ss(
+            e.hs + 0.5,
+            (e.hs + 1.9).min(e.at(e.way().first().map_or(-4.0, |n| n.0))),
+            t,
+        );
         return [to[0] * u, to[1] * u];
     }
     let u = ss(e.hs + 0.3, e.hs + 1.5, t);
     // and one long step on tiptoe toward the cat
     let b = e.b(t);
     let step = ss(-6.6, -5.7, b);
-    [
-        BOWS[0] * u - 0.55 * step,
-        BOWS[1] * u - 0.1 * step,
-    ]
+    [BOWS[0] * u - 0.55 * step, BOWS[1] * u - 0.1 * step]
 }
 
 /// Where the cat is, and what it does; and which way it looks.
@@ -170,7 +177,11 @@ fn guest(n: &Tail<'_>) -> Option<(P2, Pose, bool)> {
         let left = q.0 - b;
         return Some(if left < 0.7 {
             let u = 1.0 - left / 0.7;
-            (lerp2(foot(p.1), foot(q.1), u), Pose::Walk((b * 8.0).rem_euclid(4.0) as usize), false)
+            (
+                lerp2(foot(p.1), foot(q.1), u),
+                Pose::Walk((b * 8.0).rem_euclid(4.0) as usize),
+                false,
+            )
         } else if since < 0.8 || left < 1.4 || (b - wash - 2.4).abs() < 0.6 {
             (foot(p.1), Pose::Sit, false)
         } else {
@@ -180,7 +191,11 @@ fn guest(n: &Tail<'_>) -> Option<(P2, Pose, bool)> {
     // a paw a beat
     let u = ((b - p.0) / (q.0 - p.0)).clamp(0.0, 1.0);
     let go = ss(0.25, 1.0, u);
-    let pose = if go > 0.0 { Pose::Walk((u * 5.0) as usize) } else { Pose::Walk(1) };
+    let pose = if go > 0.0 {
+        Pose::Walk((u * 5.0) as usize)
+    } else {
+        Pose::Walk(1)
+    };
     Some((lerp2(foot(p.1), foot(q.1), go), pose, false))
 }
 
@@ -214,7 +229,11 @@ fn falls(n: &Tail<'_>, head: P2) -> Option<(P2, f64)> {
 pub(super) fn red_again(n: &Tail<'_>) -> Board {
     let won = n.d.ending.kind == Kind::Falls;
     let c = if won { n.c } else { n.foe };
-    let head = if won { (c.0 + 1.0, c.1 - 58.0) } else { (c.0, c.1 - 44.0) };
+    let head = if won {
+        (c.0 + 1.0, c.1 - 58.0)
+    } else {
+        (c.0, c.1 - 44.0)
+    };
     let mut b = Board::all_over();
     if !won && n.b >= POP {
         let s = (n.b - POP) * n.d.beat;
@@ -225,7 +244,14 @@ pub(super) fn red_again(n: &Tail<'_>) -> Board {
             boom::billow(&mut b, head, 38.0 + 60.0 * s, 9, boom::FIRE, 0.4 + s);
         } else if s < 0.6 {
             let u = (s - 0.2) / 0.4;
-            boom::billow(&mut b, (head.0, head.1 - 16.0 * u), 46.0 * (1.0 - 0.6 * u), 8, boom::PUFF, 0.4 + s);
+            boom::billow(
+                &mut b,
+                (head.0, head.1 - 16.0 * u),
+                46.0 * (1.0 - 0.6 * u),
+                8,
+                boom::PUFF,
+                0.4 + s,
+            );
         }
         return b;
     }
@@ -265,7 +291,13 @@ pub(super) fn teeth(arr: &mut Img<f32>, d: &Data, at: P2, t: f64) {
             at.1 - 20.0 - (150.0 + 20.0 * f64::from(i * 3 % 4)) * s + 420.0 * s * s,
         );
         if c.1 < at.1 + 70.0 {
-            boom::bit(&mut b, c, 300.0 * s + 47.0 * f64::from(i), [1, 1, 2][i as usize % 3], 0.62);
+            boom::bit(
+                &mut b,
+                c,
+                300.0 * s + 47.0 * f64::from(i),
+                [1, 1, 2][i as usize % 3],
+                0.62,
+            );
         }
     }
     b.lay(arr);
@@ -282,7 +314,10 @@ pub(super) fn look(n: &Tail<'_>, was: Look) -> Look {
 
 fn toward(n: &Tail<'_>, p: P2) -> (i32, f64) {
     let dx = p.0 - n.c.0;
-    (if dx.abs() < 14.0 { 0 } else { dx.signum() as i32 }, (dx / 22.0).clamp(-4.0, 4.0))
+    (
+        if dx.abs() < 14.0 { 0 } else { dx.signum() as i32 },
+        (dx / 22.0).clamp(-4.0, 4.0),
+    )
 }
 
 /// Seconds since the K.O. let go; it laughs with its lid.
@@ -334,7 +369,11 @@ fn bows(n: &Tail<'_>, was: Look) -> Look {
         s.tilt = 0.4 * s.lid_tilt;
         if b > -0.5 {
             s.shut = 2.0 * ss(-0.5, -0.35, b);
-            s.lid_tilt = if (60.0 * n.t).floor() as i64 % 2 == 0 { 1.4 } else { -1.4 };
+            s.lid_tilt = if (60.0 * n.t).floor() as i64 % 2 == 0 {
+                1.4
+            } else {
+                -1.4
+            };
         }
         return s;
     }
@@ -355,7 +394,10 @@ fn bows(n: &Tail<'_>, was: Look) -> Look {
         // grandmother's footsteps: one long step on tiptoe; and as the cat looks up, nothing, it looks at the ceiling
         if (-6.8..-5.7).contains(&b) {
             let u = (b + 6.8) / 1.1;
-            s.feet[0] = ((-11.0 - 22.0 * hill(0.0, 1.0, u), 47.0 - 14.0 * hill(0.0, 1.0, u)), 30.0);
+            s.feet[0] = (
+                (-11.0 - 22.0 * hill(0.0, 1.0, u), 47.0 - 14.0 * hill(0.0, 1.0, u)),
+                30.0,
+            );
             s.eyes = [eye(Flame::Slit, lean, look); 2];
             s.bend = 12.0;
         } else if (-5.7..-3.9).contains(&b) {
@@ -403,7 +445,11 @@ fn plays(n: &Tail<'_>, was: Look) -> Look {
             (Some(m), None) => foot(at(m.1), deg, 8.0 * ss(m.0 + 0.5, m.0 + 0.8, b)),
             (Some(m), Some(q)) => {
                 let u = ss(q.0 - 0.45, q.0, b);
-                foot(lerp2(at(m.1), at(q.1), u), deg, 9.0 * ss(m.0 + 0.4, m.0 + 0.6, b) * (1.0 - u))
+                foot(
+                    lerp2(at(m.1), at(q.1), u),
+                    deg,
+                    9.0 * ss(m.0 + 0.4, m.0 + 0.6, b) * (1.0 - u),
+                )
             }
             (None, None) => s.feet[f],
         };
@@ -431,7 +477,10 @@ fn plays(n: &Tail<'_>, was: Look) -> Look {
         s.lid_lift = 0.0;
         s.tilt = 0.0;
         s.feet = [((-12.0, 47.0), 8.0), ((12.0, 47.0), -8.0)];
-        s.arms = [(-4.0, 5.0 * dmath::exp(-b.max(0.0) / 0.3)), (4.0, 5.0 * dmath::exp(-b.max(0.0) / 0.3))];
+        s.arms = [
+            (-4.0, 5.0 * dmath::exp(-b.max(0.0) / 0.3)),
+            (4.0, 5.0 * dmath::exp(-b.max(0.0) / 0.3)),
+        ];
         // between its two candles there is a third one now, and both of them look at it
         s.eyes = [eye(Flame::Wide, 3.0, 1), eye(Flame::Wide, -3.0, -1)];
         s.bend = if b < 0.6 { -3.0 } else { 15.0 };
@@ -447,9 +496,14 @@ fn lies(n: &Tail<'_>) -> Look {
     let b = n.b;
     let dares = e.kind == Kind::Dares;
     let ball = beaten(n.d, [0.0; 2], n.t.max(e.hs + FLIES + 0.01));
-    let sooty = n.d.sooty(n.t) || dares && b >= 0.0;
+    // (the fight's bang, or its own at last: this clock is the video's, not the fight's)
+    let sooty = e.kind == Kind::Hits || dares && b >= 0.2;
     let mut s = Look {
-        tilt: if n.t < e.hs + FLIES { -720.0 * (n.t - e.hs) / FLIES } else { ball.turn },
+        tilt: if n.t < e.hs + FLIES {
+            -720.0 * (n.t - e.hs) / FLIES
+        } else {
+            ball.turn
+        },
         shut: 1.75,
         eyes: [eye(Flame::Gone, 0.0, 0); 2],
         wax: 3.0,
@@ -498,7 +552,11 @@ fn lies(n: &Tail<'_>) -> Look {
     } else if b >= -2.0 {
         // only the hole is left: it looks in, and looks up
         s.tilt += if b < -1.0 { 14.0 } else { 0.0 };
-        s.eyes[1] = if b < -1.0 { eye(Flame::Pin, 3.0, 1) } else { eye(Flame::Wide, 0.0, 0) };
+        s.eyes[1] = if b < -1.0 {
+            eye(Flame::Pin, 3.0, 1)
+        } else {
+            eye(Flame::Wide, 0.0, 0)
+        };
         s.mouth = Mouth::Lip;
         if b > 0.1 {
             let (look, lean) = toward(n, n.foe);

@@ -37,14 +37,25 @@ enum Eyes {
 
 fn head(c: &mut Board, x: f64, y: f64, eyes: Eyes) {
     for s in [-1.0, 1.0] {
-        c.poly(&[(x + 7.0 * s, y - 3.0), (x + 7.0 * s, y - 12.0), (x + s, y - 7.0)], FUR);
-        c.poly(&[(x + 5.4 * s, y - 6.0), (x + 5.6 * s, y - 9.0), (x + 3.0 * s, y - 7.0)], NOSE);
+        c.poly(
+            &[(x + 7.0 * s, y - 3.0), (x + 7.0 * s, y - 12.0), (x + s, y - 7.0)],
+            FUR,
+        );
+        c.poly(
+            &[(x + 5.4 * s, y - 6.0), (x + 5.6 * s, y - 9.0), (x + 3.0 * s, y - 7.0)],
+            NOSE,
+        );
     }
     c.ellipse((x, y), 8.0, 7.0, FUR);
     let m = if eyes == Eyes::You { 0.0 } else { 2.0 };
     c.ellipse((x + m, y + 4.0), 4.6, 3.0, PAWS);
-    c.poly(&[(x + m - 1.0, y + 3.0), (x + m, y - 5.0), (x + m + 1.0, y + 3.0)], PAWS);
-    let dot = |c: &mut Board, x: f64, y: f64, col: Rgb| c.poly_by(&[(x, y), (x + 1.0, y), (x + 1.0, y + 1.0), (x, y + 1.0)], col, 0.0);
+    c.poly(
+        &[(x + m - 1.0, y + 3.0), (x + m, y - 5.0), (x + m + 1.0, y + 3.0)],
+        PAWS,
+    );
+    let dot = |c: &mut Board, x: f64, y: f64, col: Rgb| {
+        c.poly_by(&[(x, y), (x + 1.0, y), (x + 1.0, y + 1.0), (x, y + 1.0)], col, 0.0)
+    };
     dot(c, x + m - 1.0, y + 2.0, NOSE);
     dot(c, x + m, y + 2.0, NOSE);
     for s in [-1.0, 1.0] {
@@ -57,7 +68,12 @@ fn head(c: &mut Board, x: f64, y: f64, eyes: Eyes) {
         c.ellipse((ex, y - 1.0), 2.6, if you { 2.6 } else { 2.0 }, EYE);
         let px = ex + if you { 0.0 } else { 1.0 };
         c.poly_by(
-            &[(px - 0.5, y - 3.0), (px + 0.5, y - 3.0), (px + 0.5, y + 1.0), (px - 0.5, y + 1.0)],
+            &[
+                (px - 0.5, y - 3.0),
+                (px + 0.5, y - 3.0),
+                (px + 0.5, y + 1.0),
+                (px - 0.5, y + 1.0),
+            ],
             INK,
             0.0,
         );
@@ -76,14 +92,41 @@ fn shape(c: &mut Board, pose: Pose) {
             let s: P2 = [(5.0, -5.0), (2.0, -1.0), (-5.0, 5.0), (-1.0, 2.0)][i];
             let up: P2 = [(0.0, 2.0), (4.0, 0.0), (2.0, 0.0), (0.0, 4.0)][i];
             let b = if i % 2 == 1 { -1.0 } else { 0.0 };
-            c.path(&[(-13.0, -17.0 + b), (-19.0, -23.0 + b), (-20.0, -31.0 + b), (-16.0, -36.0 + b)], 3.6, FUR);
+            c.path(
+                &[
+                    (-13.0, -17.0 + b),
+                    (-19.0, -23.0 + b),
+                    (-20.0, -31.0 + b),
+                    (-16.0, -36.0 + b),
+                ],
+                3.6,
+                FUR,
+            );
             c.disc((-16.0, -36.0 + b), 1.8, PAWS);
-            leg(c, (-9.0, -13.0 + b), (-9.0 - s.1 * 0.3, -7.0), (-10.0 + s.1, -up.1), FUR2);
+            leg(
+                c,
+                (-9.0, -13.0 + b),
+                (-9.0 - s.1 * 0.3, -7.0),
+                (-10.0 + s.1, -up.1),
+                FUR2,
+            );
             leg(c, (8.0, -13.0 + b), (8.0 - s.0 * 0.3, -7.0), (8.0 + s.1, -up.0), FUR2);
             c.ellipse((-1.0, -15.0 + b), 14.0, 6.4, FUR);
             c.ellipse((1.0, -11.0 + b), 9.0, 2.4, PAWS);
-            leg(c, (-9.0, -12.0 + b), (-9.0 + s.0 * 0.4, -6.0), (-10.0 + s.0, -up.0), FUR);
-            leg(c, (8.0, -12.0 + b), (8.0 + s.1 * 0.3, -6.0), (8.0 - s.1 * 0.8, -up.1), FUR);
+            leg(
+                c,
+                (-9.0, -12.0 + b),
+                (-9.0 + s.0 * 0.4, -6.0),
+                (-10.0 + s.0, -up.0),
+                FUR,
+            );
+            leg(
+                c,
+                (8.0, -12.0 + b),
+                (8.0 + s.1 * 0.3, -6.0),
+                (8.0 - s.1 * 0.8, -up.1),
+                FUR,
+            );
             head(c, 15.0, -22.0 + b, Eyes::Side);
         }
         Pose::Sleep => {
@@ -111,7 +154,11 @@ fn shape(c: &mut Board, pose: Pose) {
             leg(c, (-6.0, -5.0), (-4.0, -2.0), (0.0, 0.0), FUR);
             leg(c, (4.0, -12.0), (5.0, -6.0), (5.0, 0.0), FUR);
             if let Pose::Paw(over, you) = pose {
-                c.path(&[(6.0, -16.0), (14.0, -17.0 - 0.7 * over), (22.0, -12.0 - over)], 4.8, FUR);
+                c.path(
+                    &[(6.0, -16.0), (14.0, -17.0 - 0.7 * over), (22.0, -12.0 - over)],
+                    4.8,
+                    FUR,
+                );
                 c.ellipse((24.0, -11.0 - over), 3.6, 2.8, PAWS);
                 head(c, 3.0, -30.0, if you { Eyes::You } else { Eyes::Side });
             } else {
@@ -144,7 +191,11 @@ pub(super) fn front_row(arr: &mut Img<f32>, at: P2, look: f64, blinks: bool) {
         if blinks {
             c.line((x - 1.0, 0.0), (x + 1.0, 0.0), 1.0, SHUT);
         } else {
-            c.poly_by(&[(x - 1.0, -2.0), (x + 1.0, -2.0), (x + 1.0, 1.0), (x - 1.0, 1.0)], EYE, 0.0);
+            c.poly_by(
+                &[(x - 1.0, -2.0), (x + 1.0, -2.0), (x + 1.0, 1.0), (x - 1.0, 1.0)],
+                EYE,
+                0.0,
+            );
             let p = s + 2.0 * look - 0.5;
             c.poly_by(&[(p, -1.0), (p + 1.0, -1.0), (p + 1.0, 1.0), (p, 1.0)], INK, 0.0);
         }

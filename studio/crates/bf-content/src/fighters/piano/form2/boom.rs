@@ -8,6 +8,7 @@ use bf_picture::img::Img;
 use super::super::keys;
 use super::board::*;
 use super::read::{Data, Plank};
+use super::rows::red_shape;
 
 // four palettes of cloud: outline, dark, middle, light
 pub(super) const FIRE: [Rgb; 4] = [[104, 26, 18], [255, 168, 40], [255, 222, 92], [255, 252, 222]];
@@ -96,30 +97,28 @@ pub(super) fn loose_key(b: &mut Board, c: P2, deg: f64, fuse: Option<(f64, f64)>
         let foot = turn((c.0 + 16.0, c.1 + 12.0), deg, c);
         let top = turn((c.0 + 16.0, c.1 - 14.0), deg, c);
         q.rod(foot, top, 4.5, 4.5, RED[0]);
-        q.rod(
-            (foot.0 - 2.0, foot.1),
-            (top.0 - 2.0, top.1),
-            1.2,
-            1.2,
-            RED[1],
+        q.rod((foot.0 - 2.0, foot.1), (top.0 - 2.0, top.1), 1.2, 1.2, RED[1]);
+        q.line(
+            (top.0 - 5.0, top.1 + 9.0),
+            (top.0 + 5.0, top.1 + 9.0),
+            4.0,
+            [30, 30, 44],
         );
-        q.line((top.0 - 5.0, top.1 + 9.0), (top.0 + 5.0, top.1 + 9.0), 4.0, [30, 30, 44]);
         if left > 0.0 {
             q.line(top, (top.0, top.1 - left), 1.6, [255, 214, 60]);
         }
         q.outline(INK);
         if left > 0.0 {
             let tip = (top.0, top.1 - left - 2.0);
-            let mut s = q.part(tip, 12.0, 12.0);
-            s.poly(&star(tip, 7.0 + dmath::sin(40.0 * t), 3.0, 6, 9.0 * t), WHITE);
-            s.disc(tip, 2.4, [255, 214, 84]);
+            let mut s = q.part(tip, 14.0, 14.0);
+            s.poly(&star(tip, 9.0 + 1.5 * dmath::sin(40.0 * t), 3.6, 6, 9.0 * t), WHITE);
+            s.disc(tip, 2.8, [255, 214, 84]);
             s.outline([226, 84, 20]);
             q.stamp(&s);
         }
     }
     let mut e = b.part(c, 40.0, 48.0);
-    let p = [(-14.0, -17.0), (14.0, -17.0), (18.0, 17.0), (-18.0, 17.0)];
-    e.bevel(&placed(&turned(&p, deg, (0.0, 0.0)), c, 1.0), RED, 3.0);
+    e.bevel(&placed(&turned(&red_shape(1.0), deg, (0.0, 0.0)), c, 1.0), RED, 3.0);
     e.outline2(INK);
     q.stamp(&e);
     b.stamp(&q);
@@ -147,7 +146,9 @@ pub(super) fn stump(arr: &mut Img<f32>, at: P2, t: f64, puff: Option<f64>) {
     let mut b = c.sub();
     b.poly(
         &[
-            (-20.0, 17.0),
+            (-36.0, 17.0),
+            (-39.0, 7.0),
+            (-29.0, 13.0),
             (-23.0, 9.0),
             (-15.0, 14.0),
             (-12.0, 8.0),
@@ -155,14 +156,16 @@ pub(super) fn stump(arr: &mut Img<f32>, at: P2, t: f64, puff: Option<f64>) {
             (3.0, 9.0),
             (8.0, 15.0),
             (17.0, 7.0),
-            (20.0, 17.0),
-            (20.0, 27.0),
-            (-20.0, 27.0),
+            (24.0, 13.0),
+            (33.0, 9.0),
+            (37.0, 17.0),
+            (37.0, 27.0),
+            (-36.0, 27.0),
         ],
         [54, 50, 66],
     );
     b.poly(&[(-15.0, 18.0), (15.0, 18.0), (12.0, 23.0), (-12.0, 23.0)], INK);
-    b.line((-19.0, 26.0), (19.0, 26.0), 1.4, [110, 108, 132]);
+    b.line((-35.0, 26.0), (36.0, 26.0), 1.4, [110, 108, 132]);
     b.outline(INK);
     c.stamp(&b);
     c.lay(arr);
@@ -251,11 +254,19 @@ pub(super) fn soot_crowd(arr: &mut Img<f32>, cam: &Cam, red: P2, t: f64, to: P2)
         b.stamp(&h);
         // they blink, one after the other
         let blinks = (t * 1.7 + 0.37 * i as f64).rem_euclid(5.0) < 0.12;
-        let (lx, ly) = (((to.0 - x) / 60.0).clamp(-1.3, 1.3), ((to.1 - y) / 80.0).clamp(-1.0, 1.4));
+        let (lx, ly) = (
+            ((to.0 - x) / 60.0).clamp(-1.3, 1.3),
+            ((to.1 - y) / 80.0).clamp(-1.0, 1.4),
+        );
         for side in [-4.0, 4.0] {
             if blinks {
                 b.poly_by(
-                    &[(x + side - 2.0, y - 1.0), (x + side + 2.0, y - 1.0), (x + side + 2.0, y), (x + side - 2.0, y)],
+                    &[
+                        (x + side - 2.0, y - 1.0),
+                        (x + side + 2.0, y - 1.0),
+                        (x + side + 2.0, y),
+                        (x + side - 2.0, y),
+                    ],
                     WHITE,
                     0.0,
                 );
@@ -290,8 +301,14 @@ pub(super) fn bleach(col: [f64; 3], black: bool) -> [f64; 3] {
 
 /// Somebody black with soot: their ball at `c`, and two white eyes that blink; `k`: how black they still are.
 pub(super) fn charred(arr: &mut Img<f32>, c: P2, r: f64, k: f64, t: f64) {
-    let (x0, x1) = ((c.0 - r).floor().max(0.0) as usize, ((c.0 + r).ceil().max(0.0) as usize).min(arr.w - 1));
-    let (y0, y1) = ((c.1 - r).floor().max(0.0) as usize, ((c.1 + r).ceil().max(0.0) as usize).min(arr.h - 1));
+    let (x0, x1) = (
+        (c.0 - r).floor().max(0.0) as usize,
+        ((c.0 + r).ceil().max(0.0) as usize).min(arr.w - 1),
+    );
+    let (y0, y1) = (
+        (c.1 - r).floor().max(0.0) as usize,
+        ((c.1 + r).ceil().max(0.0) as usize).min(arr.h - 1),
+    );
     for y in y0..=y1 {
         for x in x0..=x1 {
             let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
@@ -375,7 +392,10 @@ pub(super) fn corner(b: &mut Board, red: P2, since: f64, foe: Option<P2>) {
                 let far = if i == 6 { 0.0 } else { 1.0 };
                 let h = r * (0.12 + 0.36 * u + 0.06 * dmath::sin(2.1 * f64::from(i)));
                 (
-                    (c.0 + far * r * 0.52 * dmath::cos(a), c.1 + far * r * 0.44 * dmath::sin(a)),
+                    (
+                        c.0 + far * r * 0.52 * dmath::cos(a),
+                        c.1 + far * r * 0.44 * dmath::sin(a),
+                    ),
                     h,
                 )
             })
@@ -465,7 +485,12 @@ pub(super) fn plank_at(d: &Data, i: usize, t: f64) -> (W2, f64) {
         return (p.at, 0.15 + HIGH * (1.0 - u * u));
     }
     let u = ((t - p.t1 - LIES) / HOPS).clamp(0.0, 1.0);
-    let home = keys::place(super::rows::A, blown_row(d).unwrap_or(0), keys::along(BACK[i.min(8)]), 0.5);
+    let home = keys::place(
+        super::rows::A,
+        blown_row(d).unwrap_or(0),
+        keys::along(BACK[i.min(8)]),
+        0.5,
+    );
     let q = lerp2((p.at[0], p.at[1]), (home[0], home[1]), u);
     let bounce = 0.5 * hill(p.t1, p.t1 + LIES, t);
     ([q.0, q.1], 0.15 + bounce + 2.0 * hill(0.0, 1.0, u))
@@ -499,7 +524,11 @@ pub(super) fn plank(arr: &mut Img<f32>, cam: &Cam, d: &Data, i: usize, t: f64) {
         60.0 + turns * 360.0 * ss(p.t1 + LIES, p.t1 + LIES + HOPS, t)
     };
     let s = 1.25;
-    let shape = turned(&[(-w * s, -l * s), (w * s, -l * s), (w * s, l * s), (-w * s, l * s)], deg, (0.0, 0.0));
+    let shape = turned(
+        &[(-w * s, -l * s), (w * s, -l * s), (w * s, l * s), (-w * s, l * s)],
+        deg,
+        (0.0, 0.0),
+    );
     let mut b = Board::over(&placed(&shape, c, 1.0), 10.0);
     let low: Vec<P2> = placed(&shape, (c.0, c.1 + 6.0), 1.0);
     b.poly(&low, cols[2]);
@@ -530,7 +559,12 @@ fn aim(arr: &mut Img<f32>, cam: &Cam, p: &Plank, t: f64) {
             let a = 2.0 * PI * i / 24.0 + 1.2 * t;
             (c.0 + r * dmath::cos(a), c.1 + 0.62 * r * dmath::sin(a))
         };
-        b.line(a(f64::from(i)), a(f64::from(i) + 1.0), if p.meant { 2.4 } else { 1.4 }, col);
+        b.line(
+            a(f64::from(i)),
+            a(f64::from(i) + 1.0),
+            if p.meant { 2.4 } else { 1.4 },
+            col,
+        );
     }
     b.outline(INK);
     b.lay_thin(arr, 0.5 + 0.5 * u);

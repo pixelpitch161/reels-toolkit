@@ -36,7 +36,7 @@ pub(super) use ends::{count_in, fall_apart, last_bar, stinger, title_blast};
 
 /// The band, and the enemy's track, under a tune; the same where the song is the old one ("Classic"), whose chords stay the
 /// theme's: farther down, because they were not written for it.
-const UNDER: [f64; 2] = [0.6, 0.45];
+const UNDER: [f64; 2] = [0.75, 0.5];
 const UNDER_CLASSIC: [f64; 2] = [0.3, 0.3];
 /// The band while a long hole goes on and on, and at the end of the line after the A.
 const FAR: f64 = 0.2;
@@ -526,9 +526,9 @@ pub(super) fn play(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played
                 "key" if last != Some(t) => {
                     last = Some(t);
                     d.key(left(e.i(8)), t, touch(0.15 / d.beat, 0.55, -6.0))?;
-                    d.fx(noises::felt(0.1, seed_at(e.t)), t, 0.7, 0.0);
+                    d.fx(noises::felt(0.1, seed_at(e.t)), t, 1.0, 0.0);
                 }
-                "sour" => d.fx(noises::felt(1.0, seed_at(e.t)), t, 1.8, 0.0),
+                "sour" => d.fx(noises::felt(1.0, seed_at(e.t)), t, 2.3, 0.0),
                 "ropes" => d.fx(noises::ropes(seed_at(e.t)), e.t, 1.5, (e.f(5) / 3.5).clamp(-0.6, 0.6)),
                 _ => {}
             },
@@ -549,9 +549,9 @@ fn special(d: &mut Desk, deeds: &[&Event], n: usize, t: f64) -> Played {
                 d.key(m as i32, t, touch(0.3, 0.7, -3.0))?;
             }
         }
-        "pnc_dunk" => d.fx(noises::floor(0.35, seed_at(e.t)), t, 1.4, 0.0),
-        "pnc_slip" => d.fx(noises::squeak(), e.t, 0.4, 0.0),
-        "pnc_clap" => d.fx(noises::clack(), t, 1.5, 0.0),
+        "pnc_dunk" => d.fx(noises::floor(0.35, seed_at(e.t)), t, 2.4, 0.0),
+        "pnc_slip" => d.fx(noises::squeak(), e.t, 0.6, 0.0),
+        "pnc_clap" => d.fx(noises::clack(), t, 2.8, 0.0),
         "pnc_flick" => d.fx(synth::whoosh(0.34, 350.0, 4200.0, false, 430), t, 1.5, 0.0),
         // INSIDE JOB
         "pnj_start" => {
@@ -565,7 +565,7 @@ fn special(d: &mut Desk, deeds: &[&Event], n: usize, t: f64) -> Played {
         }
         "pnj_open" => d.key(PICKUP[0], d.ctx.q16(e.f(3) - 0.5 * beat), touch(0.4, 0.75, 0.0))?,
         "pnj_clap" => {
-            d.fx(noises::lid(1.0, 431), t, 1.8, 0.0);
+            d.fx(noises::lid(1.0, 431), t, 2.7, 0.0);
             d.key(PICKUP[1], t, touch(0.4, 0.75, 0.0))?;
         }
         "pnj_key" => {
@@ -593,7 +593,7 @@ fn special(d: &mut Desk, deeds: &[&Event], n: usize, t: f64) -> Played {
             for m in RAG_END {
                 d.key(m, t, touch(1.5, 0.95, -1.0).rings())?;
             }
-            d.fx(noises::lid(1.0, 432), t, 1.8, 0.0);
+            d.fx(noises::lid(1.0, 432), t, 2.8, 0.0);
         }
         // RIGHT NOTE
         "pnr_thrown" => {

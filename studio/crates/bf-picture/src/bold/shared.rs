@@ -694,6 +694,12 @@ impl PictureCtx {
         }
     }
 
+    /// The top edge of a banner of fighter `who` (N4).
+    pub(super) fn banner_y(&self, who: usize) -> f64 {
+        let up = self.looks.get(who).map_or(0.0, |l| l.bold_banner_up(self));
+        (if who == 0 { 100.0 } else { 140.0 }) - up
+    }
+
     /// N4 and S7 on the finished bytes: each fighter's special move on a ribbon from its own side (the left
     /// fighter's higher, the right one's just under it, so two can show at once), bigger for a low-HP move.
     pub(crate) fn bold_banners(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
@@ -710,7 +716,7 @@ impl PictureCtx {
             let mask = font::text_mask(&b.name, scale);
             let (tw, th) = (mask.w as f64, mask.h as f64);
             let hgt = th + 14.0;
-            let y = if left { 100.0 } else { 100.0 + 40.0 };
+            let y = self.banner_y(b.who);
             let wd = (tw + 38.0 + 30.0).max(150.0);
             let k = ease_out(u / 0.14) * (1.0 - super::ease_in((u - (hold - 0.2)) / 0.2));
             let off = (1.0 - k) * -wd;

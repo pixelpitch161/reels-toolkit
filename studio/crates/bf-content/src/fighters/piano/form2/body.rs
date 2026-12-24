@@ -120,9 +120,14 @@ fn flame(b: &mut Board, e: Eye, at: P2, size: f64, t: f64, away: f64) {
         Flame::Pin => &PIN,
         Flame::Flat => &FLAT,
         Flame::Out => {
-            for (i, (dx, dy, r)) in [(0.0, -5.0, 2.6), (2.0, -11.0, 2.2), (-1.0, -17.0, 1.8), (2.0, -22.0, 1.2)]
-                .into_iter()
-                .enumerate()
+            for (i, (dx, dy, r)) in [
+                (0.0, -5.0, 2.6),
+                (2.0, -11.0, 2.2),
+                (-1.0, -17.0, 1.8),
+                (2.0, -22.0, 1.2),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 let up = (t * 9.0).rem_euclid(6.0);
                 let mut q = b.part((at.0, at.1 - 14.0), 14.0, 20.0);
@@ -261,7 +266,10 @@ pub(super) fn lid(b: &mut Board, s: &Look) {
     if !sooty {
         // one wide and one narrow shine, cut off by the lid's own edge
         let n = p.len() as f64;
-        let mid = (p.iter().map(|q| q.0).sum::<f64>() / n, p.iter().map(|q| q.1).sum::<f64>() / n);
+        let mid = (
+            p.iter().map(|q| q.0).sum::<f64>() / n,
+            p.iter().map(|q| q.1).sum::<f64>() / n,
+        );
         let k = 1.0 - 0.45 * shut.min(1.0);
         let strip = |x: [f64; 4]| -> Vec<P2> {
             let y = [40.0, 40.0, -40.0, -40.0];
@@ -456,8 +464,15 @@ pub(super) fn pedal(b: &mut Board, hip: P2, at: P2, deg: f64, k: f64) {
     let mut c = b.part(mid, far, far);
     let p = placed(&turned(&FOOT, deg, (0.0, 0.0)), at, k);
     let top = lerp2(p[0], p[1], 0.5);
-    c.line(hip, top, 3.0, BRASS[2]);
-    c.line((hip.0 - 0.8, hip.1), (top.0 - 0.8, top.1), 1.2, BRASS[1]);
+    // (a leg that reaches far is a strong one: it has to be seen on a telephone)
+    let long = ((hip.0 - top.0).abs().max((hip.1 - top.1).abs()) / 60.0).min(1.0);
+    c.line(hip, top, 3.0 + 1.6 * long, BRASS[2]);
+    c.line(
+        (hip.0 - 0.8 - 0.5 * long, hip.1),
+        (top.0 - 0.8 - 0.5 * long, top.1),
+        1.2 + 0.8 * long,
+        BRASS[1],
+    );
     c.outline(INK);
     let mut d = b.part(at, 14.0, 14.0);
     d.bevel(&p, BRASS, 1.8);
@@ -554,10 +569,7 @@ impl Look {
             eyes: [one(0), one(1)],
             size: lerp(self.size, b.size, u),
             wax: lerp(self.wax, b.wax, u),
-            arms: [
-                lerp2(self.arms[0], b.arms[0], u),
-                lerp2(self.arms[1], b.arms[1], u),
-            ],
+            arms: [lerp2(self.arms[0], b.arms[0], u), lerp2(self.arms[1], b.arms[1], u)],
             bend: lerp(self.bend, b.bend, u),
             wide: lerp(self.wide, b.wide, u),
             zig: lerp(self.zig, b.zig, u),

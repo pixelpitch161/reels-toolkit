@@ -216,14 +216,17 @@ fn the_band_is_silent_where_it_does_not_dare() {
     let all = By::new(0, T, BEAT).everything();
     let at = |q: f64| band(&all, q);
     // the tune, the hole, the wrong key
-    assert_eq!([at(0.1), at(3.9), at(4.1), at(5.9), at(6.1)], [0.6, 0.6, 0.0, 0.0, 1.0]);
+    assert_eq!(
+        [at(0.1), at(3.9), at(4.1), at(5.9), at(6.1)],
+        [UNDER[0], UNDER[0], 0.0, 0.0, 1.0]
+    );
     // both sticks have come together
-    assert_eq!([at(13.2), at(14.1), at(14.9), at(15.1)], [0.6, 0.0, 0.0, 1.0]);
+    assert_eq!([at(13.2), at(14.1), at(14.9), at(15.1)], [UNDER[0], 0.0, 0.0, 1.0]);
     // somebody is in there, and it does not know what that was
-    assert_eq!([at(18.1), at(22.1), at(25.4), at(25.6)], [0.6, 0.0, 0.0, 1.0]);
+    assert_eq!([at(18.1), at(22.1), at(25.4), at(25.6)], [UNDER[0], 0.0, 0.0, 1.0]);
     // the bomb: from its last note to the A
-    assert_eq!([at(32.1), at(36.1), at(41.9), at(42.1)], [0.6, 0.0, 0.0, 0.6]);
-    assert_eq!([at(49.0), at(50.1), at(52.1)], [AWAY, 1.0, 0.6]);
+    assert_eq!([at(32.1), at(36.1), at(41.9), at(42.1)], [UNDER[0], 0.0, 0.0, UNDER[0]]);
+    assert_eq!([at(49.0), at(50.1), at(52.1)], [AWAY, 1.0, UNDER[0]]);
 }
 
 /// In the long holes the band is back, far away; and one that is broken off is over.

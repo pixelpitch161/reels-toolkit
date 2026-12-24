@@ -6,23 +6,23 @@
 use bf_core::event::Event;
 use bf_core::show::HITSTOP;
 use bf_picture::camera::Cam;
+use bf_picture::font::{self, ADV};
 use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{DrawnBall, FrameCtx, Look as Hooks, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
-use bf_picture::font::{self, ADV};
 use bf_picture::title::layout::Layout;
 use bf_picture::ui::{self, DrawLog};
 
 mod board;
 mod body;
 mod boom;
-mod cat;
 #[path = "../../harp/form2/canvas.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod canvas;
+mod cat;
 mod face;
 mod finale;
 mod grand;
@@ -57,6 +57,9 @@ enum Item {
     Grand(u8),
 }
 
+/// The top edge of the banner of a special: over the red key, which it is about.
+const BANNER: f64 = 58.0;
+
 /// How high its ball lies on the desk of the grand piano (ring units).
 const DESK: f64 = 0.25;
 
@@ -72,7 +75,7 @@ pub struct Elise {
 /// One frame.
 struct Scene<'a> {
     f: &'a FrameCtx<'a>,
-    /// The clock of what it does: it stands still while the picture is frozen on the K.O.
+    /// The clock of what it does ([`Elise::clock`]).
     t: f64,
     now: Now<'a>,
     /// After the K.O.
@@ -89,8 +92,19 @@ impl Elise {
         })
     }
 
+    /// The clock of what it does: the clock of all effects, which stands still while the picture is frozen on the K.O. If that
+    /// is the bomb's it does not stand still: a bang without a picture is none. It goes on and then a little slower, until it is
+    /// where the others are.
+    fn clock(&self, p: &PictureCtx, t: f64) -> f64 {
+        if t > p.t_ko && self.d.boom.is_some_and(|b| (b - p.t_ko).abs() < 0.05) {
+            t - HITSTOP * ss(p.t_ko + 0.2, p.t_ko + 1.8, t)
+        } else {
+            p.fx_clock(t)
+        }
+    }
+
     fn scene<'a>(&'a self, p: &PictureCtx, f: &'a FrameCtx<'a>) -> Scene<'a> {
-        let t = p.fx_clock(f.t);
+        let t = self.clock(p, f.t);
         let mid = |st: &BallState| px(f.cam, st.p, R + st.lift);
         let (me, foe) = (&f.fs[self.k], &f.fs[1 - self.k]);
         // (how fast it goes, from where the recording has it around now)
@@ -169,10 +183,7 @@ impl Elise {
         }
         let from = p.p_ko[self.k];
         let b = finale::beaten(&self.d, from, t);
-        st.p = [
-            st.p[0] + (b.q[0] - from[0]) * away,
-            st.p[1] + (b.q[1] - from[1]) * away,
-        ];
+        st.p = [st.p[0] + (b.q[0] - from[0]) * away, st.p[1] + (b.q[1] - from[1]) * away];
         st.shattered = false;
         st.vis = true;
         st.scale = 1.0;
@@ -250,7 +261,13 @@ impl Elise {
         } else if let Some(b) = gone.filter(|b| t > b + 0.3) {
             // (the last puff is the foot on the burnt out stump, after a win)
             let foot = (d.ending.kind == Kind::Falls).then(|| d.ending.at(PUFF) - HITSTOP);
-            let puffs = d.dares.iter().copied().chain([b + 0.75]).chain(foot).filter(|a| *a <= t);
+            let puffs = d
+                .dares
+                .iter()
+                .copied()
+                .chain([b + 0.75])
+                .chain(foot)
+                .filter(|a| *a <= t);
             boom::stump(arr, rows::red_at(cam), t, puffs.reduce(f64::max).map(|a| t - a));
         }
         for h in &d.hammers {
@@ -260,7 +277,9 @@ impl Elise {
             }
         }
         for r in &d.rounds {
-            let (Some(l), Some(_)) = (r.leap, r.stamped) else { continue };
+            let (Some(l), Some(_)) = (r.leap, r.stamped) else {
+                continue;
+            };
             let gone = r.stamp + 1.1 * d.beat;
             if t > l.t0 + 0.05 && t < gone.min(r.over + 0.2) {
                 let run = (t * 3.2).fract();
@@ -274,8 +293,13 @@ impl Elise {
         for l in &d.lids {
             // it stands up and trembles, falls, lies a moment, and is gone up the rope
             if t >= l.t0 && t < l.snap + 0.42 {
-                let up = ss(l.t0, l.t0 + 0.1, t) * (1.0 - ss(l.snap - 0.05, l.snap, t)) + ss(l.snap + 0.26, l.snap + 0.42, t);
-                let shiver = if t < l.snap - 0.05 { 0.05 * bf_core::dmath::sin(70.0 * t) } else { 0.0 };
+                let up = ss(l.t0, l.t0 + 0.1, t) * (1.0 - ss(l.snap - 0.05, l.snap, t))
+                    + ss(l.snap + 0.26, l.snap + 0.42, t);
+                let shiver = if t < l.snap - 0.05 {
+                    0.05 * bf_core::dmath::sin(70.0 * t)
+                } else {
+                    0.0
+                };
                 rows::flap(arr, cam, l.row, l.s, up, shiver);
                 if (0.0..0.09).contains(&(t - l.snap)) {
                     bang(arr, rows::at(cam, l.row, l.s, 1.3, 0.5), 30.0, 9);
@@ -298,6 +322,7 @@ impl Elise {
             || d.right.as_ref().is_some_and(|r| r.sit.is_some_and(|a| t > a));
         // they come up out of the dark in the count-in, behind its back
         let x = (t - d.bell) / d.beat;
+        let beats = 1.0 - (2.0 * x).rem_euclid(1.0);
         let mut low = 74.0 * (1.0 - ss(-2.05, -1.5, x)) - 5.0 * board::hill(-1.6, -1.1, x);
         if let Some(n) = &s.tail {
             // and down there they wait while the big words stand where they are
@@ -307,7 +332,7 @@ impl Elise {
         let down = |p: P2| (p.0, p.1 + low.round());
         let mut out = [
             rows::dynamite(down(rows::bundle_at(cam)), 5, Some(down(red)), self.spark(t)),
-            rows::red_key(down(red), self.sinks(t), hangs),
+            rows::red_key(down(red), self.sinks(t), if hangs { 0.5 + 0.5 * beats } else { 0.0 }),
         ];
         if low > 0.5 {
             for b in &mut out {
@@ -315,6 +340,32 @@ impl Elise {
             }
         }
         out
+    }
+
+    /// The light goes down while it does not dare, and stays on the red key, on it and a little on the enemy.
+    fn hush(&self, s: &Scene<'_>, img: &mut Pic) {
+        let u = self.d.hush(s.t);
+        if u < 0.02 {
+            return;
+        }
+        let red = rows::red_at(s.f.cam);
+        let spot = |c: P2, r: f64, x: f64, y: f64| {
+            let (dx, dy) = ((x - c.0) / r, (y - c.1) / r);
+            1.0 - ss(0.6, 1.25, (dx * dx + dy * dy).sqrt())
+        };
+        for y in 0..bf_picture::config::H {
+            for x in 0..bf_picture::config::W {
+                let (fx, fy) = (x as f64, y as f64);
+                let lit = spot(red, 62.0, fx, fy)
+                    .max(spot(s.now.c, 62.0, fx, fy))
+                    .max(0.45 * spot(s.now.foe, 52.0, fx, fy));
+                let k = 1.0 - 0.62 * u * (1.0 - lit);
+                if k < 0.995 {
+                    let i = y * bf_picture::config::W + x;
+                    img.set(i, img.at(i).map(|v| v * k));
+                }
+            }
+        }
     }
 
     /// How far the red key is down (pixels).
@@ -492,7 +543,7 @@ impl Hooks for Elise {
     }
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        let (d, t, red) = (&self.d, p.fx_clock(f.t), rows::red_at(f.cam));
+        let (d, t, red) = (&self.d, self.clock(p, f.t), rows::red_at(f.cam));
         if boom::black(d, t) {
             let foe = px(f.cam, f.fs[1 - self.k].p, R);
             boom::soot_crowd(arr, f.cam, red, t, foe);
@@ -510,20 +561,16 @@ impl Hooks for Elise {
         }
     }
 
-    fn ball(
-        &self,
-        p: &PictureCtx,
-        kk: usize,
-        _st: &BallState,
-        t: f64,
-        glass: [f64; 3],
-        roll: f64,
-    ) -> ([f64; 3], f64) {
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
         if kk == self.k {
             // its beaten ball rolls
             let lies = t >= p.t_hs && p.win != self.k && !self.taken(p, t);
             let home = ss(p.show.grid.t_glide, p.show.grid.t_rev, t);
-            let turn = if lies { finale::beaten(&self.d, p.p_ko[kk], t).turn * (1.0 - home) } else { 0.0 };
+            let turn = if lies {
+                finale::beaten(&self.d, p.p_ko[kk], t).turn * (1.0 - home)
+            } else {
+                0.0
+            };
             return (glass, roll + turn.to_radians());
         }
         if t < p.show.grid.t_fight || t >= p.t_hs {
@@ -536,6 +583,7 @@ impl Hooks for Elise {
     /// everything is about.
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         let s = self.scene(p, f);
+        self.hush(&s, img);
         let near = |x: i32, y: i32, k: usize| {
             drawn.iter().filter(|d| d.k == k).any(|d| {
                 let (dx, dy) = (f64::from(x) + 0.5 - d.s.0, f64::from(y) + 0.5 - d.s.1);
@@ -546,12 +594,16 @@ impl Hooks for Elise {
         let own = self.seen(p, me, f.t).then(|| self.own(&s));
         let mine = |x: i32, y: i32| {
             near(x, y, self.k)
-                || own.as_ref().is_some_and(|(a, b)| {
-                    a.cv.get(x, y).is_some() || b.iter().any(|b| b.cv.get(x, y).is_some())
-                })
+                || own
+                    .as_ref()
+                    .is_some_and(|(a, b)| a.cv.get(x, y).is_some() || b.iter().any(|b| b.cv.get(x, y).is_some()))
         };
         let foe = 1 - self.k;
-        let waltz = self.d.waltz(s.t).map(|c| sticks::boards(c, f.cam, s.t)).unwrap_or_default();
+        let waltz = self
+            .d
+            .waltz(s.t)
+            .map(|c| sticks::boards(c, f.cam, s.t))
+            .unwrap_or_default();
         let held = |x: i32, y: i32| waltz.iter().any(|b| b.cv.get(x, y).is_some());
         for b in &waltz {
             // (where the picture gets dim)
@@ -561,6 +613,19 @@ impl Hooks for Elise {
             None => {
                 for b in self.red(&s) {
                     lay_on(img, &b, |x, y| !near(x, y, foe) && !mine(x, y) && !held(x, y));
+                }
+                // where it jumps on the key itself it is up in the dark
+                if let (Some((front, rest)), Some(_)) =
+                    (&own, self.d.right.as_ref().and_then(|r| r.jump).filter(|j| s.t > j.0))
+                {
+                    let ball = |x: i32, y: i32| {
+                        let (dx, dy) = (f64::from(x) + 0.5 - s.now.c.0, f64::from(y) + 0.5 - s.now.c.1);
+                        dx * dx + dy * dy < 21.0 * 21.0
+                    };
+                    for b in rest.iter().rev() {
+                        lay_on(img, b, |x, y| !ball(x, y) && !near(x, y, foe));
+                    }
+                    lay_on(img, front, |x, y| !near(x, y, foe));
                 }
                 // its foot over the key
                 if self.d.grand(s.t).is_none()
@@ -589,7 +654,12 @@ impl Hooks for Elise {
                     }
                 }
                 let mut c = Board::over(&[(0.0, 0.0), (359.0, 420.0)], 0.0);
-                let who = self.d.right.as_ref().and_then(|r| r.boom).filter(|b| b.1 && s.tail.is_none());
+                let who = self
+                    .d
+                    .right
+                    .as_ref()
+                    .and_then(|r| r.boom)
+                    .filter(|b| b.1 && s.tail.is_none());
                 let who = who.map(|_| s.now.foe);
                 boom::corner(&mut c, red, since, who);
                 let out = since > boom::IN_FIRE;
@@ -603,14 +673,7 @@ impl Hooks for Elise {
         }
     }
 
-    fn over_ring(
-        &self,
-        p: &PictureCtx,
-        f: &FrameCtx<'_>,
-        _fr: &mut Frame,
-        arr: &mut Img<f32>,
-        _depth: &mut Img<f32>,
-    ) {
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
         let s = self.scene(p, f);
         let Some(n) = &s.tail else { return };
         if p.win != self.k && !self.taken(p, f.t) {
@@ -635,11 +698,7 @@ impl Hooks for Elise {
         }
         let s = self.scene(p, f);
         let Some(n) = &s.tail else { return };
-        finale::red_again(n).cv.each(|x, y, c| {
-            if x >= 0 && y >= 0 && (x as usize) < img.w && (y as usize) < img.h {
-                img.px_mut(x as usize, y as usize).copy_from_slice(&c);
-            }
-        });
+        lay_bytes(img, &finale::red_again(n));
     }
 
     /// Black with soot: whoever sat on the red key, for a while; itself, for good.
@@ -677,7 +736,7 @@ impl Hooks for Elise {
         if kk == self.k && t >= p.t_hs && p.win != self.k {
             return true;
         }
-        let since = self.d.boom.map_or(-1.0, |b| p.fx_clock(t) - b);
+        let since = self.d.boom.map_or(-1.0, |b| self.clock(p, t) - b);
         kk != self.k && (0.0..boom::IN_FIRE).contains(&since)
     }
 
@@ -709,15 +768,12 @@ impl Hooks for Elise {
         out
     }
 
+    fn bold_banner_up(&self, _p: &PictureCtx) -> f64 {
+        [100.0, 140.0][self.k] - BANNER
+    }
+
     /// The number of whoever is shut in stands on their bump.
-    fn over_ui(
-        &self,
-        p: &PictureCtx,
-        img: &mut Img<u8>,
-        log: &mut DrawLog,
-        f: &FrameCtx<'_>,
-        _drawn: &[DrawnBall],
-    ) {
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, _d: &[DrawnBall]) {
         let s = self.scene(p, f);
         if !self.d.inside(s.t) || f.t >= p.t_hs {
             return;
@@ -797,10 +853,20 @@ impl Hooks for Elise {
     }
 }
 
+/// Lays a drawing on the finished picture.
+fn lay_bytes(img: &mut Img<u8>, b: &Board) {
+    b.cv.each(|x, y, c| {
+        if x >= 0 && y >= 0 && (x as usize) < img.w && (y as usize) < img.h {
+            img.px_mut(x as usize, y as usize).copy_from_slice(&c);
+        }
+    });
+}
+
 /// Lays a drawing on the graded picture where `ok` says so.
 fn lay_on(img: &mut Pic, b: &Board, ok: impl Fn(i32, i32) -> bool) {
     b.cv.each(|x, y, c| {
-        if (0..bf_picture::config::W as i32).contains(&x) && (0..bf_picture::config::H as i32).contains(&y) && ok(x, y) {
+        if (0..bf_picture::config::W as i32).contains(&x) && (0..bf_picture::config::H as i32).contains(&y) && ok(x, y)
+        {
             img.set(y as usize * bf_picture::config::W + x as usize, c.map(f64::from));
         }
     });
