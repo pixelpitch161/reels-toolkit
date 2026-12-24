@@ -163,7 +163,7 @@ fn toot(fx: &mut Fx, at: P, k: f64, t: f64, seed: u64) {
 
 /// The beat the bellows are pressed on.
 const PRESSED: f64 = -1.5;
-/// How tall and wide the pipe under the enemy is, and how long the ball sits on it, in beats.
+/// How tall and wide the pipe under the enemy is, and how long the ball sits on it, in beats, if nobody helps.
 const TALLEST: f64 = 3.3;
 const WIDEST: f64 = 1.5;
 const CORKED: f64 = 1.5;
@@ -177,6 +177,18 @@ enum Lodger {
     Owl,
     /// A spider catches the ball up there and lets it down on its thread.
     Spider,
+}
+
+impl Lodger {
+    /// How long the ball sits on the tallest pipe, beats: like a cork till the steam has had enough; or it goes up at once,
+    /// for whoever sleeps in there wants to know who that was, or somebody waits for it up there.
+    fn sits(self) -> f64 {
+        match self {
+            Lodger::Ghost => CORKED,
+            Lodger::Owl => 0.2,
+            Lodger::Spider => 0.36,
+        }
+    }
 }
 
 fn pipes(fx: &mut Fx, s: &Strike) {
@@ -372,10 +384,11 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
     // (the first ball hit has the lodger)
     let lodger = if b.i == 0 { lodger } else { Lodger::Ghost };
     // it goes down again: with the owl on it later, and for the spider in time
+    let corked = lodger.sits();
     let sinks = match lodger {
         Lodger::Ghost => 2.2,
-        Lodger::Owl => 2.9,
-        Lodger::Spider => 1.75,
+        Lodger::Owl => 2.8,
+        Lodger::Spider => 0.95,
     };
     let rise = pop(seg(t, 0.0, 0.28)) * (1.0 - ei(seg(t, sinks, sinks + 0.5)));
     let (down, seed) = ((b.at.0, b.at.1 + 0.55), s.seed + 60 + b.ball as u64);
@@ -389,7 +402,7 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
         rip.slab(&torn(down, wide, seed), LEAD).flat();
         fx.tool(rip);
     }
-    let strain = seg(t, 0.35, CORKED) * f64::from(u8::from(t < CORKED));
+    let strain = seg(t, 0.35, corked.max(0.5)) * f64::from(u8::from(t < corked));
     let shake = 0.09 * strain * sin(b.age * 70.0);
     let sits = !b.popped;
     pipe(
@@ -397,7 +410,7 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
         &Pipe {
             foot: (down.0 + 0.5 * shake, down.1),
             tall: TALLEST,
-            wide: WIDEST * (1.0 + 0.10 * strain - 0.12 * bump(seg(t, CORKED, CORKED + 0.4))),
+            wide: WIDEST * (1.0 + 0.10 * strain - 0.12 * bump(seg(t, corked, corked + 0.4))),
             out: rise,
             lean: 0.4 * shake,
             h: LOW + 0.3,
@@ -407,7 +420,7 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
     if lodger == Lodger::Owl {
         owl(fx, s, mouth, t);
     }
-    if lodger == Lodger::Spider && !sits && t >= CORKED {
+    if lodger == Lodger::Spider && !sits && t >= corked {
         // (nobody to let down: it comes all the same, looks at the empty mat, and goes)
         let (o, swing) = abseils(b.at.1, -TALLEST - 0.17, t);
         spider(fx, (b.at.0 + o.0, b.at.1 + o.1), swing, t, false);
@@ -417,11 +430,11 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
         return;
     }
     // where the ball is: on the mouth, then thrown off it (off an owl's head it slides sooner, and to the side)
-    let (long, aside) = if lodger == Lodger::Owl { (0.7, 2.6) } else { (1.1, 0.0) };
-    let flies = seg(t, CORKED, CORKED + long);
+    let (long, aside) = if lodger == Lodger::Owl { (0.9, 2.9) } else { (1.1, 0.0) };
+    let flies = seg(t, corked, corked + long);
     let sit = (0.0, mouth.1 - 0.72 - b.at.1);
     let mut pose = Pose {
-        off: if t < CORKED {
+        off: if t < corked {
             (shake, sit.1 * pop(seg(t, 0.0, 0.28)))
         } else {
             off(
@@ -433,23 +446,23 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
         },
         lift: 0.5 * pop(seg(t, 0.0, 0.28)) * (1.0 - flies)
             + 4.6 * bump(flies)
-            + 0.8 * bump(seg(t, CORKED + long, CORKED + long + 0.3)),
+            + 0.8 * bump(seg(t, corked + long, corked + long + 0.3)),
         roll: 14.0 * ring(b.age, 3.0, 0.5) + 540.0 * eo(flies) * s.dir(),
         size: 1.0 + 0.05 * strain,
         ..Pose::REST
     };
-    let mut lands = CORKED + long;
-    if lodger == Lodger::Spider && t >= CORKED {
+    let mut lands = corked + long;
+    if lodger == Lodger::Spider && t >= corked {
         lands = LET_DOWN[3].0;
         let (off, swing) = abseils(b.at.1, -TALLEST - 0.17, t);
         pose.off = off;
         pose.lift = 0.6 * (1.0 - seg(t, lands, lands + 0.1));
-        pose.roll = 360.0 * eo(seg(t, CORKED, LET_DOWN[0].0)) * s.dir() + 30.0 * swing;
+        pose.roll = 360.0 * eo(seg(t, corked, LET_DOWN[0].0)) * s.dir() + 30.0 * swing;
         spider(fx, (b.at.0 + off.0, b.at.1 + off.1), swing, t, true);
     }
     fx.pose(b.ball, pose);
     // the steam finds the sides, more and more
-    if (0.3..CORKED).contains(&t) {
+    if (0.3..corked).contains(&t) {
         for side in [-1.0, 1.0] {
             for j in 0..3u64 {
                 let u = (b.age * 3.4 + 0.33 * j as f64 + 0.15 * side).fract();
@@ -469,7 +482,7 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
             }
         }
     }
-    let toots = b.age - CORKED * s.beat;
+    let toots = b.age - corked * s.beat;
     if lodger == Lodger::Owl {
         for side in [-1.0, 1.0] {
             toot(
@@ -500,28 +513,59 @@ fn corked(fx: &mut Fx, s: &Strike, b: &Blow, lodger: Lodger) {
 }
 
 /// An owl's feathers, the darker ones, its face, and its eyes.
-const PLUMAGE: Col = hex(0xd99a54);
-const PLUMAGE_LO: Col = hex(0x8a5530);
+const PLUMAGE: Col = hex(0xfff0d2);
+const PLUMAGE_LO: Col = hex(0xd88f3e);
 const FACE: Col = hex(0xfff3dc);
 const LAMP: Col = hex(0xffd23c);
 
 /// The owl of the tallest pipe with its mouth at `mouth`, `t` beats after the blow: it was asleep in there. Up it comes, all
 /// its feathers on end; it looks at us, turns its head once right round, blinks, and goes down with the pipe.
 fn owl(fx: &mut Fx, s: &Strike, mouth: P, t: f64) {
-    let out = pop(seg(t, CORKED + 0.05, CORKED + 0.28)) * (1.0 - ei(seg(t, 2.95, 3.2)));
+    let up_at = Lodger::Owl.sits();
+    let out = pop(seg(t, up_at, up_at + 0.24)) * (1.0 - ei(seg(t, 2.8, 3.1)));
     if out < 0.05 {
         return;
     }
-    let wild = fade((t - CORKED - 0.05) * s.beat, 0.5);
-    let turn = TAU * eio(seg(t, 2.05, 2.7)) * s.dir();
-    let shut = [(1.92, 2.0), (2.78, 2.88)].iter().any(|q| (q.0..q.1).contains(&t));
+    let wild = fade((t - up_at) * s.beat, 0.6);
+    let turn = TAU * eio(seg(t, 1.5, 2.25)) * s.dir();
+    let shut = [(1.25, 1.34), (2.5, 2.6)].iter().any(|q| (q.0..q.1).contains(&t));
     // (what has not come out yet is in the pipe: nothing goes under the rim of its mouth)
-    let w = 0.40 * WIDEST;
+    let w = 0.36 * WIDEST;
     let rim = |p: P| (p.0, p.1.max(-0.40 * w * (1.0 - (p.0 / w) * (p.0 / w)).max(0.0).sqrt()));
     let neck = lerp(-1.7, 0.75, out);
     let c = (0.0, neck + 0.55);
     let r = 0.80 + 0.10 * wild;
-    let mut tool = Tool::new(Place::facing(up(mouth, LOW + 0.34), 0.05 * sin(3.0 * turn)));
+    let mut tool = Tool::new(Place::facing(up(mouth, LOW + 0.34), 0.05 * sin(3.0 * turn)).scaled(1.32, 1.32));
+    // its wings, thrown open with the fright, and folded again
+    let spread = pop(seg(t, up_at + 0.04, up_at + 0.3)) * (1.0 - eio(seg(t, 1.0, 1.3)));
+    if spread > 0.05 {
+        let flap = 0.35 * sin(s.t * 24.0) * wild + 0.2;
+        for side in [-1.0, 1.0] {
+            let to = |(x, y): P| (side * (0.7 * w + x * spread), 0.35 + y + flap * x * 0.5);
+            let wing = [
+                (0.0, 0.3),
+                (0.9, 0.62),
+                (2.2, 0.55),
+                (2.5, 0.2),
+                (2.15, 0.12),
+                (2.3, -0.2),
+                (1.85, -0.18),
+                (1.85, -0.52),
+                (1.35, -0.38),
+                (1.2, -0.72),
+                (0.7, -0.5),
+                (0.0, -0.45),
+            ];
+            tool.slab(&wing.map(to), PLUMAGE);
+            for (p, q) in [
+                ((0.5, 0.18), (2.0, 0.34)),
+                ((0.5, -0.08), (1.75, 0.0)),
+                ((0.4, -0.3), (1.2, -0.3)),
+            ] {
+                tool.rod(to(p), to(q), 0.075, PLUMAGE_LO).flat();
+            }
+        }
+    }
     let body = [
         (-0.96 * w, -0.4),
         (-1.12 * w, 0.3),
@@ -611,43 +655,46 @@ fn owl(fx: &mut Fx, s: &Strike, mouth: P, t: f64) {
 }
 
 /// The beats the spider lets the ball down on, a jerk each, and how far it is down after it: from up there to its mat.
-const LET_DOWN: [(f64, f64); 4] = [(2.0, 0.0), (2.25, 0.30), (2.5, 0.62), (3.0, 1.0)];
+const LET_DOWN: [(f64, f64); 4] = [(0.85, 0.0), (1.25, 0.32), (1.75, 0.66), (2.25, 1.0)];
 
 /// Where the ball is whose place is `y` balls down the page, from its place, `t` beats after the blow: it is blown from
 /// `from` up as high as the page goes, and comes down on the thread. And how it swings (-1 to 1).
 fn abseils(y: f64, from: f64, t: f64) -> (P, f64) {
     let high = (-7.5_f64).max(-y - 0.6).min(from);
     if t < LET_DOWN[0].0 {
-        return ((0.0, lerp(from, high, eo(seg(t, CORKED, LET_DOWN[0].0)))), 0.0);
+        return (
+            (0.0, lerp(from, high, eo(seg(t, Lodger::Spider.sits(), LET_DOWN[0].0)))),
+            0.0,
+        );
     }
     let mut down = 0.0;
     for q in LET_DOWN.windows(2) {
         down = lerp(down, q[1].1, eio(seg(t, q[0].0 + 0.03, q[1].0)));
     }
-    let swing = sin(TAU * (t - LET_DOWN[0].0)) * (1.0 - seg(t, 2.6, LET_DOWN[3].0));
+    let swing = sin(TAU * (t - LET_DOWN[0].0)) * (1.0 - seg(t, 1.8, LET_DOWN[3].0));
     ((0.55 * swing * (1.0 - 0.5 * down), lerp(high, 0.0, down)), swing)
 }
 
 /// A spider's fur, and what shines on it.
-const FUR: Col = hex(0x5b3a86);
-const FUR_HI: Col = hex(0xa888dc);
+const FUR: Col = hex(0x7a50bc);
+const FUR_HI: Col = hex(0xd2b8ff);
 
 /// The spider that has the ball at `ball` by the head, `t` beats after the blow: it came down on its thread to meet it, lets
 /// it down on its mat, looks at us, and is hauled up again. (`has` is whether there is a ball at all.)
 fn spider(fx: &mut Fx, ball: P, swing: f64, t: f64, has: bool) {
-    let meets = 1.0 - eo(seg(t, CORKED, LET_DOWN[0].0));
-    let leaves = ei(seg(t, 3.2, 3.7));
+    let meets = 1.0 - eo(seg(t, Lodger::Spider.sits(), LET_DOWN[0].0));
+    let leaves = ei(seg(t, 2.95, 3.5));
     if leaves >= 1.0 {
         return;
     }
-    let at = (ball.0 + 0.1 * swing, ball.1 - 1.50 - 9.0 * meets - 16.0 * leaves);
+    let at = (ball.0 + 0.1 * swing, ball.1 - 1.72 - 9.0 * meets - 16.0 * leaves);
     // the thread
     let mut thread = Tool::new(Place::page(MID + 0.8));
     thread.rod((at.0, at.1 - 0.5), (at.0 - 0.3 * swing, at.1 - 26.0), 0.07, WHITE);
     fx.tool(thread);
-    let holds = seg(t, LET_DOWN[0].0 - 0.08, LET_DOWN[0].0) * (1.0 - seg(t, 3.05, 3.2)) * f64::from(has);
+    let holds = seg(t, LET_DOWN[0].0 - 0.08, LET_DOWN[0].0) * (1.0 - seg(t, 2.4, 2.6)) * f64::from(has);
     let paddles = 1.0 - holds;
-    let mut tool = Tool::new(Place::facing(up(at, MID + 0.9), 0.12 * swing));
+    let mut tool = Tool::new(Place::facing(up(at, MID + 0.9), 0.12 * swing).scaled(1.25, 1.25));
     // eight legs with high knees: two pairs round the ball (or paddling for it), two pairs spread
     let knees = [(0.85, -0.12), (1.30, 0.12), (1.50, 0.78), (1.08, 1.38)];
     let free = [(0.95, -1.15), (1.80, -0.80), (2.40, -0.12), (1.98, 0.80)];
@@ -670,7 +717,7 @@ fn spider(fx: &mut Fx, ball: P, swing: f64, t: f64, has: bool) {
     tool.oval((0.0, -0.22), 0.48, 0.40, FUR);
     // two eyes as big as lamps, on the ball as long as it has it, then on us
     let looks = if t < LET_DOWN[3].0 { -0.08 } else { 0.0 };
-    let shut = (3.1..3.17).contains(&t);
+    let shut = (2.62..2.72).contains(&t);
     for side in [-1.0, 1.0] {
         let e = (0.23 * side, -0.20);
         if shut {
