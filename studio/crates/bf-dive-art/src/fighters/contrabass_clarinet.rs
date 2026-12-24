@@ -615,10 +615,9 @@ fn fog(
     s: &Scene,
     at: (f64, f64),
     (k, thin): (f64, f64),
-    b: f64,
+    (b, seed): (f64, u32),
     (looms, on): (f64, [f64; 2]),
     shake: f64,
-    seed: u32,
 ) {
     if k < 0.05 {
         return;
@@ -739,7 +738,7 @@ fn fog_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // (the dark thing comes up in it when it is there)
     let looms = eo(seg(b, -2.3, -1.5));
     let on = [one(-1.3), one(-0.95)];
-    fog(fx, s, at, (u, 0.0), b, (looms, on), shake, seed_of(q));
+    fog(fx, s, at, (u, 0.0), (b, seed_of(q)), (looms, on), shake);
 }
 
 fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
@@ -758,7 +757,7 @@ fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if out < 1.0 {
         let on = blinks(b) * (1.0 - seg(out, 0.0, 0.4));
         let looms = 1.0 - ei(seg(out, 0.1, 0.7));
-        fog(fx, s, at, (wide, out), b, (looms, [on, on]), shake, seed_of(q));
+        fog(fx, s, at, (wide, out), (b, seed_of(q)), (looms, [on, on]), shake);
     }
     for (i, t) in it.all("rammed").enumerate() {
         let Some(&foe) = t.who.first() else { continue };
