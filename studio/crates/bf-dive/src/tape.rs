@@ -64,13 +64,16 @@ impl Tape {
 
     /// Writes `what` down, and says at which beat.
     fn write(&mut self, what: What) -> f64 {
-        let sn = self.sn;
-        let lately = self.log.iter().rev().take_while(|e| e.sn + 1 >= sn);
+        /// How many beats before now it looks for something that is still to come: whatever was written before that is over.
+        /// (Turns can't be counted instead: one that is missed takes no time, and several can be missed in a row.)
+        const LATELY: f64 = 8.0;
+        let (sn, now) = (self.sn, self.beat());
+        let lately = self.log.iter().rev().take_while(|e| e.beat > now - LATELY);
         // (a later hit may have been played before this)
         let beat = lately
             .filter(|e| what.follows(&e.what))
             .map(|e| e.beat)
-            .fold(self.beat(), f64::max);
+            .fold(now, f64::max);
         self.log.push(Event { beat, sn, what });
         beat
     }
