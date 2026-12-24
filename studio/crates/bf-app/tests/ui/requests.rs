@@ -160,7 +160,7 @@ fn requests_list_most_asked_first_with_health() {
         has(&harness, "3 asked · last Sun 8 Nov"),
         "Flute vs Tuba's count and date"
     );
-    for chip in ["Can make 8", "Not in the app yet 4", "Other ideas 1", "Done 0"] {
+    for chip in ["In the app 8", "Not in the app yet 4", "Other ideas 1", "Done 0"] {
         assert!(has(&harness, chip), "{chip}");
     }
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
@@ -171,10 +171,14 @@ fn requests_list_most_asked_first_with_health() {
 #[test]
 fn a_request_without_moves_says_so_in_its_row() {
     let _gpu = gpu();
+    // the request's own game counts, the one its comments ask for, and not the desk's
     let shown = |game| {
         let mut vm = drawers::requests();
         bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["TUBA"]);
-        vm.draft.game = game;
+        if game == Game::BarFight {
+            let at = drawers::row_of(&vm, "Flute vs Tuba");
+            vm.requests.rows[at].asks[0].said.push_str(" in a bar fight");
+        }
         drawer(BODY, vm)
     };
     let (boxing, bar_fight) = (shown(Game::Boxing), shown(Game::BarFight));
@@ -209,7 +213,7 @@ fn filters_and_search() {
     harness.get_by_label("Other ideas 1").click();
     harness.run();
     assert_eq!(fights(&harness), ["Everyone vs the band director"]);
-    harness.get_by_label("Can make 8").click();
+    harness.get_by_label("In the app 8").click();
     harness.run();
 
     // by a fighter's name
@@ -401,7 +405,7 @@ fn done_requests_leave_the_list() {
     let _gpu = gpu();
     let mut harness = drawer(BODY, drawers::requests_done());
     assert!(!fights(&harness).contains(&"Flute vs Tuba".to_string()));
-    assert!(has(&harness, "Can make 7") && has(&harness, "Done 1"));
+    assert!(has(&harness, "In the app 7") && has(&harness, "Done 1"));
     // a made request stays until its video is ticked Uploaded, and says Made
     assert!(fights(&harness).contains(&"Alto Sax vs Clarinet".to_string()));
     assert!(has(&harness, "Made"));

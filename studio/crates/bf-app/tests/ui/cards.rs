@@ -67,7 +67,11 @@ fn cards_show_frames_tags_and_ribbon() {
     for k in 1..=3 {
         assert!(has(&harness, &format!("Seed {} frame {k}", first.seed)), "frame {k}");
     }
-    assert!(has(&harness, &cards::result_words(first, &names)));
+    // the winner's name and the facts are two pieces, so that a long name gives way and the facts do not
+    let words = cards::result_words(first, &names);
+    let (who, facts) = words.split_at(words.find(" wins").expect("a winner"));
+    let says = |part: &str| harness.query_all_by_label_contains(part.trim()).next().is_some();
+    assert!(says(who) && says(facts), "{words}");
     // a card that failed has no frames, one still drawn has grey boxes: neither has picture nodes
     assert!(!has(&harness, &format!("Seed {} frame 1", rows[2].seed)));
     // the tags of the cards on screen
