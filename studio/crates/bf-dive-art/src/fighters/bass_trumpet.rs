@@ -513,7 +513,7 @@ impl Ride {
         let from = if i == 0 { 0.0 } else { self.flies[i] };
         let h = if i == n - 1 {
             // high up, and down with all four hooves
-            lerp(from, HEAD, u) + self.leaps * bump(u.powi(2))
+            lerp(from, HEAD, u) + self.leaps * bump(u * u)
         } else {
             lerp(from, flies, eo(u)) + 14.0 * bump(u)
         };
@@ -886,7 +886,7 @@ fn on_the_anvil(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let lifts = if rests {
         eo(seg(b, 0.2, 0.6))
     } else {
-        eo(seg(u, 0.12, 0.62)) * (1.0 - seg(u, 0.80, 1.0).powi(3))
+        eo(seg(u, 0.12, 0.62)) * (1.0 - dmath::pow(seg(u, 0.80, 1.0), 3.0))
     };
     let lifts = if b < -2.95 {
         0.8

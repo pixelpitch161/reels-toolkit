@@ -1,5 +1,7 @@
 //! Alto Sax, the light show: It only moves the lights, and the lights do things lights should never do.
 
+use bf_core::dmath;
+
 use super::prelude::*;
 use crate::tape::CARD;
 
@@ -135,7 +137,7 @@ fn falls_on(fight: &Fight, me: usize, foe: usize) -> At {
     let there = Dir::ALL.into_iter().filter_map(|dir| Some((dir, fight.step(at, dir)?)));
     let behind = there.map(|(dir, q)| {
         let len = if dir.slant() { std::f64::consts::SQRT_2 } else { 1.0 };
-        let ahead = (x * f64::from(dir.dc()) + y * f64::from(dir.dr())) / len / x.hypot(y).max(1.0);
+        let ahead = (x * f64::from(dir.dc()) + y * f64::from(dir.dr())) / len / dmath::hypot(x, y).max(1.0);
         // (of two that are as good, the one with somebody to hit)
         let hits = fight.who(q).is_some_and(|v| fight.against(me, v));
         (ahead + if hits { 0.01 } else { 0.0 }, q)
@@ -175,7 +177,7 @@ fn whom_to_lead_and_where_to(fight: &Fight, me: usize) -> Vec<Aim> {
             let near = |chase: Chase| {
                 let q = fight.field.sq(chase.end());
                 let alone = friend_on(fight, foe, chase.end()).is_none();
-                -f64::from(q.c - c).hypot(f64::from(q.r - r)) - if alone { 0.0 } else { 9.0 }
+                -dmath::hypot(f64::from(q.c - c), f64::from(q.r - r)) - if alone { 0.0 } else { 9.0 }
             };
             best_of(chases.iter().copied(), near)
                 .into_iter()

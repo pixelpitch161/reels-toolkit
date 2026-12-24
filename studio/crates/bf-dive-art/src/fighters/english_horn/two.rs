@@ -82,7 +82,7 @@ fn cup(fx: &mut Fx, s: &Scene, who: usize, n: Pose, pours: f64, b: f64) {
     });
     let mut t = n.page(s, by - 10.0);
     // the cup, in upright strips
-    let low = |x: f64| 8.0 + 44.0 * (x.abs() / 46.0).powi(3);
+    let low = |x: f64| 8.0 + 44.0 * dmath::pow(x.abs() / 46.0, 3.0);
     let rim = |x: f64| 64.0 - 10.0 * (1.0 - (x / 46.0) * (x / 46.0)).max(0.0).sqrt();
     let xs: Vec<f64> = (0..=10).map(|i| lerp(-46.0, 46.0, f64::from(i) / 10.0)).collect();
     for l in xs.windows(2) {

@@ -7,8 +7,11 @@ use crate::fighters::prelude::*;
 /// one sees her face.
 const HIGH: f64 = 0.86;
 const FRONT: f64 = 0.5;
-/// In a lunge one sees her from the side, whichever way she goes: the sine of the way her head and her hood look then.
-const SEEN: (f64, f64) = (0.24, 0.62);
+/// In a lunge her head and her hood are still half turned to the viewer, whichever way she goes: the sine of the way they
+/// look then.
+const SEEN: (f64, f64) = (0.55, 0.88);
+/// How far her hood lies down in a lunge: 1 all the way along her neck.
+const LIES: f64 = 0.62;
 /// How far a page that faces the camera goes over the floor and up for one step up on it.
 const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
@@ -137,8 +140,8 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
         return;
     }
     let (co, si) = (dmath::cos(p.way), dmath::sin(p.way));
-    // upright she keeps her face to the viewer and only turns it to the side; in a lunge one sees her from the side, turned on
-    // the page to what she bites
+    // upright she keeps her face to the viewer and only turns it to the side; in a lunge she turns half to the side as well and
+    // leans over to what she bites
     let aside = |much: f64| dmath::PI / 2.0 - much * dmath::atan2(co, (1.0 - co * co).max(0.0).sqrt());
     let turned = |from: f64, seen: f64| {
         let way = dmath::atan2(seen, p.side * (1.0 - seen * seen).sqrt());
@@ -147,8 +150,7 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
     let up = |a: P3, b: P3| (b.0 - a.0, H * ((b.2 - a.2) - (b.1 - a.1)));
     // from the basket's mouth to her head, on the page
     let to = up(p.from, p.head);
-    let steep = (to.1 / dmath::hypot(to.0, to.1).max(1.0)).clamp(0.0, 1.0);
-    // (in a lunge it lies between the way her neck goes and the way her head looks)
+    // (in a lunge her hood leans between the way her neck goes and the way her head looks)
     let one = |p: (f64, f64)| {
         let l = dmath::hypot(p.0, p.1).max(1e-6);
         (p.0 / l, p.1 / l)
@@ -157,29 +159,29 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
     let lies = one((neck_way.0 + bites.0, neck_way.1 + bites.1));
     let hood = Part {
         way: turned(aside(0.3), SEEN.1),
-        nod: lerp(-0.08, lerp(0.9, 0.1, steep), p.thrust),
-        size: 1.0,
+        nod: -0.08,
+        size: lerp(1.0, 1.08, p.thrust),
         roll: p.lean,
     }
-    .along((0.0, 0.0, 1.0), lies, p.thrust);
+    .along((0.0, 0.0, 1.0), lies, LIES * p.thrust);
     let mut head = Part {
         way: turned(aside(0.58), SEEN.0),
         nod: lerp(0.1 + 0.15 * si - 0.42 * p.jaw, 0.12, p.thrust),
-        size: lerp(1.3, 1.62, p.thrust),
+        size: lerp(1.3, 1.45, p.thrust),
         roll: p.lean,
     }
     .along((1.0, 0.0, 0.0), up(p.head, p.aim), p.thrust);
     // (what she bites is between her jaws)
     head.roll -= 0.42 * p.side * p.jaw * p.thrust;
     // no more of her hood than is out of the basket
-    let one = hood.page((0.0, 0.0, 1.0));
-    let out = (dmath::hypot(to.0, to.1) - 12.0) / (p.size * dmath::hypot(one.0, one.1)).max(1e-6);
+    let spine = hood.page((0.0, 0.0, 1.0));
+    let out = (dmath::hypot(to.0, to.1) - 12.0) / (p.size * dmath::hypot(spine.0, spine.1)).max(1e-6);
     let long = (out / -HOOD[0].1).clamp(0.12, 1.0);
     let ends = |u: f64| {
         let (x, y) = hood.page((-6.0, 0.0, u));
         moved(p.head, (p.size * x, -H * p.size * y, H * p.size * y))
     };
-    neck(fx, p, ends(long * (HOOD[0].1 + 6.0)), ends(-4.0), lies);
+    neck(fx, p, ends(long * (HOOD[0].1 + 6.0)), ends(-4.0), one(spine));
     // (in a lunge her head is before whom she bites, and always before her own neck)
     let deeper = 0.5 * (p.from.1 + p.from.2 - p.head.1 - p.head.2);
     let at = behind(p.head, -(10.0 + 20.0 * p.thrust).max(deeper + 14.0));
@@ -201,12 +203,12 @@ fn neck(fx: &mut Fx, p: &Pose, z: P3, end: P3, lies: (f64, f64)) {
     let rise = (z.2 - a.2).max(20.0);
     let c1 = (a.0 - 90.0 * p.lean - 14.0 * co, a.1 - 10.0 * si, a.2 + 0.5 * rise);
     let c2 = (z.0 - 8.0 * co + 60.0 * p.lean, z.1 - 4.0 * si, z.2 - 0.42 * rise);
-    // (in a lunge it goes up out of the basket and over in a bow, and comes to her hood the way that lies: `lies` on the page)
+    // (in a lunge it goes up out of the basket and over in a bow, and comes to her hood the way that `lies` on the page)
     let bow = (0.5 * dmath::hypot(z.0 - a.0, H * ((z.2 - a.2) - (z.1 - a.1)))).max(66.0);
     let on = |q: P3, x: f64, y: f64| moved(q, (x, -H * y, H * y));
     let (c1, c2) = (
         between(c1, on(a, -0.4 * bow * p.side, bow), p.thrust),
-        between(c2, on(z, -bow * lies.0, -bow * lies.1), p.thrust),
+        between(c2, on(z, -0.4 * bow * lies.0, -0.4 * bow * lies.1), p.thrust),
     );
     let spot = |u: f64| -> P3 {
         let v = 1.0 - u;

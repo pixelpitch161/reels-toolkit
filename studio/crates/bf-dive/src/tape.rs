@@ -71,7 +71,11 @@ impl Tape {
         /// (Turns can't be counted instead: one that is missed takes no time, and several can be missed in a row.)
         const LATELY: f64 = 8.0;
         let sn = self.sn;
-        let now = if what.is_heard() { self.beat_heard() } else { self.beat() };
+        let now = if what.is_heard() {
+            self.beat_heard()
+        } else {
+            self.beat()
+        };
         let lately = self.log.iter().rev().take_while(|e| e.beat > now - LATELY);
         // (a later hit may have been played before this)
         let beat = lately
@@ -85,6 +89,16 @@ impl Tape {
     /// The log and the lights, in time order.
     pub fn finished(mut self) -> (Vec<Event>, Vec<Light>) {
         self.log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        // (somebody may have been sent somewhere for a later beat, and be out before that)
+        let outs = self.log.iter().filter_map(|e| match e.what {
+            What::Out { who, .. } => Some((who, e.beat)),
+            _ => None,
+        });
+        let outs: Vec<(usize, f64)> = outs.collect();
+        self.log.retain(|e| match e.what {
+            What::Move { who, .. } => !outs.iter().any(|&(it, beat)| it == who && beat < e.beat),
+            _ => true,
+        });
         (self.log, self.lights.list())
     }
 

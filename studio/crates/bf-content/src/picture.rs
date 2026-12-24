@@ -69,12 +69,6 @@ fn cast(
     Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
 }
 
-/// The model the app shows the roster fighter `name` with: its newest colour design's
-/// ([`crate::designs::latest_design`]), else its own ([`mesh`]).
-fn worn_mesh(name: &str) -> Option<Mesh> {
-    crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))
-}
-
 /// The model of the roster fighter `name` (the mesh its sprites are drawn from), or `None` for a fighter whose
 /// model is not in this app or a name that is not in the roster.
 pub fn mesh(name: &str) -> Option<Mesh> {

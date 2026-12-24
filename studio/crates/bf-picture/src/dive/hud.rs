@@ -1455,7 +1455,12 @@ mod tests {
                     let edge =
                         (-3..=3).map(|k| at(&img, (c.0 - MOVER_RING * MOVER_GROWS * r + 0.5 * f64::from(k), c.1)));
                     let white = edge.into_iter().any(|p| p.iter().all(|&v| v > 235.0));
-                    if RINGS[usize::from(m.side(f)) % 6] != RINGS[5] && !(gone(f) && beat % 1.0 < 0.5) {
+                    // (not while the shards of a token that has just broken fall, some of them white)
+                    let falls = m
+                        .outs
+                        .iter()
+                        .any(|o| o.who == f && (0.0..0.8).contains(&(t - m.clock.at(o.beat))));
+                    if RINGS[usize::from(m.side(f)) % 6] != RINGS[5] && !falls {
                         assert_eq!(white, its, "{what} has its turn: {its}");
                         turns += usize::from(its);
                     }

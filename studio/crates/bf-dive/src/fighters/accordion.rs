@@ -392,7 +392,8 @@ fn page_turner(fight: &mut Fight, me: usize, dir: Dir) {
         let sq = fight.field.sq(from);
         let near = |q: At| {
             let (a, c) = (fight.field.sq(q), fight.field.stage.map.w() as i8 - 1 - sq.c);
-            -(f64::from(a.c - c).powi(2) + f64::from(a.r - sq.r).powi(2))
+            let (dc, dr) = (f64::from(a.c - c), f64::from(a.r - sq.r));
+            -(dc * dc + dr * dr)
         };
         let free = |q: &At| fight.free(*q) && !taken.has(*q) && !all.has(*q);
         let to = over.filter(free).or_else(|| {

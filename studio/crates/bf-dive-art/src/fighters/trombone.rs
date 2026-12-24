@@ -1135,7 +1135,7 @@ fn run_over(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let high = f64::min(high, (headroom(s, up(mid, 0.0)) - 2.6 * MID).max(56.0));
     let flat = there(b, at + lasts, at + lasts + 0.5, 0.12);
     Body {
-        by: (0.0, 0.0, high * bump(u.powf(0.8))),
+        by: (0.0, 0.0, high * bump(dmath::pow(u, 0.8))),
         roll: if i % 2 == 0 { 360.0 } else { -360.0 } * eo(u),
         squash: (1.0 + 0.24 * flat, 1.0 - 0.24 * flat),
         ..Body::SAME

@@ -45,12 +45,7 @@ const RINGS: [[u8; 3]; 6] = [
 /// - [`ContentError::Picture`]: the match was not played from this file (other fighters or another tempo), a
 ///   fighter's roster view cannot be read, `fps` is neither 30 nor 60, or the picture code panicked while it was
 ///   built (caught here).
-pub fn build_dive_picture(
-    m: Arc<Match>,
-    ff: &FightFile,
-    fps: u32,
-    moves: Arts,
-) -> Result<DivePicture, ContentError> {
+pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32, moves: Arts) -> Result<DivePicture, ContentError> {
     if fps != 30 && fps != 60 {
         return Err(ContentError::Picture(PictureError::Recording(format!(
             "a Stage Dive is drawn at 30 or 60 frames a second, not {fps}"

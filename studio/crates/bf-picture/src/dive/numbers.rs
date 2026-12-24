@@ -402,12 +402,15 @@ impl Numbers {
         name: impl Fn(f64) -> Option<NameAt>,
         ball: impl Fn(usize, f64, f64) -> Option<OnScreen>,
     ) {
-        // how far a number may move, the nearest first and rather up than down
-        let mut ways: Vec<(f64, f64)> = (-6..=6)
-            .flat_map(|y| (-14..=14).map(move |x| (f64::from(x) * 7.0, f64::from(y) * 9.0)))
-            .collect();
+        // how far a number may move, the nearest first and rather up than down; and in a crowd even further
         let far = |&(x, y): &(f64, f64)| x.abs() + if y > 0.0 { 2.5 * y } else { -1.1 * y };
-        ways.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        let grid = |(nx, dx): (i32, f64), (ny, dy): (i32, f64)| {
+            let row = |y: i32| (-nx..=nx).map(move |x| (f64::from(x) * dx, f64::from(y) * dy));
+            let mut all: Vec<(f64, f64)> = (-ny..=ny).flat_map(row).collect();
+            all.sort_by(|a, b| far(a).total_cmp(&far(b)));
+            all
+        };
+        let (ways, more) = (grid((14, 7.0), (6, 9.0)), grid((40, 4.0), (20, 5.0)));
         for i in 0..self.pops.len() {
             let (before, rest) = self.pops.split_at_mut(i);
             let p = &mut rest[0];
@@ -421,18 +424,19 @@ impl Numbers {
                 let word = name(t).map(|((x0, y0, x1, y1), _)| [x0, y0, x1, y1].map(|v| v.round() as i32));
                 moments.push((t, own, others.chain(word).collect()));
             }
-            let clash = |off: (f64, f64)| {
+            let clash = |off: (f64, f64), gap: i32| {
                 let on = |(t, own, others): &(f64, OnScreen, Vec<[i32; 4]>)| {
                     let bx = p.drawn(*t, *own, off).bx;
-                    others.iter().any(|&o| touch(bx, o, APART))
+                    others.iter().any(|&o| touch(bx, o, gap))
                 };
                 moments.iter().filter(|m| on(m)).count()
             };
-            let best = ways.iter().find(|&&way| clash(way) == 0);
-            p.off = match best {
-                Some(&way) => way,
-                None => ways.iter().copied().min_by_key(|&way| clash(way)).unwrap_or_default(),
-            };
+            // (in a crowd it may come closer to another one, but not lie on it)
+            let free = |ways: &[(f64, f64)], gap: i32| ways.iter().copied().find(|&way| clash(way, gap) == 0);
+            let best = free(&ways, APART).or_else(|| free(&more, 0));
+            p.off = best
+                .or_else(|| ways.iter().copied().min_by_key(|&way| clash(way, 0)))
+                .unwrap_or_default();
         }
     }
 

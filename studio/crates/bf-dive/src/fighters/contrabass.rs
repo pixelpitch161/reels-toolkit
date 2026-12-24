@@ -1,5 +1,7 @@
 //! Contrabass, the elephant: A big gentle elephant that never looks where it is going, or where it sits down.
 
+use bf_core::dmath;
+
 use super::prelude::*;
 
 pub(crate) const KIT: Kit = Kit {
@@ -362,7 +364,7 @@ fn runs(fight: &Fight, me: usize) -> Option<Run> {
                 let hope = |v: usize| {
                     let far = usize::from(fight.dist(to, fight.at(v))).max(2);
                     if far < left {
-                        again(&run, v) * 0.9_f64.powi(far as i32)
+                        again(&run, v) * dmath::pow(0.9, far as f64)
                     } else {
                         0.0
                     }

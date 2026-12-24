@@ -1560,7 +1560,15 @@ mod tests {
             };
             all += 1;
             let on = f.keys.iter().find(|k| k.flows).expect("a view of the winners");
-            assert!(on.z >= Z_WIN_LEAST.min(1.2 * CLOSE), "{}: {on:?}", f.name);
+            // (winners at far ends of a big stage: as close as they both still fit)
+            let at = Film::new(&f.cues, &f.geo).standing();
+            let far = |of: fn(&(f64, f64)) -> f64| {
+                let all = at.iter().map(of);
+                all.clone().fold(f64::MIN, f64::max) - all.fold(f64::MAX, f64::min)
+            };
+            let apart = far(|p| p.0) > 400.0 || far(|p| p.1) > 300.0;
+            let least = if apart { CLOSE } else { Z_WIN_LEAST };
+            assert!(on.z >= least, "{}: {on:?}", f.name);
             // the LED wall has room for their name, or none of it is where it could stand
             let foot = f.geo.wall_box(&f.geo.view((on.x, on.y, on.z), (0.0, 0.0))).3;
             let sliver = SLIVER.0 + 1.0..SLIVER.1 - 1.0;

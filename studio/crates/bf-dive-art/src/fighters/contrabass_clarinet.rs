@@ -227,7 +227,7 @@ fn rope(fx: &mut Fx, a: P3, z: P3, sag: f64) {
 
 /// Such a rope, `r` in radius, each of its stripes `stripe` long, which also lies in a bow to either side by `loose`.
 fn strands(fx: &mut Fx, a: P3, z: P3, (sag, loose): (f64, f64), (r, stripe): (f64, f64)) {
-    let long = dist((a.0, a.1), (z.0, z.1)).hypot(a.2 - z.2);
+    let long = dmath::hypot(dist((a.0, a.1), (z.0, z.1)), a.2 - z.2);
     let n = (long / stripe).ceil().clamp(1.0, 50.0) as u32;
     let across = angle((a.0, a.1), (z.0, z.1)) + dmath::PI / 2.0;
     let at = |i: u32| {

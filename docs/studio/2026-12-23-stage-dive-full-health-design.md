@@ -2,6 +2,8 @@
 
 > The repository's copy of the Claude Doc “Stage Dive: the new design” (https://claude.ai/artifact/BMovytKG5hFy2C6SY4mSej), approved by Aedan on 2026-12-23. It replaces the rules of [2026-12-17-stage-dive-design.md](2026-12-17-stage-dive-design.md); that page still holds for everything this one doesn’t change. “You” is Aedan, “my call” is Claude’s.
 
+> On the evening of December 23, after the first videos, Aedan asked for new attacks: “I want to make sure each attack is unique and interesting. [...] Review every fighter and give them all unique attacks. They can be based off of their Boxing counterpart, unless you decide on something more interesting or fit for this mode.” All 196 were redone and approved as a [page](https://claude.ai/artifact/QAiaZYWR33RPoEZnLs2JRc) (“All good”). Sections 2, 3, 5 and 9 are written for the new ones.
+
 Stage Dive becomes a full health fight on a festival stage of any shape. Everyone has 1000 health. One at a time, a fighter walks up to three squares and hits on the big beat with an ability of its own. At zero health the last hit sends it into the crowd, and the last side standing wins.
 
 The codes in brackets are your picks from the four idea pages. “My call” marks what I decided where the picks left a gap, and section 10 lists those calls. What every fighter does is in [stage-dive/moves.csv](stage-dive/moves.csv) (the Moves tab). Aedan approved it on 2026-12-23.
@@ -45,15 +47,15 @@ The old rules are replaced. They don’t stay in the app as a second version.
 **Hits**
 
 - A fighter only swings when somebody is in reach. Otherwise it walks closer or uses a special that needs no target.
-- A hit never misses. Only a shield, a dome or fog can stop it.
-- Moves with several hits start on the big beat and play on, one a beat, while the next fighter sets off. TAPPING, MELODY AT LAST and 1812 OVERTURE build up to the big beat instead, so for those the fighter stands still.
+- A hit never misses. Only something you can see can stop it, such as a guard, a wall of fog or a brick on the head.
+- The main hit lands on the big beat. Some moves lead up to it with small hits on the walking beats, and some play on after it. Every one of those hits is on a note too, down to the quick ones of a drum roll.
+- What a move leaves on the stage, such as a marcher or a cobra, acts in other fighters’ turns, also on the beat.
 - Hits are as strong in the first bar as in the last (BU1). A little luck makes each one up to 8% stronger or weaker (my call).
 
 **Pushes**
 
 - Many hits also push. A push stops at the edge, at a gap, at a wall or at another fighter (GA1).
 - A pull is different. It lifts a fighter over a gap and always sets it down on floor (my call).
-- Light fighters fly one square further. Heavy ones fly one less, but at least one.
 - Feet only cross a gap on a bridge. Beams, cannonballs and lightning go over it. What runs along the floor stops there.
 
 **Knocked out.** At zero health the last hit sends a fighter into the crowd, and it is out for good. The last knock-out ends the fight, between 0:49 and 0:53, and it is always a real hit: burning, poison and things on the floor can knock somebody out, but they never end the fight (my call).
@@ -64,21 +66,21 @@ There are twelve ready shapes and the plain square, and you can build your own (
 
 | Stage | Squares | What it is | Likes it | Struggles there |
 | --- | --- | --- | --- | --- |
-| The plain square | 6 x 6 | No gaps and no surprises | Flugelhorn, Cello, Turntables | English Horn, Harp, Contrabass Clarinet |
-| Twin islands (PF1) | 4 x 10 | Your islands, with a bridge on either side | Contrabass Clarinet, Mellophone, Synth | Bass Guitar, Cello, Bassoon |
-| Twin islands, side by side (PF2) | 10 x 4 | Your islands, left against right | Contrabass Clarinet, Piccolo, Tenor Sax | Bass Guitar, Cello, Contrabass |
-| The club (PF3) | 4 x 4 | Everyone is close to everyone | Cello, Bagpipes, Tuba | Trombone, Contrabass Clarinet, Marimba |
-| The catwalk (PF4) | 6 x 8 | A square with a long runway into the crowd | Bari Sax, Piano, Soprillo Sax | Mellophone, Contrabass Clarinet, Piccolo |
-| The pit (PF5) | 6 x 6 | A hole in the middle, lit from below | Sousaphone, Trombone, Baritone Horn | Trumpet, Euphonium, Piccolo |
-| Four corners (PF6) | 7 x 7 | Four islands in a ring, made for a Free For All | Bassoon, Bass Clarinet, Violin | Contrabass Clarinet, Euphonium, Piccolo |
-| One bridge (PF7) | 5 x 8 | Two islands and only one way over | Electric, Accordion, Marimba | Ophicleide, Bass Guitar, Contrabass Clarinet |
-| Four lookouts (PF8) | 8 x 8 | A middle with four small balconies | English Horn, Tuba, Ophicleide | Marimba, Piano, Trombone |
-| The S-bend (PF9) | 6 x 8 | One long way round two gaps | Contrabass Clarinet, Mellophone, Piccolo | Bass Clarinet, Octobass, Ukulele |
-| Stepping stones (PF10) | 8 x 8 | Nine little islands joined by planks | Harp, Clarinet, French Horn | Contrabass, Cello, Piano |
-| The big field (PF11) | 7 x 10 | Room to run, and far shots | Bass Guitar, Euphonium, Contrabass Clarinet | Accordion, Sousaphone, Tuba |
-| The alley (PF12) | 3 x 10 | Three squares wide, so everyone stands in a row | Bass Guitar, Euphonium, Ukulele | Violin, French Horn, Turntables |
+| The plain square | 6 x 6 | No gaps and no surprises | Ophicleide, Bass Drum, Soprillo Sax | Cello, Piccolo, Bass Trumpet |
+| Twin islands (PF1) | 4 x 10 | Your islands, with a bridge on either side | Bass Guitar, Cello, Organ | Turntables, Ophicleide, Trumpet |
+| Twin islands, side by side (PF2) | 10 x 4 | Your islands, left against right | Bass Guitar, Cello, Baritone Horn | Turntables, Ophicleide, Soprillo Sax |
+| The club (PF3) | 4 x 4 | Everyone is close to everyone | Sub-contrabass Sax, Ophicleide, Mellophone | Cello, Baritone Horn, Piccolo |
+| The catwalk (PF4) | 6 x 8 | A square with a long runway into the crowd | Clarinet, Harp, Acoustic Guitar | Trumpet, Cello, English Horn |
+| The pit (PF5) | 6 x 6 | A hole in the middle, lit from below | Trumpet, Clarinet, Bass Sax | Cello, Flugelhorn, Bass Trumpet |
+| Four corners (PF6) | 7 x 7 | Four islands in a ring, made for a Free For All | Trumpet, Bass Clarinet, Contrabassoon | Bass Guitar, Clarinet, Accordion |
+| One bridge (PF7) | 5 x 8 | Two islands and only one way over | Trombone, Bari Sax, Acoustic Guitar | Trumpet, Soprillo Sax, Bass Guitar |
+| Four lookouts (PF8) | 8 x 8 | A middle with four small balconies | Ukulele, Trumpet, Bass Trumpet | Bass Guitar, Organ, Baritone Horn |
+| The S-bend (PF9) | 6 x 8 | One long way round two gaps | Cello, Piccolo, Bass Guitar | Accordion, Acoustic Guitar, Harp |
+| Stepping stones (PF10) | 8 x 8 | Nine little islands joined by planks | Cello, Piccolo, Soprano Sax | Accordion, Baritone Horn, Clarinet |
+| The big field (PF11) | 7 x 10 | Room to run, and far shots | Baritone Horn, Bass Guitar, Euphonium | Bass Clarinet, Bass Sax, Ukulele |
+| The alley (PF12) | 3 x 10 | Three squares wide, so everyone stands in a row | Baritone Horn, Bass Guitar, Synth | Bari Sax, Acoustic Guitar, Trombone |
 
-“Likes it” is from about 44,000 rough test fights on these stages. The real numbers come from the real engine.
+“Likes it” is from the test fights of the finished engine, one on one, with all of its own strength evened out. The desk shows it for the fighters you pick.
 
 **Your own stages.** The builder from the idea page becomes part of the desk.
 
@@ -108,38 +110,23 @@ Then **Find fights** keeps a fight only when:
 - everybody lands a hit before it goes out;
 - each side shows an LV2 and an LV3. In a Free For All it is enough that somebody does.
 
-With the dials set, 68 of 100 test fights in the finished engine pass all three one on one, and 27 of 100 in a 3 v 3. In the old version, 1 to 7 in 100 ended on time at all.
+With the dials set, 67 of 100 test fights in the finished engine pass all three one on one, and 24 of 100 in a 3 v 3. In the old version, 1 to 7 in 100 ended on time at all.
 
 **When it doesn’t work out.** If a fight can’t be made fair or on time on a stage, the desk says why in one line and offers a stage where it works. Autopilot takes that one by itself.
 
-**Close fights and stomps.** These fights are close by nature: the winners usually end with about 8% of their health. A stomp, where they keep a quarter or more, is about 1 in 17. Both are kept, and each has its own tag.
+**Close fights and stomps.** These fights are close by nature: the winners usually end with 7 to 9% of their health. A stomp, where they keep a quarter or more, is about 1 in 23 in a 3 v 3 and hardly ever happens one on one. Both are kept, and each has its own tag.
 
-## 5. Specials
+## 5. Attacks and specials
 
-Every fighter has its own LV2, LV3 and LOW, listed in the Moves tab.
+Every fighter has its own small world: the Trumpet is a king, the Tuba a chef, the Contrabassoon a plumber, the Flute a snake charmer. From it come four tricks that nobody else has: an ability and an LV2, LV3 and LOW, listed in the Moves tab. A special is never just the ability again, twice or bigger.
 
 - **LV2** comes from 0:12 and **LV3** from 0:24, whatever the tempo. Each comes back after three of that fighter’s turns.
 - **LOW** comes once, when the fighter is down to 300 health.
 - After an LV2 or LV3, that side’s next turn is a normal ability, so every special gets its moment. LOW may always come.
-- What lands on the floor stays for two rounds: fire, strings, bumpers, wet floor, walls and holes. It only hurts the other side. A hole that lasts longer, such as CABLE SNAP’s, still closes after two rounds if it would cut the stage in two (my call).
-- A shield holds for one whole attack, even if that attack has ten hits.
+- **What stays on the stage** is part of many attacks: a marcher who walks up and hits, a cobra in its basket that bites whoever comes near, a cloud of fog, a wall of brooms. Most of it stays for two rounds and only hurts the other side. A hole in the floor never cuts the stage in two for good (my call).
+- **What sits on a fighter** is always something you can see: a brick on its head, a knot in its trunk, a sticker, a spotlight. No words and no signs say what is going on with it. When the thing is gone, so is the effect.
 - When a fighter misses its turn, the next one goes at once. The music never waits.
-
-**Signs on the ball.** No words say what is going on with a fighter. Its ball shows it.
-
-| Sign | What it means |
-| --- | --- |
-| Flames | Burning: it loses health on its next three turns |
-| Green bubbles | Poisoned: a little health gone on every turn |
-| Ice | It misses its next turn |
-| A ring round its feet | It can’t walk, or only one step |
-| A dome | The next hit is blocked or does half |
-| Gold arrow, blue arrow | Its next hit is stronger, or weaker |
-| No entry | It can’t use a special |
-| Drops | Scared: on its next turn it runs |
-| A spotlight | Everyone hits it harder |
-| A cable | What hurts one hurts the other too |
-| A tiny ball | Shrunk: it hits half as hard |
+- Whatever an attack does, it has to work on every stage, the narrow ones and your own too.
 
 ## 6. The picture
 
@@ -183,9 +170,9 @@ A turn is one bar at any tempo, so a faster song has more turns and each hit is 
 | 173 bpm | 1.4 s | 35 to 37 |
 
 - The video stays 61 seconds, 1080 by 1920, at 30 or 60 frames a second.
-- Health is 1000 for everybody. In a one on one a normal attack takes about 75. In a 3 v 3 it takes about 130, because there are three times as many fighters to beat in the same time.
-- Sizes come from the real instruments: 13 light, 19 medium and 17 heavy (the Moves tab shows them).
-- In the test fights: about 11 specials a fight, 94 of 100 turns land a hit or a special, and the side that was behind halfway wins 38 of 100.
+- Health is 1000 for everybody. In a one on one a normal attack takes about 70. In a 3 v 3 it takes about 200 from everyone it hits together, because there are three times as many fighters to beat in the same time.
+- Sizes come from the real instruments: 13 light, 19 medium and 17 heavy (the Moves tab shows them). They don’t change a fight.
+- In the test fights: about 12 specials a fight, 92 of 100 turns land a hit or a special, and the side that was behind halfway wins 43 of 100.
 
 ## 10. My calls, please check
 
@@ -199,7 +186,7 @@ A turn is one bar at any tempo, so a faster song has more turns and each hit is 
 - A pull lifts a fighter over a gap. A push stops there.
 - The last knock-out is always a real hit, never burning or poison.
 - After an LV2 or LV3 that side’s next turn is a normal ability.
-- Floor things last two rounds, burning lasts three turns, and a shield holds for one whole attack.
+- What an attack leaves on the stage mostly stays for two rounds.
 - A hole never cuts the stage in two for good.
 - 8% of luck in every hit.
 - The plain square is the stage if you don’t choose one, and autopilot rolls a ready shape.
@@ -216,12 +203,11 @@ A turn is one bar at any tempo, so a faster song has more turns and each hit is 
 ## 12. For the build
 
 - **How:** I build on the first version (branch claude/project-thread-9b3qp5, PR #126), because its picture, music and desk are what you like. The match rules, the fighters’ brains, the balance and the stage drawing get rewritten. Starting from zero would throw the look away, and keeping both sets of rules would double every test.
-- **The source of every rule** is the test game in the project folder, battle-styles/stage-dive-mechanics/lab/kits: core.js and game.js hold the rules, moves.js every move with its numbers. Its scene player (lab.patch) already draws any stage shape, the signs and all 196 moves.
-- **Where the test game and the Moves tab differ, the Moves tab wins.** SCRATCH repeats its own side’s last hit. REWIND puts everybody on its side back, itself too, with the health it had then, but takes no health away and brings nobody back who is out. 1812 OVERTURE fires on the three walking beats, the big beat and the beat after it. Every effect belongs to the fighter who made it, so three Pianos can hold three pedals.
-- **Clock times are seconds.** The test game counts beats at 118 bpm, so its fixed beats turn into the same times at every tempo.
+- **The source of every rule** is the engine, `studio/crates/bf-dive`: each fighter’s file holds its four moves with their numbers and their texts, and `studio/crates/bf-dive-art` draws them. The Moves tab and [stage-dive/moves.csv](stage-dive/moves.csv) say the same in words, and a test compares them. How it all hangs together is in [HANDOFF.md](HANDOFF.md).
+- **Clock times are seconds**, the same at every tempo.
 - **Same seed, same fight:** the search, the preview and the finished video always play the same fight.
 - **Every render check** passes or fixes itself, as today. New ones make sure that every step and hit is on the beat and that the K.O. is on time.
-- **Left to the builder:** the exact hit numbers after tuning in the real engine, how far ahead the brains look, the limits of the tags, the camera’s easing, and a clearer difference between the two rings round the feet.
+- **Left to the builder:** the exact hit numbers after tuning in the real engine, how far ahead the brains look, the limits of the tags and the camera’s easing.
 - **Install:** only when you ask.
 
 ## The pages this comes from
@@ -229,5 +215,6 @@ A turn is one bar at any tempo, so a faster song has more turns and each hit is 
 - [New Stage Dive rules](https://claude.ai/artifact/BxkyMSQRn7zwPaNeFHh2Lt): you picked MX1, with room for speaker towers later.
 - [Stage shapes](https://claude.ai/artifact/7RiTuzwNy2U9hbt6MSjtZi): PF1 to PF12, CU1 to CU4, GA1, AD3, SC1 and SC2.
 - [Stage Dive turns](https://claude.ai/artifact/6ds2XyJpELKb5Lq6HA7EUF): WM1, TN1 and BU1, and nobody has to move.
-- [Stage Dive abilities](https://claude.ai/artifact/BBwRdDXpEaHpBXSjaTXnaK): every move as a film. You said “All good” to all 196.
+- [Stage Dive abilities](https://claude.ai/artifact/BBwRdDXpEaHpBXSjaTXnaK): the first set of moves, no longer in the game.
+- [Stage Dive new attacks](https://claude.ai/artifact/QAiaZYWR33RPoEZnLs2JRc): the 196 moves of now. You said “All good” to all of them.
 - [The first version’s design](https://claude.ai/artifact/4mXG3h4kR2XjERxNAgfRtw): still right for everything this page doesn’t change.

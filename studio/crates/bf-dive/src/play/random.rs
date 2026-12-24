@@ -383,6 +383,10 @@ fn in_the_order_of_time(m: &Match, now: &str) {
     };
     let outs: Vec<_> = m.outs.iter().map(|o| (o.beat, o.sn, o.who, o.by)).collect();
     assert_eq!(m.log.iter().filter_map(knock_out).collect::<Vec<_>>(), outs, "{now}");
+    for o in &m.outs {
+        let goes = |e: &&Event| matches!(e.what, What::Move { who, .. } if who == o.who) && e.beat > o.beat;
+        assert_eq!(m.log.iter().find(goes), None, "{now}: {} is out at {}", o.who, o.beat);
+    }
 }
 
 /// A light is up exactly while its special can be played (but for the turn a side rests, and for a mute one).

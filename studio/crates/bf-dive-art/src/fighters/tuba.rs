@@ -519,7 +519,7 @@ fn square_belly(fx: &mut Fx, s: &Scene, p: &Played, b: f64, n: usize) {
         .map(|i| {
             let a = f64::from(i) * dmath::TAU / 48.0;
             let (x, y) = (dmath::cos(a), dmath::sin(a));
-            let r = wide / (x.abs().powf(sharp) + y.abs().powf(sharp)).powf(1.0 / sharp);
+            let r = wide / dmath::pow(dmath::pow(x.abs(), sharp) + dmath::pow(y.abs(), sharp), 1.0 / sharp);
             (r * x / size, r * y / size)
         })
         .collect();

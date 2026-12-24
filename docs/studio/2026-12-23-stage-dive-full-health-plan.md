@@ -10,6 +10,8 @@
 
 **Spec:** [2026-12-23-stage-dive-full-health-design.md](2026-12-23-stage-dive-full-health-design.md), with [stage-dive/moves.csv](stage-dive/moves.csv). For everything it doesn't change, [the first design](2026-12-17-stage-dive-design.md) still holds.
 
+> **December 24, 2026:** all tasks are done. The moves they built were then replaced by a second set, all 196 of them (“I want to make sure each attack is unique and interesting”), and with them went the files of the first set, such as `signs.rs`, `arts.rs`, `props.rs` and `squares.rs`. How the game is built now stands in [HANDOFF.md](HANDOFF.md), “Stage Dive”.
+
 ## Global constraints
 
 - Boxing and Bar Fight stay exactly as they are: no change to their pixels, sound, files or screens.

@@ -145,7 +145,8 @@ fn opposite(fight: &Fight, q: At) -> At {
     let (c, r) = (w - 1 - s.c, h - 1 - s.r);
     let far = |t: At| {
         let t = fight.field.sq(t);
-        f64::from(t.c - c).powi(2) + f64::from(t.r - r).powi(2)
+        let (dc, dr) = (f64::from(t.c - c), f64::from(t.r - r));
+        dc * dc + dr * dr
     };
     best_of(0..stage.n(), |t| -far(t)).unwrap_or(q)
 }

@@ -359,8 +359,8 @@ pub fn on_the_river(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         if dx > 50.0 || !(-98.0..60.0).contains(&dy) || b > lets.unwrap_or(it.goes) {
             return Body::SAME;
         }
-        let high =
-            30.0 * dmath::cos(0.5 * dmath::PI * (dy / 78.0).clamp(-1.0, 1.0)).powi(2) - 0.8 * sags(it, b).max(0.0);
+        let near = dmath::cos(0.5 * dmath::PI * (dy / 78.0).clamp(-1.0, 1.0));
+        let high = 30.0 * near * near - 0.8 * sags(it, b).max(0.0);
         let mid = s.mid(who);
         return lies_over(s, foot, (mid.0, mid.1, mid.2 + high.max(0.0)), 96.0, (1.0, 1.0));
     }
