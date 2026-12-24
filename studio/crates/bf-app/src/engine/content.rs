@@ -940,7 +940,7 @@ mod tests {
                 .find(|story| story.winner == Some(winner))
                 .expect("a fight it wins");
             let line = crate::screens::cards::result_words(&story, &names);
-            assert!(line.starts_with(shown) && line.contains("K.O. turn "), "{line}");
+            assert!(line.starts_with(shown) && line.ends_with(" HP"), "{line}");
             said.push(line);
         }
 
