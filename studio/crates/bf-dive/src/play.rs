@@ -254,8 +254,10 @@ impl<'a> Game<'a> {
         let mut plan = Plan::NOTHING;
         let so_far = fight.written_so_far();
         if let Some((it, _)) = taken {
-            // (it walks by itself, and then the fighter does what it can from there)
+            // (it walks by itself, and then the fighter does what it can from there: nothing that would have taken it along
+            // before it got there)
             fight.let_play(it, me);
+            slots.retain(|&slot| fight.lead(me, slot, fight.now.steps) <= 1.0);
             if fight.alive(me) {
                 plan = fight.choose(me, &slots, bold, Some(0));
             }
