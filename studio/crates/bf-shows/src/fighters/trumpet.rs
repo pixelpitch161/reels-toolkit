@@ -1682,39 +1682,41 @@ fn shadow(fx: &mut Fx, c: P, w: f64, a: f64) {
     }
 }
 
+/// `away`, where a giant glove hangs between its strokes, or as far beside that as it takes to leave a ball in sight that
+/// is struck too: by the splash, or by what flies on of the crowned one.
+fn out_of_the_way(s: &Strike, l: &Lane, away: P) -> P {
+    // half a glove and a ball
+    const CLEAR: P = (3.5, 3.6);
+    let crowned = s.blows.first().map(|b| b.ball);
+    let mut x = away.0;
+    for b in s.blows.iter().filter(|b| Some(b.ball) != crowned) {
+        let p = (b.at.0 - l.c.0, b.at.1 - l.c.1);
+        if (away.1 - p.1).abs() < CLEAR.1 && (x - p.0).abs() < CLEAR.0 {
+            x = p.0 + CLEAR.0 * away.0.signum();
+        }
+    }
+    (x, away.1)
+}
+
 /// The giant gloves on their gold rods, that come from above: left, right, and both.
 fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
     let d = s.dir();
-    for (side, mine) in [(-1.0, [0usize, 2]), (1.0, [1, 2])] {
-        // each hangs over its side, and comes down on its beats
+    for (j, side) in [-d, d].into_iter().enumerate() {
+        // each hangs over its side and comes down on its own beat; the last stroke comes from both sides at once
         let hangs = eo(s.on(0.45, 0.85)) * (1.0 - ei(s.on(3.45, 3.95)));
         if hangs < 0.02 {
             continue;
         }
-        let mut down = 0.0_f64;
-        let mut w = WIDTHS[0];
-        for &j in &mine {
-            let b = HAMMERS[j];
-            down = down.max(ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.1, b + 0.45))));
-            if s.b < b + 0.3 && (w - WIDTHS[0]).abs() < 1e-9 {
-                w = WIDTHS[j + 1] - 0.01;
-            }
-        }
-        if s.b > HAMMERS[mine[0]] + 0.3 {
-            w = WIDTHS[3];
-        }
-        let last = s.b > HAMMERS[1] + 0.3;
-        // the last stroke comes from both sides at once
-        let hit = if last {
-            (side * d * 2.35, -1.5)
-        } else {
-            (side * d * (w + 0.95), -1.5)
-        };
-        let away = if last {
-            (side * d * 4.6, -4.4)
-        } else {
-            (side * d * (w + 2.7), -5.4)
-        };
+        let stroke = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.1, b + 0.45)));
+        let down = stroke(HAMMERS[j]).max(stroke(HAMMERS[2]));
+        let over = eio(s.on(HAMMERS[j] + 0.1, HAMMERS[j] + 0.6));
+        let w = WIDTHS[j + 1];
+        let hit = along((side * (w + 0.95), -1.5), (side * 2.35, -1.5), over);
+        let away = along(
+            out_of_the_way(s, l, (side * (w + 2.7), -5.4)),
+            out_of_the_way(s, l, (side * 4.6, -4.4)),
+            over,
+        );
         let quiver = 0.08 * sin(40.0 * s.t) * s.on(2.2, 2.75) * (1.0 - s.on(2.8, 2.85));
         let p = along(away, hit, down);
         let at = (l.c.0 + p.0 + quiver, l.c.1 + p.1 - 9.0 * (1.0 - hangs));
