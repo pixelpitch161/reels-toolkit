@@ -6,6 +6,9 @@
 //! `sound.rs` its part in the score, `voice.rs` its marimba voice, `card.rs` its card, `state.rs` what the look and the
 //! part both read from the recording, `personality.rs` its musical personality. Its model was built from web photos
 //! of real concert marimbas (`studio/reference/models/marimba/`).
+//!
+//! Its second form, NO PEEKING (`docs/studio/2026-12-23-marimba-rework-design.md`), has its part in `party_sound.rs`; `when.rs`
+//! is the clock of its end.
 
 use std::sync::Arc;
 
@@ -16,10 +19,13 @@ use bf_sound::voice::Voice;
 
 pub mod card;
 pub mod look;
+mod party;
+pub(crate) mod party_sound;
 pub mod personality;
 pub mod sound;
 pub mod state;
 pub mod voice;
+mod when;
 
 pub use card::{CARD, card};
 pub use look::MarimbaLook;

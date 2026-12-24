@@ -157,6 +157,9 @@ impl Look for Spy {
     fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
         self.inner.title_deco(side, card)
     }
+    fn title_bare_fall(&self) -> bool {
+        self.inner.title_bare_fall()
+    }
     fn shatters(&self) -> bool {
         self.inner.shatters()
     }
@@ -290,6 +293,9 @@ impl Look for Spy {
     }
     fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
         self.inner.tip(p, t)
+    }
+    fn paints_hall(&self) -> bool {
+        self.inner.paints_hall()
     }
     fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         self.inner.away(p, t)

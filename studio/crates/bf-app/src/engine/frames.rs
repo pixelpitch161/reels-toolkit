@@ -6,7 +6,7 @@
 //! (`story::card_times`), each scaled to 120 x 214; a Bar Fight's seed is played by `bf_barfight` and drawn by its own
 //! picture ([`bf_content::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
 //! has no K.O., the first of seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at
-//! 20 s in every arena of [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17
+//! 20 s in every arena of [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 18
 //! pictures of 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
 //! to preview (its desk shows its page instead), so nothing is drawn for it. `PagePreview` draws the page a Bar Fight
 //! of the draft's settings is fought on with one seed, before its first turn

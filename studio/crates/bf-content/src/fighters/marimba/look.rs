@@ -13,13 +13,16 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::fx::Emit;
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Fx, Look, Spark};
+use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
+use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::ui::DrawLog;
 
+use super::party::Party;
 use super::state::{self, Bounce, End, Throw};
 use crate::fighters::shared::reeds::{self, Num};
 
@@ -154,6 +157,10 @@ pub struct MarimbaLook {
     dead: Vec<(f64, f64)>,
     pins: Vec<(f64, f64)>,
     five: Option<f64>,
+    /// Its second form, NO PEEKING, when the recording is one of its: it draws everything then.
+    party: Party,
+    /// Whether it fights in its second form (told before the fight is read: the VS card and its parts ask for it).
+    second: bool,
 }
 
 impl std::fmt::Debug for MarimbaLook {
@@ -191,12 +198,118 @@ impl MarimbaLook {
 }
 
 impl Look for MarimbaLook {
-    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]).
+    // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if self.party.on {
+            self.party.state(p, kk, st, t, phase);
+        }
+    }
+
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if self.party.on {
+            return (glass, roll + self.party.turn(p, kk, t));
+        }
+        (glass, roll)
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, _kk: usize, _st: &BallState, _t: f64) -> bool {
+        self.party.on
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.party.on && self.party.hides_hp(p, kk, t)
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.party.on {
+            return self.party.rope(e);
+        }
+        DefaultLook.rope(p, e)
+    }
+
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if self.party.on {
+            return self.party.shakes(e);
+        }
+        Vec::new()
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if self.party.on {
+            self.party.give(p, s, y, t, u, disp);
+        }
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if self.party.on {
+            self.party.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if self.party.on {
+            self.party.canvas_overlay(p, f, arr);
+        }
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        if self.party.on {
+            return self.party.before_rings(p, f, depth);
+        }
+        Vec::new()
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
+        if self.party.on {
+            self.party.after_post(p, img, f);
+        }
+    }
+
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
+        if self.party.on {
+            self.party.over_ui(p, img, f);
+        }
+    }
+
+    // ------------------------------------------------------------ both forms' hooks
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]); the second form's is a piñata's skin.
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::marimba(base);
+        if self.second {
+            super::party::card::panel(base);
+        } else {
+            crate::fighters::shared::panels::marimba(base);
+        }
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.second
+    }
+
+    /// The second form is blindfolded there, and whacks its own panel.
+    fn title_sticker(
+        &self,
+        side: usize,
+        card: &bf_picture::title::layout::Layout,
+    ) -> Option<bf_picture::title::Sticker> {
+        self.second.then(|| super::party::card::sticker(side, card))
     }
 
     fn shards(&self) -> Vec<String> {
+        if self.second {
+            // (a piñata: what flies out of it is in `party/finale.rs`)
+            return Vec::new();
+        }
         [("bar", 8), ("tube", 4), ("head", 2)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -217,6 +330,7 @@ impl Look for MarimbaLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.party = Party::setup(p, k);
         self.nums = bold::Nums::of(cfg);
         let ev = &p.rec.events;
         self.throws = state::throws(ev, k);
@@ -229,6 +343,9 @@ impl Look for MarimbaLook {
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.party.on {
+            return self.party.shake(e);
+        }
         match (e.kind.as_str(), how(e)) {
             ("hit", "mallet") => Some(0.25),
             ("pinned", _) if e.i(3) == self.k as i64 => Some(0.8),
@@ -238,6 +355,10 @@ impl Look for MarimbaLook {
     }
 
     fn spark(&self, p: &PictureCtx, e: &Event) -> Spark {
+        if self.party.on {
+            // (a piñata gives paper, not sparks)
+            return ([255.0, 240.0, 164.0], 0, 0.0, 0.0);
+        }
         let col = p.col[owner(e)];
         match how(e) {
             "mallet" | "tremolo" => (heat(col, e.i(8)).map(|c| c * 0.6 + 100.0), 6, 2.0, 0.2),
@@ -247,6 +368,9 @@ impl Look for MarimbaLook {
     }
 
     fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
+        if self.party.on {
+            return None;
+        }
         match how(e) {
             "mallet" => Some((6.0, 0.18)),
             "tremolo" => Some((5.0, 0.14)),
@@ -255,6 +379,9 @@ impl Look for MarimbaLook {
     }
 
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
+        if self.party.on {
+            return;
+        }
         let col = p.col[self.k];
         // each wall bounce: a tick of light and a few sparks, warmer as the mallet climbs the scale
         for b in &self.bounces {
@@ -345,6 +472,9 @@ impl Look for MarimbaLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        if self.party.on {
+            return;
+        }
         let sparks = Emit {
             n: Some(26),
             spread: Some(180.0),
@@ -356,44 +486,54 @@ impl Look for MarimbaLook {
     }
 
     fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
-        if p.bold {
+        if p.bold && !self.party.on {
             return self.bold_rope_events(p);
         }
         Vec::new()
     }
 
-    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if p.bold && !self.party.on {
             self.bold_canvas(p, ic, c);
         }
     }
 
-    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, bf_picture::look::Payload)> {
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if self.party.on {
+            return self.party.items(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
         Vec::new()
     }
 
-    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &bf_picture::look::Payload) {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if self.party.on {
+            return self.party.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             self.bold_draw_item(f, fr, payload);
         }
     }
 
-    fn after_grade(
-        &self,
-        p: &PictureCtx,
-        img: &mut bf_picture::look::Pic,
-        f: &FrameCtx<'_>,
-        drawn: &[bf_picture::look::DrawnBall],
-    ) {
+    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if self.party.on {
+            return self.party.after_grade(p, img, f, drawn);
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
 
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        if self.party.on { self.party.waits(p, name) } else { 0.0 }
+    }
+
     fn bold_status(&self, _p: &PictureCtx, t: f64) -> Vec<bf_picture::bold::Status> {
+        if self.party.on {
+            return Vec::new();
+        }
         self.bold_statuses(t)
     }
 
@@ -403,11 +543,15 @@ impl Look for MarimbaLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if self.party.on {
+            // (each of its blows has its own star, and the enemy's dent)
+            return None;
+        }
         Self::bold_hit(p, e, by_damage)
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
-        if p.bold {
+        if p.bold || self.party.on {
             // the bold mallets are painter items (`bold_items_free`)
             return;
         }

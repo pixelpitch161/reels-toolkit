@@ -1,0 +1,45 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["TRUMPET", "HORN"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.45
+tempo_bpm = 128.0
+seed = 21
+
+[pair_rules]
+rework = 2
+forms = [2, 2]
+
+[music]
+theme = "heroic_fanfare"
+arrangement = "composed"
+key = "Bb"
+scale = "major"
+chords_intro = ["Bb", "F"]
+chord_loop = ["Bb", "Bb", "F", "Gm", "Eb", "Bb", "F", "F"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+TRUMPET = "melody"
+HORN = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+effects = "bold"
+venue = "main_event"
+
+[picture.title_lines]
+
+[captions]

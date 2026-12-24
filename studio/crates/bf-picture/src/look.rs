@@ -342,6 +342,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: once the card is broken, its ball falls into the ring without what it wears ([`Look::title_worn`]), and its
+    /// stickers ([`Look::title_sticker`]) are gone. BASS CLARINET: it gets dressed again on the count.
+    fn title_bare_fall(&self) -> bool {
+        false
+    }
+
     /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
     /// keeps the still panel ([`Look::title_pattern_with`]). SOPRILLO SAX: its rings as live wires.
     fn title_pattern_frames(&self) -> usize {
@@ -434,6 +440,11 @@ pub trait Look: Send + Sync {
         yaw: f64,
     ) -> Option<BallSprite<'a>> {
         None
+    }
+
+    /// The way its instrument is turned on the VS card (opt-in), in degrees; `yaw` is the roster's.
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        yaw
     }
 
     /// `extra_sprites()`: `[(side, yaw centre, yaw swing, roll)]`, more views for Python's sprite precompute.
@@ -703,6 +714,12 @@ pub trait Look: Send + Sync {
     /// is red while it records.
     fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
 
+    /// Opt-in: letters of its own name that are lit in a colour of their own on the Main Event's sign, whose letters are not
+    /// the HUD's: from, to, and the colour. What [`Look::hud_name`] draws on every other HUD.
+    fn hud_name_lit(&self, p: &PictureCtx, t: f64) -> Option<(usize, usize, [u8; 3])> {
+        None
+    }
+
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
     fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &crate::bold::BannerAt<'_>) {}
@@ -793,6 +810,19 @@ pub trait Look: Send + Sync {
         Vec::new()
     }
 
+    /// Opt-in: the ring is in two halves at `t`, torn from one side post to the other: how many pixels its far half is
+    /// drawn higher and its near half lower. The look tears what is there when the painter begins (floor, back ropes)
+    /// itself; the frame puts what comes after that where it belongs: the front ropes and the front post go down with
+    /// the near half, and each half has its own two side posts. ELECTRIC: GUITAR SMASH.
+    fn ring_split(&self, p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Opt-in: whether ball `kk` casts no shadow of the engine's at `t` ([`Look::shadeless`] by the clock).
+    fn shadow_off(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        false
+    }
+
     /// Opt-in `after_post(img, F, drawn)`: the frame in bytes after the post effects, before the count-in; what it
     /// notes goes to the frame's draw log (`ui._note`). TURNTABLES: the VHS rewind and its glyph; VIOLA: the rests.
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
@@ -842,6 +872,9 @@ pub trait Look: Send + Sync {
     /// goose's neck, over the words and the score board.
     fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
 
+    /// Opt-in: the finished frame with the VS card on it. ACCORDION: it folds the other fighter's half of the card.
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {}
+
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default
     // changes nothing.
@@ -875,6 +908,19 @@ pub trait Look: Send + Sync {
     /// reworked UKULELE: the ring is a surfboard.
     fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
         None
+    }
+
+    /// (the Main Event) What the look's farthest items (those at the depth `f64::MAX`) paint hangs behind the health signs,
+    /// but for what is within this circle: its middle and its radius, in pixels. `None` (the default): all of it is before
+    /// them. For what hangs there the whole fight long: it would hide the fighters' health.
+    fn before_signs(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        None
+    }
+
+    /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
+    /// behind the Main Event's health signs, not before them.
+    fn paints_hall(&self) -> bool {
+        false
     }
 
     /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`

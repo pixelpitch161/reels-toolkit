@@ -84,11 +84,37 @@ static TRUMPET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Fall(-600.0)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["piston"],
+        // (from the second on: its second form's, THE ROYAL TREATMENT)
+        plain_hits: &["piston", "roll", "ta", "taaa", "yank", "whap"],
         lights: &["punch"],
-        moves: &[("FANFARE", 0.95), ("DOUBLE TONGUE", 0.45), ("HIGH C", 2.0)],
+        // (the last three are its second form's: their own events say how long)
+        moves: &[
+            ("FANFARE", 0.95),
+            ("DOUBLE TONGUE", 0.45),
+            ("HIGH C", 2.0),
+            ("KNIGHTY KNIGHT", 0.3),
+            ("GUARD OF HONOR", 0.3),
+            ("IF THE CROWN FITS", 0.3),
+        ],
         sounds: &[],
-        beats: &[],
+        // the second form: the call over the carpet, and then ta, ta, TAAA, or the note that is held for it; the rug that is
+        // beaten; the sword, the silence and the BONK; the guards; the great roll, the crown and the last three notes
+        beats: &[
+            ("tp_start", 2.1),
+            ("tp_kick", 3.0),
+            ("tp_yank", 2.05),
+            ("tp_ta", 1.6),
+            ("tp_hold", 2.1),
+            ("tp_wrap", 3.6),
+            ("tp_log", 1.2),
+            ("tpa_start", 7.4),
+            ("tpa_heave", 3.7),
+            ("tpa_bonk", 1.4),
+            ("tpb_start", 9.2),
+            ("tpc_start", 16.0),
+            ("tpc_in", 6.6),
+            ("tpc_knock", 2.6),
+        ],
     },
     aside: &[
         (
@@ -279,11 +305,26 @@ static FLUGELHORN: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["wingbeat", "key"],
+        // the first form's claps; the second form's lamp
+        plain_hits: &["wingbeat", "key", "bonk", "wing", "pop"],
         lights: &["clap"],
-        moves: &[("FLANKING CALL", 0.5), ("FEATHER SHOWER", 0.9), ("TAKE WING", 0.0)],
+        moves: &[
+            ("FLANKING CALL", 0.5),
+            ("FEATHER SHOWER", 0.9),
+            ("TAKE WING", 0.0),
+            ("LOOSE THREAD", 1.0),
+            ("GLOW UP", 1.0),
+            ("BIG LAMP", 1.0),
+        ],
         sounds: &[("take_wing", 0.45), ("wing_clap", 1.1)],
-        beats: &[],
+        // the moth has a tune of its own: a line of it to every lamp, a verse to every special
+        beats: &[
+            ("fh_click", 4.0),
+            ("fh_pop", 2.6),
+            ("fha_start", 8.8),
+            ("fhb_start", 8.6),
+            ("fhc_start", 17.0),
+        ],
     },
     aside: &[
         NATURAL,
@@ -891,9 +932,19 @@ static OPHICLEIDE: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["clap", "husk"],
+        // (the bite, the crack and the rest are its second form's WHIPLASH)
+        plain_hits: &["clap", "husk", "bite", "crack", "rip", "spin", "double", "back"],
         lights: &["clap"],
-        moves: &[("SHED SKIN", 0.4), ("CONSTRICT", 0.0), ("THE SERPENT", 0.0)],
+        // the reworked Ophicleide's (its second form, the most famous snake in the world) show as FORBIDDEN FRUIT,
+        // SNAKE and BAD HAIR DAY; how long they sound is below, in beats
+        moves: &[
+            ("SHED SKIN", 0.4),
+            ("CONSTRICT", 0.0),
+            ("THE SERPENT", 0.0),
+            ("FORBIDDEN FRUIT", 1.0),
+            ("SNAKE", 1.0),
+            ("BAD HAIR DAY", 1.0),
+        ],
         sounds: &[
             ("coil", 0.8),
             ("squeeze", 0.4),
@@ -901,7 +952,16 @@ static OPHICLEIDE: Idiom = Idiom {
             ("serpent_rise", 1.0),
             ("serpent_go", 3.4),
         ],
-        beats: &[],
+        // from the rattle to the slam, the horn's whole run and the crack; when it plays dead; the specials, silences
+        // and all (an apple begins, and from where the snake points at the enemy it goes on), Medusa's crumbling too
+        beats: &[
+            ("op_lock", 2.5),
+            ("op_dead", 2.0),
+            ("opa_start", 6.0),
+            ("opa_point", 4.0),
+            ("opb_start", 14.0),
+            ("opc_start", 16.0),
+        ],
     },
     aside: &[
         NATURAL,
