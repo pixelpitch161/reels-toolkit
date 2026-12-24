@@ -1,17 +1,21 @@
-//! ENGLISH HORN's show ([`Show`]): its four attacks as Bar Fight's page draws them, all of them Boxing's swan of Tuonela
-//! and its black water.
+//! ENGLISH HORN's show ([`Show`]): Boxing's swan of Tuonela and its black water, and what becomes of so much dignity.
 //!
-//! - Ordinary, The swan (homing, plain hit): black water runs out over the page, and down it glides a swan with her
-//!   cygnets, serene above and paddling like mad below. She turns her head away, claps the ball between her wings, and
-//!   glides on; each cygnet gives it a peck in passing.
-//! - LV2, RIVER OF TUONELA (wave): a dark river flows across the enemy side.
-//! - LV3, STILL WATER (trap): a still pool forms under a ball and bursts next turn.
-//! - LOW, NEITHER ENGLISH NOR A HORN (crash): a wooden stamp prints what it is not, in pictures: a cup of tea crossed
-//!   out, a curled horn crossed out. Then its own black bell takes aim and stamps the ball: a seal with swans round it.
+//! - Ordinary, The swan (homing, plain hit): black water runs out over the page, and down it glides a swan with her three
+//!   young, serene above and paddling like mad below. Three endings, by turns: she looks away, claps the enemy between her
+//!   wings and glides on, and each of the young gives it a peck; or she sails past and does nothing at all, and the
+//!   smallest one runs up and slaps it round and round; or all three ride on her back and slap at once.
+//! - LV2, RIVER OF TUONELA (wave): five black lines run out of it like a staff and swell into one river with the moon in
+//!   it. It floods the enemy side; the balls go under, and come up each sitting in an inflatable swan, whose air goes out.
+//! - LV3, STILL WATER (trap): a drop, a drop, a drop, and the enemy sits in a black pool. Two swans come up out of it and
+//!   make a heart of their necks round it. A kiss. Then one of them sees that the other has a look at the enemy, and
+//!   swings. The slap is for the other swan. The enemy sits between them.
+//! - LOW, SWAN SONG (crash): the lights go out but for one. In it a swan in a tutu dies, and takes her time: on tiptoe, a
+//!   wing at her brow, this way, that way, and falls flat on the enemy. A wing lifts once more and slaps whoever is next to
+//!   it. One eye opens: is anybody clapping? Roses. She is up at once, and bows.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
-    sin, smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
@@ -60,8 +64,9 @@ const SWAN_LO: Col = hex(0xc2cbe6);
 const SWAN_DK: Col = hex(0x8d99c0);
 const BEAK: Col = hex(0xf28c28);
 const BEAK_LO: Col = hex(0xb45a14);
-const YOUNG: Col = hex(0xf0e8d2);
-const YOUNG_LO: Col = hex(0xb09f8c);
+/// Her young: their down, and their wings.
+const YOUNG: Col = hex(0xffe88c);
+const YOUNG_LO: Col = hex(0xffcb4d);
 /// The river of the dead, its light and its rim.
 const WATER: Col = hex(0x141a31);
 const SHEEN: Col = hex(0x9fc0ee);
@@ -302,7 +307,7 @@ fn paddle(fx: &mut Fx, p: P, way: f64, k: f64, now: f64, h: f64) {
     }
 }
 
-/// One of her young: grey, all fluff, its feet too big for it. `peck` throws its head forward.
+/// One of her young: all fluff, its feet too big for it. `peck` throws its head forward.
 fn cygnet(fx: &mut Fx, p: P, way: f64, k: f64, peck: f64, now: f64, h: f64) {
     paddle(fx, p, way, 0.55 * k, 1.35 * now, h - 0.2);
     let q = |x: f64, y: f64| off(p, way, k * x, k * y);
@@ -460,7 +465,7 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
     // one long glide, up to the ball and, after it, on (the time she does nothing she does not even stop)
     let glide = lerp(0.0, halt, eio(s.on(-4.1, -0.9)) * 0.5 + 0.5 * s.on(-3.9, -0.7));
     let on = if time == 1 {
-        lerp(0.0, 0.94 * long, 0.35 * eio(s.on(-4.1, 0.6)) + 0.65 * s.on(-3.9, 1.6))
+        lerp(0.0, 0.96 * long, 0.35 * eio(s.on(-4.1, 0.2)) + 0.65 * s.on(-3.9, 1.1))
     } else {
         glide + (long - halt) * eio(s.on(0.5, 3.4))
     };
@@ -482,7 +487,11 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
     let (touch, way) = shot.at(1.0);
     let ball = hits.unwrap_or(polar(touch, way, 1.0));
     // her young come after her: two or three; the time they ride, they are all on her back
-    let brood = if time == 0 { 2 + (2.0 * rnd(s.seed, 5)) as u32 } else { 3 };
+    let brood = if time == 0 {
+        2 + (2.0 * rnd(s.seed, 5)) as u32
+    } else {
+        3
+    };
     let behind = |i: u32| 2.6 * k + 1.25 * f64::from(i) + 0.4;
     for i in 0..brood {
         let (p, a) = at(on - behind(i));
@@ -500,13 +509,21 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
             p = along(p, to, goes);
             a = turn(a, angle(p, c), goes);
         }
-        let peck = if time == 0 { bump(s.on(pecks - 0.12, pecks + 0.14)) } else { 0.0 };
+        let peck = if time == 0 {
+            bump(s.on(pecks - 0.12, pecks + 0.14))
+        } else {
+            0.0
+        };
         cygnet(fx, p, a, 0.92 * k, peck, s.now + 0.37 * f64::from(i), LOW + 0.3);
     }
     // her
     let (p, a) = at(on);
     let shake = ring(s.age - 0.5, 9.0, 0.35);
-    let side = if lit(polar((0.0, 0.0), a + PI / 2.0, 1.0)) > 0.0 { 1.0 } else { -1.0 };
+    let side = if lit(polar((0.0, 0.0), a + PI / 2.0, 1.0)) > 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let rocks: f64;
     match time {
         0 => {
@@ -522,7 +539,11 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
                 clap,
                 aloof: eio(s.on(-1.6, -0.9)) * (1.0 - eio(s.on(1.0, 1.9))),
                 side,
-                h: if s.b > -1.3 && s.age < 0.5 { MID + 0.3 } else { LOW + 0.4 },
+                h: if s.b > -1.3 && s.age < 0.5 {
+                    MID + 0.3
+                } else {
+                    LOW + 0.4
+                },
             };
             swan.draw(fx, off(p, a, 0.0, 0.08 * shake), a, s.now);
             feathers(fx, ball, s.age, 9, s.seed);
@@ -537,7 +558,11 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
             let from = lit(polar((0.0, 0.0), a + PI / 2.0, 1.0)) > 0.0;
             // (her beak away from the ball)
             let turned = off(p, a, 0.0, 1.0);
-            let side = if dist(turned, ball) > dist(p, ball) || (hits.is_none() && from) { 1.0 } else { -1.0 };
+            let side = if dist(turned, ball) > dist(p, ball) || (hits.is_none() && from) {
+                1.0
+            } else {
+                -1.0
+            };
             Swan {
                 k,
                 open: 0.0,
@@ -551,42 +576,70 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
             rocks = 0.0;
         }
         _ => {
-            // she lies alongside, as a ship does, and shows it her side with all three
-            let to = angle(p, ball);
-            let aside = to - PI / 2.0 * side;
-            let turned = eio(s.on(-2.0, -1.0)) * (1.0 - eio(s.on(1.2, 2.2)));
+            // she comes alongside, as a ship does, and there stand all three on her back
+            let d = if ball.0 >= s.me.0 { 1.0 } else { -1.0 };
+            let turned = eio(s.on(-2.1, -1.0)) * (1.0 - eio(s.on(1.3, 2.3)));
+            let next = at((halt + 2.5).min(long)).0;
+            let aside = if next.1 < ball.1 { -PI / 2.0 } else { PI / 2.0 };
+            let berth = (ball.0 - 3.05 * d, ball.1 + 0.55 - 0.5 * sin(aside));
+            let c = along(p, berth, turned);
             let a = turn(a, aside, turned);
-            let c = off(p, to, 0.55 * turned + 0.12 * bump(s.on(-0.12, 0.3)), 0.0);
             Swan {
-                k: 1.12 * k,
+                k: 1.15 * k,
                 open: 0.0,
                 clap: 0.0,
                 aloof: eio(s.on(-1.4, -0.8)) * (1.0 - eio(s.on(1.4, 2.0))),
-                side: -side,
+                side: if lit(polar((0.0, 0.0), a + PI / 2.0, d)) > 0.0 {
+                    d
+                } else {
+                    -d
+                } * sin(aside),
                 h: LOW + 0.4,
             }
             .draw(fx, c, a, s.now);
-            for i in 0..3 {
-                // up on their toes, one after the other; then all of them at once
-                let x = 0.92 * (f64::from(i) - 1.0) * k;
-                let up_ = pop(s.on(-1.0 + 0.2 * f64::from(i), -0.8 + 0.2 * f64::from(i))) * (1.0 - eio(s.on(1.0, 1.4)));
-                let sit = off(c, a, x - 0.2, 0.0);
-                let q = off(sit, to, 0.5 * up_ + 0.35 * bump(s.on(-0.14, 0.24)), 0.0);
-                let looks = turn(a, angle(q, ball), up_);
-                let slap = swat(s, 0.0);
-                chick(fx, q, looks, 0.86, slap, up_, s.now + 0.3 * f64::from(i), MID + 0.5);
+            // up on their toes, one after the other; then all of them at once
+            let mut three: Vec<(P, u32)> = (0..3)
+                .map(|i| {
+                    (
+                        off(c, a, lerp(0.72, 1.12, turned) * (f64::from(i) - 1.0) - 0.25, 0.0),
+                        i,
+                    )
+                })
+                .collect();
+            three.sort_by(|x, y| x.0.1.total_cmp(&y.0.1));
+            for (q, i) in three {
+                let up_ =
+                    pop(s.on(-1.0 + 0.25 * f64::from(i), -0.78 + 0.25 * f64::from(i))) * (1.0 - eio(s.on(0.9, 1.3)));
+                let lunge = 0.3 * bump(s.on(-0.12, 0.35));
+                let bobs = 0.05 * sin(5.0 * s.now + 2.0 * f64::from(i));
+                duckling(
+                    fx,
+                    (q.0 + d * (0.35 * up_ + lunge), q.1 + 0.35 + bobs),
+                    d,
+                    lerp(0.6, 0.86, turned),
+                    swat(s),
+                    up_,
+                    0.0,
+                    MID + 0.4,
+                );
             }
             rocks = 0.0;
         }
     }
-    let Some(b) = s.blows.iter().find(|b| !b.popped).filter(|_| hits.is_some()) else { return };
+    let Some(b) = s.blows.iter().find(|b| !b.popped).filter(|_| hits.is_some()) else {
+        return;
+    };
     // it is squeezed between two wings; or turns round and round, from one small slap; or from three
     let spin = match time {
         0 => 0.0,
         1 => 720.0 * eo(seg(s.age, 0.0, 0.95)),
         _ => 360.0 * eo(seg(s.age, 0.0, 0.6)),
     };
-    let flat = if time == 0 { 0.3 * bump(seg(s.age, -0.03, 0.14)) } else { 0.0 };
+    let flat = if time == 0 {
+        0.3 * bump(seg(s.age, -0.03, 0.14))
+    } else {
+        0.0
+    };
     let turned = if time == 0 { 1.0 } else { side };
     fx.pose(
         b.ball,
@@ -600,90 +653,145 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
     );
 }
 
-/// How far a small wing is through its swing at `from` seconds after the one: -1 drawn back, 0 to 1 across, and down again (none).
-fn swat(s: &Strike, from: f64) -> Option<f64> {
-    let t = s.age - from;
-    if s.b < -0.9 || t > 0.5 {
-        None
-    } else if t < 0.0 {
-        Some(lerp(-eio(s.on(-0.8, -0.35)), 0.0, ei(seg(t, -0.1, 0.0))))
-    } else {
-        Some(eo(seg(t, 0.0, 0.14)))
+/// A small wing's slap on the one: its angle (0 straight ahead, a quarter turn straight up), how long it is stretched, and how
+/// far the blow is through the air, while it is.
+fn swat(s: &Strike) -> (f64, f64, Option<f64>) {
+    const REST: f64 = PI + 0.5;
+    let up_ = eio(s.on(-0.85, -0.4));
+    let falls = ei(seg(s.age, -0.1, 0.0));
+    if s.b < 0.0 && falls < 1.0 {
+        return (lerp(lerp(REST, 2.4, up_), 0.1, falls), lerp(0.62, 1.0, up_), None);
     }
+    let through = eo(seg(s.age, 0.0, 0.14));
+    let down = eio(seg(s.age, 0.24, 0.5));
+    let a = lerp(lerp(0.1, -0.8, through), REST - TAU, down);
+    (a, lerp(1.0, 0.62, down), Some(through).filter(|&u| u < 1.0))
 }
 
 /// The smallest one: it leaves the others, runs over the dry paper as fast as its feet go, stands on its toes, and gives it one.
 /// Then it goes after its mother as if nothing had been.
 fn smallest(fx: &mut Fx, s: &Strike, ball: P, at: &impl Fn(f64) -> (P, f64), on: f64, k: f64) {
     let (line, a) = at(on.max(0.0));
-    let away = angle(ball, at(on.max(0.0) + 1.0).0);
-    let stands = polar(ball, away, 2.25);
-    let runs = eio(s.on(-1.7, -0.45));
-    let back = eio(s.on(1.1, 2.7));
-    let p = along(along(line, stands, runs), line, back);
-    let faces = angle(p, ball);
-    let looks = turn(turn(a, faces, eio(s.on(-1.8, -1.3))), a, eio(s.on(0.9, 1.4)));
-    let busy = seg(s.b, -1.8, -1.4) * (1.0 - s.on(-0.5, -0.4)) + s.on(1.0, 1.2) * (1.0 - s.on(2.6, 2.8));
-    let hop = busy * (0.12 * sin(s.t * 40.0)).abs();
-    let big = lerp(0.9 * k, 1.22, runs * (1.0 - back));
-    let lunge = 0.3 * bump(s.on(-0.14, 0.3));
-    let waddle = 0.16 * busy * sin(s.t * 38.0);
-    chick(
+    let d = if ball.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let (lands, back) = (-1.75, 2.3);
+    if s.b < lands || s.b > back + 0.3 {
+        if on > 0.2 {
+            cygnet(fx, line, a, 0.8 * k, 0.0, s.now, LOW + 0.3);
+        }
+        return;
+    }
+    let stands = (ball.0 - 2.65 * d, ball.1 + 1.15);
+    let runs = eio(s.on(lands, -0.55));
+    let goes = eio(s.on(1.05, back));
+    let p = along(along(line, stands, runs), line, goes);
+    let hurry =
+        s.on(lands, lands + 0.2) * (1.0 - s.on(-0.65, -0.55)) + s.on(1.05, 1.2) * (1.0 - s.on(back - 0.1, back));
+    let lunge = 0.45 * bump(s.on(-0.12, 0.4)) - 0.2 * eio(s.on(-0.6, -0.3)) * (1.0 - s.on(-0.12, 0.0));
+    let k = lerp(0.8 * k, 1.3, runs * (1.0 - goes)) * (1.0 - eio(s.on(back, back + 0.3)));
+    duckling(
         fx,
-        off(p, faces, lunge, 0.0),
-        looks + waddle,
-        big,
-        swat(s, 0.0),
-        eio(s.on(-0.6, -0.4)) * (1.0 - s.on(0.6, 0.9)),
-        s.now * (1.0 + busy),
-        LOW + 0.4 + hop + if s.b > -0.8 && s.b < 1.0 { 1.4 } else { 0.0 },
+        (p.0 + d * lunge, p.1),
+        if s.b > 0.85 { -d } else { d },
+        k,
+        swat(s),
+        eio(s.on(-0.6, -0.4)) * (1.0 - s.on(0.5, 0.8)),
+        hurry * (s.t * 44.0),
+        MID + 0.4,
     );
-    for i in 0..5u64 {
+    fx.crown(up(line, LOW), 1.3, seg(s.since(lands), 0.0, 0.3), SHEEN, s.seed);
+    for i in 0..6u64 {
         // (the drops its wet feet leave)
-        let b = -1.6 + 0.22 * i as f64;
+        let b = lands + 0.2 * i as f64;
         let age = s.since(b);
-        if age > 0.0 && age < 1.1 {
-            let u = eio(seg(b, -1.7, -0.45));
-            let q = off(along(line, stands, u), faces, 0.0, if i % 2 == 0 { 0.3 } else { -0.3 });
-            fx.paper().disc(q, 0.2, WATER, 0.8 * (1.0 - age / 1.1));
+        if age > 0.0 && age < 1.2 {
+            let q = along(line, stands, eio(seg(b, lands, -0.55)));
+            let side = if i % 2 == 0 { 0.22 } else { -0.22 };
+            fx.paper()
+                .oval((q.0, q.1 + side), 0.26, 0.16, 0.0, WATER, 0.75 * (1.0 - age / 1.2));
         }
     }
 }
 
-/// One of her young from above, up on its toes by `toes`, one wing out to slap: `slap` as [`swat`] has it. It stands at `p` and
-/// looks `way`.
-fn chick(fx: &mut Fx, p: P, way: f64, k: f64, slap: Option<f64>, toes: f64, now: f64, h: f64) {
-    cygnet(fx, p, way, k * (1.0 + 0.1 * toes), 0.35 * toes, now, h);
-    let q = |x: f64, y: f64| off(p, way, k * x, k * y);
-    let Some(u) = slap else { return };
-    // its whole strength is in it: the wing is as big as itself
-    let a = if u < 0.0 { lerp(0.9, 2.1, -u) } else { lerp(0.9, -0.55, u) };
-    let root = (0.12, 0.34);
-    let wing = |on: f64, across: f64| -> P {
-        let w = off(root, a, on, across);
-        q(w.0, w.1)
+/// A duckling from the side, its feet at `p`, looking to the right (`dir` 1) or left (-1): fluff, a beak, and feet too big for it.
+/// `slap` is its wing, as [`swat`] has it; `toes` how far it stretches up; `steps` where its feet are as it runs.
+#[allow(clippy::too_many_arguments)]
+fn duckling(fx: &mut Fx, p: P, dir: f64, k: f64, slap: (f64, f64, Option<f64>), toes: f64, steps: f64, h: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(p, h), 0.0).scaled(dir * k, k));
+    let (tall, runs) = (0.16 * toes, steps != 0.0);
+    let hop = if runs { 0.14 * sin(2.0 * steps).abs() } else { 0.0 };
+    for side in [-1.0, 1.0] {
+        let step = if runs {
+            0.42 * sin(steps + if side > 0.0 { PI } else { 0.0 })
+        } else {
+            0.0
+        };
+        let (x, y) = (
+            0.26 * side + step,
+            hop + if runs { 0.16 * sin(steps + side).max(0.0) } else { 0.0 },
+        );
+        t.taper(&[(0.2 * side, 0.55 + tall), (x, 0.12 + y)], 0.09 * k, 0.08 * k, BEAK_LO);
+        t.slab(
+            &[(x - 0.18, y), (x + 0.52, y - 0.02), (x + 0.46, 0.13 + y), (x, 0.24 + y)],
+            BEAK,
+        );
+    }
+    let fluff = |c: P, rx: f64, ry: f64, n: u32| -> Vec<P> {
+        (0..n)
+            .map(|i| {
+                let a = f64::from(i) * TAU / f64::from(n);
+                let r = if i % 2 == 0 { 1.05 } else { 0.93 };
+                (c.0 + rx * r * cos(a), c.1 + tall + hop + ry * r * sin(a))
+            })
+            .collect()
     };
-    let mut t = Tool::new(Place::page(h + 0.25));
+    let y = tall + hop;
     t.slab(
-        &[
-            wing(-0.1, -0.24),
-            wing(0.7, -0.34),
-            wing(1.62, -0.2),
-            wing(1.34, 0.0),
-            wing(1.58, 0.2),
-            wing(1.16, 0.26),
-            wing(1.24, 0.5),
-            wing(0.6, 0.42),
-            wing(-0.1, 0.24),
-        ],
+        &[(-0.5, 1.2 + y), (-1.2, 1.62 + y), (-1.02, 1.2 + y), (-0.6, 0.8 + y)],
         YOUNG,
     );
-    for y in [-0.06, 0.2] {
-        t.taper(&[wing(0.35, y), wing(1.2, y * 1.4)], 0.04 * k, 0.04 * k, YOUNG_LO).flat();
+    t.slab(&fluff((-0.08, 1.0), 0.86, 0.68, 20), YOUNG);
+    t.slab(&fluff((0.46, 1.86), 0.56, 0.52, 16), YOUNG);
+    for (x, lean) in [(0.32, -0.16), (0.5, 0.05)] {
+        t.taper(&[(x, 2.3 + y), (x + lean, 2.66 + y)], 0.07 * k, 0.03 * k, YOUNG);
     }
+    t.slab(&[(0.9, 2.02 + y), (1.42, 1.8 + y), (0.92, 1.62 + y)], BEAK);
+    t.slab(&[(0.92, 1.76 + y), (1.34, 1.76 + y), (0.92, 1.6 + y)], BEAK_LO)
+        .flat();
+    // it means it
+    t.dot((0.64, 1.94 + y), 0.13 * k, INK).flat();
+    t.dot((0.68, 1.99 + y), 0.05 * k, WHITE).flat();
+    t.taper(&[(0.42, 2.26 + y), (0.86, 2.08 + y)], 0.055 * k, 0.065 * k, INK)
+        .flat();
+    // its wing: at its side; drawn back over its head; across; and down
+    let (a, long, blow) = slap;
+    let wing = |on: f64, across: f64| off((-0.05, 1.12 + y), a, on * long, across);
+    t.slab(
+        &[
+            wing(-0.12, -0.2),
+            wing(0.6, -0.34),
+            wing(1.25, -0.36),
+            wing(1.1, -0.14),
+            wing(1.5, -0.04),
+            wing(1.16, 0.1),
+            wing(1.32, 0.32),
+            wing(0.6, 0.34),
+            wing(-0.12, 0.22),
+        ],
+        YOUNG_LO,
+    );
     fx.tool(t);
-    if (0.0..1.0).contains(&u) {
-        fx.blade(up(q(root.0, root.1), h + 0.1), 1.55 * k, way + 1.4, way + a, 0.34 * k, WHITE, 0.9 * (1.0 - u));
+    if let Some(u) = blow {
+        // (the air it cuts, in front of its beak)
+        let c = (p.0 - 0.05 * dir * k, p.1 - (1.12 + y) * k);
+        let (from, to) = if dir > 0.0 {
+            (-1.15, 0.25)
+        } else {
+            (PI + 1.15, PI - 0.25)
+        };
+        fx.blade(up(c, h - 0.1), 1.72 * k, from, to, 0.24 * k, WHITE, 0.9 * (1.0 - u));
     }
 }
 
@@ -1038,7 +1146,14 @@ fn still_pool(fx: &mut Fx, c: P, k: f64, b: f64) {
         .oval(c, rx + 0.06, ry + 0.06, 0.0, WHITE, 0.95)
         .oval(c, rx, ry, 0.0, WATER, 1.0);
     // the lamp in it, and one ring that goes out over it on every beat
-    pen.oval((c.0 - 0.56 * rx, c.1 - 0.62 * ry), 0.17 * rx, 0.075 * ry, -0.62, RIM, 0.8);
+    pen.oval(
+        (c.0 - 0.56 * rx, c.1 - 0.62 * ry),
+        0.17 * rx,
+        0.075 * ry,
+        -0.62,
+        RIM,
+        0.8,
+    );
     let u = b.rem_euclid(1.0);
     for (w, a) in [(0.1, 0.55), (0.04, 0.8)] {
         let r = lerp(0.36, 0.97, u);
@@ -1141,17 +1256,22 @@ impl Neck {
             return;
         }
         let foot = self.line[0].1;
-        let line = self.line.map(|p| (c.0 - self.side * p.0, c.1 + foot + (p.1 - foot) * self.out));
+        let line = self
+            .line
+            .map(|p| (c.0 - self.side * p.0, c.1 + foot + (p.1 - foot) * self.out));
         // (rings where she stands in it)
         for r in [0.62, 0.95] {
-            fx.paper().oval((line[0].0, line[0].1 + 0.1), r, 0.45 * r, 0.0, RIM, 0.35 / r);
+            fx.paper()
+                .oval((line[0].0, line[0].1 + 0.1), r, 0.45 * r, 0.0, RIM, 0.35 / r);
         }
-        fx.paper().oval((line[0].0, line[0].1 + 0.1), 0.5, 0.22, 0.0, WATER, 1.0);
+        fx.paper()
+            .oval((line[0].0, line[0].1 + 0.1), 0.5, 0.22, 0.0, WATER, 1.0);
         let mut t = Tool::new(Place::page(h));
         let line = smooth(&line, 5);
         t.taper(&line, 0.44, 0.33, SWAN);
         let shade: Vec<P> = line.iter().map(|p| (p.0 + 0.12, p.1 + 0.06)).collect();
-        t.taper(&shade[1..line.len() - 3], 0.14, 0.09, mix(SWAN, SWAN_LO, 0.8)).flat();
+        t.taper(&shade[1..line.len() - 3], 0.14, 0.09, mix(SWAN, SWAN_LO, 0.8))
+            .flat();
         // (she faces the middle, or turns her back on it)
         let right = (self.side < 0.0) != self.away;
         let looks = if right { self.looks } else { PI - self.looks };
@@ -1250,7 +1370,8 @@ fn nobody(s: &Strike) -> Option<f64> {
     if !s.given.iter().any(|g| g.what == Wear::Left) {
         return Some(0.0);
     }
-    (s.blows.iter()).find(|b| b.popped && b.i == s.blows.iter().position(|x| x.ball == b.ball && x.popped).unwrap_or(b.i))
+    (s.blows.iter())
+        .find(|b| b.popped && b.i == s.blows.iter().position(|x| x.ball == b.ball && x.popped).unwrap_or(b.i))
         .filter(|b| s.given.iter().any(|g| g.ball == b.ball))
         .map(|b| 0.5 * b.slot as f64)
 }
@@ -1283,8 +1404,21 @@ fn still_water(fx: &mut Fx, s: &Strike) {
         fx.paper()
             .oval(p, 1.3 * r + 0.16, r + 0.14, 0.0, RIM, 0.95 * dries)
             .oval(p, 1.3 * r, r, 0.0, WATER, dries)
-            .oval((p.0 - 0.4 * r, p.1 - 0.3 * r), 0.3 * r, 0.12 * r, -0.3, SHEEN, 0.9 * dries);
-        fx.crown(up(p, LOW - 0.2), 1.7 + 0.25 * i as f64, seg(age, 0.0, 0.34), RIM, s.seed + i as u64);
+            .oval(
+                (p.0 - 0.4 * r, p.1 - 0.3 * r),
+                0.3 * r,
+                0.12 * r,
+                -0.3,
+                SHEEN,
+                0.9 * dries,
+            );
+        fx.crown(
+            up(p, LOW - 0.2),
+            1.7 + 0.25 * i as f64,
+            seg(age, 0.0, 0.34),
+            RIM,
+            s.seed + i as u64,
+        );
         fx.shock(p, 2.4, seg(age, 0.0, 0.4), RIM);
     }
     if s.age < 0.0 {
@@ -1324,10 +1458,22 @@ fn still_water(fx: &mut Fx, s: &Strike) {
             fx.shock(c, 3.4, seg(b.age, 0.0, 0.5), SHEEN);
         }
     }
-    if let Some(b) = s.blows.iter().find(|b| b.above && b.slot > 0 && b.age < 0.0 && dist(b.at, c) < 0.7) {
+    if let Some(b) = s
+        .blows
+        .iter()
+        .find(|b| b.above && b.slot > 0 && b.age < 0.0 && dist(b.at, c) < 0.7)
+    {
         let u = seg(b.age, -0.42, 0.0);
         if u > 0.0 {
-            fat_drop(fx, (c.0, c.1 - 3.0 * (1.0 - ei(u))), MID + 0.5 + 5.0 * (1.0 - ei(u)), PI / 2.0, 0.5, 0.8, 0.0);
+            fat_drop(
+                fx,
+                (c.0, c.1 - 3.0 * (1.0 - ei(u))),
+                MID + 0.5 + 5.0 * (1.0 - ei(u)),
+                PI / 2.0,
+                0.5,
+                0.8,
+                0.0,
+            );
         }
     }
     if s.blows.is_empty() {
@@ -1335,7 +1481,12 @@ fn still_water(fx: &mut Fx, s: &Strike) {
     }
     // the ball wears the rest of it ([`still`]); where it is gone, it plays without it
     if let Some(at) = bare.filter(|&at| s.b >= at) {
-        still_pool(fx, c, pop(seg(s.age, 0.0, 0.34)) * (1.0 - eio(s.on(at + 3.5, 4.4))), s.b);
+        still_pool(
+            fx,
+            c,
+            pop(seg(s.age, 0.0, 0.34)) * (1.0 - eio(s.on(at + 3.5, 4.4))),
+            s.b,
+        );
         duet(fx, c, s.b, Some(at), None, s.t);
     }
 }
@@ -1378,7 +1529,13 @@ fn still(fx: &mut Fx, w: &Worn) {
         let u = seg(b, 3.0, 3.35);
         if u > 0.0 && u < 1.0 {
             let at = polar(c, -PI * 0.68, 0.85);
-            fx.ring3(up(at, MID + 0.9), 0.3 + 0.75 * eo(u), 0.12 * (1.0 - u), hex(0xff8fb4), 1.0);
+            fx.ring3(
+                up(at, MID + 0.9),
+                0.3 + 0.75 * eo(u),
+                0.12 * (1.0 - u),
+                hex(0xff8fb4),
+                1.0,
+            );
             fx.lit(up(c, 3.0), hex(0xff8fb4), 0.8 * bump(u), 3.5);
         }
         return;
@@ -1544,7 +1701,10 @@ fn profile(t: &mut Tool, q: &impl Fn(P) -> P, at: P, (looks, top): (f64, f64), k
         ]),
         bright(BEAK, shine),
     )
-    .slab(&all(&[(0.34, -0.08), (1.32, -0.18), (1.0, -0.28), (0.34, -0.28)]), BEAK_LO)
+    .slab(
+        &all(&[(0.34, -0.08), (1.32, -0.18), (1.0, -0.28), (0.34, -0.28)]),
+        BEAK_LO,
+    )
     .flat();
     let skull = [
         (-0.54, -0.02),
@@ -1558,8 +1718,11 @@ fn profile(t: &mut Tool, q: &impl Fn(P) -> P, at: P, (looks, top): (f64, f64), k
         (-0.42, -0.28),
     ];
     t.slab(&all(&skull), bright(SWAN, shine));
-    t.slab(&all(&[(0.22, 0.02), (0.44, 0.27), (0.66, 0.18), (0.6, -0.26), (0.38, -0.28)]), INK)
-        .flat();
+    t.slab(
+        &all(&[(0.22, 0.02), (0.44, 0.27), (0.66, 0.18), (0.6, -0.26), (0.38, -0.28)]),
+        INK,
+    )
+    .flat();
     t.dot(h(0.56, 0.24), 0.13 * k, INK).flat();
     // the eye, painted as for the stage: lashes one sees from the last row
     let e = (0.06, 0.1);
@@ -1576,15 +1739,24 @@ fn profile(t: &mut Tool, q: &impl Fn(P) -> P, at: P, (looks, top): (f64, f64), k
         t.dot(h(e.0, e.1), r * k, WHITE).flat();
         t.dot(h(e.0 + 0.12 * eye.look, e.1 - 0.02), 0.13 * k, INK).flat();
         for (x, y) in [(-0.3, 0.24), (-0.1, 0.38), (0.12, 0.38)] {
-            t.taper(&[h(e.0 + 0.6 * x, e.1 + 0.6 * y), h(e.0 + x, e.1 + y)], 0.045 * k, 0.03 * k, INK)
-                .flat();
+            t.taper(
+                &[h(e.0 + 0.6 * x, e.1 + 0.6 * y), h(e.0 + x, e.1 + y)],
+                0.045 * k,
+                0.03 * k,
+                INK,
+            )
+            .flat();
         }
         if eye.cross > 0.0 {
             // (half an eye is under it)
             let y = lerp(0.42, 0.24, eye.cross);
-            t.slab(&all(&[(-0.3, y + 0.1), (0.4, y - 0.12), (0.34, y + 0.1), (-0.12, y + 0.2)]), SWAN)
+            t.slab(
+                &all(&[(-0.3, y + 0.1), (0.4, y - 0.12), (0.34, y + 0.1), (-0.12, y + 0.2)]),
+                SWAN,
+            )
+            .flat();
+            t.taper(&[h(-0.32, y + 0.14), h(0.42, y - 0.12)], 0.06 * k, 0.09 * k, INK)
                 .flat();
-            t.taper(&[h(-0.32, y + 0.14), h(0.42, y - 0.12)], 0.06 * k, 0.09 * k, INK).flat();
         }
     }
 }
@@ -1678,7 +1850,8 @@ impl Diva {
                 own(SATIN),
             );
             for (a, b) in [(0.84, 1.06), (1.06, 0.84)] {
-                t.taper(&[(x - 0.14, a + y), (x + 0.15, b + y)], 0.045, 0.045, SATIN).flat();
+                t.taper(&[(x - 0.14, a + y), (x + 0.15, b + y)], 0.045, 0.045, SATIN)
+                    .flat();
             }
         }
         let far = [(0.1, 2.75), self.far[0], self.far[1]];
@@ -1710,11 +1883,13 @@ impl Diva {
         ]
         .map(q);
         t.slab(&smooth(&breast, 3), own(SWAN));
-        t.taper(&[q((0.62, 2.7)), q((0.62, 2.35)), q((0.42, 1.98))], 0.07, 0.05, SWAN_LO).flat();
+        t.taper(&[q((0.62, 2.7)), q((0.62, 2.35)), q((0.42, 1.98))], 0.07, 0.05, SWAN_LO)
+            .flat();
         let line: Vec<P> = smooth(&self.neck, 4).into_iter().map(q).collect();
         t.taper(&line, 0.34, 0.23, own(SWAN));
         let shade: Vec<P> = line.iter().map(|p| (p.0 + 0.1, p.1 - 0.06)).collect();
-        t.taper(&shade[..line.len() - 2], 0.1, 0.06, mix(SWAN, SWAN_LO, 0.75)).flat();
+        t.taper(&shade[..line.len() - 2], 0.1, 0.06, mix(SWAN, SWAN_LO, 0.75))
+            .flat();
         let tip = line[line.len() - 1];
         let looks = (self.looks - self.lean, 1.0);
         profile(&mut t, &|p| p, tip, looks, 0.95, self.eye, self.shine);
@@ -1781,15 +1956,35 @@ impl Flat {
         let mut t = Tool::new(Place::page(h));
         for side in [-1.0, 1.0] {
             let (knee, toe) = ((side * 0.75, 3.5), (side * 1.5, 4.55));
-            t.taper(&[at(side * 0.4, 2.4), at(knee.0, knee.1), at(toe.0, toe.1)], 0.22 * k, 0.15 * k, own(SILK));
+            t.taper(
+                &[at(side * 0.4, 2.4), at(knee.0, knee.1), at(toe.0, toe.1)],
+                0.22 * k,
+                0.15 * k,
+                own(SILK),
+            );
             let way = 0.5 * PI - side * 0.75;
             let toe = (c.0 + toe.0, c.1 + toe.1);
-            let shoe = [(-0.2, 0.22), (0.3, 0.22), (0.72, 0.1), (0.72, -0.1), (0.3, -0.22), (-0.2, -0.22)]
-                .map(|p| q(off(toe, way, p.0, p.1)));
+            let shoe = [
+                (-0.2, 0.22),
+                (0.3, 0.22),
+                (0.72, 0.1),
+                (0.72, -0.1),
+                (0.3, -0.22),
+                (-0.2, -0.22),
+            ]
+            .map(|p| q(off(toe, way, p.0, p.1)));
             t.slab(&shoe, own(SATIN));
         }
         t.slab(
-            &[at(-0.5, 3.0), at(-0.7, 4.1), at(-0.2, 3.75), at(0.0, 4.35), at(0.2, 3.75), at(0.7, 4.1), at(0.5, 3.0)],
+            &[
+                at(-0.5, 3.0),
+                at(-0.7, 4.1),
+                at(-0.2, 3.75),
+                at(0.0, 4.35),
+                at(0.2, 3.75),
+                at(0.7, 4.1),
+                at(0.5, 3.0),
+            ],
             own(SWAN_LO),
         );
         tutu(&mut t, &q, (c.0, c.1 + 2.35), (2.35 * self.flat, 1.2), 1.0, self.shine);
@@ -1827,7 +2022,8 @@ impl Flat {
         let line = smooth(&line, 4);
         t.taper(&line, 0.4, 0.29, bright(SWAN, self.shine));
         let shade: Vec<P> = line.iter().map(|p| (p.0 + 0.06, p.1 + 0.12)).collect();
-        t.taper(&shade[2..line.len() - 2], 0.12, 0.08, mix(SWAN, SWAN_LO, 0.75)).flat();
+        t.taper(&shade[2..line.len() - 2], 0.12, 0.08, mix(SWAN, SWAN_LO, 0.75))
+            .flat();
         // (her head follows her neck down; it lies on its side, its beak in the dust)
         let looks = if self.side > 0.0 {
             lerp(-0.3, 1.35, self.neck)
@@ -1853,8 +2049,22 @@ fn roses(fx: &mut Fx, at: P3, way: f64, k: f64) {
     for (x, y) in [(-0.35, 0.95), (0.35, 0.85), (0.6, 0.0), (0.3, -0.9), (-0.4, -0.95)] {
         t.oval((x, y), 0.42, 0.26, LEAF);
     }
-    t.slab(&[(-2.1, 0.32), (-1.9, 0.0), (-2.1, -0.32), (-0.1, -1.0), (0.1, 0.0), (-0.1, 1.0)], CORSAGE);
-    t.slab(&[(-2.1, -0.32), (-1.9, 0.0), (0.1, 0.0), (-0.1, -1.0)], mix(CORSAGE, SWAN_DK, 0.35)).flat();
+    t.slab(
+        &[
+            (-2.1, 0.32),
+            (-1.9, 0.0),
+            (-2.1, -0.32),
+            (-0.1, -1.0),
+            (0.1, 0.0),
+            (-0.1, 1.0),
+        ],
+        CORSAGE,
+    );
+    t.slab(
+        &[(-2.1, -0.32), (-1.9, 0.0), (0.1, 0.0), (-0.1, -1.0)],
+        mix(CORSAGE, SWAN_DK, 0.35),
+    )
+    .flat();
     t.bar(-1.55, -0.42, -1.2, 0.42, SATIN);
     for (x, y) in [(-0.1, 0.62), (0.32, 0.36), (-0.1, -0.62), (0.32, -0.36), (0.1, 0.0)] {
         t.dot((x, y), 0.36, ROSE);
@@ -1888,7 +2098,10 @@ fn gets_up(s: &Strike) -> f64 {
 fn thanks(s: &Strike) -> (P, f64) {
     let c = middle(s);
     let y = (c.1 + 3.3).min(s.page.1 - 0.9);
-    ((c.0 + 0.9 * s.dir(), y), gets_up(s) + if left_bare(s).is_some() { 0.75 } else { -0.25 })
+    (
+        (c.0 + 0.9 * s.dir(), y),
+        gets_up(s) + if left_bare(s).is_some() { 0.75 } else { -0.25 },
+    )
 }
 
 /// How her wings lie: each toward the ball that its blow strikes, and lifted until then; else straight to the side.
@@ -1941,7 +2154,9 @@ fn swan_song(fx: &mut Fx, s: &Strike) {
     let round = along((toes.0, toes.1 - 2.6), (c.0, c.1 + 0.8), eio(s.on(-0.3, 0.5)));
     if light > 0.02 {
         let r = lerp(3.4, 6.0, eio(s.on(0.0, 1.0))) * lerp(0.6, 1.0, light);
-        fx.light().disc(round, r, hex(0xfff3d8), 0.17 * light).disc(round, 0.93 * r, hex(0xfff3d8), 0.13 * light);
+        fx.light()
+            .disc(round, r, hex(0xfff3d8), 0.17 * light)
+            .disc(round, 0.93 * r, hex(0xfff3d8), 0.13 * light);
         fx.lit(up(round, 4.0), hex(0xfff3e0), 0.75 * light, 1.3 * r);
     }
     // its player plays her tune, swaying with it
@@ -2004,8 +2219,17 @@ fn dies(fx: &mut Fx, s: &Strike, toes: P) {
         let swing = sin(6.0 * age + i as f64) * (1.0 - fall);
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
         // (from where she was then)
-        let p = (toes.0 - d * 0.5 * f64::from(i as u32 % 3) + 1.5 * side * eo(fall) + 0.5 * swing, toes.1 - 3.2 + 3.4 * fall);
-        feather(fx, up(p, LOW + 2.2 * (1.0 - fall)), 0.5 * side + 0.7 * swing, 0.6 + 0.4 * swing.abs(), 0.9);
+        let p = (
+            toes.0 - d * 0.5 * f64::from(i as u32 % 3) + 1.5 * side * eo(fall) + 0.5 * swing,
+            toes.1 - 3.2 + 3.4 * fall,
+        );
+        feather(
+            fx,
+            up(p, LOW + 2.2 * (1.0 - fall)),
+            0.5 * side + 0.7 * swing,
+            0.6 + 0.4 * swing.abs(),
+            0.9,
+        );
     }
 }
 
@@ -2080,7 +2304,9 @@ fn lies_there(fx: &mut Fx, s: &Strike, c: P, ups: f64, over: P) {
     // up, as if nothing had been: she looks who that was for, and bows, and bows
     let comes = pop(s.on(ups - 0.05, ups + 0.22));
     let goes = 1.0 - ei(s.on(3.95, 4.4));
-    let looks_under = bare.map_or(0.0, |_| eio(s.on(ups, ups + 0.22)) * (1.0 - eio(s.on(ups + 0.6, ups + 0.8))));
+    let looks_under = bare.map_or(0.0, |_| {
+        eio(s.on(ups, ups + 0.22)) * (1.0 - eio(s.on(ups + 0.6, ups + 0.8)))
+    });
     let first = ups + if bare.is_some() { 0.95 } else { 0.45 };
     let bows: f64 = [first, first + 0.6, first + 1.2]
         .iter()
@@ -2135,7 +2361,10 @@ fn snow_angel(fx: &mut Fx, s: &Strike) {
                 .map(|i| {
                     let u = i as f64 / n as f64;
                     let way = angle(lead[i.saturating_sub(1)], lead[(i + 1).min(n)]);
-                    (lead[i], polar(lead[i], way + side * lerp(1.75, 0.3, u), 1.75 * lerp(0.62, 1.12, u)))
+                    (
+                        lead[i],
+                        polar(lead[i], way + side * lerp(1.75, 0.3, u), 1.75 * lerp(0.62, 1.12, u)),
+                    )
                 })
                 .collect();
             for (p, q) in quill {

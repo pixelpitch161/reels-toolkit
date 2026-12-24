@@ -2,8 +2,9 @@
 //! plunger, the cup, the bowler, the time that stops), played out as gags.
 //!
 //! - Ordinary, Plunger mute (straight, sticky): it goes wah, wah on its own bell with a red sink plunger, then throws it on
-//!   a cord. THWOCK: it sticks to the enemy's glass and nods there for a bar, until a tug at the cord: POP. Every third
-//!   time it comes handle first, looks about, and turns round before it strikes.
+//!   a cord. THWOCK: it sticks to the enemy's glass and nods there for a bar, until a tug at the cord: POP. The next time it
+//!   comes handle first, looks about, and turns round before it strikes. And the time after that it pumps, as one does at a
+//!   blocked sink, and out comes what sat in the pipe: an octopus, which goes home on the plunger.
 //! - LV2, WA-WA (shield): every ball of its side puts up a striped umbrella: open, shut, open. One is left over, and it
 //!   holds it out to the enemy, crook first. How kind. FWUMP: up goes the enemy, hanging on it; the wind turns it inside
 //!   out, and down it comes, the enemy sitting in it. It looks out over the edge. Nothing. SNAP: it shuts.
@@ -130,6 +131,11 @@ fn wrong_way(s: &Strike) -> bool {
     s.nth % 3 == 1
 }
 
+/// Whether this turn's plunger does what it was made for.
+fn pumps(s: &Strike) -> bool {
+    s.nth % 3 == 2
+}
+
 /// How many beats before it lands it leaves.
 fn leaves(s: &Strike) -> f64 {
     if wrong_way(s) { 2.0 } else { 1.25 }
@@ -254,6 +260,10 @@ fn thrown(fx: &mut Fx, s: &Strike, shot: &Shot) {
         drop_off(fx, s, shot, touch, end);
         return;
     }
+    if pumps(s) {
+        unblocks(fx, s, shot, touch, end);
+        return;
+    }
     // it sticks: pressed flat, its handle whipping from side to side, then nodding on every beat
     let nods = [1.0, 2.0, 3.0]
         .map(|b| 0.4 * ring(s.since(b), 4.5, 0.5))
@@ -290,29 +300,7 @@ fn thrown(fx: &mut Fx, s: &Strike, shot: &Shot) {
         return;
     }
     cord(fx, s, shot, grip(at, end, BIG, whip), 1.0 - tug);
-    if tug > 0.02 {
-        // the glass comes with the cup, as chewing gum does
-        let glass = mix(blow.map_or(WHITE, |b| b.glass), WHITE, 0.3);
-        let (long, waist) = (0.3 + 0.7 * tug, 0.74 - 0.36 * tug);
-        let side = |k: f64| {
-            [
-                (-0.1, 0.84),
-                (0.3 * long, 0.5 * (waist + 0.72)),
-                (0.55 * long, waist),
-                (0.9 * long, waist + 0.12),
-                (long + 0.12, 0.72),
-                (long + 0.34, 0.5),
-                (long + 0.42, 0.0),
-            ]
-            .map(|(x, y)| (x, k * y))
-        };
-        let mut gum = smooth(&side(1.0), 4);
-        gum.extend(smooth(&side(-1.0), 4).into_iter().rev());
-        let mut t = Tool::new(Place::along(up(at, MID + 0.3), end));
-        t.slab(&gum, glass);
-        t.taper(&smooth(&side(0.5)[1..4], 4), 0.08, 0.08, WHITE).flat();
-        fx.tool(t);
-    }
+    gum(fx, s, at, end, tug);
     fx.pose(
         s.blows.first().map_or(s.who, |b| b.ball),
         Pose {
@@ -325,6 +313,194 @@ fn thrown(fx: &mut Fx, s: &Strike, shot: &Shot) {
     );
     let flat = 0.3 + 0.7 * fade(s.age, 0.16) - 0.75 * tug + 0.1 * ring(s.now, 6.0, 0.5);
     plunger(fx, up(at, MID + 0.5), end, BIG, flat, whip * (1.0 - tug));
+}
+
+/// The ball's glass comes with the cup at `at` as it is pulled off by `tug`, as chewing gum does.
+fn gum(fx: &mut Fx, s: &Strike, at: P, end: f64, tug: f64) {
+    if tug <= 0.02 {
+        return;
+    }
+    let glass = mix(s.blows.first().map_or(WHITE, |b| b.glass), WHITE, 0.3);
+    let (long, waist) = (0.3 + 0.7 * tug, 0.74 - 0.36 * tug);
+    let side = |k: f64| {
+        [
+            (-0.1, 0.84),
+            (0.3 * long, 0.5 * (waist + 0.72)),
+            (0.55 * long, waist),
+            (0.9 * long, waist + 0.12),
+            (long + 0.12, 0.72),
+            (long + 0.34, 0.5),
+            (long + 0.42, 0.0),
+        ]
+        .map(|(x, y)| (x, k * y))
+    };
+    let mut skin = smooth(&side(1.0), 4);
+    skin.extend(smooth(&side(-1.0), 4).into_iter().rev());
+    let mut t = Tool::new(Place::along(up(at, MID + 0.3), end));
+    t.slab(&skin, glass);
+    t.taper(&smooth(&side(0.5)[1..4], 4), 0.08, 0.08, WHITE).flat();
+    fx.tool(t);
+}
+
+/// When it pumps, and when what sat in the pipe comes out.
+const PUMPS: [f64; 4] = [1.0, 1.5, 2.0, 2.5];
+const OUT: f64 = 3.0;
+const TAP: Col = hex(0x6fc3f2);
+
+/// The enemy is blocked, it seems. Up and down, up and down, as one does; and out comes what sat in the pipe: an octopus. It
+/// holds on to the rubber with every arm it has, one sucker to another, and goes home with it.
+fn unblocks(fx: &mut Fx, s: &Strike, shot: &Shot, touch: P, end: f64) {
+    let blow = s.blows.first();
+    let ball = blow.map_or(s.who, |b| b.ball);
+    let knocked = blow.map_or((0.0, 0.0), |b| jolt(b, 1.0).off);
+    let press = fade(s.age, 0.16) + PUMPS.iter().map(|&p| fade(s.since(p), 0.16)).sum::<f64>();
+    let rise = |to: f64| eio(s.on(to - 0.4, to - 0.18)) * (1.0 - ei(s.on(to - 0.12, to)));
+    let last = eio(s.on(OUT - 0.42, OUT - 0.1));
+    let out = s.since(OUT);
+    for (i, &p) in PUMPS.iter().enumerate() {
+        fx.splash(
+            up(touch, MID + 0.6),
+            Some(end + PI),
+            s.since(p),
+            0.42,
+            5,
+            5.0,
+            TAP,
+            s.seed ^ (31 + i as u64),
+        );
+    }
+    if out < 0.0 {
+        let tug = PUMPS.iter().map(|&p| 0.5 * rise(p)).fold(last, f64::max);
+        let shake = 0.16 * last * sin(s.t * 60.0);
+        let at = off(touch, end, -0.62 * tug, 0.4 * shake);
+        let at = (at.0 + knocked.0, at.1 + knocked.1);
+        cord(fx, s, shot, grip(at, end, BIG, 0.0), 1.0 - tug);
+        gum(fx, s, at, end, tug);
+        fx.pose(
+            ball,
+            Pose {
+                off: off((0.0, 0.0), end, 0.16 * press - 0.3 * tug, 0.4 * shake),
+                squash: 0.3 * tug - 0.3 * press.min(1.0),
+                way: end,
+                roll: 14.0 * shake,
+                ..Pose::REST
+            },
+        );
+        let whip = 1.0 * ring(s.now, 6.5, 0.5) * (1.0 - s.on(0.4, 0.8));
+        plunger(fx, up(at, MID + 0.5), end, BIG, 0.95 * press.min(1.0) - 0.8 * tug, whip);
+        return;
+    }
+    // PLOP
+    let gone = eio(s.on(OUT + 0.62, OUT + 1.4));
+    fx.pose(
+        ball,
+        Pose {
+            off: off((0.0, 0.0), end, 0.4 * ring(out, 3.2, 0.3), 0.0),
+            squash: 0.3 * ring(out, 5.0, 0.35),
+            way: end,
+            ..Pose::REST
+        },
+    );
+    fx.splash(
+        up(touch, MID + 0.6),
+        Some(end + PI),
+        out,
+        0.6,
+        12,
+        7.0,
+        TAP,
+        s.seed ^ 77,
+    );
+    if gone >= 1.0 {
+        return;
+    }
+    fx.solid = 1.0;
+    let hangs = off(touch, end, -1.7 * pop(seg(out, 0.0, 0.2)), 0.12 * sin(out * 9.0));
+    let (p, a) = shot.at((1.0 - gone) * 0.9);
+    let at = along(hangs, p, eo(seg(gone, 0.0, 0.3)));
+    let k = BIG * (1.0 - 0.7 * ei(seg(gone, 0.7, 1.0)));
+    let way = turn(end, a, gone) + 0.14 * sin(out * 9.0);
+    cord(
+        fx,
+        s,
+        shot,
+        grip(at, way, k, 0.0),
+        0.6 * (1.0 - s.on(OUT + 0.4, OUT + 0.62)),
+    );
+    let h = MID + 0.8 + 1.2 * bump(gone);
+    octopus(fx, up(at, h), way, k * lerp(0.6, 1.0, pop(seg(out, 0.0, 0.16))), s.t);
+    plunger(fx, up(at, h), way, k, -0.1 - 0.3 * bump(seg(out, 0.0, 0.25)), 0.0);
+    arms(fx, up(at, h + 0.5), way, k, s.t);
+}
+
+const KRAKEN: Col = hex(0xa566e8);
+const KRAKEN_LO: Col = hex(0x6e38b4);
+
+/// A small octopus on a plunger's cup, its mouth at `at` and pointing at `way`: its head and its eyes, which look back at the
+/// home it had.
+fn octopus(fx: &mut Fx, at: P3, way: f64, k: f64, t: f64) {
+    let mut o = Tool::new(Place::along(at, way).scaled(k, k));
+    let sway = 0.1 * sin(t * 7.0);
+    let head = |y: f64| {
+        [
+            (0.0, 0.62),
+            (0.42, 0.6),
+            (0.8, 0.86),
+            (1.25, 0.94),
+            (1.68, 0.62),
+            (1.84, 0.0),
+        ]
+        .map(|(x, w)| (x, y * w + sway * x))
+    };
+    // (one arm it can spare: goodbye)
+    let bye = 0.4 * sin(t * 16.0);
+    let arm = smooth(
+        &[
+            (0.7, -0.5),
+            (0.95, -1.05),
+            (1.35, -1.4 - 0.4 * bye),
+            (1.95, -1.45 - bye),
+        ],
+        4,
+    );
+    o.taper(&arm, 0.18 * k, 0.07 * k, KRAKEN);
+    let mut skull = smooth(&head(1.0), 5);
+    skull.extend(smooth(&head(-1.0), 5).into_iter().rev());
+    o.slab(&skull, KRAKEN);
+    for (x, y, r) in [(1.5, 0.34, 0.1), (1.62, 0.04, 0.07), (1.44, -0.4, 0.08)] {
+        o.dot((x, y + sway * x), r * k, mix(KRAKEN, WHITE, 0.35)).flat();
+    }
+    for y in [0.36, -0.36] {
+        o.oval((0.74, y + 0.74 * sway), 0.31, 0.3, WHITE).flat();
+        o.oval((0.86, y * 0.94 + 0.8 * sway), 0.16, 0.16, INK).flat();
+        o.dot((0.92, y * 0.94 + 0.09 + 0.8 * sway), 0.055 * k, WHITE).flat();
+    }
+    o.oval((0.3, 0.3 * sway), 0.1, 0.13, KRAKEN_LO).flat();
+    fx.tool(o);
+}
+
+/// Its arms, round the rubber and over it.
+fn arms(fx: &mut Fx, at: P3, way: f64, k: f64, t: f64) {
+    let mut o = Tool::new(Place::along(at, way).scaled(k, k));
+    for (n, side) in [(0, 1.0), (1, 1.0), (2, 1.0), (0, -1.0), (1, -1.0), (2, -1.0)] {
+        let i = f64::from(n);
+        let w = 0.07 * sin(t * 11.0 + 2.1 * i + side);
+        let arm = smooth(
+            &[
+                (0.34, side * (0.16 + 0.2 * i)),
+                (0.16 - 0.04 * i, side * (0.26 + 0.38 * i)),
+                (-0.3 - 0.02 * i, side * (0.24 + 0.36 * i)),
+                (-0.66 + 0.06 * i, side * (0.18 + 0.4 * i) + w),
+                (-0.84 + 0.14 * i, side * (0.36 + 0.46 * i) + 1.6 * w),
+            ],
+            4,
+        );
+        o.taper(&arm, 0.17 * k, 0.06 * k, KRAKEN);
+        for u in [arm.len() / 3, arm.len() / 2, 2 * arm.len() / 3] {
+            o.dot(arm[u], 0.055 * k, mix(KRAKEN, WHITE, 0.55)).flat();
+        }
+    }
+    fx.tool(o);
 }
 
 /// It could not stick (a dome, a note, a ball that burst, the bare page): it falls off and is reeled in over the page.
@@ -376,7 +552,7 @@ fn cord(fx: &mut Fx, s: &Strike, shot: &Shot, to: P, slack: f64) {
 // ---- WA-WA: an umbrella for everybody, and one too many
 
 /// How long an umbrella's shaft is from its crook to where its cloth is fastened, and how long its ribs are.
-const SHAFT: f64 = 3.3;
+const SHAFT: f64 = 2.55;
 const RIB: f64 = 2.45;
 /// Inside out.
 const FLOP: f64 = 1.6;
@@ -391,7 +567,7 @@ fn umbrella(fx: &mut Fx, at: P3, roll: f64, k: f64, open: f64, back: f64) {
     }
     let place = Place::facing(at, roll).scaled(k, k);
     let (o, v) = (open.clamp(0.0, 1.0), seg(open, 1.0, FLOP));
-    let ribs = lerp(lerp(0.1, 1.28, o), 2.28 + 0.4 * (open - FLOP).max(0.0), v);
+    let ribs = lerp(lerp(0.17, 1.28, o), 2.28 + 0.4 * (open - FLOP).max(0.0), v);
     let (wide, drop) = (RIB * sin(ribs), RIB * cos(ribs));
     let round = 0.13 * wide * lerp(1.0, -1.0, v);
     // a rib's end, `j` of six across the side that is seen, and the way the cloth runs to it
@@ -417,12 +593,25 @@ fn umbrella(fx: &mut Fx, at: P3, roll: f64, k: f64, open: f64, back: f64) {
     if v > 0.0 {
         let mut far = Tool::new(Place::facing((at.0, at.1, back), roll).scaled(k, k));
         for j in 0..6 {
-            far.slab(&panel(j, -1.0), if j % 2 == 0 { INSIDE } else { mix(INSIDE, CREAM, 0.55) });
+            far.slab(
+                &panel(j, -1.0),
+                if j % 2 == 0 { INSIDE } else { mix(INSIDE, CREAM, 0.55) },
+            );
         }
         fx.tool(far);
     }
     let mut t = Tool::new(place);
-    let crook = smooth(&[(0.0, 1.0), (0.0, 0.42), (0.1, 0.1), (0.4, -0.02), (0.68, 0.14), (0.72, 0.42)], 3);
+    let crook = smooth(
+        &[
+            (0.0, 1.0),
+            (0.0, 0.42),
+            (0.1, 0.1),
+            (0.4, -0.02),
+            (0.68, 0.14),
+            (0.72, 0.42),
+        ],
+        3,
+    );
     t.rod((0.0, 0.8), (0.0, SHAFT + 0.1), 0.085 * k, TIN).metal();
     t.taper(&crook, 0.15 * k, 0.16 * k, WOOD);
     if v < 0.5 {
@@ -451,13 +640,13 @@ fn wa(b: f64) -> f64 {
 /// Where the one over a ball of its side stands: the hook of its crook from the ball's middle, how it leans, how big it is.
 const KEPT: f64 = 0.76;
 fn shelter(c: P, dir: f64) -> (P, f64) {
-    ((c.0 - 0.5 * dir, c.1 + 0.62), 0.6 * dir)
+    ((c.0 - 0.2 * dir, c.1 + 0.15), 0.6 * dir)
 }
 
 /// How big the one too many is.
-const GIFT: f64 = 1.2;
+const GIFT: f64 = 1.25;
 /// When it is over whom it was given to, and how far its hook is then from the middle of the ball that sits in it.
-const CUP: f64 = 4.55 * GIFT;
+const CUP: f64 = SHAFT * GIFT + 1.45;
 
 fn wa_wa(fx: &mut Fx, s: &Strike) {
     let d = s.dir();
@@ -474,7 +663,8 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
         fx.pose(
             g.ball,
             Pose {
-                squash: -0.16 * fade(s.since(-3.5), 0.2) + 0.12 * (fade(s.since(WAS[0]), 0.25) + fade(s.since(WAS[1]), 0.25)),
+                squash: -0.16 * fade(s.since(-3.5), 0.2)
+                    + 0.12 * (fade(s.since(WAS[0]), 0.25) + fade(s.since(WAS[1]), 0.25)),
                 way: PI / 2.0,
                 ..Pose::REST
             },
@@ -486,7 +676,15 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
                 let a = -PI / 2.0 + lean;
                 let from = polar(g.at, a, 1.5);
                 for r in [1.4, 2.1] {
-                    fx.arc3(up(from, MID + 0.3), r * (0.7 + 0.8 * eo(u)), a - 0.6, a + 0.6, 0.2 * (1.0 - 0.6 * u), CREAM, 1.4 * (1.0 - u));
+                    fx.arc3(
+                        up(from, MID + 0.3),
+                        r * (0.7 + 0.8 * eo(u)),
+                        a - 0.6,
+                        a + 0.6,
+                        0.2 * (1.0 - 0.6 * u),
+                        CREAM,
+                        1.4 * (1.0 - u),
+                    );
                 }
             }
         }
@@ -508,7 +706,7 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
         let hook = along(off(p, a, 0.25 * out - 0.3, 0.0), hangs(c), swings);
         let roll = turn(a - PI / 2.0, 0.0, swings) + nod;
         let k = GIFT * pop(s.on(-2.35, -2.05));
-        umbrella(fx, up(hook, MID + 0.7), roll, k, 0.55 * ei(seg(s.age, -0.05, 0.0)), LOW);
+        umbrella(fx, up(hook, MID + 0.7), roll, k, 0.7 * ei(seg(s.age, -0.08, 0.0)), LOW);
         let gives = eo(s.on(-2.35, -1.9)) * (1.0 - eio(s.on(-0.5, 0.0)));
         fx.pose(
             s.who,
@@ -537,11 +735,12 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
     let hung = blow.is_some_and(|b| !b.popped && !b.shielded);
     let up_ = eo(s.on(0.0, 0.5)) * (1.0 - ei(s.on(0.66, 1.0)));
     let sways = sin(TAU * 0.9 * s.b) * bump(s.on(0.0, 1.0));
-    let ball = (c.0 + 0.5 * sways, c.1 - 1.7 * up_);
+    // (it hangs a little below its place: so all of the umbrella is in the picture)
+    let ball = (c.0 + 0.5 * sways, c.1 + 1.0 * up_);
     if s.b < 1.0 {
         let flops = s.on(0.56, 0.66);
         let falls = eio(s.on(0.62, 0.94));
-        let spring = pop(seg(s.now, -0.06, 0.1));
+        let spring = pop(seg(s.now, 0.0, 0.12));
         let rest = (c.0, c.1 + CUP);
         let hook = along(hangs(ball), rest, falls);
         umbrella(
@@ -549,7 +748,7 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
             up(hook, MID + 0.7 + 3.4 * up_),
             0.28 * sways * (1.0 - falls),
             GIFT,
-            0.45 + 0.55 * spring + (FLOP - 1.0) * pop(flops),
+            0.85 + 0.15 * spring + (FLOP - 1.0) * pop(flops),
             if falls > 0.6 { LOW + 0.2 } else { MID + 0.4 },
         );
         if let Some(b) = blow.filter(|_| hung) {
@@ -566,7 +765,16 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
             );
         }
         // what its cloth threw off: the wet of an old rain
-        fx.splash(up((ball.0, ball.1 - 3.4), MID + 3.0), None, s.now, 0.6, 12, 9.0, hex(0xbfe4ff), s.seed);
+        fx.splash(
+            up((ball.0, ball.1 - 2.8), MID + 3.0),
+            None,
+            s.now,
+            0.6,
+            12,
+            9.0,
+            hex(0xbfe4ff),
+            s.seed,
+        );
         return;
     }
     if bare.is_none() {
@@ -595,7 +803,12 @@ fn wa_wa(fx: &mut Fx, s: &Strike) {
     );
     fx.dust((foot.0, foot.1), 1.1, seg(s.since(1.0), 0.0, 0.4), s.seed + 2);
     if topples >= 1.0 {
-        fx.dust((foot.0 - 2.4 * d, foot.1), 1.4, seg(s.since(snap + 1.2), 0.0, 0.4), s.seed + 3);
+        fx.dust(
+            (foot.0 - 2.4 * d, foot.1),
+            1.4,
+            seg(s.since(snap + 1.2), 0.0, 0.4),
+            s.seed + 3,
+        );
     }
 }
 
@@ -648,7 +861,17 @@ fn sits(fx: &mut Fx, ball: usize, b: f64, beat: f64) {
 /// The umbrella shut with somebody in it: a striped parcel, tied at the top, its crook below; whoever is in it at `c`.
 fn parcel(fx: &mut Fx, c: P, h: f64, roll: f64, k: f64, kicks: f64) {
     let mut t = Tool::new(Place::facing(up(c, h), roll).scaled(k, k));
-    let crook = smooth(&[(0.0, -2.2), (0.0, -2.8), (0.1, -3.12), (0.4, -3.24), (0.68, -3.08), (0.72, -2.8)], 3);
+    let crook = smooth(
+        &[
+            (0.0, -2.2),
+            (0.0, -2.8),
+            (0.1, -3.12),
+            (0.4, -3.24),
+            (0.68, -3.08),
+            (0.72, -2.8),
+        ],
+        3,
+    );
     t.rod((0.0, -1.3), (0.0, -2.5), 0.1 * k, TIN).metal();
     t.taper(&crook, 0.17 * k, 0.18 * k, WOOD);
     // its outline from the foot to the frill, half as wide as it is there
@@ -737,7 +960,14 @@ fn worn_cup(fx: &mut Fx, w: &Worn) {
         let lean = if n as i64 % 2 == 0 { 0.2 } else { -0.2 };
         let snap = 1.0 + 0.16 * ring(gone, 7.0, 0.2);
         let at = (c.0 + 0.3 * lean * hop, c.1 - 0.75 * hop);
-        parcel(fx, at, MID + 0.6 + 0.8 * hop, lean * hop + 0.12 * ring(gone, 6.0, 0.3), 1.12 * snap * (1.0 + 0.25 * frees), sin(24.0 * gone));
+        parcel(
+            fx,
+            at,
+            MID + 0.6 + 0.8 * hop,
+            lean * hop + 0.12 * ring(gone, 6.0, 0.3),
+            1.12 * snap * (1.0 + 0.25 * frees),
+            sin(24.0 * gone),
+        );
         fx.pose(
             w.ball,
             Pose {
@@ -762,7 +992,10 @@ fn worn_cup(fx: &mut Fx, w: &Worn) {
     let side = if c.0 > 0.5 * w.page.0 { -1.0 } else { 1.0 };
     umbrella(
         fx,
-        up((c.0 + side * 3.6 * fly, c.1 + 1.4 - 3.8 * eo(fly)), MID + 1.0 + 4.0 * fly),
+        up(
+            (c.0 + side * 3.6 * fly, c.1 + 1.4 - 3.8 * eo(fly)),
+            MID + 1.0 + 4.0 * fly,
+        ),
         side * 2.6 * fly,
         GIFT * left,
         pop(seg(gone, 0.66, 0.8)),
@@ -788,13 +1021,25 @@ fn left_lying(fx: &mut Fx, s: &Strike) {
     }
     let tip = |i: u32, r: f64| polar(c, 0.35 + f64::from(i) * TAU / 8.0, r);
     let mut pen = fx.paper();
-    let rim = |r: f64| -> Vec<P> { (0..8).flat_map(|i| [tip(i, r), along(along(tip(i, r), tip(i + 1, r), 0.5), c, 0.1)]).collect() };
-    pen.poly(&rim(1.52).iter().map(|p| (p.0 + 0.16, p.1 + 0.22)).collect::<Vec<_>>(), hex(0x3a2030), 0.4 * a)
-        .poly(&rim(1.55), INK, a);
+    let rim = |r: f64| -> Vec<P> {
+        (0..8)
+            .flat_map(|i| [tip(i, r), along(along(tip(i, r), tip(i + 1, r), 0.5), c, 0.1)])
+            .collect()
+    };
+    pen.poly(
+        &rim(1.52).iter().map(|p| (p.0 + 0.16, p.1 + 0.22)).collect::<Vec<_>>(),
+        hex(0x3a2030),
+        0.4 * a,
+    )
+    .poly(&rim(1.55), INK, a);
     for i in 0..8 {
         let r = 1.42;
         let mid = along(along(tip(i, r), tip(i + 1, r), 0.5), c, 0.1);
-        pen.poly(&[c, tip(i, r), mid, tip(i + 1, r)], if i % 2 == 0 { ROSE } else { CREAM }, a);
+        pen.poly(
+            &[c, tip(i, r), mid, tip(i + 1, r)],
+            if i % 2 == 0 { ROSE } else { CREAM },
+            a,
+        );
         pen.line(c, tip(i, r), 0.06, INK, 0.8 * a);
     }
     pen.disc(c, 0.16, INK, a).disc(c, 0.09, STRAP, a);
@@ -1009,7 +1254,14 @@ fn nobody_home(fx: &mut Fx, s: &Strike, c: P) {
         fx.dust((c.0, c.1 + 0.6), 1.7, seg(s.now, 0.3, 0.7), s.seed + 4);
     } else {
         let spring = ring(hit - 0.05, 3.4, 0.5);
-        folded(fx, up((c.0, c.1 + 0.62), MID), 0.0, WIDE, 0.12 + 0.4 * spring.max(0.0), lies);
+        folded(
+            fx,
+            up((c.0, c.1 + 0.62), MID),
+            0.0,
+            WIDE,
+            0.12 + 0.4 * spring.max(0.0),
+            lies,
+        );
         fx.shock(c, 4.2, seg(hit, 0.0, 0.4), CREAM);
         fx.star(up((c.0, c.1 - 0.1), LOW - 0.2), 2.7, hex(0xffb03a), hit, s.seed);
         fx.dust((c.0, c.1 + 0.6), 2.2, seg(hit, 0.0, 0.5), s.seed + 5);
@@ -1049,14 +1301,25 @@ fn swung(fx: &mut Fx, c: P, side: f64, in_: f64, back: f64, swing: f64, leaves: 
     }
     let hinge = (c.0 + 3.0 * side, c.1 + 0.95);
     let head = (c.0 + 0.1 * side, c.1 - 1.5);
-    let (a0, k) = (bf_picture::page::strike::geom::angle(hinge, head), dist(hinge, head) / LEVER);
+    let (a0, k) = (
+        bf_picture::page::strike::geom::angle(hinge, head),
+        dist(hinge, head) / LEVER,
+    );
     let an = a0 + side * (lerp(1.0 + back, 0.0, swing) + 0.75 * leaves);
     let h = MID + 1.0 + 2.6 * (1.0 - swing) + 2.0 * leaves;
     mallet(fx, up(hinge, h), an, k * in_);
     if swing > 0.0 && leaves < 0.5 {
         for (r, w) in [(k * (LEVER + 0.5), 0.42), (k * (LEVER - 0.5), 0.3)] {
             let far = an + side * lerp(0.3, 1.1, swing);
-            fx.blade(up(hinge, MID + 0.6), r, far, an + side * 0.05, w, WHITE, 0.95 * (1.0 - 2.0 * leaves));
+            fx.blade(
+                up(hinge, MID + 0.6),
+                r,
+                far,
+                an + side * 0.05,
+                w,
+                WHITE,
+                0.95 * (1.0 - 2.0 * leaves),
+            );
         }
     }
 }
@@ -1364,7 +1627,11 @@ const BRASSY: Col = hex(0xd7a13a);
 /// The stroke of a full quarter on the clock round `c`, `r` big, at the angle `a`: thick, `k` of its width.
 fn quarter(pen: &mut bf_picture::page::strike::Pen<'_>, c: P, a: f64, r: f64, k: f64, col: Col) {
     let at = |on: f64, across: f64| off(c, a, on * r, across * k);
-    pen.poly(&[at(0.62, -0.2), at(0.9, -0.34), at(0.9, 0.34), at(0.62, 0.2)], col, 1.0);
+    pen.poly(
+        &[at(0.62, -0.2), at(0.9, -0.34), at(0.9, 0.34), at(0.62, 0.2)],
+        col,
+        1.0,
+    );
 }
 
 /// What hangs in the air while the time stands still: the enemy in the middle of a hop, scraps of paper round it.
