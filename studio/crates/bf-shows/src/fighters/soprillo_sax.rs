@@ -308,8 +308,9 @@ fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
 
 /// How small the ball gets.
 const SMALL: f64 = 0.52;
-/// The wash, in beats: the sock goes in, the door shuts, it is spun (a hop on every eighth), the door opens, and the machine
+/// The wash, in beats: the machine stands, the sock is thrown, the door shuts, it is spun (a hop on every eighth), the door opens, and the machine
 /// is off.
+const STANDS: f64 = -3.5;
 const SOCK: f64 = -3.0;
 const SHUTS: f64 = -2.0;
 const HOPS: [f64; 4] = [0.0, 0.5, 1.0, 1.5];
@@ -430,7 +431,7 @@ fn washed(fx: &mut Fx, s: &Strike) {
 /// `empty`: nobody is in it.
 fn machine(fx: &mut Fx, s: &Strike, c: P, thrown: f64, empty: bool) {
     let (o, tip) = walks(s);
-    let falls = s.on(-4.0, -3.66);
+    let falls = s.on(-3.95, STANDS);
     let up_and_off = s.on(LEAVES, LEAVES + 0.8);
     if up_and_off >= 1.0 {
         return;
@@ -438,7 +439,7 @@ fn machine(fx: &mut Fx, s: &Strike, c: P, thrown: f64, empty: bool) {
     let h = LOW + (HIGH + 2.0) * (1.0 - falls * falls) + 5.0 * ei(up_and_off);
     let at = (c.0 + o.0, c.1 + o.1 - 3.5 * ei(up_and_off));
     let ducks = 0.12 * bump(s.on(LEAVES - 0.35, LEAVES));
-    let squat = 0.1 * ring(s.since(-3.66), 3.0, 0.45) + ducks
+    let squat = 0.1 * ring(s.since(STANDS), 3.0, 0.45) + ducks
         - 0.07 * HOPS.iter().map(|&b| bump(s.on(b - HOP, b - HOP + 0.42))).sum::<f64>()
         + 0.1 * HOPS.iter().map(|&b| bump(s.on(b + 0.25, b + 0.42))).sum::<f64>();
     // (it goes slowly smaller: so much white gone at once would be a flash)
@@ -448,7 +449,7 @@ fn machine(fx: &mut Fx, s: &Strike, c: P, thrown: f64, empty: bool) {
         let foot = 2.4 * squat;
         Place::facing(up((at.0, at.1 + foot), h), tip).scaled(k * (1.0 + 0.6 * squat), k * (1.0 - squat))
     };
-    fx.dust((c.0, c.1 + 2.3), 3.2, s.since(-3.66) / 0.6, s.seed);
+    fx.dust((c.0, c.1 + 2.3), 3.2, s.since(STANDS) / 0.6, s.seed);
     for (i, b) in HOPS.into_iter().enumerate() {
         fx.dust((at.0, c.1 + 2.4), 2.4, s.since(b + 0.26) / 0.45, s.seed + i as u64);
     }
