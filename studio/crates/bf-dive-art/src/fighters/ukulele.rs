@@ -984,13 +984,16 @@ fn lava(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         }
         let foot = s.foot(who);
         if at_home(s, it, who) {
-            // a little board for everybody at home
+            // a little board for everybody at home: whoever goes somewhere surfs there, the nose first
             let k = spring(seg(b, 0.0, 0.3));
             let h = (s.mid(who).2 - MID).max(0.0);
+            let [was, soon] = [-0.6, 0.4].map(|d| s.foot_at(who, s.t + d * s.beat));
+            let goes = dmath::atan2(soon.1 - was.1, soon.0 - was.0);
+            let a = lerp(0.12, goes, seg(dist(was, soon), 12.0, 70.0));
             board(
                 fx,
                 up((foot.0, foot.1 + 10.0), h - 1.0),
-                (1.0, 0.12, 0.05 * wave(0.5 * b + 0.3 * who as f64)),
+                (dmath::cos(a), dmath::sin(a), 0.05 * wave(0.5 * b + 0.3 * who as f64)),
                 0.72 * k,
             );
         } else if !is_safe(s, it, who) {
