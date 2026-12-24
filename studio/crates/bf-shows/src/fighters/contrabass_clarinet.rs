@@ -86,12 +86,16 @@ struct Tug {
     press: f64,
     /// How big its horn is just now: 1 as it is.
     horn: f64,
+    /// Whether one of its tyres is off.
+    lost: bool,
 }
 
 /// The front of its tyre and the middle of that, its cleat and its horn's mouth, in its own balls.
 const NOSE: P = (2.86, -0.4);
 const CLEAT: P = (-2.12, -0.28);
 const MOUTH: P = (-1.62, 2.1);
+/// The tyre on its side that comes loose.
+const TYRE: P = (-0.42, -1.04);
 
 impl Tug {
     /// Under way at `at`: its eye on what is ahead, half shut, as stubborn as ever.
@@ -106,6 +110,7 @@ impl Tug {
             lid: 0.42,
             press: 0.0,
             horn: 1.0,
+            lost: false,
         }
     }
 
@@ -122,6 +127,18 @@ impl Tug {
 
     fn cleat(&self) -> P {
         self.point(CLEAT)
+    }
+
+    /// A point of its bell, as far too big for it as the bell is now.
+    fn bell(&self, p: P) -> P {
+        let (wide, high) = (self.horn, 1.0 + 0.8 * (self.horn - 1.0));
+        (MOUTH.0 + (p.0 - MOUTH.0) * wide, 1.42 + (p.1 - 1.42) * high)
+    }
+
+    /// The page point over the middle of its bell, `h` over the rim.
+    fn mouth(&self, h: f64) -> P {
+        let p = self.bell(MOUTH);
+        self.point((p.0, p.1 + h))
     }
 
     /// The ball goes with it.
@@ -181,26 +198,29 @@ impl Tug {
         t.bar(-1.98, 0.72, -1.26, 1.2, RED);
         t.bar(-1.98, 0.6, -1.26, 0.72, GOLD).flat();
         t.bar(-1.98, 1.2, -1.26, 1.32, GOLD).flat();
-        t.slab(
-            &[
-                (-1.98, 1.42),
-                (-1.26, 1.42),
-                (-1.14, 1.72),
-                (-0.9, 2.08),
-                (-2.34, 2.08),
-                (-2.1, 1.72),
-            ],
-            STEEL,
-        )
-        .metal();
-        t.oval(MOUTH, 0.74, 0.27, STEEL_HI);
-        t.oval(MOUTH, 0.56, 0.17, hex(0x10121c)).flat();
+        let bell = [
+            (-1.98, 1.42),
+            (-1.26, 1.42),
+            (-1.14, 1.72),
+            (-0.9, 2.08),
+            (-2.34, 2.08),
+            (-2.1, 1.72),
+        ];
+        t.slab(&bell.map(|p| self.bell(p)), STEEL).metal();
+        let (rim, wide) = (self.bell(MOUTH), self.horn);
+        t.oval(rim, 0.74 * wide, 0.27 * wide, STEEL_HI);
+        t.oval(rim, 0.56 * wide, 0.17 * wide, hex(0x10121c)).flat();
         t.shrink(self.k);
         fx.tool(t);
         // its side, over the ball's foot
         let mut t = Tool::new(self.place(MID + 0.12 + self.lift));
         let x = 2.3 - 0.3 * self.press;
-        t.oval((x, -0.4), 0.56 * (1.0 - 0.34 * self.press), 0.58 * (1.0 + 0.16 * self.press), RUBBER);
+        t.oval(
+            (x, -0.4),
+            0.56 * (1.0 - 0.34 * self.press),
+            0.58 * (1.0 + 0.16 * self.press),
+            RUBBER,
+        );
         t.oval((x, -0.4), 0.3, 0.32, RUBBER_HI).flat();
         t.oval((x, -0.4), 0.18, 0.2, hex(0x141824)).flat();
         t.slab(
@@ -246,20 +266,16 @@ impl Tug {
             CREAM,
         );
         // two old tyres on its side
-        for x in [-1.42, -0.42] {
-            t.dot((x, -1.04), 0.3 * self.k, RUBBER);
-            t.dot((x, -1.04), 0.13 * self.k, TEAL_LO).flat();
+        for x in [-1.42, TYRE.0].into_iter().take(if self.lost { 1 } else { 2 }) {
+            t.dot((x, TYRE.1), 0.3 * self.k, RUBBER);
+            t.dot((x, TYRE.1), 0.13 * self.k, TEAL_LO).flat();
         }
         // the eye that sailors paint on a bow, so that a boat sees where it goes
         let e = (1.12, -0.7);
         t.dot(e, 0.36 * self.k, INK).flat();
         t.dot(e, 0.3 * self.k, WHITE).flat();
-        t.dot(
-            (e.0 + 0.12 * self.look.0, e.1 + 0.1 * self.look.1),
-            0.15 * self.k,
-            INK,
-        )
-        .flat();
+        t.dot((e.0 + 0.12 * self.look.0, e.1 + 0.1 * self.look.1), 0.15 * self.k, INK)
+            .flat();
         if self.lid > 0.03 {
             let y = e.1 + 0.36 - 0.72 * self.lid;
             let mut lid: Vec<P> = Vec::new();
@@ -360,8 +376,7 @@ fn hangs(from: P, to: P, slack: f64, hum: f64, t: f64) -> Vec<P> {
     (0..=22)
         .map(|i| f64::from(i) / 22.0)
         .map(|u| {
-            let side = slack * sin(TAU * 1.5 * u + 0.9 * t) * bump(u).sqrt()
-                + hum * sin(PI * 7.0 * u) * sin(95.0 * t);
+            let side = slack * sin(TAU * 1.5 * u + 0.9 * t) * bump(u).sqrt() + hum * sin(PI * 7.0 * u) * sin(95.0 * t);
             off(along(from, to, u), a, 0.0, side)
         })
         .collect()
@@ -411,10 +426,7 @@ fn astern_of(c: P, dir: f64, tilt: f64) -> P {
     let x = (dir * cos(tilt), -sin(tilt));
     let y = (-dir * sin(tilt), -cos(tilt));
     let (on, high) = (NOSE.0 + 0.96, NOSE.1);
-    (
-        c.0 - on * x.0 - high * y.0,
-        c.1 - on * x.1 - high * y.1,
-    )
+    (c.0 - on * x.0 - high * y.0, c.1 - on * x.1 - high * y.1)
 }
 
 /// Whom it strikes and how it gets there.
@@ -478,10 +490,7 @@ impl Voyage {
         let backs = eio(seg(b, -3.0, -2.35)) * (1.0 - seg(b, -2.0, -1.8));
         let first = astern_of(self.c, d, self.tilt.0);
         let far = 0.45 * dist(s.me, first);
-        let turn = (
-            first.0 - far * d * cos(self.tilt.0),
-            first.1 + far * sin(self.tilt.0),
-        );
+        let turn = (first.0 - far * d * cos(self.tilt.0), first.1 + far * sin(self.tilt.0));
         let way = |u: f64| along(along(s.me, turn, u), along(turn, first, u), u);
         let u = chugs(b);
         let (p, q) = (way((u - 0.02).max(0.0)), way((u + 0.02).min(1.0)));
@@ -500,9 +509,16 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
     let (d, c) = (v.d, v.c);
     let struck = s.blows.first().filter(|b| !(b.popped && b.landed()));
     let (at, tilt) = v.sails(s, s.b.min(OUT));
-    let last = at;
-    let mut tug = Tug::new(at, d);
-    tug.tilt = tilt;
+    // where the rope springs it back to, a length off the ball's place, so that one sees who comes home to it
+    let first = astern_of(c, d, v.tilt.0);
+    let rest = (first.0 - 0.8 * d * cos(v.tilt.0), first.1 + 0.8 * sin(v.tilt.0));
+    let sprung = if s.b > OUT {
+        1.0 - ring(s.since(OUT), 1.6, 0.16)
+    } else {
+        0.0
+    };
+    let mut tug = Tug::new(along(at, rest, sprung), d);
+    tug.tilt = lerp(tilt, v.tilt.0, sprung.clamp(0.0, 1.0));
     tug.k = pop(s.on(-4.05, -3.72)) * (1.0 - ei(s.on(3.6, 3.95)));
     tug.press = if s.b < 0.0 {
         0.0
@@ -551,17 +567,57 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
         }
     }
 
+    tug.lost = s.shots.iter().any(|q| q.from_hit && q.gone >= 0.0);
+
     // ---- the rope, the water, the boat
     let slack = 0.75 * (1.0 - tight) * (1.0 - 0.8 * s.on(-3.0, -2.4) * (1.0 - s.on(-2.0, -1.6)));
     let out = s.since(OUT);
     let hum = if out > 0.0 { 0.26 * fade(out, 0.45) } else { 0.0 };
-    let line = hangs(tug.cleat(), end, slack, hum, s.t);
+    let pier = Quay::of(s, &tug, end, hauled, c).filter(|_| which == 2);
+    let line = match &pier {
+        Some(q) => hangs(tug.cleat(), q.knot(), 0.1 + 1.3 * s.on(2.3, 2.7), hum, s.t),
+        None => hangs(tug.cleat(), end, slack, hum, s.t),
+    };
     if tug.k > 0.3 {
         rope(fx, LOW - 0.3, &line, 0.17 * tug.k);
     }
     wake(fx, &tug);
     tug.draw(fx, s);
     tug.wash(fx, s, ahead);
+
+    // ---- one of its old tyres has had enough: it comes loose and bowls into the next one
+    for shot in s.shots.iter().filter(|q| q.from_hit) {
+        if shot.gone < 0.0 {
+            continue;
+        }
+        let from = Tug::new(v.sails(s, s.b.min(0.0)).0, d).point(TYRE);
+        let (to, way) = shot.at(1.0);
+        let on = off(to, way, -1.55, 0.0);
+        let takes = (shot.gone - shot.age).max(0.05);
+        let u = seg(shot.gone, 0.0, takes);
+        let side = if cos(way) < 0.0 { 1.0 } else { -1.0 };
+        let (at, hop, roll, flat) = if shot.age < 0.0 {
+            (
+                along(from, on, u),
+                1.5 * bump((2.0 * u).fract()) * (1.0 - 0.5 * u),
+                side * 9.0 * u,
+                1.0,
+            )
+        } else {
+            // it bounces off, runs round itself like a coin, and lies down
+            let v = shot.age / s.beat;
+            let off_ = eo(seg(v, 0.0, 0.8));
+            let falls = eo(seg(v, 0.45, 1.5));
+            (
+                along(on, (on.0 - 2.9 * d, on.1 + 0.7), off_),
+                1.1 * bump(seg(v, 0.0, 0.5)),
+                side * 9.0 - 4.0 * d * off_,
+                1.0 - 0.45 * falls + 0.12 * falls * sin(26.0 * shot.age) * (1.0 - seg(v, 0.9, 1.7)),
+            )
+        };
+        let k = (0.55 + 0.45 * eo(seg(shot.gone, 0.0, 0.12))) * (1.0 - ei(seg(shot.age / s.beat, 2.0, 2.4)));
+        tyre(fx, up(at, MID + 0.3 + hop), roll, k, flat);
+    }
 
     // ---- its smoke: two toots, then a cloud a stroke, and they stay where they were let go
     let bell = (MOUTH.0, MOUTH.1 + 0.25);
@@ -575,11 +631,7 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let (p, tilt) = v.sails(s, b);
-        let from = Tug {
-            tilt,
-            ..Tug::new(p, d)
-        }
-        .point(bell);
+        let from = Tug { tilt, ..Tug::new(p, d) }.point(bell);
         let mut p = (from.0 - 0.1 * d, from.1 - 0.5 - 0.35 * eo(seg(u, 0.0, 1.0)));
         let mut k = 0.5 + 0.09 * f64::from(i);
         let fetched = ei(s.on(2.45 + 0.13 * f64::from(4 - i), 2.75 + 0.13 * f64::from(4 - i)));
@@ -600,8 +652,12 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
     head = along(head, c, eio(s.on(1.85, 2.45)));
     let mut knock = 0.0;
     match which {
-        1 => knock = laundry(fx, s, &tug, &line, hauled, head, last),
-        2 => knock = quay(fx, s, &tug, end, hauled, head),
+        1 => knock = laundry(fx, s, &tug, &line, hauled, head, rest),
+        2 => {
+            if let Some(q) = &pier {
+                knock = q.draw(fx, s, head);
+            }
+        }
         _ => {}
     }
     if let Some(b) = struck.filter(|_| s.b >= 0.0) {
@@ -616,6 +672,24 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
             },
         );
     }
+}
+
+/// An old tyre on its edge at `at`, `flat` how much of it one still sees as it lies down.
+fn tyre(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    let r = 0.8 * k;
+    t.oval((0.0, 0.0), r, r * flat, RUBBER);
+    t.oval((0.0, 0.02), 0.68 * r, 0.68 * r * flat, RUBBER_HI).flat();
+    t.oval((0.0, 0.0), 0.44 * r, 0.44 * r * flat, hex(0x141824)).flat();
+    for i in 0..4 {
+        let a = roll + TAU * f64::from(i) / 4.0;
+        t.dot((0.85 * r * cos(a), 0.85 * r * flat * sin(a)), 0.1 * k, STEEL)
+            .flat();
+    }
+    fx.tool(t);
 }
 
 /// What the rope's other end is this time: something stronger, somebody's washing line, or the quay itself.
@@ -642,65 +716,93 @@ fn drawers(at: P3, roll: f64, k: f64, flap: f64) -> Tool {
         ],
         hex(0xfdfdff),
     );
-    for (x, y) in [(-0.62, 0.62), (0.0, 0.62), (0.64, 0.66), (-0.92, 1.24), (0.94, 1.28), (-0.5, 1.3), (0.52, 1.36)] {
+    for (x, y) in [
+        (-0.62, 0.62),
+        (0.0, 0.62),
+        (0.64, 0.66),
+        (-0.92, 1.24),
+        (0.94, 1.28),
+        (-0.5, 1.3),
+        (0.52, 1.36),
+    ] {
         t.dot(q(x, y), 0.17 * k, RED).flat();
     }
     t.slab(&[q(-1.06, -0.16), q(1.06, -0.16), q(1.04, 0.2), q(-1.04, 0.2)], RED);
     t
 }
 
-/// The washing line: a shirt, a towel and the drawers, which let go of it and come down on the head of the ball at `head`.
-/// How hard they press it.
+/// A piece of washing hung up at `at`, by `sway`: a sock, a shirt or a towel.
+fn hung(fx: &mut Fx, at: P3, which: usize, sway: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, sway).scaled(k, k));
+    match which {
+        0 => {
+            t.slab(
+                &[
+                    (-0.34, 0.1),
+                    (0.34, 0.1),
+                    (0.34, -1.0),
+                    (0.95, -1.3),
+                    (0.8, -1.72),
+                    (0.1, -1.66),
+                    (-0.34, -1.2),
+                ],
+                GOLD,
+            );
+            t.bar(-0.34, -0.28, 0.34, -0.06, WHITE).flat();
+            t.bar(-0.34, -0.72, 0.34, -0.5, WHITE).flat();
+        }
+        1 => {
+            t.slab(
+                &[
+                    (-0.7, 0.1),
+                    (-0.25, 0.0),
+                    (0.25, 0.0),
+                    (0.7, 0.1),
+                    (1.3, -0.56),
+                    (0.98, -0.92),
+                    (0.7, -0.68),
+                    (0.7, -1.75),
+                    (-0.7, -1.75),
+                    (-0.7, -0.68),
+                    (-0.98, -0.92),
+                    (-1.3, -0.56),
+                ],
+                hex(0x4aa3dc),
+            );
+            t.bar(-0.7, -1.2, 0.7, -0.94, WHITE).flat();
+        }
+        _ => {
+            t.slab(&[(-0.6, 0.1), (0.6, 0.1), (0.6, -1.6), (-0.6, -1.6)], hex(0xf08a9a));
+            t.bar(-0.6, -1.3, 0.6, -1.05, WHITE).flat();
+        }
+    }
+    // the peg
+    t.bar(-0.09, -0.2, 0.09, 0.3, hex(0xdca868));
+    t.shrink(k);
+    fx.tool(t);
+}
+
+/// The washing line, hauled in: the drawers on it come down on the head of the ball at `head`, the rest of it hangs from
+/// there across the tug. How hard they press the ball.
 fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], hauled: f64, head: P, last: P) -> f64 {
     let d = s.dir();
     if s.b < OUT {
         return 0.0;
     }
     let long = dist(line[0], line[line.len() - 1]).max(1.0);
-    // how far along the rope each still hangs
-    for (i, back) in [(0, 0.0), (1, 3.1), (2, 6.0)] {
+    let u = s.on(2.42, LANDS);
+    // on their way in, behind the tug
+    for (i, back) in [(0, 2.6), (1, 5.2)] {
         let l = 15.5 - 13.0 * hauled + back;
-        let flies = i == 0 && s.b > 2.42;
-        if l > long || flies || tug.k < 0.3 {
-            continue;
-        }
-        let (p, a) = along_path(line, l / long);
-        let sway = 0.16 * sin(9.0 * s.t + 2.0 * f64::from(i)) + 0.5 * d * bump(s.on(1.75, 2.1)) + 0.4 * d * bump(s.on(2.2, 2.5));
-        let at = up((p.0, p.1 + 0.12), LOW + 0.1);
-        let _ = a;
-        match i {
-            0 => {
-                // (they hang by the waist)
-                fx.tool(drawers(at, PI + sway, 1.0, 0.0));
-            }
-            1 => {
-                let mut t = Tool::new(Place::facing(at, sway));
-                t.slab(
-                    &[
-                        (-0.75, 0.0),
-                        (0.75, 0.0),
-                        (1.3, -0.62),
-                        (0.96, -0.95),
-                        (0.7, -0.7),
-                        (0.7, -1.75),
-                        (-0.7, -1.75),
-                        (-0.7, -0.7),
-                        (-0.96, -0.95),
-                        (-1.3, -0.62),
-                    ],
-                    hex(0x4aa3dc),
-                );
-                fx.tool(t);
-            }
-            _ => {
-                let mut t = Tool::new(Place::facing(at, sway));
-                t.slab(&[(-0.6, 0.0), (0.6, 0.0), (0.6, -1.6), (-0.6, -1.6)], GOLD);
-                t.bar(-0.6, -1.3, 0.6, -1.05, WHITE).flat();
-                fx.tool(t);
-            }
+        if l < long && u <= 0.0 && tug.k > 0.3 {
+            let (p, _) = along_path(line, l / long);
+            let sway = 0.16 * sin(9.0 * s.t + 2.0 * i as f64) + 0.5 * d * bump(s.on(1.75, 2.1));
+            hung(fx, up((p.0, p.1 + 0.12), LOW + 0.1), i, sway, 1.0);
         }
     }
-    let u = s.on(2.42, LANDS);
     let goes = ei(s.on(3.55, 3.95));
     let lands = s.since(LANDS);
     if u > 0.0 && goes < 1.0 {
@@ -708,8 +810,27 @@ fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], hauled: f64, head: P,
         let on = (head.0, head.1 - 0.12);
         let p = along(from, on, u);
         let p = (p.0, p.1 - 4.6 * bump(u) * (1.0 - 0.2 * u));
-        let flap = if u < 1.0 { 0.9 * sin(20.0 * s.t) } else { 0.7 * ring(lands, 3.0, 0.7) + 0.12 * sin(5.0 * s.t) };
+        let flap = if u < 1.0 {
+            0.9 * sin(20.0 * s.t)
+        } else {
+            0.7 * ring(lands, 3.0, 0.7) + 0.12 * sin(5.0 * s.t)
+        };
         let roll = d * (1.0 - u) * 5.5 + 0.1 * d;
+        // the line they hang on, over the tug's funnel, with a sock and a shirt
+        let tied = (p.0 - 0.9 * d, p.1 - 0.1);
+        let far = tug.mouth(0.1);
+        let sag = 0.5 + 0.9 * ring(s.since(LANDS).max(0.0), 2.0, 0.5).max(0.0);
+        let down = hangs(far, tied, sag, 0.0, s.t);
+        let h = MID + 1.3 + 1.6 * bump(u);
+        let left = 1.0 - goes;
+        rope(fx, h, &down, 0.12 * left);
+        for (i, v) in [(1, 0.42), (0, 0.74)] {
+            let (q, _) = along_path(&down, v);
+            let sway = 0.2 * sin(8.0 * s.t + 2.0 * i as f64)
+                + 0.7 * d * (1.0 - u)
+                + 0.5 * ring(lands.max(0.0), 3.0, 0.5) * if lands > 0.0 { 1.0 } else { 0.0 };
+            hung(fx, up(q, h + 0.1), i, sway, 0.9 * left * pop(s.on(2.42, 2.6)));
+        }
         let mut t = drawers(up(p, MID + 0.7 + 2.0 * bump(u)), roll, 1.0, flap);
         t.shrink(1.0 - goes);
         fx.tool(t);
@@ -717,52 +838,205 @@ fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], hauled: f64, head: P,
     if lands >= 0.0 { 0.16 * fade(lands, 0.25) } else { 0.0 }
 }
 
-/// The piece of the quay it was tied to: planks, two broken piles and the bollard with the rope's eye round it. It comes
-/// down on the head of the ball at `head`; how hard it presses it.
-fn quay(fx: &mut Fx, s: &Strike, tug: &Tug, end: P, hauled: f64, head: P) -> f64 {
-    let d = s.dir();
-    if s.b < OUT {
-        return 0.0;
+/// The piece of the quay it was tied to all along: planks on broken piles, the bollard with the rope's eye round it, and a
+/// gull that was asleep on it and still is.
+struct Quay {
+    at: P,
+    lift: f64,
+    roll: f64,
+    k: f64,
+    /// Balls the gull is over its bollard, and how far its eyes are open.
+    gull: P,
+    wakes: f64,
+}
+
+impl Quay {
+    /// Where it is: hauled in on the rope from `end` to `tug`, over the tug, and down on the head of the ball at home in `c`.
+    fn of(s: &Strike, tug: &Tug, end: P, hauled: f64, c: P) -> Option<Quay> {
+        if s.b < 1.75 || hauled < 0.02 {
+            return None;
+        }
+        let d = s.dir();
+        let u = s.on(2.2, LANDS);
+        let lands = s.since(LANDS);
+        let slips = eo(s.on(3.3, 3.7));
+        let from = along(end, tug.cleat(), 0.72 * hauled.min(1.0));
+        let p = along(from, (c.0, c.1 - 1.55), eio(u));
+        let flies = eio(s.on(3.2, 3.75));
+        Some(Quay {
+            at: (
+                p.0 - 2.4 * d * slips,
+                p.1 - 4.4 * bump(u) + 2.6 * slips - 0.8 * bump(slips),
+            ),
+            lift: 2.0 * bump(u),
+            roll: -d * 0.9 * bump(u) - d * 0.55 * slips + if lands > 0.0 { 0.1 * ring(lands, 4.0, 0.35) } else { 0.0 },
+            k: 1.0 - ei(s.on(3.7, 3.98)),
+            gull: (-1.5 * d * flies + 5.0 * d * flies * flies, 7.5 * flies),
+            wakes: s.on(LANDS, LANDS + 0.06),
+        })
     }
-    let u = s.on(2.2, LANDS);
-    let lands = s.since(LANDS);
-    let off_ = eo(s.on(LANDS + 0.25, LANDS + 0.7));
-    let goes = ei(s.on(3.65, 3.98));
-    let from = along(end, tug.cleat(), 0.72 * hauled.min(1.0));
-    let on = (head.0, head.1 - 1.25);
-    let p = along(from, on, eio(u));
-    let p = (
-        p.0 - 2.3 * d * off_,
-        p.1 - 4.2 * bump(u) + 2.6 * off_ - 0.8 * bump(off_),
-    );
-    let roll = -d * 6.0 * (1.0 - eio(u)) - d * 0.5 * off_ + 0.08 * ring(lands, 4.0, 0.4) * if lands > 0.0 { 1.0 } else { 0.0 };
-    let mut t = Tool::new(Place::facing(up(p, MID + 0.9 + 2.0 * bump(u)), roll));
-    for x in [-1.05, 0.95] {
+
+    fn place(&self) -> Place {
+        Place::facing(up(self.at, MID + 0.9 + self.lift), self.roll).scaled(self.k, self.k)
+    }
+
+    /// Where the rope's eye is.
+    fn knot(&self) -> P {
+        self.place().point((0.0, 0.75))
+    }
+
+    /// It, and how hard it presses the ball under it, whose middle is at `head`.
+    fn draw(&self, fx: &mut Fx, s: &Strike, head: P) -> f64 {
+        if self.k < 0.05 {
+            return 0.0;
+        }
+        let (wood, dark, pale) = (hex(0xb87842), hex(0x6a3e24), hex(0xdca868));
+        let mut t = Tool::new(self.place());
+        for (x, low) in [(-1.75, 1.5), (1.65, 1.9)] {
+            t.slab(
+                &[
+                    (x - 0.34, 0.0),
+                    (x + 0.34, 0.0),
+                    (x + 0.34, -low),
+                    (x + 0.1, 0.35 - low),
+                    (x - 0.06, -0.2 - low),
+                    (x - 0.34, 0.2 - low),
+                ],
+                dark,
+            );
+            t.bar(x - 0.34, -0.9, x + 0.34, -0.7, hex(0x3f8a5a)).flat();
+        }
+        // three planks, one of them broken off
+        for (x0, x1, y) in [(-2.4, 2.35, 0.24), (-2.2, 2.5, -0.1), (-2.5, 1.9, -0.44)] {
+            t.slab(
+                &[
+                    (x0, y - 0.16),
+                    (x0 + 0.1, y + 0.17),
+                    (x1, y + 0.17),
+                    (x1 - 0.16, y),
+                    (x1 + 0.06, y - 0.16),
+                ],
+                wood,
+            );
+            t.bar(x0 + 0.12, y + 0.07, x1 - 0.1, y + 0.16, pale).flat();
+            for x in [-1.75, 1.65] {
+                t.dot((x, y), 0.08 * self.k, INK).flat();
+            }
+        }
+        // the bollard, the rope's eye round its neck
         t.slab(
-            &[(x - 0.24, 0.0), (x + 0.24, 0.0), (x + 0.24, -1.0), (x + 0.02, -1.35), (x - 0.08, -0.95), (x - 0.24, -1.2)],
-            hex(0x7a4a2a),
+            &[
+                (-0.62, 0.4),
+                (0.62, 0.4),
+                (0.44, 0.6),
+                (0.4, 1.25),
+                (-0.4, 1.25),
+                (-0.44, 0.6),
+            ],
+            RUBBER,
         );
-    }
-    t.bar(-1.7, -0.32, 1.7, 0.32, hex(0xb87842));
-    t.bar(-1.7, -0.06, 1.7, 0.04, hex(0x7a4a2a)).flat();
-    for x in [-1.42, 1.42] {
-        t.dot((x, 0.16), 0.08, INK).flat();
-    }
-    // the bollard
-    t.slab(&[(-0.42, 0.3), (0.42, 0.3), (0.34, 1.0), (-0.34, 1.0)], RUBBER);
-    t.oval((0.0, 1.12), 0.66, 0.3, RUBBER_HI);
-    t.bar(-0.46, 0.5, 0.46, 0.8, ROPE);
-    t.bar(-0.1, 0.5, 0.12, 0.8, ROPE_LO).flat();
-    t.shrink(1.0 - goes);
-    if hauled > 0.05 {
+        t.oval((0.0, 1.42), 0.82, 0.34, RUBBER_HI);
+        t.oval((-0.16, 1.5), 0.42, 0.12, STEEL).flat();
+        t.taper(
+            &[(-0.46, 0.7), (0.0, 0.62), (0.46, 0.7)],
+            0.17 * self.k,
+            0.17 * self.k,
+            ROPE,
+        );
+        t.taper(
+            &[(-0.46, 0.96), (0.0, 0.88), (0.46, 0.96)],
+            0.17 * self.k,
+            0.17 * self.k,
+            ROPE,
+        );
+        for x in [-0.24, 0.24] {
+            t.dot((x, 0.65), 0.11 * self.k, ROPE_LO).flat();
+            t.dot((x + 0.1, 0.91), 0.11 * self.k, ROPE_LO).flat();
+        }
+        self.bird(&mut t, s);
         fx.tool(t);
-    }
-    if lands >= 0.0 {
+        let lands = s.since(LANDS);
+        if lands < 0.0 {
+            return 0.0;
+        }
         fx.star(up((head.0, head.1 - 1.0), MID), 1.1, GOLD, lands, s.seed + 12);
-        fx.chips(up((head.0, head.1 - 1.0), MID), None, lands, 0.7, 7, 6.0, hex(0xb87842), s.seed + 13);
-        return 0.3 * fade(lands, 0.3);
+        fx.chips(
+            up((head.0, head.1 - 1.0), MID),
+            None,
+            lands,
+            0.7,
+            9,
+            7.0,
+            wood,
+            s.seed + 13,
+        );
+        0.3 * fade(lands, 0.3)
     }
-    0.0
+
+    /// The gull on its bollard: asleep on the way, wide awake as it lands, and off.
+    fn bird(&self, t: &mut Tool, s: &Strike) {
+        let (x, y) = (self.gull.0, 1.7 + self.gull.1);
+        let (white, grey, beak) = (hex(0xfdfdff), hex(0x9fb0c4), hex(0xffa62e));
+        let k = self.k;
+        let flies = self.gull.1 > 0.2;
+        if !flies {
+            t.taper(&[(x - 0.12, y), (x - 0.12, y + 0.3)], 0.06 * k, 0.06 * k, beak);
+            t.taper(&[(x + 0.16, y), (x + 0.16, y + 0.3)], 0.06 * k, 0.06 * k, beak);
+        }
+        // its tail, body, head
+        t.slab(
+            &[
+                (x - 0.5, y + 0.6),
+                (x - 1.2, y + 0.75),
+                (x - 1.15, y + 0.5),
+                (x - 0.4, y + 0.3),
+            ],
+            grey,
+        );
+        t.oval((x, y + 0.62), 0.72, 0.46, white);
+        t.dot((x + 0.52, y + 1.12), 0.38 * k, white);
+        t.slab(
+            &[(x + 0.82, y + 1.22), (x + 1.32, y + 1.04), (x + 0.82, y + 0.94)],
+            beak,
+        );
+        if flies {
+            let beat = sin(24.0 * s.t);
+            for side in [-1.0, 1.0] {
+                t.slab(
+                    &[
+                        (x - 0.3, y + 0.8),
+                        (x + 0.3, y + 0.85),
+                        (x + 1.3 * side, y + 0.9 + 1.1 * beat),
+                        (x + 1.75 * side - 0.2, y + 0.7 + 1.5 * beat),
+                    ],
+                    grey,
+                );
+            }
+        } else {
+            t.slab(
+                &[
+                    (x - 0.75, y + 0.55),
+                    (x + 0.1, y + 0.86),
+                    (x + 0.36, y + 0.56),
+                    (x - 0.2, y + 0.36),
+                ],
+                grey,
+            );
+        }
+        let e = (x + 0.6, y + 1.2);
+        if self.wakes > 0.5 {
+            t.dot(e, 0.2 * k, WHITE);
+            t.dot((e.0 + 0.02, e.1 - 0.04), 0.09 * k, INK).flat();
+        } else {
+            t.taper(
+                &[(e.0 - 0.13, e.1), (e.0, e.1 - 0.07), (e.0 + 0.13, e.1)],
+                0.045 * k,
+                0.045 * k,
+                INK,
+            )
+            .flat();
+        }
+    }
 }
 
 /// The wet it leaves on the page behind it, two white lines that run apart.
@@ -789,10 +1063,18 @@ const SEA_LO: Col = hex(0x1f7ea6);
 fn hat_in(t: &mut Tool, k: f64) {
     let y = |v: f64| v * k;
     let w = |v: f64| lerp(0.78, 0.36, v / 1.5) * k;
-    t.slab(&[(-w(0.0), 0.0), (w(0.0), 0.0), (w(1.5), y(1.5)), (-w(1.5), y(1.5))], PAINT);
+    t.slab(
+        &[(-w(0.0), 0.0), (w(0.0), 0.0), (w(1.5), y(1.5)), (-w(1.5), y(1.5))],
+        PAINT,
+    );
     for v in [0.0, 0.86] {
         t.slab(
-            &[(-w(v), y(v)), (w(v), y(v)), (w(v + 0.42), y(v + 0.42)), (-w(v + 0.42), y(v + 0.42))],
+            &[
+                (-w(v), y(v)),
+                (w(v), y(v)),
+                (w(v + 0.42), y(v + 0.42)),
+                (-w(v + 0.42), y(v + 0.42)),
+            ],
             WHITE,
         )
         .flat();
@@ -834,7 +1116,10 @@ fn mine(fx: &mut Fx, at: P3, turn: f64, k: f64, horns: f64, lit: usize, hot: boo
     let mut t = Tool::new(Place::facing(at, turn));
     for i in 0..8 {
         let a = TAU * (f64::from(i) + 0.5) / 8.0;
-        let (p, q) = (polar((0.0, 0.0), a, 0.8 * k), polar((0.0, 0.0), a, (0.95 + 0.42 * horns) * k));
+        let (p, q) = (
+            polar((0.0, 0.0), a, 0.8 * k),
+            polar((0.0, 0.0), a, (0.95 + 0.42 * horns) * k),
+        );
         t.taper(&[p, q], 0.24 * k, 0.15 * k, STEEL);
         t.dot(q, 0.17 * k, STEEL_HI);
     }
@@ -848,8 +1133,15 @@ fn mine(fx: &mut Fx, at: P3, turn: f64, k: f64, horns: f64, lit: usize, hot: boo
         let a0 = PI / 2.0 - PI / 2.0 * f64::from(i);
         let mut q = vec![(0.0, 0.0)];
         q.extend((0..=6).map(|j| polar((0.0, 0.0), a0 - PI / 2.0 * f64::from(j) / 6.0, 0.58 * k)));
-        t.slab(&q, if (i as usize) < lit { if hot { hex(0xfff2b8) } else { LIT } } else { UNLIT })
-            .flat();
+        t.slab(
+            &q,
+            if (i as usize) < lit {
+                if hot { hex(0xfff2b8) } else { LIT }
+            } else {
+                UNLIT
+            },
+        )
+        .flat();
     }
     t.bar(-0.06 * k, -0.6 * k, 0.06 * k, 0.6 * k, IRON_LO).flat();
     t.bar(-0.6 * k, -0.06 * k, 0.6 * k, 0.06 * k, IRON_LO).flat();
@@ -929,8 +1221,16 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
     let rim = |k: f64| off(c, angle(s.me, c), -k, 0.0);
     let theirs = rim(2.0);
     let ours = (landing.0 - 0.1 * d, landing.1);
-    let legs = [(BUMPS[0], BUMPS[1], ours, theirs), (BUMPS[1], BUMPS[2], theirs, ours), (BUMPS[2], 0.0, ours, theirs)];
-    let lit = if s.b < BUMPS[0] { 0 } else { 1 + BUMPS.iter().skip(1).filter(|&&b| s.b >= b).count() };
+    let legs = [
+        (BUMPS[0], BUMPS[1], ours, theirs),
+        (BUMPS[1], BUMPS[2], theirs, ours),
+        (BUMPS[2], 0.0, ours, theirs),
+    ];
+    let lit = if s.b < BUMPS[0] {
+        0
+    } else {
+        1 + BUMPS.iter().skip(1).filter(|&&b| s.b >= b).count()
+    };
     let mut ball_at = c;
     if s.b >= BUMPS[0] && s.age <= 0.0 {
         let mut at = theirs;
@@ -961,7 +1261,9 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
             if u < 1.0 {
                 let p = (ours.0 + side * 3.0 * eo(u), ours.1 - 1.6 * bump(u) + 2.4 * u * u);
                 let mut t = Tool::new(Place::facing(up(p, MID + 0.8), side * 7.0 * u));
-                let half: Vec<P> = (0..=8).map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 8.0, 0.95)).collect();
+                let half: Vec<P> = (0..=8)
+                    .map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 8.0, 0.95))
+                    .collect();
                 t.slab(&half, PAINT);
                 t.shrink(1.0 - ei(u));
                 fx.tool(t);
@@ -996,7 +1298,13 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
     let mut high = 0.0;
     if s.age >= 0.0 {
         let reach = if s.reach > 0.0 { s.reach } else { 3.6 };
-        fx.boom(up(c, LOW + 0.2), 2.6, s.now, [hex(0xff7828), hex(0xffce46), hex(0xfffad6)], s.seed);
+        fx.boom(
+            up(c, LOW + 0.2),
+            2.6,
+            s.now,
+            [hex(0xff7828), hex(0xffce46), hex(0xfffad6)],
+            s.seed,
+        );
         fx.crown(up(c, LOW - 0.1), 3.9, 0.16 + 0.84 * seg(s.now, 0.0, 0.8), SEA, s.seed);
         // the ring of water that runs out to whoever stands near
         let u = seg(s.now, 0.0, 0.55);
@@ -1007,7 +1315,13 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
         }
         fx.chips(up(c, MID), None, s.age, 0.9, 9, 9.0, IRON, s.seed + 2);
         fx.splash(up(c, MID), None, s.age, 1.0, 14, 9.0, SEA, s.seed + 3);
-        fx.soak(c, 3.2 * eo(s.on(0.1, 1.0)), hex(0x8ec6dd), 0.75 * (1.0 - s.on(2.8, 4.2)), s.seed);
+        fx.soak(
+            c,
+            3.2 * eo(s.on(0.1, 1.0)),
+            hex(0x8ec6dd),
+            0.75 * (1.0 - s.on(2.8, 4.2)),
+            s.seed,
+        );
         if !domed {
             high = GEYSER.min(c.1 + 3.2) * eo(s.on(0.0, 0.55)) * (1.0 - ei(s.on(1.35, 1.95)));
             if high > 0.15 {
@@ -1066,7 +1380,12 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
                 &(0..=20)
                     .map(|i| PI + PI * f64::from(i) / 20.0)
                     .map(|a| (1.36 * cos(a), 0.1 + 0.5 * sin(a)))
-                    .chain((0..=20).rev().map(|i| PI + PI * f64::from(i) / 20.0).map(|a| (1.02 * cos(a), 0.1 + 0.22 * sin(a))))
+                    .chain(
+                        (0..=20)
+                            .rev()
+                            .map(|i| PI + PI * f64::from(i) / 20.0)
+                            .map(|a| (1.02 * cos(a), 0.1 + 0.22 * sin(a))),
+                    )
                     .collect::<Vec<_>>(),
                 WHITE,
             );
@@ -1083,15 +1402,34 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
     // ---- the rope, and the tug
     if tug.k > 0.3 {
         let slack = 0.25 + 0.6 * s.on(-2.6, -2.2);
-        rope(fx, LOW - 0.3, &hangs(tug.cleat(), far, slack, 0.12 * heave, s.t), 0.17 * tug.k);
+        rope(
+            fx,
+            LOW - 0.3,
+            &hangs(tug.cleat(), far, slack, 0.12 * heave, s.t),
+            0.17 * tug.k,
+        );
         wake(fx, &tug);
         tug.draw(fx, s);
-        tug.wash(fx, s, if flees > 0.0 && s.b < 0.5 { -1.0 } else { 0.3 + 0.7 * heave });
+        tug.wash(
+            fx,
+            s,
+            if flees > 0.0 && s.b < 0.5 {
+                -1.0
+            } else {
+                0.3 + 0.7 * heave
+            },
+        );
     }
     let bell = tug.point((MOUTH.0, MOUTH.1 + 0.2));
     for (i, b) in [-4.0, BUMPS[0], BUMPS[2]].into_iter().enumerate() {
         let u = seg(s.since(b), 0.0, 1.1 * s.beat);
-        cloud(fx, (bell.0 - 0.5 * d * u, bell.1 - 1.5 * u), 0.55, u, s.seed + 20 + i as u64);
+        cloud(
+            fx,
+            (bell.0 - 0.5 * d * u, bell.1 - 1.5 * u),
+            0.55,
+            u,
+            s.seed + 20 + i as u64,
+        );
     }
     for i in 0..3 {
         // toot, toot, toot: full astern
@@ -1115,8 +1453,13 @@ fn geyser(fx: &mut Fx, c: P, high: f64, s: &Strike) {
     }
     let mut t = Tool::new(Place::facing(up(c, MID - 0.4), 0.0));
     t.slab(&pts, SEA);
-    for (x, w, col) in [(-0.55, 0.22, hex(0xb8ecf8)), (0.62, 0.26, SEA_LO), (0.1, 0.14, hex(0xb8ecf8))] {
-        t.taper(&[(1.3 * x, 0.2), (0.85 * x, 0.94 * high)], w, 0.7 * w, col).flat();
+    for (x, w, col) in [
+        (-0.55, 0.22, hex(0xb8ecf8)),
+        (0.62, 0.26, SEA_LO),
+        (0.1, 0.14, hex(0xb8ecf8)),
+    ] {
+        t.taper(&[(1.3 * x, 0.2), (0.85 * x, 0.94 * high)], w, 0.7 * w, col)
+            .flat();
     }
     for i in 0..7 {
         let u = (f64::from(i) / 7.0 + 1.9 * s.t).fract();
@@ -1191,10 +1534,7 @@ impl Kraken {
             let u = (0.33 * f64::from(i) + 0.45 * s.t).fract();
             let (x, y) = (0.86 * rx * (0.55 + 0.45 * u), 0.82 * ry * (0.55 + 0.45 * u));
             t.slab(
-                &hoop(
-                    |a| (x * cos(a), y * sin(a)),
-                    |a| (0.955 * x * cos(a), 0.9 * y * sin(a)),
-                ),
+                &hoop(|a| (x * cos(a), y * sin(a)), |a| (0.955 * x * cos(a), 0.9 * y * sin(a))),
                 mix(DEEP, DEEP_HI, 0.8 * bump(u)),
             )
             .flat();
@@ -1272,19 +1612,33 @@ impl Kraken {
                     // it is down past the eye's middle: the lid is wider there
                     lid.clear();
                     for i in 0..=16 {
-                        let a = lerp(-0.5 * (self.lid - 0.5) * PI * 2.0, PI + 0.5 * (self.lid - 0.5) * PI * 2.0, f64::from(i) / 16.0);
+                        let a = lerp(
+                            -0.5 * (self.lid - 0.5) * PI * 2.0,
+                            PI + 0.5 * (self.lid - 0.5) * PI * 2.0,
+                            f64::from(i) / 16.0,
+                        );
                         let p = polar(e, a, r + 0.14);
                         lid.push((p.0, p.1.max(cut)));
                     }
                 }
                 let droop = 0.13 * (1.0 - (2.0 * self.lid - 1.0).abs());
-                let low = |p: P| (p.0, p.1 - if (p.1 - cut).abs() < 1e-6 { droop * side * (p.0 - e.0) / r } else { 0.0 });
+                let low = |p: P| {
+                    (
+                        p.0,
+                        p.1 - if (p.1 - cut).abs() < 1e-6 {
+                            droop * side * (p.0 - e.0) / r
+                        } else {
+                            0.0
+                        },
+                    )
+                };
                 let lid: Vec<P> = lid.into_iter().map(low).collect();
                 t.slab(&lid, mix(SKIN, SKIN_HI, 0.35));
                 let (a, b) = (low((e.0 - r - 0.08, cut)), low((e.0 + r + 0.08, cut)));
                 let wide = dome(2.0 * self.lid - 1.0).max(0.25);
                 let m = along(a, b, 0.5);
-                t.taper(&[along(m, a, wide), along(m, b, wide)], 0.07, 0.07, SKIN_LO).flat();
+                t.taper(&[along(m, a, wide), along(m, b, wide)], 0.07, 0.07, SKIN_LO)
+                    .flat();
             }
         }
         fx.tool(t);
@@ -1331,10 +1685,7 @@ fn arm(fx: &mut Fx, h: f64, pts: &[P], r0: f64, r1: f64, cups: f64) {
 /// The arm that holds the ball at `e`: up out of the water at `from`, over, and once round it. `grip` how far round.
 fn holds(fx: &mut Fx, from: P, e: P, side: f64, grip: f64, lift: f64) {
     let high = grow(MID + lift);
-    let mid = (
-        0.5 * (from.0 + e.0) + 1.5 * side,
-        from.1.min(e.1) - 1.9 - 0.3 * lift,
-    );
+    let mid = (0.5 * (from.0 + e.0) + 1.5 * side, from.1.min(e.1) - 1.9 - 0.3 * lift);
     let r = 1.3 * high;
     let a0 = angle(e, mid);
     let turn = side * 1.62 * PI * grip;
@@ -1349,28 +1700,64 @@ fn holds(fx: &mut Fx, from: P, e: P, side: f64, grip: f64, lift: f64) {
     arm(fx, MID + 0.5 + lift, &pts, 0.62, 0.2, -side);
 }
 
-/// Where the kraken comes up: beside the ball at `c`, over nobody else.
-fn pool_by(s: &Strike, c: P) -> P {
-    let mut best = (f64::MAX, (c.0, c.1 - 2.75));
-    for (i, by) in [(0.0, -2.75), (2.6, -2.35), (-2.6, -2.35), (4.6, 0.3), (-4.6, 0.3), (2.6, 2.9), (0.0, 5.2)]
-        .into_iter()
-        .enumerate()
-    {
-        let p = (c.0 + by.0, c.1 + by.1);
-        let mut cost = 0.35 * i as f64;
-        for q in s.foes.iter().chain(&s.mates).map(|b| b.at).filter(|&q| dist(q, c) > 0.5) {
-            // (its head stands over its pool)
-            for (m, r) in [(p, 3.6), ((p.0, p.1 - 1.9), 3.7)] {
-                cost += 2.0 * (r - dist(q, m)).max(0.0);
-            }
+/// The best of the places `by` round `c` (the first ones rather than the later ones) for something `r` round, its middle
+/// `lift` over it: over nobody else, and on the page.
+fn free(s: &Strike, c: P, by: &[P], r: P, lift: f64) -> P {
+    let mut best = (f64::MAX, c);
+    for (i, by) in by.iter().enumerate() {
+        let p = (c.0 + s.dir() * by.0, c.1 + by.1);
+        let mut cost = 0.45 * i as f64;
+        for q in s.foes.iter().chain(&s.mates).map(|b| b.at) {
+            let near = ((q.0 - p.0) / (r.0 + 1.1), (q.1 - p.1 + lift) / (r.1 + 1.1));
+            cost += 4.0 * (1.0 - dist(near, (0.0, 0.0))).max(0.0);
         }
-        cost += 3.0 * (3.6 - p.0).max(0.0) + 3.0 * (p.0 + 3.6 - s.page.0).max(0.0);
-        cost += 3.0 * (1.4 - p.1).max(0.0) + 3.0 * (p.1 + 1.4 - s.page.1).max(0.0);
+        cost += 2.0 * (r.0 - p.0).max(0.0) + 2.0 * (p.0 + r.0 - s.page.0).max(0.0);
+        cost += 2.0 * (1.5 - p.1).max(0.0) + 2.0 * (p.1 + 1.5 - s.page.1).max(0.0);
         if cost < best.0 {
             best = (cost, p);
         }
     }
     best.1
+}
+
+/// Where the kraken comes up beside the ball at `c`: between the two sides, its eyes as high as the ball, or under it. (Not
+/// over it: that is behind the bar with the names.)
+fn pool_by(s: &Strike, c: P) -> P {
+    let low = (s.page.1 - 5.4 - c.1).clamp(-1.4, 1.8);
+    let by = [
+        (-3.9, low),
+        (0.0, 5.0),
+        (-3.4, 3.4),
+        (3.4, 4.0),
+        (4.4, low),
+        (0.0, -2.75),
+    ];
+    free(s, c, &by, (2.7, 2.3), 1.7)
+}
+
+/// And where the rope drags the tug to: before the kraken, in the picture.
+fn berth_by(s: &Strike, c: P, pool: P) -> P {
+    let d = s.dir();
+    let y = (s.page.1 - 1.7).min(pool.1 + 4.0) - c.1;
+    let low = (s.page.1 - 1.7).min(c.1 + 7.2) - c.1;
+    let by = [
+        (-1.4, y),
+        (-1.4, low),
+        (-2.6, y),
+        (-3.7, y),
+        (-3.0, low),
+        (0.6, low),
+        (-4.7, y),
+        (-5.6, y),
+        (-6.4, 0.5 * y),
+    ];
+    let p = free(s, c, &by, (2.5, 1.9), 0.0);
+    // (under a kraken that came up under the ball it would sit in its pool)
+    if (p.0 - pool.0).abs() < 4.4 && p.1 - pool.1 < 2.2 {
+        ((pool.0 - 5.2 * d).clamp(2.6, s.page.0 - 2.6), p.1.min(s.page.1 - 1.7))
+    } else {
+        p
+    }
 }
 
 /// When the tug has had enough, and when the ball is down again, that the kraken drops in its fright.
@@ -1384,17 +1771,33 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     let d = s.dir();
     let c = s.blows.first().map_or(first.at(1.0).0, |b| b.at);
     let pool = pool_by(s, c);
-    let side = if pool.0 > c.0 + 1.0 { -1.0 } else { 1.0 };
+    // which side of its head the arm comes up on that has the ball
+    let beside = (pool.0 - c.0).abs() > 1.5;
+    let side = if beside { (c.0 - pool.0).signum() } else { 1.0 };
 
-    // ---- where the ball is: thrown down left, right, and once more; held up to be looked at; dropped
+    // ---- where the ball is: thrown down here, there, and here again; held up to be looked at; dropped
     let domed = s.blows.first().is_some_and(|b| b.shielded);
     let reach = |x: f64| x.clamp(1.6, s.page.0 - 1.6);
-    let low = (c.1 + 1.0).min(s.page.1 - 1.5);
-    let left = (reach(c.0 - 2.9), low);
-    let right = (reach(c.0 + 2.9), low);
-    let front = (c.0, (c.1 + 0.8).min(s.page.1 - 1.5));
-    let high = (c.0 + 0.4 * side, c.1 - 1.5);
-    let shown = (lerp(c.0, pool.0, 0.75), pool.1 + if pool.1 < c.1 + 1.0 { 1.0 } else { -4.9 });
+    let low = |y: f64| y.clamp(1.6, s.page.1 - 1.6);
+    let (left, right, front) = if beside {
+        (
+            (reach(c.0 - 0.3 * side), low(c.1 + 1.5)),
+            (reach(c.0 + 3.3 * side), low(c.1 + 0.9)),
+            (reach(c.0 + 0.9 * side), low(c.1 + 1.9)),
+        )
+    } else {
+        (
+            (reach(c.0 - 3.5), low(c.1 + 1.6)),
+            (reach(c.0 + 3.5), low(c.1 + 1.6)),
+            (reach(c.0 - 3.5), low(c.1 + 1.9)),
+        )
+    };
+    let high = (c.0 + 0.9 * side, c.1 - 1.9);
+    let shown = if beside {
+        (c.0 - 0.1 * side, c.1 - 1.0)
+    } else {
+        (c.0, c.1 - 0.6)
+    };
     let keys: [(f64, P, f64); 14] = [
         (-0.62, c, 0.0),
         (-0.26, high, 3.0),
@@ -1435,19 +1838,20 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
 
     // ---- the tug: heave, heave; then its rope is a way down, and it is going backwards
     let mouth = (s.me.0 + 5.2 * d, s.me.1 + 0.5);
-    let berth = {
-        let y = if c.1 > 0.55 * s.page.1 { c.1 - 1.2 } else { c.1 + 3.4 };
-        (c.0 - 5.3 * d, y.clamp(2.0, s.page.1 - 2.0))
-    };
+    let berth = berth_by(s, c, pool);
     let dragged = eio(s.on(-2.75, -1.35));
     let heaves = bump(s.on(-4.0, -3.5)) + bump(s.on(-3.35, -2.85));
-    let turned = eio(s.on(1.0, 1.5));
+    let turned = eio(s.on(3.72, 4.0));
     let home = eio(s.on(3.72, 4.05));
     let mut tug = Tug::new(along(along(s.me, berth, dragged), s.me, home), d);
     tug.k = pop(s.on(-4.05, -3.75)) * (1.0 - ei(s.on(3.98, 4.3)));
-    // (it looks the other way as it pulls: round it goes like a coin)
+    // (it looks the other way as it pulls; and so its horn is where one sees it)
     let faces = d * (2.0 * turned - 1.0);
-    tug.dir = if faces.abs() < 0.16 { 0.16 * faces.signum() } else { faces };
+    tug.dir = if faces.abs() < 0.16 {
+        0.16 * faces.signum()
+    } else {
+        faces
+    };
     tug.at.0 -= 0.7 * d * heaves * (1.0 - dragged);
     let panics = s.on(-2.9, -2.6) * (1.0 - s.on(0.4, 0.9));
     tug.tilt = 0.2 * heaves + 0.16 * panics * sin(31.0 * s.t) + 0.1 * bump(dragged);
@@ -1472,11 +1876,13 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     let under = s.on(-2.95, -2.7) * (1.0 - s.on(-1.45, -1.25));
     if under > 0.02 {
         fx.ripple(bulge, 3.4, 3.4, 1.0, 0.55 * under);
-        fx.stain().oval(bulge, 2.7 * under, 1.7 * under, 0.0, DEEP, 0.62 * under);
+        fx.stain()
+            .oval(bulge, 2.7 * under, 1.7 * under, 0.0, DEEP, 0.62 * under);
         let mut pen = fx.light();
         for x in [-0.85, 0.85] {
             let e = (bulge.0 + x, bulge.1 - 0.1);
-            pen.oval(e, 0.5, 0.5, 0.0, INK, 0.7 * under).oval(e, 0.4, 0.17, 0.0, EYE, under);
+            pen.oval(e, 0.5, 0.5, 0.0, INK, 0.7 * under)
+                .oval(e, 0.4, 0.17, 0.0, EYE, under);
         }
     }
 
@@ -1487,7 +1893,7 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     // it has another look; peep; and that was that
     let again = eio(s.on(3.3, 3.45)) * (1.0 - ei(s.on(PEEP + 0.04, PEEP + 0.14)));
     let comes = pop(s.on(-1.5, -1.12));
-    let rise = (comes * (1.0 - gone) * (1.0 + 0.09 * scared)).max(0.52 * again);
+    let rise = (comes * (1.0 - gone) * (1.0 + 0.09 * scared)).max(0.68 * again);
     let looks = if again > 0.0 {
         (d * lerp(1.0, -1.0, eio(s.on(3.46, 3.56))), 0.0)
     } else {
@@ -1526,8 +1932,26 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     k.draw(fx, s);
     let burst = s.since(-1.5);
     fx.splash(up(pool, LOW), None, burst, 0.7, 11, 7.0, DEEP_HI, s.seed + 3);
-    fx.splash(up(pool, LOW), None, s.since(HONK + 0.55), 0.7, 12, 7.0, DEEP_HI, s.seed + 5);
-    fx.splash(up(pool, LOW), None, s.since(PEEP + 0.13), 0.5, 7, 5.0, DEEP_HI, s.seed + 6);
+    fx.splash(
+        up(pool, LOW),
+        None,
+        s.since(HONK + 0.55),
+        0.7,
+        12,
+        7.0,
+        DEEP_HI,
+        s.seed + 5,
+    );
+    fx.splash(
+        up(pool, LOW),
+        None,
+        s.since(PEEP + 0.13),
+        0.5,
+        7,
+        5.0,
+        DEEP_HI,
+        s.seed + 6,
+    );
 
     // ---- its arms: one has the ball, two lie about
     let out = eo(s.on(-1.15, -0.72)) * (1.0 - gone);
@@ -1548,25 +1972,47 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     if out > 0.1 {
         let root = (pool.0 + 2.2 * side, pool.1 + 0.2);
         if grip > 0.02 {
-            let at = if s.b < -0.62 { along((c.0 + 1.5 * side, c.1 - 2.4), c, eo(s.on(-0.95, -0.62))) } else { e };
+            let at = if s.b < -0.62 {
+                along((c.0 + 1.5 * side, c.1 - 2.4), c, eo(s.on(-0.95, -0.62)))
+            } else {
+                e
+            };
             holds(fx, root, at, side, 0.25 + 0.75 * grip, lift);
         } else {
             let sway = 0.6 * flail * sin(43.0 * s.t);
             let tip = (root.0 + side * (2.2 + sway) * out, root.1 - 3.4 * out);
             let elbow = (root.0 + side * 1.6 * out, root.1 - 1.4 * out);
-            arm(fx, MID + 0.5, &smooth(&[root, elbow, tip], 8), 0.55 * out.max(0.3), 0.2, side);
+            arm(
+                fx,
+                MID + 0.5,
+                &smooth(&[root, elbow, tip], 8),
+                0.55 * out.max(0.3),
+                0.2,
+                side,
+            );
         }
     }
 
     // ---- the ball in it, and where it is thrown down
     for b in &s.blows {
-        let now = Blow { at: at_slot(b), above: true, ..*b };
+        let now = Blow {
+            at: at_slot(b),
+            above: true,
+            ..*b
+        };
         if b.shielded || b.ball != s.blows[0].ball || b.kind != HitKind::Own {
             land(fx, s, b, &SLAMMED);
         } else {
             land(fx, s, &now, &SLAMMED);
             if b.landed() {
-                fx.cracks(now.at, 2.6, 7, eo(seg(b.now, 0.0, 0.12)), 0.8 * (1.0 - seg(b.age, 0.9, 1.5)), s.seed + b.slot as u64);
+                fx.cracks(
+                    now.at,
+                    2.6,
+                    7,
+                    eo(seg(b.now, 0.0, 0.12)),
+                    0.8 * (1.0 - seg(b.age, 0.9, 1.5)),
+                    s.seed + b.slot as u64,
+                );
             }
         }
     }
@@ -1580,7 +2026,12 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
                     off: (e.0 - c.0, e.1 - c.1),
                     lift,
                     roll: spin,
-                    squash: -0.22 * if s.b >= DROPPED { fade(s.since(DROPPED), 0.25) } else { 0.0 },
+                    squash: -0.22
+                        * if s.b >= DROPPED {
+                            fade(s.since(DROPPED), 0.25)
+                        } else {
+                            0.0
+                        },
                     way: PI / 2.0,
                     ..Pose::REST
                 },
@@ -1602,18 +2053,32 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
     tug.draw(fx, s);
     let ahead = if s.b < 1.0 { 0.9 } else { 0.2 };
     tug.wash(fx, s, ahead);
-    let bell = tug.point((MOUTH.0, MOUTH.1 + 0.4));
+    let bell = tug.mouth(0.4);
     if blows_ > 0.0 {
         let a = angle(bell, (pool.0, pool.1 - 1.5));
         for i in 0..3 {
             let u = (2.6 * s.since(HONK) + 0.33 * f64::from(i)).fract();
             let r = lerp(0.8, 6.0, u);
-            fx.arc3(up(bell, HIGH - 2.0), r, a - 0.55, a + 0.55, 0.34 * (1.0 - 0.5 * u), WHITE, 1.0 - u);
+            fx.arc3(
+                up(bell, HIGH - 2.0),
+                r,
+                a - 0.55,
+                a + 0.55,
+                0.34 * (1.0 - 0.5 * u),
+                WHITE,
+                1.0 - u,
+            );
         }
         fx.ripple(bell, 7.0, 1.4, 5.0, 0.2 * blows_);
     }
     toot(fx, bell, s.since(PEEP), 0.6);
-    cloud(fx, (bell.0, bell.1 - 0.7), 0.4, seg(s.since(PEEP + 0.03), 0.0, 0.5), s.seed);
+    cloud(
+        fx,
+        (bell.0, bell.1 - 0.7),
+        0.4,
+        seg(s.since(PEEP + 0.03), 0.0, 0.5),
+        s.seed,
+    );
     for (i, b) in [-4.0, -3.35].into_iter().enumerate() {
         let u = seg(s.since(b), 0.0, 0.7);
         cloud(fx, (bell.0 + 0.4 * d * u, bell.1 - 1.4 * u), 0.55, u, s.seed + i as u64);
@@ -1621,10 +2086,7 @@ fn ship_ahoy(fx: &mut Fx, s: &Strike) {
 }
 
 /// A ball thrown down by an arm as thick as itself.
-const SLAMMED: Hit = Hit {
-    star: 0.9,
-    ..Hit::FULL
-};
+const SLAMMED: Hit = Hit { star: 0.9, ..Hit::FULL };
 
 /// What stays: where its cups held on to the page.
 fn cups(fx: &mut Fx, s: &Strike) {
@@ -1698,12 +2160,25 @@ fn ship(fx: &mut Fx, at: P, s: &Strike, wink: f64, foam: f64) {
     t.slab(&deck, DECK);
     // the hull: it flares out to its rail
     let mut hull: Vec<P> = xs(12, RAIL).map(|x| (x, rail(x))).collect();
-    hull.extend([(RAIL - 0.75, 4.4), (WATERLINE + 0.2, 2.2), (WATERLINE, FOOT * WATERLINE), (0.0, 0.0)]);
-    hull.extend([(-WATERLINE, FOOT * WATERLINE), (-WATERLINE - 0.2, 2.2), (-RAIL + 0.75, 4.4)]);
+    hull.extend([
+        (RAIL - 0.75, 4.4),
+        (WATERLINE + 0.2, 2.2),
+        (WATERLINE, FOOT * WATERLINE),
+        (0.0, 0.0),
+    ]);
+    hull.extend([
+        (-WATERLINE, FOOT * WATERLINE),
+        (-WATERLINE - 0.2, 2.2),
+        (-RAIL + 0.75, 4.4),
+    ]);
     t.slab(&hull, NAVY);
-    t.slab(&[(0.0, 0.3), (0.0, STEM), (-1.6, rail(1.6)), (-1.15, 0.5)], mix(NAVY, WHITE, 0.17))
+    t.slab(
+        &[(0.0, 0.3), (0.0, STEM), (-1.6, rail(1.6)), (-1.15, 0.5)],
+        mix(NAVY, WHITE, 0.17),
+    )
+    .flat();
+    t.slab(&[(0.0, 0.3), (0.0, STEM), (2.3, rail(2.3)), (1.6, 0.6)], NAVY_LO)
         .flat();
-    t.slab(&[(0.0, 0.3), (0.0, STEM), (2.3, rail(2.3)), (1.6, 0.6)], NAVY_LO).flat();
     // red below, a white line over it, a white rail, the stem
     let band = |y0: f64, y1: f64| {
         let w = |y: f64| WATERLINE + 0.1 * y;
@@ -1738,18 +2213,26 @@ fn ship(fx: &mut Fx, at: P, s: &Strike, wink: f64, foam: f64) {
             t.rod((e.0, y + 0.75), (e.0, y - 0.75), 0.15, STEEL_HI);
             t.rod((e.0 - 0.42, y + 0.38), (e.0 + 0.42, y + 0.38), 0.11, STEEL_HI);
             t.taper(
-                &[(e.0 - 0.72, y - 0.22), (e.0 - 0.46, y - 0.68), (e.0, y - 0.86), (e.0 + 0.46, y - 0.68), (e.0 + 0.72, y - 0.22)],
+                &[
+                    (e.0 - 0.72, y - 0.22),
+                    (e.0 - 0.46, y - 0.68),
+                    (e.0, y - 0.86),
+                    (e.0 + 0.46, y - 0.68),
+                    (e.0 + 0.72, y - 0.22),
+                ],
                 0.15,
                 0.15,
                 STEEL_HI,
             );
         }
         if shut > 0.05 {
-            let y1 = e.1 + 0.92;
-            t.slab(
-                &[(e.0 - 0.98, y1), (e.0 + 0.98, y1), (e.0 + 0.98, y1 - 1.86 * shut), (e.0 - 0.98, y1 - 1.86 * shut)],
-                NAVY,
-            );
+            // a flap comes down over the hole: it winks
+            let cut = 0.8 - 1.6 * shut;
+            let lid: Vec<P> = (0..=24)
+                .map(|i| TAU * f64::from(i) / 24.0)
+                .map(|a| (e.0 + 0.82 * cos(a), e.1 + (0.8 * sin(a)).max(cut)))
+                .collect();
+            t.slab(&lid, mix(NAVY, WHITE, 0.25));
         }
     }
     fx.tool(t);
@@ -1784,7 +2267,11 @@ impl Course {
     fn of(s: &Strike) -> Course {
         let hit: Vec<&Blow> = s.blows.iter().filter(|b| b.kind == HitKind::Own).collect();
         let n = hit.len().max(1) as f64;
-        let x = if hit.is_empty() { s.to.0 } else { hit.iter().map(|b| b.at.0).sum::<f64>() / n };
+        let x = if hit.is_empty() {
+            s.to.0
+        } else {
+            hit.iter().map(|b| b.at.0).sum::<f64>() / n
+        };
         let x = x.clamp(RAIL, s.page.0 - RAIL);
         let mut at: Vec<(f64, f64)> = Vec::new();
         for b in &hit {
@@ -1864,8 +2351,8 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
     // ---- the tug: heave, heave, heave, a length each; then it looks up
     let steps = eio(s.on(-4.0, -3.55)) + eio(s.on(-3.0, -2.55)) + eio(s.on(-2.0, -1.5));
     let berth = (
-        (course.x - d * 7.2).clamp(3.0, s.page.0 - 3.0),
-        (course.at[course.at.len() - 1].1 + 1.2).clamp(3.0, s.page.1 - 2.4),
+        (course.x - d * 4.4).clamp(3.0, s.page.0 - 3.0),
+        (course.at[course.at.len() - 1].1 + 3.9).clamp(3.0, s.page.1 - 1.7),
     );
     let there = along(s.me, berth, 0.86 * steps / 3.0 + 0.14 * eo(s.on(-0.9, -0.2)));
     let mut tug = Tug::new(there, d);
@@ -1882,6 +2369,13 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
         tug.lid = 0.42;
         tug.look = if s.b < ASTERN + 0.1 { (0.3, 0.9) } else { (-1.0, 0.3) };
         tug.lid = if s.b < ASTERN + 0.1 { 0.42 } else { 0.0 };
+    }
+    // (and the answer goes right through it)
+    let answered = s.on(ANSWERS, ANSWERS + 0.08) * (1.0 - eio(s.on(ANSWERS + 0.4, ANSWERS + 0.6)));
+    if answered > 0.0 {
+        tug.at.0 -= 0.9 * d * answered + 0.1 * sin(85.0 * s.t) * answered;
+        tug.tilt += 0.28 * answered;
+        tug.lid = 0.0;
     }
     // the ship leaves, and it was the one on the rope all along
     let towed = ei(s.on(ASTERN + 0.2, ASTERN + 0.85));
@@ -1930,8 +2424,25 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
     for b in &hits {
         let now = b.at;
-        fx.scraps(up((now.0, now.1 - 0.4), MID), b.age, 0.8, 9, 7.0, hex(0xfaf1da), s.seed + b.i as u64);
-        fx.splash(up((now.0, now.1 - 0.6), MID), None, b.age, 0.6, 8, 7.0, FOAM, s.seed + 9 + b.i as u64);
+        fx.scraps(
+            up((now.0, now.1 - 0.4), MID),
+            b.age,
+            0.8,
+            9,
+            7.0,
+            hex(0xfaf1da),
+            s.seed + b.i as u64,
+        );
+        fx.splash(
+            up((now.0, now.1 - 0.6), MID),
+            None,
+            b.age,
+            0.6,
+            8,
+            7.0,
+            FOAM,
+            s.seed + 9 + b.i as u64,
+        );
         if b.popped && b.landed() || b.shielded {
             continue;
         }
@@ -1957,7 +2468,12 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
         let a = tug.cleat();
         let slack = 1.5 * s.on(-0.7, 0.2) * (1.0 - s.on(ASTERN - 0.1, ASTERN + 0.15)) + 0.12 * (1.0 - heaves.min(1.0));
         let hum = 0.1 * heaves.min(1.0) + 0.13 * trembles;
-        rope(fx, if s.b < -0.4 { LOW - 0.3 } else { LOW + 0.2 }, &hangs(a, hawse, slack.min(0.16 * dist(a, hawse)), hum, s.t), 0.18);
+        rope(
+            fx,
+            if s.b < -0.4 { LOW - 0.3 } else { LOW + 0.2 },
+            &hangs(a, hawse, slack.min(0.16 * dist(a, hawse)), hum, s.t),
+            0.18,
+        );
         wake(fx, &tug);
         tug.draw(fx, s);
         tug.wash(fx, s, if s.b < -0.8 { 0.5 + 0.5 * heaves.min(1.0) } else { 0.1 });
@@ -1965,18 +2481,38 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
     let bell = tug.point((MOUTH.0, MOUTH.1 + 0.2));
     for (i, b) in [-4.0, -3.0, -2.0].into_iter().enumerate() {
         let u = seg(s.since(b), 0.0, 1.1 * s.beat);
-        cloud(fx, (bell.0 - 0.5 * d * u, bell.1 - 1.5 * u), 0.55 + 0.12 * i as f64, u, s.seed + 20 + i as u64);
+        cloud(
+            fx,
+            (bell.0 - 0.5 * d * u, bell.1 - 1.5 * u),
+            0.55 + 0.12 * i as f64,
+            u,
+            s.seed + 20 + i as u64,
+        );
     }
     // peep, says the tug; and the ship answers
     if !gone {
         toot(fx, bell, s.since(2.1), 0.6);
-        cloud(fx, (bell.0, bell.1 - 0.7), 0.35, seg(s.since(2.12), 0.0, 0.5), s.seed + 31);
+        cloud(
+            fx,
+            (bell.0, bell.1 - 0.7),
+            0.35,
+            seg(s.since(2.12), 0.0, 0.5),
+            s.seed + 31,
+        );
     }
     if answer > 0.0 {
         let from = (course.x, foot - 4.0);
         for i in 0..4 {
             let u = (2.2 * s.since(ANSWERS) + 0.25 * f64::from(i)).fract();
-            fx.arc3(up(from, HIGH - 3.0), lerp(3.0, 13.0, u), 0.12 * PI, 0.88 * PI, 0.5 * (1.0 - 0.6 * u), WHITE, 0.9 * (1.0 - u));
+            fx.arc3(
+                up(from, HIGH - 3.0),
+                lerp(4.9, 14.0, u),
+                0.14 * PI,
+                0.86 * PI,
+                0.34 * (1.0 - 0.6 * u),
+                WHITE,
+                0.9 * (1.0 - u),
+            );
         }
         fx.ripple((course.x, foot), 14.0, 1.8, 7.0, 0.32 * answer);
     }
@@ -1994,7 +2530,13 @@ fn scraped(fx: &mut Fx, s: &Strike) {
     for side in [-1.0, 1.0] {
         for (x, w, a) in [(0.35, 0.3, 0.5), (1.5, 0.2, 0.36), (2.8, 0.13, 0.26)] {
             let p = (course.x + side * x, y + FOOT * x);
-            pen.stroke(&[(p.0, 0.0), (p.0 + 0.1 * side, 0.5 * p.1), p], 0.4 * w, w, hex(0xa23a34), a * k);
+            pen.stroke(
+                &[(p.0, 0.0), (p.0 + 0.1 * side, 0.5 * p.1), p],
+                0.4 * w,
+                w,
+                hex(0xa23a34),
+                a * k,
+            );
         }
     }
 }
