@@ -855,23 +855,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabass Clarinet (Woodwinds): Foghorn, a wide beam
+    // Contrabass Clarinet (Woodwinds): Tug life, a tiny tug shoves it along with the tyre on its bow, and into whoever stands behind
     Kit {
         fighter: "CONTRABASS CLARINET",
         attack: Attack {
-            name: "Foghorn",
+            name: "Tug life",
             flight: Flight::Straight,
             landing: Landing::Pierce,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // FOG BANK: a fog bank rolls in front of its side and blocks shots
+            // OH BUOY: a jolly buoy that is a sea mine is bumped to and fro, and goes off on the fourth touch: a ring of water
             Special {
                 level: Level::Lv2,
-                name: "FOG BANK",
-                form: Form::Cover,
-                beats: &[(0, 1.0)],
+                name: "OH BUOY",
+                form: Form::BigRing,
+                beats: &[(0, 1.7)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -879,10 +879,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MOTORBOAT: three foghorn blasts in a row
+            // SHIP AHOY: a kraken slams it left, right and left, and drops it in a fright
             Special {
                 level: Level::Lv3,
-                name: "MOTORBOAT",
+                name: "SHIP AHOY",
                 form: Form::ThreeShots,
                 beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
                 power: 1.0,
@@ -892,18 +892,18 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SHIP’S HORN: a wide beam across the page
+            // BIGGER BOAT: the bow of an ocean liner comes down the page and shoves every enemy before it
             Special {
                 level: Level::Low,
-                name: "SHIP’S HORN",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "BIGGER BOAT",
+                form: Form::Wave,
+                beats: &[(0, 1.0)],
                 power: 1.25,
-                ignore_cover: true,
+                ignore_cover: false,
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: None,
+                how: Some(Manner::Top),
             },
         ],
         power: 1.0,

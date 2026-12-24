@@ -477,22 +477,22 @@ mod tests {
     fn form_counts() {
         let want = [
             (Form::TwoShots, 23),
-            (Form::Wave, 15),
+            (Form::Wave, 16),
             (Form::Fan, 11),
             (Form::ThreeShots, 16),
             (Form::Crash, 12),
-            (Form::BigRing, 9),
+            (Form::BigRing, 10),
             (Form::Trap, 10),
             (Form::Shield, 9),
             (Form::Giant, 8),
-            (Form::Beam, 5),
+            (Form::Beam, 4),
             (Form::Freeze, 8),
             (Form::EveryBall, 7),
             (Form::Swarm, 5),
             (Form::Trick, 5),
             (Form::ManyShots, 3),
             (Form::Chain, 3),
-            (Form::Cover, 1),
+            (Form::Cover, 0),
         ];
         for (form, n) in want {
             assert_eq!(specials().filter(|s| s.form == form).count(), n, "{form:?}");
