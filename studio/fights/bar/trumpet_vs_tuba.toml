@@ -3,10 +3,10 @@ app_version = "1.28.0"
 game = "bar_fight"
 fighters = ["TRUMPET", "TUBA"]
 arena = "ring"
-handicap = [1.06, 1.03]
+handicap = [1.27, 1.02]
 dmg_scale = 1.0
 tempo_bpm = 118.0
-seed = 871
+seed = 24
 
 [bar_fight]
 balls = 3

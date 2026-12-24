@@ -53,6 +53,8 @@ const CLINK: f64 = -19.0;
 /// how much of VS's kit they are.
 const BANG: f64 = -14.0;
 const BANG_IN_VS: f64 = 0.15;
+/// How quickly a hand stills them, seconds.
+const STILL: f64 = 0.08;
 /// How far the sounds of a second act stay under the blow they come after, dB: it is the event, they are what comes of it.
 const ACT_UNDER: f64 = 3.0;
 /// A dome's glass under a ball's, dB.
@@ -262,7 +264,11 @@ impl Desk<'_> {
         self.push(vs, kit, [0, 1].map(|k| self.struck(k, vs)), Aim::Blow(VS));
         let again = self.score.bar - self.beat;
         if again > vs + CLEAR {
-            let bang = self.bang(again)?;
+            let mut bang = self.bang(again)?;
+            if self.score.opens_aiming() {
+                // (the first shot falls on the next one: the glasses are still by its breath)
+                blow::cut(&mut bang, self.beat / 2.0, STILL);
+            }
             self.push(again, bang, [false; 2], Aim::Alone(BANG));
         }
         if !self.score.opens_aiming() {

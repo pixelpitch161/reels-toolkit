@@ -224,13 +224,13 @@ pub(super) const ROWS: [Row; 10] = [
                 ]],
             )
             .act(&[
-                n(0.5, 0.1, C(1)).by(SLAP),
-                n(1.0, 0.1, C(1)).by(SLAP),
-                n(1.5, 0.1, C(1)).by(SLAP),
-                n(2.0, 0.1, C(2)).by(SLAP).db(-2.0),
-                n(2.5, 0.1, C(1)).by(SLAP).db(-4.0),
-                n(3.0, 0.1, C(2)).by(SLAP).db(-6.0),
-                n(3.5, 0.1, C(1)).by(SLAP).db(-8.0),
+                n(0.5, 0.1, L(1)).by(SLAP),
+                n(1.0, 0.1, L(1)).by(SLAP),
+                n(1.5, 0.1, L(1)).by(SLAP),
+                n(2.0, 0.1, L(2)).by(SLAP).db(-2.0),
+                n(2.5, 0.1, L(1)).by(SLAP).db(-4.0),
+                n(3.0, 0.1, L(2)).by(SLAP).db(-6.0),
+                n(3.5, 0.1, L(1)).by(SLAP).db(-8.0),
             ]),
             // FLUTTER TONGUE: it looks out, gulps, phut: a dart; and then it bites as well
             own(
@@ -329,7 +329,7 @@ pub(super) const ROWS: [Row; 10] = [
             &[&[n(0.0, 0.2, C(-1)).with(&[C(0)]).by(SLAP)]],
         )
         .act(&[
-            n(0.85, 0.12, C(1)).by(SLAP),
+            n(0.85, 0.12, L(1)).by(SLAP),
             n(1.0, 0.6, C(1)).by(ASKS),
             n(2.2, 0.5, C(2)).by(SHRUGS),
         ]),
