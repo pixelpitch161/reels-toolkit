@@ -1,13 +1,16 @@
 //! Organ, the haunted cathedral: It hardly moves; its ghosts do the work, and two eyes in the dark show you where they are hiding.
 
 mod ghost;
+mod phantom;
 mod pipes;
 mod sleeper;
 
 use super::prelude::*;
+use bf_picture::dive::tricks::Card;
 use ghost::{Flight, LEAVES, SLIME};
+use phantom::{Limp, Phantom, YOLK, arm, cannon, chicken};
 use pipes::{Peeps, SILVER, front, haunted};
-use sleeper::{Eyes, PALE, Upright, asleep, feathers, swings};
+use sleeper::{Eyes, LINEN, PALE, Upright, asleep, feathers, swings};
 
 pub static ART: Art = Art { play, stay, body, held };
 
@@ -15,6 +18,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => haunted_pipes(fx, s, p, b),
         Slot::Lv2 => rest_in_peace(fx, s, p, b),
+        Slot::Lv3 => organ_donor(fx, s, p, b),
         _ => {}
     }
 }
@@ -23,6 +27,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => flown_through(s, p, b, who),
         Slot::Lv2 => slept_on(s, p, b, who),
+        Slot::Lv3 => operated_on(p, b, who),
         _ => Body::SAME,
     }
 }
@@ -34,6 +39,10 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             the_sleeper(fx, s, it, b);
             fly(fx, s, it, b);
         }
+        "chicken" => {
+            the_chicken(fx, s, it, b);
+            the_loot(fx, s, it, b);
+        }
         _ => {}
     }
 }
@@ -41,6 +50,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "sleeps" => by_the_pillow(s, it, b, who),
+        "chicken" => with_a_chicken(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -261,7 +271,7 @@ fn rest_in_peace(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.shock(at, 170.0, seg(age, 0.0, 0.45), PALE);
     }
     if let Some(u) = after(b, 0.0, 1.6) {
-        feathers(fx, up(at, 70.0), u, seed + 2);
+        feathers(fx, up(at, 70.0), u, seed + 2, 16, LINEN);
     }
 }
 
@@ -396,7 +406,366 @@ fn the_sleeper(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 fn fly(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     for (i, t) in it.all("wakes").enumerate() {
         if let (Some(u), Some(&who)) = (after(b, t.b, 2.0), t.who.first()) {
-            feathers(fx, s.mid(who), u, it.id * 7 + 11 * i as u32);
+            feathers(fx, s.mid(who), u, it.id * 7 + 11 * i as u32, 16, LINEN);
         }
+    }
+}
+
+// ---- ORGAN DONOR
+
+/// When the phantom comes out of the boards, when it bends down, when its glove is in the ball, when it hides its prize in its
+/// cloak, and when it sinks.
+const COMES: f64 = -3.35;
+const BENDS: f64 = -1.6;
+const GRABS: f64 = -0.85;
+const HIDES: f64 = 0.95;
+const GOES: f64 = 1.2;
+
+/// When the pipe with the instrument in it comes up beside the Organ, and how long that flies home.
+const LOADS: f64 = 1.5;
+const HOME: f64 = 0.5;
+
+/// What the phantom comes out of.
+const MIST: V3 = [176.0, 160.0, 214.0];
+
+/// Something is pulled out of its ball, and something else goes in: then it is only a rubber thing.
+fn operated_on(p: &Played, b: f64, who: usize) -> Body {
+    if p.foe() != Some(who) {
+        return Body::SAME;
+    }
+    if b < 0.0 {
+        let k = ei(seg(b, -0.45, 0.0));
+        return Body {
+            by: (3.0 * wave(5.0 * b) * seg(b, GRABS, GRABS + 0.2), 0.0, 0.0),
+            squash: (1.0 - 0.14 * k, 1.0 + 0.2 * k),
+            ..Body::SAME
+        };
+    }
+    let k = 0.26 * dmath::exp(-2.2 * b) * wave(1.9 * b + 0.25);
+    Body {
+        squash: (1.0 + k, 1.0 - k),
+        ..Body::EMPTY
+    }
+}
+
+fn organ_donor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(foe) = p.foe() else { return };
+    let seed = p.sn * 67;
+    let k = seg(b, -3.95, -3.3) * (1.0 - seg(b, 1.0, 1.5));
+    front(fx, s.foot(p.who), k, there(b, -3.4, -2.2, 0.2), b);
+    let (at, mid) = (s.foot(foe), s.mid(foe));
+    let side = if at.0 < s.geo.whole().0 { 1.0 } else { -1.0 };
+    let foot = (at.0, at.1 - 46.0);
+    let size = ((0.707 * headroom(s, up(foot, 0.0)) - 6.0) / Phantom::HIGH).clamp(0.62, 1.0);
+    // (where there is only room for a small one it bends in from the side)
+    let foot = (at.0 - 110.0 * side * (1.0 - size), foot.1);
+    for (i, t) in [COMES - 0.15, GOES + 0.1].into_iter().enumerate() {
+        if let Some(u) = after(b, t, 1.2) {
+            cloud(fx, up(foot, 16.0), 120.0 * size, 9, MIST, u, seed + 5 * i as u32);
+        }
+    }
+    if b >= 0.0 {
+        let age = b * s.beat;
+        fx.blow(up(at, 118.0), None, [255.0, 236.0, 150.0], 1.0, age, seed.into());
+    }
+    if let Some(u) = after(b, 0.0, 1.5) {
+        feathers(fx, mid, u, seed + 2, 8, YOLK);
+    }
+    if !(COMES..GOES + 0.65).contains(&b) {
+        return;
+    }
+    let (bends, up_again) = (soft(seg(b, BENDS, BENDS + 0.6)), soft(seg(b, 0.0, 0.3)));
+    let opens = soft(seg(b, COMES + 0.55, COMES + 1.15));
+    let phantom = Phantom {
+        out: spring(seg(b, COMES, COMES + 0.9)) * (1.0 - ei(seg(b, GOES, GOES + 0.6))),
+        bends: bends * (1.0 - up_again),
+        spread: opens * (1.0 - 0.7 * bends + 0.7 * up_again) * (1.0 - soft(seg(b, HIDES, GOES))),
+        side,
+    };
+    let page = Place::facing(up(foot, 0.0), 0.0);
+    let mut tool = Tool::sized(page, size);
+    phantom.draw(&mut tool, b);
+    fx.tool(tool);
+    if b < COMES + 0.55 || b >= GOES {
+        return;
+    }
+    let on = |x: f64, y: f64| page.point((size * x, size * y));
+    let shoulder = |side: f64| {
+        let (x, y) = phantom.shoulder(side);
+        on(x, y)
+    };
+    let hides = soft(seg(b, HIDES, GOES));
+    // one hand has the chicken by its neck, and puts it into the ball
+    let hang = 5.0 * wave(0.7 * b);
+    let raised = between(shoulder(-side), on(-side * (92.0 + hang), 150.0), opens);
+    let ready = moved(mid, (-side * 74.0, 0.0, 78.0));
+    let gives = between(raised, ready, soft(seg(b, BENDS, GRABS)));
+    let gives = between(gives, mid, ei(seg(b, -0.28, 0.0)));
+    let gives = between(gives, on(-side * 90.0, 128.0), up_again);
+    let gives = between(gives, on(-side * 10.0, 84.0), hides);
+    if b < 0.0 {
+        let into = seg(b, -0.28, 0.0);
+        let mut tool = Tool::new(Place::facing(behind(gives, -62.0), 0.0));
+        let k = lerp(1.8 * size, 1.0, into);
+        let limp = Limp {
+            size: k,
+            roll: 0.16 * wave(0.7 * b + 0.2),
+            side,
+            squeaks: 0.0,
+            squash: (1.0, 1.0),
+        };
+        chicken(&mut tool, (-6.0 * side * k * (1.0 - into), 0.0), limp);
+        fx.tool(tool);
+    }
+    let points = if side > 0.0 { 2.2 } else { 0.94 };
+    let down = -1.57 - 0.5 * side;
+    arm(
+        fx,
+        shoulder(-side),
+        gives,
+        lerp(points, down, opens.min(1.0 - up_again)),
+        0.4,
+        size,
+    );
+    // the other one takes what is in there
+    let raised = between(shoulder(side), on(side * (92.0 - hang), 150.0), opens);
+    let shakes = 4.0 * wave(5.0 * b) * seg(b, GRABS, GRABS + 0.2);
+    let inside = moved(mid, (side * 14.0 + shakes, 0.0, 26.0));
+    let takes = between(raised, inside, soft(seg(b, BENDS + 0.1, GRABS)));
+    let pulls = spring(seg(b, 0.0, 0.42));
+    let takes = between(takes, on(side * 70.0, Phantom::HIGH - 58.0 / size), pulls);
+    let takes = between(takes, on(side * 10.0, 84.0), hides);
+    let grip = soft(seg(b, BENDS, GRABS)) * (1.0 - pulls.min(1.0));
+    let points = if side > 0.0 { 1.1 } else { 2.04 };
+    arm(
+        fx,
+        shoulder(side),
+        takes,
+        lerp(points, -1.57 - 0.5 * side, grip),
+        1.0 - 0.7 * seg(b, GRABS, GRABS + 0.2),
+        size,
+    );
+    if b >= 0.0 {
+        let k = lerp(1.0, 1.3 * size.max(0.8), pulls) * (1.0 - 0.35 * hides);
+        let held = moved(takes, (0.0, 0.0, 34.0 * pulls));
+        fx.glow(held, 90.0, [255.0, 240.0, 170.0], 0.6 * (1.0 - seg(b, 0.1, 0.9)));
+        fx.card(
+            Card::instrument(foe, Place::facing(behind(held, -90.0), 0.0))
+                .size(k)
+                .roll(side * 14.0 * wave(0.9 * b) * (1.0 - hides)),
+        );
+    }
+}
+
+/// When the instrument is home again, beats since the chicken came.
+fn is_home(it: &Stay) -> f64 {
+    it.all("shoots").next().map_or(it.goes + 0.4, |t| t.b + HOME)
+}
+
+/// When the instrument that is shot at `t` gets to fighter `who`.
+fn gets_to(s: &Scene, t: &Told, who: usize) -> f64 {
+    let (Some(&from), Some(&to), Some(&last)) = (t.sq.first(), t.sq.last(), t.who.last()) else {
+        return t.b;
+    };
+    if who == last {
+        return t.b + HOME;
+    }
+    let (from, to) = (s.at(from), s.at(to));
+    t.b + HOME * (dist(from, s.foot(who)) / dist(from, to).max(1.0)).clamp(0.1, 0.9)
+}
+
+/// A chicken in its ball, which is only good for a squeak; and what the instrument does to everybody it flies through.
+fn with_a_chicken(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let shot = it.all("shoots").next().filter(|t| t.who.contains(&who));
+    if let Some(t) = shot
+        && b >= gets_to(s, t, who)
+    {
+        let u = b - gets_to(s, t, who);
+        let from = t.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+        let k = there(u, 0.0, 1.0, 0.08).min(1.0 - soft(seg(u, 0.3, 1.0)));
+        let (x, y) = polar((0.0, 0.0), angle(from, s.foot(who)), 30.0 * k);
+        let flat = 1.0 - spring(seg(u, 0.06, 0.6));
+        return Body {
+            by: (x, y, 18.0 * hop(u, 0.0, 0.45)),
+            roll: 34.0 * k * if x < 0.0 { -1.0 } else { 1.0 },
+            squash: (1.0 - 0.24 * flat, 1.0 + 0.16 * flat),
+            ..Body::SAME
+        };
+    }
+    if it.came.who.first() != Some(&who) || b >= is_home(it) {
+        return Body::SAME;
+    }
+    let Some(t) = it.all("squeaks").next() else {
+        return Body::EMPTY;
+    };
+    // it takes a run, and that is all
+    let at = t.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+    let (u, way) = (b - t.b, angle(s.foot(who), at));
+    let (back, on) = (
+        hop(u, -0.7, -0.12),
+        seg(u, -0.16, 0.0) * (1.0 - soft(seg(u, 0.25, 0.8))),
+    );
+    let (x, y) = polar((0.0, 0.0), way, 44.0 * on - 22.0 * back);
+    let side = if dmath::cos(way) < 0.0 { -1.0 } else { 1.0 };
+    let press = if u < 0.0 {
+        ei(seg(u, -0.06, 0.0))
+    } else {
+        1.0 - spring(seg(u, 0.1, 0.9))
+    };
+    Body {
+        by: (x, y, 0.0),
+        roll: side * (24.0 * on - 26.0 * back),
+        squash: (1.0 + 0.42 * press, 1.0 - 0.46 * press),
+        ..Body::EMPTY
+    }
+}
+
+/// The rubber chicken: in the ball, squeaking, and falling out of it again.
+fn the_chicken(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&on) = it.came.who.first() else { return };
+    let (seed, home) = (it.id * 71 + 3, is_home(it));
+    let side = if s.foot(on).0 < s.geo.whole().0 { 1.0 } else { -1.0 };
+    let squeak = it.all("squeaks").next().map_or(f64::INFINITY, |t| t.b);
+    if b < home {
+        if s.there(on) {
+            let squeaks = hop(b, squeak - 0.1, squeak + 0.8).max(hop(b, -0.1, 0.7));
+            let mut tool = Tool::new(s.inside(on));
+            let press = if b < squeak {
+                0.0
+            } else {
+                1.0 - spring(seg(b - squeak, 0.1, 0.9))
+            };
+            let limp = Limp {
+                size: 1.0,
+                roll: 0.14 * wave(0.5 * b),
+                // (its eye is beside the shine of the glass)
+                side: 1.0,
+                squeaks: squeaks.min(1.0),
+                squash: (1.0 + 0.36 * press, 1.0 - 0.4 * press),
+            };
+            chicken(&mut tool, (0.0, 0.0), limp);
+            fx.inside(tool);
+        }
+        if let Some(u) = after(b, squeak, 1.3) {
+            feathers(fx, s.top(on), u, seed, 6, YOLK);
+        }
+        if let Some(u) = after(b, squeak, 0.5) {
+            // the air goes out of it
+            let foot = s.foot(on);
+            let mut tool = Tool::new(Place::facing(behind(up(foot, MID), -30.0), 0.0));
+            for a in [0.25, 0.7, 2.44, 2.89] {
+                let (r0, r1) = (62.0 + 26.0 * eo(u), 82.0 + 40.0 * eo(u));
+                tool.taper(
+                    &[polar((0.0, 0.0), a, r0), polar((0.0, 0.0), a, r1)],
+                    6.0 * (1.0 - u),
+                    3.0 * (1.0 - u),
+                    WHITE,
+                );
+            }
+            fx.tool(tool);
+        }
+        return;
+    }
+    // it falls out, bounces, and that was that
+    let from = s.mid(on);
+    let lands = [side, -side].map(|d| (from.0 + 78.0 * d, from.1 + 34.0, d));
+    let Some(&(x, y, d)) = lands.iter().find(|q| fx.over_boards((q.0, q.1))) else {
+        return;
+    };
+    let u = b - home;
+    let far = eo(seg(u, 0.0, 1.0));
+    let h = lerp(from.2, 20.0, seg(u, 0.0, 0.45))
+        + 70.0 * hop(u, 0.0, 0.45)
+        + 40.0 * hop(u, 0.45, 0.85)
+        + 14.0 * hop(u, 0.85, 1.1);
+    let k = 1.35 * (1.0 - ei(seg(u, 1.45, 1.9)));
+    if k > 0.1 {
+        let at = (
+            lerp(from.0, x, far) + 20.0 * d * seg(u, 0.5, 1.0),
+            lerp(from.1, y, far),
+            h,
+        );
+        let mut tool = Tool::new(Place::facing(behind(at, -30.0), 0.0));
+        let lands = hop(u, 0.4, 0.62) + 0.5 * hop(u, 0.8, 0.98);
+        let limp = Limp {
+            size: k,
+            roll: 1.5 * d * soft(seg(u, 0.0, 0.9)),
+            side: d,
+            squeaks: lands,
+            squash: (1.0 - 0.3 * lands, 1.0 + 0.2 * lands),
+        };
+        chicken(&mut tool, (0.0, 0.0), limp);
+        fx.tool(tool);
+    }
+}
+
+/// The instrument: in the pipe beside the Organ, then shot home through everybody.
+fn the_loot(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&on) = it.came.who.first() else { return };
+    let seed = it.id * 73 + 1;
+    let shot = it.all("shoots").next();
+    let fires = shot.map_or(it.goes, |t| t.b);
+    if b >= LOADS && s.there(it.by) {
+        let kicks = if shot.is_some() {
+            hop(b, fires, fires + 0.3)
+        } else {
+            0.0
+        };
+        let k = spring(seg(b, LOADS, LOADS + 0.6)) * (1.0 - ei(seg(b, fires + 0.5, fires + 1.0))) - 0.3 * kicks;
+        let swells = if b < fires && shot.is_some() {
+            soft(seg(b, fires - 0.7, fires - 0.05))
+        } else {
+            0.6 * kicks
+        };
+        let foot = s.foot(it.by);
+        let mouth = cannon(fx, foot, s.foot(on), on, k, swells, b < fires);
+        if let Some(u) = after(b, LOADS - 0.1, 0.8) {
+            fx.dust(foot, 90.0, u, u64::from(seed) + 3);
+        }
+        if let (Some(t), Some(u)) = (shot, after(b, fires, 1.0)) {
+            cloud(fx, mouth, 74.0, 7, mix(SILVER, WHITE, 0.6), u, seed);
+            fx.star(
+                behind(mouth, -20.0),
+                62.0,
+                WHITE,
+                (b - fires) * s.beat,
+                u64::from(seed) + 4,
+            );
+            if let Some(u) = after(b, t.b, HOME) {
+                let to = s.mid(on);
+                let at = |u: f64| moved(between(mouth, to, u), (0.0, 0.0, 30.0 * bump(u)));
+                let trail: Vec<P3> = (0..=8).map(|i| at((u - 0.3 * f64::from(i) / 8.0).max(0.0))).collect();
+                fx.trail(&trail, 34.0, WHITE, 0.7);
+                fx.card(
+                    Card::instrument(on, Place::facing(behind(at(u), -40.0), 0.0))
+                        .size(1.25)
+                        .roll(720.0 * u),
+                );
+            }
+        }
+    }
+    if let Some(t) = shot {
+        let from = t.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+        for &v in &t.who {
+            let u = b - gets_to(s, t, v);
+            if u >= 0.0 && s.there(v) {
+                let (hit, way) = s.side(v, from);
+                let size = if v == on { 1.2 } else { 0.9 };
+                fx.blow(
+                    hit,
+                    Some(way),
+                    [255.0, 240.0, 170.0],
+                    size,
+                    u * s.beat,
+                    u64::from(seed) + v as u64,
+                );
+            }
+        }
+    } else if let Some(u) = after(b, it.goes, 0.4)
+        && s.there(on)
+    {
+        // nobody is left to shoot it: it just drops back in
+        let at = moved(s.mid(on), (0.0, 0.0, 300.0 * (1.0 - ei(u))));
+        fx.card(Card::instrument(on, Place::facing(behind(at, -30.0), 0.0)).roll(-40.0 * (1.0 - u)));
     }
 }

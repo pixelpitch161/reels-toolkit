@@ -320,7 +320,7 @@ fn between(fight: &Fight, a: At, b: At) -> Squares {
 }
 
 /// The turn of the Organ starts: it `shoots` the instrument home. The squares are where the Organ is and where that goes;
-/// whom it hits on the way comes first, and its own fighter last.
+/// whom it hits on the way comes first, each when it gets there, and its own fighter last.
 fn shoots_it_home(fight: &mut Fight, it: It, foe: usize) {
     let (from, to) = (fight.at(it.by), fight.at(foe));
     let way = between(fight, from, to);
@@ -328,10 +328,14 @@ fn shoots_it_home(fight: &mut Fight, it: It, foe: usize) {
     let mut whom = hit;
     whom.push(foe);
     fight.does(it, say("shoots").at(from).at(to).whom(whom).n(FLIES));
-    fight.later(FLIES, |fight| {
-        for v in hit {
+    let far = f64::from(fight.far(from, foe).max(1));
+    for v in hit {
+        let there = FLIES * f64::from(fight.far(from, v)) / far;
+        fight.later(there, move |fight| {
             fight.bites(it, v, 0.5);
-        }
+        });
+    }
+    fight.later(FLIES, |fight| {
         fight.bites(it, foe, 0.7);
         fight.end(it);
     });

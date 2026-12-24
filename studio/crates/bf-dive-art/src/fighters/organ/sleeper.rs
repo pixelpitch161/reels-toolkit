@@ -10,7 +10,7 @@ pub const PALE: V3 = [168.0, 232.0, 184.0];
 const PALE_LIT: V3 = [218.0, 253.0, 222.0];
 const PALE_DARK: V3 = [106.0, 186.0, 142.0];
 const CAP: V3 = [222.0, 54.0, 62.0];
-const LINEN: V3 = [250.0, 246.0, 250.0];
+pub const LINEN: V3 = [250.0, 246.0, 250.0];
 const LINEN_DARK: V3 = [188.0, 190.0, 222.0];
 const QUILT: V3 = [56.0, 92.0, 206.0];
 const QUILT_LIT: V3 = [92.0, 138.0, 246.0];
@@ -308,12 +308,12 @@ pub fn swings(fx: &mut Fx, from: P3, to: P3, a: f64) {
     fx.tool(tool);
 }
 
-/// Feathers out of the pillow that bursts at `at`, `u` (0 to 1) of the way down.
-pub fn feathers(fx: &mut Fx, at: P3, u: f64, seed: u32) {
+/// `n` feathers in `col` out of what bursts at `at`, `u` (0 to 1) of the way down.
+pub fn feathers(fx: &mut Fx, at: P3, u: f64, seed: u32, n: u32, col: V3) {
     let mut tool = Tool::new(Place::facing(moved(at, (0.0, 30.0, 30.0)), 0.0));
-    for i in 0..16_u32 {
+    for i in 0..n {
         let d = |n: u32| dice(seed, u64::from(8 * i + n));
-        let a = (f64::from(i) + d(0)) * dmath::TAU / 16.0;
+        let a = (f64::from(i) + d(0)) * dmath::TAU / f64::from(n);
         let out = eo((2.2 * u).min(1.0)) * (54.0 + 70.0 * d(1));
         let sways = 15.0 * wave(1.4 * u + d(2)) * seg(u, 0.2, 0.5);
         let (x, y) = (
@@ -329,7 +329,7 @@ pub fn feathers(fx: &mut Fx, at: P3, u: f64, seed: u32) {
         let p = |px: f64, py: f64| (x + c * px - s * py, y + s * px + c * py);
         tool.slab(
             &[p(-r, 0.0), p(-0.2 * r, 0.42 * r), p(r, 0.1 * r), p(-0.1 * r, -0.36 * r)],
-            LINEN,
+            col,
         );
     }
     fx.tool(tool);
