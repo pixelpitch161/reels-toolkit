@@ -168,7 +168,7 @@ impl Lasts for Own {
             let last = if after < -1.0 { -3.0 } else { 0.9 };
             let dong = say("dong").on(blow.me).n(d);
             fight.later((last - after).min(0.0), |fight| fight.does(it, dong));
-            fight.hurt(on.into(), d, Some(blow.me), Cause::Own);
+            fight.hurt(on.into(), d, blow.me, Cause::Own);
         }
     }
 

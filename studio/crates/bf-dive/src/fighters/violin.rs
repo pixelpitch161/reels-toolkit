@@ -512,7 +512,7 @@ mod tests {
             "and the one beside it"
         );
         let before = other.hp(2);
-        other.hurt(0, 2000.0, Some(2), Cause::Hit);
+        other.hurt(0, 2000.0, 2, Cause::Hit);
         assert!(!other.alive(0) && other.hp(2) < before && other.stays.is_empty());
     }
 

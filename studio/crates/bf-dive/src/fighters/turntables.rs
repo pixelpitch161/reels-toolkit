@@ -300,7 +300,7 @@ fn crashes(fight: &mut Fight, it: It, on: usize, pile: u16) {
         fight.does(it, say("crash").on(on).n(d / fight.field.average));
         // (when its fighter has hit somebody on this turn as well, it can finish somebody off)
         fight.now.hitting = fight.of(it.by).hit;
-        fight.hurt(on, d, Some(it.by), Cause::Own);
+        fight.hurt(on, d, it.by, Cause::Own);
         fight.now.hitting = false;
         fight.take_back();
         fight.end(it);

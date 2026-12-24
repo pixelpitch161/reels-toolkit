@@ -164,7 +164,8 @@ pub struct Out {
     pub sn: u32,
     /// Who went out.
     pub who: usize,
-    /// Who did it (`None`: a bumper or the like that nobody is behind).
+    /// Who did it.
+    // (always somebody: the `Option` is gone with the pictures of the old moves, and so are those in `What`)
     pub by: Option<usize>,
 }
 
@@ -190,7 +191,7 @@ pub enum What {
     Skip { who: usize },
     /// The big beat: it plays `slot`.
     Strike { who: usize, slot: Slot },
-    /// Somebody gets to another square; `way`: how that looks, when a fighter's own move says so.
+    /// Somebody gets to another square; `way`: how that looks, when a move says so ([`How::Own`]).
     Move {
         who: usize,
         to: Sq,
@@ -215,6 +216,30 @@ pub enum What {
     },
     /// Somebody is knocked out.
     Out { who: usize, by: Option<usize> },
+    /// Something of a move of `by` comes onto the stage and stays there for a while: a marcher, a cobra, a knot in a
+    /// trunk. `id` is its number in this fight. The rest is for its drawing: what it is called, on which squares it is,
+    /// whom it is about, and a number.
+    Comes {
+        id: u32,
+        by: usize,
+        name: Name,
+        sq: Vec<Sq>,
+        who: Vec<usize>,
+        n: f64,
+    },
+    /// Something is to be seen: what stays on the stage and has number `id` does something, or, without one, the move
+    /// that `by` plays this turn. The rest is for the drawing, as in [`What::Comes`].
+    Does {
+        id: Option<u32>,
+        by: usize,
+        name: Name,
+        sq: Vec<Sq>,
+        who: Vec<usize>,
+        n: f64,
+    },
+    /// What stayed on the stage with number `id` is gone.
+    Goes { id: u32, by: usize },
+    // (gone with the pictures of the old moves)
     /// A sign comes up on somebody; `n` how many turns or hits it is good for (0 when that says nothing).
     On {
         who: usize,
@@ -279,29 +304,6 @@ pub enum What {
     Crash { who: usize },
     /// It plays the last special of `of`, the one in its `slot`.
     Copy { who: usize, of: usize, slot: Slot },
-    /// Something of a move of `by` comes onto the stage and stays there for a while: a marcher, a cobra, a knot in a
-    /// trunk. `id` is its number in this fight. The rest is for its drawing: what it is called, on which squares it is,
-    /// whom it is about, and a number.
-    Comes {
-        id: u32,
-        by: usize,
-        name: Name,
-        sq: Vec<Sq>,
-        who: Vec<usize>,
-        n: f64,
-    },
-    /// Something is to be seen: what stays on the stage and has number `id` does something, or, without one, the move
-    /// that `by` plays this turn. The rest is for the drawing, as in [`What::Comes`].
-    Does {
-        id: Option<u32>,
-        by: usize,
-        name: Name,
-        sq: Vec<Sq>,
-        who: Vec<usize>,
-        n: f64,
-    },
-    /// What stayed on the stage with number `id` is gone.
-    Goes { id: u32, by: usize },
 }
 
 /// What a move calls something, for its own drawing.
@@ -373,11 +375,16 @@ impl Way {
 }
 
 /// How somebody gets to another square.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum How {
     /// On foot, one square.
     Step,
+    /// Pushed out of the way, onto a free square close by.
+    Push,
+    /// As a move has it ([`Way`]).
+    Own,
+    // (gone with the pictures of the old moves)
     /// Its own ways: straight through the air, over the floor, or in no time.
     Jump,
     Fly,
@@ -388,7 +395,6 @@ pub enum How {
     Strut,
     Dark,
     /// Sent by somebody.
-    Push,
     Pull,
     Throw,
     Pipe,
@@ -403,16 +409,17 @@ pub enum How {
     Dance,
     /// Back in time.
     Rewind,
-    /// As a fighter's own move has it ([`Way`]).
-    Own,
 }
 
 /// What a loss of health comes from.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
-    /// The hit itself.
+    /// A hit of the move that is being played.
     Hit,
+    /// Something that stays on the stage ([`What::Comes`]).
+    Own,
+    // (gone with the pictures of the old moves)
     /// Fire on it, poison in it, the satellite over it, the queen on it.
     Burn,
     Poison,
@@ -449,10 +456,14 @@ pub enum Cause {
     /// Its share of somebody else's.
     Hug,
     Link,
-    /// Something that stays on the stage ([`What::Comes`]).
-    Own,
 }
 
+/// The name of fighter `f`'s move in `slot`.
+pub fn move_name(m: &Match, f: usize, slot: Slot) -> &'static str {
+    kit(&m.fighters[f].name).map_or("", |k| k.mv(slot).name)
+}
+
+// (gone with the pictures of the old moves)
 /// What a fighter is under, or has.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -592,9 +603,4 @@ pub enum Plant {
     Spout { at: Sq, until: u32 },
     /// Folded shut, it springs open on its next turn.
     Spring,
-}
-
-/// The name of fighter `f`'s move in `slot`.
-pub fn move_name(m: &Match, f: usize, slot: Slot) -> &'static str {
-    kit(&m.fighters[f].name).map_or("", |k| k.mv(slot).name)
 }

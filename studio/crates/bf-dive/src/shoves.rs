@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(fight.apart(0, 1), 1);
         // Who is out is put nowhere any more.
         fight.now.hitting = true;
-        fight.hurt(1, 1000.0, Some(0), Cause::Hit);
+        fight.hurt(1, 1000.0, 0, Cause::Hit);
         let there = sq(&fight, 1);
         fight.put(1, 0);
         assert_eq!((sq(&fight, 1), fight.who(0)), (there, None));

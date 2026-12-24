@@ -64,7 +64,8 @@ pub fn even(kind: Kind, heads: usize, kit: &Kit) -> f64 {
     tuned(kind, heads).even.get(kit.key).copied().unwrap_or(1.0)
 }
 
-/// How many times the usual pace it takes when all `heads` fighters are this one: more for one that shields and heals.
+/// How many times the usual pace it takes when all `heads` fighters are this one: more for one whose moves take less
+/// than an average hit's worth, or give health back.
 pub fn slow(kind: Kind, heads: usize, kit: &Kit) -> f64 {
     tuned(kind, heads).slow.get(kit.key).copied().unwrap_or(1.0)
 }

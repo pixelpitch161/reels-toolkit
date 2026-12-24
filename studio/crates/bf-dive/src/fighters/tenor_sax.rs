@@ -422,7 +422,7 @@ mod tests {
     fn a_long_bar_hurts_more_and_hangs_crooked() {
         let mut fight = on_stage(&[("TENOR SAX", (4, 3)), ("TUBA", (5, 3))]);
         let wide = q(&fight, 1, 3);
-        fight.hurt(0, 60.0, None, Cause::Own);
+        fight.hurt(0, 60.0, 1, Cause::Own);
         let hp = fight.hp(0);
         play_at(&mut fight, 0, Slot::Low, Aim::At(1, wide));
         let long = losses(&fight, 1)[0].1;

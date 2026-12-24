@@ -66,7 +66,7 @@ impl Fight {
             return 0;
         }
         let at = self.of(foe).at;
-        let took = self.hurt(foe, blow.d, Some(me), from);
+        let took = self.hurt(foe, blow.d, me, from);
         if took > 0 {
             self.now.number = Some(Number { d: took, at });
         }
@@ -74,8 +74,8 @@ impl Fight {
         took
     }
 
-    /// Takes `d` health off `v`, whatever it comes from; returns how much it was.
-    pub fn hurt(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
+    /// Takes `d` health off `v`, which `by` is behind; returns how much it was.
+    pub fn hurt(&mut self, v: usize, d: f64, by: usize, from: Cause) -> u16 {
         let hp = self.hp(v);
         if hp == 0 || d <= 0.0 || self.now.won {
             return 0;
@@ -101,7 +101,7 @@ impl Fight {
         self.later(self.still_hit(v), |fight| {
             fight.note(|_| What::Hurt {
                 who: v,
-                by,
+                by: Some(by),
                 dmg: d,
                 hp,
                 from,
@@ -115,7 +115,7 @@ impl Fight {
     }
 
     /// `v` goes into the crowd, and what hangs on it ends.
-    fn knock_out(&mut self, v: usize, by: Option<usize>) {
+    fn knock_out(&mut self, v: usize, by: usize) {
         self.lift(v);
         self.spread(v, Squares::NONE);
         self.show_out(v, by);

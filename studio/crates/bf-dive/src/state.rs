@@ -109,7 +109,7 @@ impl Field {
     }
 }
 
-/// What a fighter has left, where it is, and what it is under.
+/// What a fighter has left, and where it is.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fighter {
     /// Its health; 0 is out.

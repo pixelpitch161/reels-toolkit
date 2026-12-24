@@ -6,15 +6,12 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::fighters::KITS;
 
-/// How big the real instrument is; it changes how far a push sends it.
+/// How big the real instrument is, as the Moves table has it. A fight is the same for all of them.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Size {
-    /// Flies one square further.
     Light,
-    /// Flies as far as it is pushed.
     Medium,
-    /// Flies one square less, but at least one.
     Heavy,
 }
 
