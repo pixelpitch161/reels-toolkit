@@ -1833,6 +1833,8 @@ the new look too. The original arena and the other eleven venues are untouched, 
   the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
   thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
 - **Never in it:** the app's name, white flashes, a hint at the result.
+- **What hangs before the signs the whole fight long hides the health.** Such a thing goes behind them
+  (`Look::before_signs`, the Contrabass Clarinet's fog bank) or between them (x 164 to 196, the Contrabassoon's chain).
 - **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
 - Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
   on every thread, the names' room on the signs, the desk's preview).

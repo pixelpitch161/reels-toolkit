@@ -221,6 +221,12 @@ impl Second {
 
     // ------------------------------------------------------------------------------------------------ floor and fog
 
+    /// The small bank hangs behind the Main Event's health signs; as it grows it comes round them, from the post outward.
+    pub(in super::super) fn before_signs(&self, f: &FrameCtx<'_>) -> ((f64, f64), f64) {
+        let round = (self.show.wide(f.t) / 0.55).min(1.0);
+        (px(f.cam, POST, POST_TOP), 240.0 * round)
+    }
+
     fn floor(&self, p: &PictureCtx, f: &FrameCtx<'_>, n: &Now, arr: &mut Img<f32>) {
         let (s, cam) = (&self.show, f.cam);
         let r = s.run(f.t);

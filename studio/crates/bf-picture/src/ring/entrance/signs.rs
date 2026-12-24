@@ -50,7 +50,7 @@ pub(super) fn plan() -> HudPlan {
 /// need be.
 pub fn sign_holds(name: &str, special: &str) -> bool {
     let name = crate::names::hud(name);
-    let room = NUMBER_X - super::letters::tall_w("1000", 1) - 3 - BAR.0;
+    let room = NUMBER_X - super::letters::tall_w("1000", 1) - 2 - BAR.0;
     NameFace::of(name, NAME_W).width(name) <= room && line_w(special, true) <= INNER - OUTER
 }
 

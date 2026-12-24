@@ -116,7 +116,9 @@ impl Chain {
     pub(super) fn ends(&self, s: &Scene<'_>) -> (P2, P2) {
         let t = s.t;
         let rest = px(s.cam(), screen(CORNER[0], CORNER[1]), UP);
-        let rest = (rest.0 + SIDE, rest.1);
+        // (in the Main Event it hangs between the two health signs: beside the corner it would hide a number)
+        let side = if s.p.is_main_event() { 0.0 } else { SIDE };
+        let rest = (rest.0 + side, rest.1);
         let top = (rest.0, -6.0);
         let a = self.swing(t);
         let l = rest.1 + 6.0;

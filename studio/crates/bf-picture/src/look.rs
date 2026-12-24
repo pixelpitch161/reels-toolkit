@@ -904,6 +904,13 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// (the Main Event) What the look's farthest items (those at the depth `f64::MAX`) paint hangs behind the health signs,
+    /// but for what is within this circle: its middle and its radius, in pixels. `None` (the default): all of it is before
+    /// them. For what hangs there the whole fight long: it would hide the fighters' health.
+    fn before_signs(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        None
+    }
+
     /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
     /// behind the Main Event's health signs, not before them.
     fn paints_hall(&self) -> bool {

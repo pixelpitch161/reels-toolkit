@@ -445,7 +445,15 @@ impl Picture {
                 }
             }
         };
-        paint(&mut fr, &items, &mut drawn);
+        let (far, items) = items.split_at(items.partition_point(|i| i.0 == f64::MAX));
+        paint(&mut fr, far, &mut drawn);
+        if let Some(x) = &mut near {
+            let look = (0..2).filter(|&k| !p.fx_muted[k]);
+            for (at, reach) in look.filter_map(|k| p.looks[k].before_signs(p, &fc)) {
+                x.behind(at, reach, |i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+            }
+        }
+        paint(&mut fr, items, &mut drawn);
         // ---------------- front ropes + posts
         let front = |fr: &mut Frame| {
             p.draw_rope_side(fr, &cam, &l, t, 0);

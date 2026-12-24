@@ -11,8 +11,8 @@ use super::px::{Px, WI, put};
 use super::signs::FACE;
 use crate::img::Rgb8;
 
-/// The rows it keeps an eye on: the signs with their frames, their lamps and their lean.
-const ROWS: (i32, i32) = (FACE.0 - 22, FACE.1 + 26);
+/// The rows it keeps an eye on: the signs with their frames, what stands on these, and their lean.
+const ROWS: (i32, i32) = (FACE.0 - 48, FACE.1 + 26);
 const HIGH: usize = (ROWS.1 - ROWS.0) as usize;
 const WIDE: usize = WI as usize;
 /// How far from what the hall's light makes of it a pixel must be to be painted over.
@@ -53,6 +53,16 @@ impl Front {
     pub(in crate::ring) fn before(&mut self, at: impl Fn(usize) -> [f64; 3]) {
         for (i, p) in Front::spots() {
             self.was[i] = at(p);
+        }
+    }
+
+    /// What has been painted since is behind the signs, but for what is within `reach` pixels of `mid`.
+    pub(in crate::ring) fn behind(&mut self, mid: (f64, f64), reach: f64, at: impl Fn(usize) -> [f64; 3]) {
+        for (i, p) in Front::spots() {
+            let (dx, dy) = ((p % WIDE) as f64 + 0.5 - mid.0, (p / WIDE) as f64 + 0.5 - mid.1);
+            if dx * dx + dy * dy >= reach * reach {
+                self.was[i] = at(p);
+            }
         }
     }
 
