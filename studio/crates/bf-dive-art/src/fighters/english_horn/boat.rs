@@ -1,13 +1,11 @@
-//! The swan boat of a fairground pond: a white tub with a blue stripe that somebody sits in, a swan's neck and head at its bow, wings
-//! at its sides, and two red paddle wheels.
+//! The swan boat of a fairground pond: a white tub with a blue stripe that somebody sits in, a swan's neck and head at its bow, and
+//! her wings at its sides.
 
 use super::set_back;
 use super::swan::{BEAK, MASK, SHADE, SWAN};
 use crate::fighters::prelude::*;
 
 const STRIPE: V3 = [58.0, 104.0, 214.0];
-const WHEEL: V3 = [232.0, 44.0, 52.0];
-const PADDLE: V3 = [255.0, 226.0, 210.0];
 
 /// Its hull is so long and so wide to each side.
 const HULL: (f64, f64) = (54.0, 46.0);
@@ -21,29 +19,46 @@ pub struct Boat {
     pub size: f64,
     /// How far it has sunk.
     pub deep: f64,
-    /// How often its wheels have gone round.
-    pub wheels: f64,
     /// How far its bow is up, radians.
     pub bow: f64,
     /// How far it leans on the screen, radians.
     pub roll: f64,
-    /// Where its painted eyes look.
-    pub look: P3,
+}
+
+/// Which way it is drawn when it goes `way`: never straight at the viewer or away from him, or the one who sits in it hides the
+/// swan. It lies at least `ASKEW` to one side.
+fn shown(way: f64) -> f64 {
+    const ASKEW: f64 = 0.72;
+    const TURNS: f64 = 0.3;
+    let half = 0.5 * dmath::PI;
+    let way = dmath::atan2(dmath::sin(way), dmath::cos(way));
+    let to = if way < 0.0 { -half } else { half };
+    // (how far from there toward the right of the picture)
+    let d = if way < 0.0 { way - to } else { to - way };
+    let d = if d >= 0.0 {
+        lerp(ASKEW, half, d / half)
+    } else if d > -TURNS {
+        lerp(ASKEW, -ASKEW, -d / TURNS)
+    } else {
+        -lerp(ASKEW, half, (-d - TURNS) / (half - TURNS))
+    };
+    if way < 0.0 { to + d } else { to - d }
 }
 
 /// Draws it: what is behind whoever sits in it, and what is before that one.
-pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
+pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat) {
     if n.size < 0.05 {
         return;
     }
+    let way = shown(n.way);
     let half = |by: f64| {
         let (at, k) = set_back(s, up(n.at, -n.deep), by);
-        let mut c = Critter::new(at, n.way, k * n.size);
+        let mut c = Critter::new(at, way, k * n.size);
         c.leaning(n.roll, -n.bow);
         c
     };
     let mut two = [half(70.0), half(-66.0)];
-    let (co, si) = (dmath::cos(n.way), dmath::sin(n.way));
+    let (co, si) = (dmath::cos(way), dmath::sin(way));
     // the half of the hull's round that is nearer to the viewer, by the angle of its middle
     let mid = dmath::atan2(HULL.1 * co, HULL.0 * si);
     let round = |a: f64, out: f64, h: f64| ((HULL.0 + out) * dmath::cos(a), (HULL.1 + out) * dmath::sin(a), h);
@@ -83,17 +98,6 @@ pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
         ];
         c.plate(&small.map(at).map(|p| (p.0, p.1 + 2.0 * k, p.2)), SWAN)
             .nearer(10.0);
-        // a wheel on each side, and its paddles
-        let hub = (6.0, 62.0 * k, 21.0);
-        let c = &mut two[side(hub)];
-        for i in 0..6 {
-            let a = dmath::TAU * (n.wheels + f64::from(i) / 6.0);
-            let spoke = |r: f64| (hub.0 + r * dmath::cos(a), hub.1, hub.2 - r * dmath::sin(a));
-            c.limb(spoke(0.0), spoke(24.0), 2.8, 2.8, PADDLE).nearer(18.0);
-            c.limb(spoke(23.0), spoke(33.0), 7.0, 7.0, WHEEL).nearer(18.5);
-        }
-        c.disc(hub, (0.0, k, 0.0), 13.0, WHEEL).nearer(22.0);
-        c.ball((hub.0, hub.1 + 2.0 * k, hub.2), 6.0, GOLD).nearer(24.0);
     }
     let stern = (-58.0, 0.0, 24.0);
     two[side(stern)]
@@ -126,7 +130,8 @@ pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
         .nearer(9.5)
         .limb((23.0, 0.0, -3.0), (42.0, 0.0, -6.0), 7.8, 4.4, BEAK)
         .nearer(10.0)
-        .eyes((9.0, 9.8, 5.5), 6.6, n.look, b)
+        .patch((11.0, 11.0, 4.5), 3.2, MASK)
+        .patch((11.0, -11.0, 4.5), 3.2, MASK)
         .from((0.0, 0.0, 0.0), 0.0, 0.0);
     for c in &two {
         c.draw(fx);
