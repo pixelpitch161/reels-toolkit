@@ -309,7 +309,8 @@ fn in_the_air(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let wobble = 0.05 * wave(3.0 * b) * flat;
     Body {
         by: (at.0 - mid.0, at.1 - mid.1, at.2 + MID - mid.2),
-        roll: 720.0 * u,
+        // (a ball's roll goes against the clock, its bag's with it)
+        roll: -720.0 * u,
         squash: (1.0 + 0.42 * flat + wobble, 1.0 - 0.56 * flat - wobble),
         ..Body::SAME
     }
@@ -919,7 +920,7 @@ fn flung(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let up = there(b, UNDER, 0.1, 0.25);
         return Body {
             squash: (1.0 + 0.16 * ducks, 1.0 - 0.22 * ducks),
-            roll: 42.0 * caber.way.0 * up * (1.0 - seg(b, FALLS + 0.25, 0.0)),
+            roll: -42.0 * caber.way.0 * up * (1.0 - seg(b, FALLS + 0.25, 0.0)),
             by: (1.6 * wave(7.0 * b) * up, 0.0, 0.0),
             ..Body::SAME
         };
@@ -942,7 +943,7 @@ fn flung(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         return Body {
             by: (at.0 - mid.0, at.1 - mid.1, at.2 - mid.2),
             // (it clings to the tip, and shakes)
-            roll: 60.0 * caber.way.0 * caber.way.2 + 5.0 * wave(6.0 * b) * there(b, STANDS, FALLS, 0.2),
+            roll: -60.0 * caber.way.0 * caber.way.2 + 5.0 * wave(6.0 * b) * there(b, STANDS, FALLS, 0.2),
             ..Body::SAME
         };
     }
@@ -951,7 +952,7 @@ fn flung(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let flat = hop(b, -0.05, 0.22) + 0.6 * hop(b, 0.62, 0.86);
     Body {
         by: (0.0, 0.0, 78.0 * hop(b, 0.08, 0.7) + 24.0 * hop(b, 0.74, 1.1)),
-        roll: side * 360.0 * seg(b, 0.08, 0.7),
+        roll: -side * 360.0 * seg(b, 0.08, 0.7),
         squash: (1.0 + 0.34 * flat, 1.0 - 0.4 * flat),
         ..Body::SAME
     }
@@ -1210,7 +1211,7 @@ fn in_the_bag(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let turns = if first { 720.0 } else { 360.0 };
     let side = if s.foot(who).0 < s.at(t.sq[0]).0 { -1.0 } else { 1.0 };
     Body {
-        roll: side * turns * eo(seg(u, 0.0, 1.2)),
+        roll: -side * turns * eo(seg(u, 0.0, 1.2)),
         by: (0.0, 0.0, if first { 58.0 } else { 30.0 } * hop(u, 0.0, 0.6)),
         tint: if first {
             dyed(s.color(who), SOOT, 0.72 * k)
