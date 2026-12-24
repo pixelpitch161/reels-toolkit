@@ -46,8 +46,9 @@ pub(super) struct Air {
     out: Vec<f32>,
 }
 
-/// A beam of light from `a` to `b`, `wide` at its two ends: how bright it is at a pixel.
-fn beam((x, y): (i32, i32), (a, b): ((f64, f64), (f64, f64)), wide: (f64, f64), k: f64, (n, fade): (f64, f64)) -> f64 {
+/// A beam of light from `a` to `b`, `wide` at its two ends: how bright it is at a pixel. It falls over the canvas and the
+/// fighters and is weaker than one step of a dither would be, so it is smooth: in steps it was a screen of dots over them.
+fn beam((x, y): (i32, i32), (a, b): ((f64, f64), (f64, f64)), wide: (f64, f64), k: f64, fade: f64) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let (px, py) = (f64::from(x) - a.0, f64::from(y) - a.1);
     let long = dx * dx + dy * dy;
@@ -57,8 +58,7 @@ fn beam((x, y): (i32, i32), (a, b): ((f64, f64), (f64, f64)), wide: (f64, f64), 
     }
     let s = (px * dy - py * dx).abs() / long.sqrt();
     let s = s / (wide.0 + (wide.1 - wide.0) * u).max(0.1);
-    let g = (1.0 - s * s).max(0.0) * (1.0 - fade * u) * k;
-    (g * n + bayer(x, y) * 0.95).floor() / n
+    (1.0 - s * s).max(0.0) * (1.0 - fade * u) * k
 }
 
 impl Air {
@@ -69,29 +69,19 @@ impl Air {
         for y in 0..HI {
             for x in 0..WI {
                 let at = (x, y);
-                let soft = |r: f64, y0: f64, k: f64, n: f64, sy: f64| {
+                let soft = |r: f64, y0: f64, k: f64, sy: f64| {
                     let d = hyp((f64::from(x) - 180.0) / r, (f64::from(y) - y0) / (r * sy));
                     let g = clamp01(1.0 - d);
-                    (g * g * k * n + bayer(x, y) * 0.95).floor() / n
+                    g * g * k
                 };
-                let l = beam(
-                    at,
-                    (top(180.0, -46.0), top(180.0, 330.0)),
-                    (20.0, 150.0),
-                    0.085,
-                    (9.0, 0.75),
-                ) + beam(
-                    at,
-                    (top(180.0, -46.0), top(180.0, 300.0)),
-                    (8.0, 74.0),
-                    0.07,
-                    (9.0, 0.8),
-                ) + soft(86.0, -4.0, 0.30, 7.0, 0.5)
-                    + soft(30.0, 0.0, 0.55, 6.0, 0.55);
+                let l = beam(at, (top(180.0, -46.0), top(180.0, 330.0)), (20.0, 150.0), 0.085, 0.75)
+                    + beam(at, (top(180.0, -46.0), top(180.0, 300.0)), (8.0, 74.0), 0.07, 0.8)
+                    + soft(86.0, -4.0, 0.30, 0.5)
+                    + soft(30.0, 0.0, 0.55, 0.55);
                 lamp.push(l as f32);
                 sides.push(
                     [-30.0, 390.0]
-                        .map(|x0| beam(at, (top(x0, 40.0), top(180.0, 330.0)), (8.0, 60.0), 0.05, (7.0, 0.9)) as f32),
+                        .map(|x0| beam(at, (top(x0, 40.0), top(180.0, 330.0)), (8.0, 60.0), 0.05, 0.9) as f32),
                 );
             }
         }
@@ -260,7 +250,7 @@ impl Air {
                 let mut add: [f64; 3] = std::array::from_fn(|c| l * lamp[c] + s[0] * sides[0][c] + s[1] * sides[1][c]);
                 if y < 214 {
                     for (way, c) in &cold {
-                        let g = beam((sx, sy), *way, (3.0, 26.0), 0.20, (6.0, 0.9));
+                        let g = beam((sx, sy), *way, (3.0, 26.0), 0.20, 0.9);
                         if g > 0.0 {
                             add = std::array::from_fn(|i| add[i] + g * c[i]);
                         }
@@ -271,7 +261,7 @@ impl Air {
                 }
                 if look.air == Dust::Smoke {
                     // old smoke in the lamp's light
-                    let q = steps(self.smoke.at(sx + drift, sy), 6.0, sx, sy) * 1.6;
+                    let q = self.smoke.at(sx + drift, sy) * 1.6;
                     add = add.map(|v| v * (0.75 + 0.9 * q));
                 }
                 let p = img.px_mut(x as usize, y as usize);
@@ -620,5 +610,22 @@ fn dust(img: &mut Img<f64>, kind: Dust, nose: Px, t: f64) {
 pub(super) fn dim(img: &mut Rgb8, y0: i32, k: f64) {
     if k > 0.0 {
         change(img, Area::new(0, y0, WI, HI), |_, _, c| mul(c, 1.0 - k));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lamp's light falls over the canvas and the fighters: in the steps of a dither it was a screen of dots there.
+    #[test]
+    fn a_beam_has_no_dots() {
+        let g = |x: i32, y: i32| beam((x, y), ((180.0, -46.0), (180.0, 330.0)), (20.0, 150.0), 0.085, 0.75);
+        assert!(g(180, 0) > g(180, 200) && g(180, 200) > 0.0);
+        for y in 0..320 {
+            for x in 0..WI - 1 {
+                assert!((g(x, y) - g(x + 1, y)).abs() < 0.012, "{x} {y}");
+            }
+        }
     }
 }

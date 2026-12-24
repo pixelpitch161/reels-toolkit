@@ -40,6 +40,10 @@ const BOARD_R: f64 = 5.55;
 const BOARD: (f64, f64) = (FLOOR_Y + 0.42, FLOOR_Y + 1.22);
 /// The height of the picture that runs on them, one row for each step of a lamp.
 const BOARD_H: usize = 19;
+/// The board behind the ring ends at the inner edges of the two ways down ([`RAMP`]), which come to the ring through its
+/// round: the first and the last column of it, and how wide the post at each end is.
+const GAP: (i32, i32) = (111, WI - 1 - 111);
+const END: i32 = 4;
 /// Everything above this row stands behind the ring and is lit by its half's power; what is below is the front rows.
 const FAR_ROWS: usize = 340;
 
@@ -133,6 +137,8 @@ pub(super) struct Hall {
     won: Sides,
     /// The board behind the ring and the one before it, and what runs on them: the names, the winner, each one's blow.
     boards: [Vec<Lamp>; 2],
+    /// The posts at the ends of the board behind the ring.
+    ends: Layer,
     strips: [Rgb8; 4],
     /// The left half's lamps along the way down: `(x, y, size)`.
     lamps: Vec<(f64, f64, f64)>,
@@ -231,12 +237,14 @@ impl Hall {
                 haze.push(steps(g, 8.0, x, y) as f32);
             }
         }
+        let boards = [true, false].map(|far| lamps_of(cam, far));
         Hall {
             bowl: bowl(kit),
             floor: Layer::new(&floor(kit)),
             own: sides([0, 1]),
             won: sides([kit.win; 2]),
-            boards: [true, false].map(|far| lamps_of(cam, far)),
+            ends: Layer::new(&ends(kit, &boards[0])),
+            boards,
             strips: strips(kit),
             lamps: edge_lamps(),
             left,
@@ -452,6 +460,9 @@ impl Hall {
             };
             let i = at as usize * 3;
             img.data[i..i + 3].copy_from_slice(&c);
+        }
+        if n == 0 {
+            self.ends.lay(img, (0, 0));
         }
     }
 
@@ -829,7 +840,8 @@ fn edge_lamps() -> Vec<(f64, f64, f64)> {
     out
 }
 
-/// The pixels of a round board: the half of the round behind the ring, seen from inside, or the half before it.
+/// The pixels of a round board: the half of the round behind the ring, seen from inside, as far as the ways down leave
+/// room for it, or the half before the ring.
 fn lamps_of(cam: &Cam, far: bool) -> Vec<Lamp> {
     let mut out = Vec::new();
     let (y0, y1) = BOARD;
@@ -839,6 +851,9 @@ fn lamps_of(cam: &Cam, far: bool) -> Vec<Lamp> {
         let xs: Vec<f64> = (0..W).map(|x| x as f64).collect();
         let rays = cam.pixel_rays(&xs, &vec![y as f64; W]);
         for (x, d) in rays.iter().enumerate() {
+            if far && !(GAP.0..=GAP.1).contains(&(x as i32)) {
+                continue;
+            }
             let a = d[0] * d[0] + d[2] * d[2];
             let b = 2.0 * (o[0] * d[0] + o[2] * d[2]);
             let c = o[0] * o[0] + o[2] * o[2] - BOARD_R * BOARD_R;
@@ -858,6 +873,29 @@ fn lamps_of(cam: &Cam, far: bool) -> Vec<Lamp> {
         }
     }
     out
+}
+
+/// The two posts that end the board behind the ring, in the metal of the ring's own.
+fn ends(kit: &Kit, board: &[Lamp]) -> Img<u8> {
+    let white = &kit.look.post;
+    let mut a = sprite(W, H);
+    for x0 in [GAP.0, GAP.1 + 1 - END] {
+        let rows = (board.iter())
+            .map(|l| (l.0 as i32 % WI, l.0 as i32 / WI))
+            .filter(|p| (x0..x0 + END).contains(&p.0));
+        let (top, foot) = rows.fold((HI, 0), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        paint(&mut a, Area::new(x0 - 1, top - 3, x0 + END + 1, foot + 2), |x, y| {
+            let (u, cap) = (x - x0, y <= top - 1);
+            Some(if !(0..END).contains(&u) || y == top - 3 || y == foot + 1 {
+                kit.look.hall[0]
+            } else if cap {
+                white[3]
+            } else {
+                tone(0.50 - 0.13 * f64::from(u), white, 0.4, x, y)
+            })
+        });
+    }
+    a
 }
 
 /// What runs on the boards: the two names, who has won, and the names again over the colour of who has struck.
@@ -932,7 +970,8 @@ fn lights(cam: &Cam) -> (Vec<f32>, Vec<f32>) {
                 let s = (px * dy - py * dx).abs() / l2.sqrt();
                 let q = s / (7.0 + (w1 - 7.0) * u);
                 let g = (1.0 - q * q).max(0.0) * (1.0 - 0.85 * u) * k;
-                beam[y as usize * W + x as usize] += steps(g, 8.0, x, y) as f32;
+                // (smooth: it falls over the ring and the fighters, where the steps of a dither were a screen of dots)
+                beam[y as usize * W + x as usize] += g as f32;
             }
         }
     }
@@ -1361,6 +1400,40 @@ impl Held {
             // it comes up from behind the head
             let low = ((1.0 - up) * 14.0).round() as i32;
             paste(img, &self.board, self.left, self.who.y - hop + self.foot - 13 + low);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The board behind the ring once ran over the top of both ways down.
+    #[test]
+    fn the_board_behind_the_ring_ends_at_the_ways_down() {
+        let inner = RAMP[1].0;
+        let board = lamps_of(&home(), true);
+        let xs: Vec<f64> = board.iter().map(|l| f64::from(l.0 as i32 % WI)).collect();
+        assert!(xs.iter().all(|x| *x > inner && *x < f64::from(WI - 1) - inner));
+        // and it reaches as far as they do, with no hole in the middle
+        for x in GAP.0..=GAP.1 {
+            assert!(xs.contains(&f64::from(x)), "{x}");
+        }
+        // the one before the ring goes from side to side
+        let near = lamps_of(&home(), false);
+        assert!([0, WI - 1].iter().all(|x| near.iter().any(|l| l.0 as i32 % WI == *x)));
+    }
+
+    /// Weak light in the steps of a dither is a screen of dots over the ring and the fighters.
+    #[test]
+    fn the_beams_have_no_dots() {
+        let beam = lights(&home()).1;
+        // (rows of the canvas, away from its edges, where the beam is made fainter)
+        for y in 300..340 {
+            for x in 60..299 {
+                let i = y * W + x;
+                assert!((beam[i] - beam[i + 1]).abs() < 0.012, "{x} {y}");
+            }
         }
     }
 }

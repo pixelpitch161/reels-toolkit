@@ -2003,6 +2003,8 @@ the new look too. The original arena and the other eleven venues are untouched, 
   grey hall from a thing), and lays these back over the signs. A look whose `canvas_overlay` paints the *hall* (the Bass
   Flute's umbrellas over the crowd) says so with `Look::paints_hall`. Damage numbers keep below the signs (`NUMBER_ROOM`).
 - **The halves' light** follows the health on screen only (`Now::power`), never the result; no half is under .5.
+- **The round board behind the ring** ends at the inner edges of the two ramps, with a post at each end (`hall.rs`, `GAP`): the
+  ramps come to the ring through its round. It once ran over the top of both (Aedan, Dec 24).
 - **The card's cut** runs along another line than the classic divider: a look that works on the card itself (`Look::over_title`,
   the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
   thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
@@ -2038,6 +2040,9 @@ hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, 
 - **Moods in the app:** use `draft::mood_in(venue, mood)`: the mood that arena is drawn in, `None` for one without moods. A
   mood of the other arena falls back to Purple. `draft::VENUES_SHOWN` puts it beside the Main Event in the lists;
   `VENUES` keeps it last. The autopilot's Mood rule counts the last three videos of both arenas.
+- **Light that falls over the ring and the fighters is smooth, never dithered** (`air.rs`, `beam`; the same for The entrance's
+  beams in its `hall.rs`). It is weaker than one step of the dither, so in steps it was a screen of dots over everybody
+  (Aedan, Dec 24). What is painted on a thing (the canvas, the cloth, the crowd's pools of light) may be dithered.
 - **Never in it:** the app's name, white flashes, a hint at the result.
 - Tests: `cargo test --release -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
 - **At the next install on Windows** the stored UI pictures with the arena list, the Mood row or the autopilot's rules change:
