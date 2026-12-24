@@ -2,10 +2,10 @@
 //! black lacquer, gold keys, and never in a hurry.
 //!
 //! - Ordinary, 26 Hertz (wave, sticky): one breath in, the longest there is. Its hose sets off over the page like a vacuum
-//!   cleaner, crumbs, peanuts and confetti jump into it and run up it as bumps; on the one its mouth is on you. What it has
-//!   in its mouth then is another thing each time: you yourself, and it tugs you half off your mat on 1, 2 and 3; a slice
-//!   of lemon that both of you shudder at, and that it spits onto your rim as on a cocktail; a printed note that is too big
-//!   for it, and knocks on your head as it chokes. On your next turn it all comes out again. (New; it was Boxing's lacquer.)
+//!   cleaner, crumbs, peanuts and confetti jump into it and run up it as bumps; on the one its mouth is on you. Three ends
+//!   by count: it beats you like a carpet, to this side, to that side and back onto your mat; it has a cocktail, and that is
+//!   you, with a slice of lemon, a straw and a paper umbrella; it blows, for once, and you swell to a balloon with a knot. On
+//!   your next turn it all comes out again. (New; it was Boxing's lacquer.)
 //! - LV2, 13 METRES (beam): somebody wants to measure it. A tape measure as big as a ball shoots out under everything to
 //!   the far edge of the page and throws you up; on its way home its hook takes you along, clean across the page. You do not
 //!   fit into the case. It squeezes, and squeezes, and you shoot out like a cherry stone, back onto your mat. (New.)
@@ -21,7 +21,7 @@ use bf_picture::page::strike::geom::{
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool, WHITE, Wants, Wear, Worn,
-    hex, mix, up,
+    hex, mix, thud, up,
 };
 
 /// The show.
@@ -87,6 +87,8 @@ const LIP: Col = hex(0xf5ecd6);
 const NUT: Col = hex(0xe0a45c);
 const LEMON: Col = hex(0xffd93b);
 const PITH: Col = hex(0xfffbe0);
+/// The paper umbrella on a cocktail.
+const PINK: Col = hex(0xff5fa2);
 const PAPERS: [Col; 5] = [
     hex(0xf2543d),
     hex(0x3f8df0),
@@ -178,7 +180,7 @@ fn head(fx: &mut Fx, mouth: P, h: f64, way: f64, k: f64, gape: f64) {
     fx.tool(t);
 }
 
-/// What lies about: `kind` 0 confetti, 1 a peanut, 2 a slice of lemon, 3 a loose note.
+/// What lies about: `kind` 0 confetti, 1 a peanut, 2 a slice of lemon.
 fn litter(fx: &mut Fx, kind: u8, at: P3, roll: f64, k: f64, i: u64) {
     if k < 0.08 {
         return;
@@ -193,16 +195,7 @@ fn litter(fx: &mut Fx, kind: u8, at: P3, roll: f64, k: f64, i: u64) {
             t.oval((0.24, 0.0), 0.3, 0.26, NUT);
             t.rod((-0.3, -0.05), (0.32, -0.05), 0.03, mix(NUT, INK, 0.4)).flat();
         }
-        2 => slice(&mut t, (0.0, 0.0), 1.0),
-        _ => {
-            t.oval((-0.3, -0.62), 0.46, 0.34, HOSE);
-            t.oval((-0.38, -0.55), 0.15, 0.09, RIB).flat();
-            t.bar(0.05, -0.6, 0.2, 1.0, HOSE);
-            t.slab(
-                &[(0.05, 1.0), (0.75, 0.35), (0.62, 0.02), (0.5, 0.35), (0.2, 0.6)],
-                HOSE,
-            );
-        }
+        _ => slice(&mut t, (0.0, 0.0), 1.0),
     }
     fx.tool(t);
 }
@@ -228,38 +221,7 @@ fn slice(t: &mut Tool, c: P, r: f64) {
     }
 }
 
-/// The note that is stuck in its mouth: its stem down the hose, its fat head out in front, `out` farther than the lip.
-fn plug(fx: &mut Fx, mouth: P, h: f64, way: f64, out: f64, t: f64) {
-    let mut n = Tool::new(Place::along(up(mouth, h), way));
-    n.bar(-1.6, -0.09, out, 0.09, LIP);
-    n.oval((out + 0.55, 0.06), 0.72, 0.56, HOSE);
-    n.oval((out + 0.38, 0.24), 0.24, 0.13, RIB).flat();
-    fx.tool(n);
-    // its flag flutters in the draught
-    let q = |v: f64| {
-        let wave = 0.2 * sin(9.0 * v - 30.0 * t) * v;
-        (
-            off(mouth, way, out - 0.15 - 1.1 * v, 0.35 + 0.75 * bump(0.6 * v) + wave),
-            0.17 * (1.0 - 0.75 * v),
-        )
-    };
-    fx.band(
-        h + 0.01,
-        (0..=7).map(|i| q(f64::from(i) / 7.0)).collect::<Vec<_>>(),
-        HOSE,
-        0.0,
-        true,
-        1.0,
-    );
-}
-
-/// Whatever is stuck on it, how far the hose has pulled the ball to itself at the beat `b`: a jerk on every beat, and in
-/// between the ball holds on to its mat.
-fn pulled(b: f64) -> f64 {
-    let jerk = |k: f64| 0.62 * (eo(seg(b, k, k + 0.16)) - 0.55 * eio(seg(b, k + 0.35, k + 0.95)));
-    jerk(1.0) + jerk(2.0) + jerk(3.0)
-}
-
+/// It breathes in, over the page and all that lies on it, and has you.
 fn breath(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
@@ -275,10 +237,14 @@ fn breath(fx: &mut Fx, s: &Strike) {
     let on_ball = hit.is_some_and(|b| !b.shielded);
     let popped = hit.is_some_and(|b| b.popped);
     let stuck = on_ball && !popped && s.given.iter().any(|g| g.age >= 0.0);
-    // what it has picked up on its way, this time: nothing that matters; a slice of lemon; a note too big for it
-    let kind = if on_ball { s.nth % 3 } else { 0 };
+    // what it does with whom it has got: it beats it like a carpet; it has a cocktail; it blows, for once
+    let kind = if stuck_here(s, on_ball && !popped) {
+        s.nth % 3
+    } else {
+        0
+    };
     // how far its lip is over the ball's rim as it strikes
-    let lead = if on_ball { [0.46, -1.0, -1.2][kind] } else { 0.05 };
+    let lead = if on_ball { [0.46, -1.0, 0.12][kind] } else { 0.05 };
     let u = stroke(s.b);
 
     if s.b > -0.3 {
@@ -303,16 +269,40 @@ fn breath(fx: &mut Fx, s: &Strike) {
     };
     let mut lumps: Vec<(f64, f64)> = Vec::new();
     let mut pull = 0.0;
+    // (where what it has got is now, how high, and how flat)
+    let mut flung = (c, 0.0, 0.0);
     let coughs = s.on(4.0, 4.4);
     if s.age > 0.0 {
         if stuck {
-            pull = if kind == 0 { pulled(s.b) } else { 0.0 };
             // (it has swallowed the wrong way: here it comes)
             let comes = s.on(3.3, 4.0);
             if comes > 0.0 {
                 lumps.push((11.0 * (1.0 - comes) - 1.0, 0.52));
             }
-            pull += 2.6 * eo(coughs) - 0.25 * bump(s.on(3.45, 3.95));
+            pull = 2.6 * eo(coughs) - 0.25 * bump(s.on(3.45, 3.95));
+            match kind {
+                0 => (mouth, look, flung) = beaten(s, c, way, 1.0 - lead),
+                1 => {
+                    // back for a look; out with the straw; and to it with its lips
+                    pull += 1.95 * eio(s.on(0.3, 0.8)) - 0.95 * eio(s.on(1.55, 1.95));
+                    for sip in SIPS {
+                        let v = s.on(sip, sip + 1.1);
+                        if v > 0.0 && v < 1.0 {
+                            lumps.push((12.0 * v, 0.34));
+                        }
+                    }
+                }
+                _ => {
+                    // here comes the air, lump after lump; and off it is, plop
+                    for puff in PUFFS {
+                        let v = s.on(puff - 0.6, puff);
+                        if v > 0.0 && v < 1.0 {
+                            lumps.push((11.0 * (1.0 - v), 0.42));
+                        }
+                    }
+                    pull += swollen(s) - 1.0 + 1.5 * eo(s.on(3.15, 3.35));
+                }
+            }
         } else if popped {
             // it looks for more on the bare mat, and then it burps
             let v = s.on(0.25, 1.75);
@@ -345,7 +335,6 @@ fn breath(fx: &mut Fx, s: &Strike) {
             let ui = 0.14 + 0.056 * i as f64;
             let what = match (kind, i) {
                 (1, 9) => 2,
-                (2, 9) => 3,
                 (_, i) if i % 4 == 1 => 1,
                 _ => 0,
             };
@@ -425,7 +414,7 @@ fn breath(fx: &mut Fx, s: &Strike) {
     };
     if stuck && kind == 1 {
         let n = line.len() as f64;
-        if let Some(v) = [1.0, 2.0, 3.0].into_iter().find_map(shudder) {
+        if let Some(v) = [2.0, 3.0].into_iter().find_map(shudder) {
             let was = line.clone();
             for (i, p) in line.iter_mut().enumerate().skip(1) {
                 let x = (n - i as f64) / 12.0;
@@ -445,12 +434,9 @@ fn breath(fx: &mut Fx, s: &Strike) {
     let gulp = 0.12 * ring(s.age, 5.0, 0.35) + 0.3 * bump(s.on(3.85, 4.3));
     let h = MID + 0.55;
     if on_ball && kind == 1 && (s.b > -1.1) {
-        lemon(fx, s, c, mouth, look, h);
+        cocktail(fx, s, c, mouth, look, h);
     }
-    if on_ball && kind == 2 && (s.b > -1.1) && s.b < 3.5 && !popped {
-        let bonk = 0.95 * (bump(s.on(0.9, 1.25)) + bump(s.on(1.9, 2.25))) - 0.25 * s.on(2.6, 3.3);
-        plug(fx, mouth, h - 0.02, look, 0.1 + bonk.max(-0.3), s.t);
-    }
+    let h = h + 0.8 * flung.1;
     head(fx, mouth, h, look, k, 1.0 + gulp);
     let draws = if s.b < 0.0 {
         s.on(-3.9, -3.2)
@@ -501,35 +487,42 @@ fn breath(fx: &mut Fx, s: &Strike) {
     };
     let pose = match kind {
         0 => {
-            // stuck: a third of it is in there, long as a pear
-            let tug = [1.0, 2.0, 3.0].map(|k| fade(s.since(k), 0.3)).iter().sum::<f64>();
+            let (at, high, flat) = flung;
             Pose {
-                off: polar((0.0, 0.0), way, -pull - 0.12),
-                squash: 0.24 + 0.26 * ring(s.age, 5.0, 0.4) + 0.2 * tug + 0.03 * sin(s.t * 55.0),
-                way,
-                roll: 5.0 * sin(s.t * 9.0) * s.on(0.4, 0.8),
+                off: (at.0 - c.0, at.1 - c.1),
+                lift: high,
+                squash: if s.b < 0.3 {
+                    0.24 + 0.26 * ring(s.age, 5.0, 0.4)
+                } else {
+                    0.2 * high.min(1.0) - 0.42 * flat
+                },
+                way: if flat > 0.05 { PI / 2.0 } else { way },
+                roll: 57.3 * (look - way),
                 ..Pose::REST
             }
         }
         1 => {
-            // sour! it draws itself together
-            let sour = [0.0, 1.0, 2.0, 3.0].map(|k| fade(s.since(k), 0.42)).iter().sum::<f64>();
+            // sour! And with every sip there is less of it
+            let sour = fade(s.age, 0.42) + SIPS.iter().map(|&k| fade(s.since(k), 0.3)).sum::<f64>();
             Pose {
-                off: (0.13 * sour * sin(s.t * 75.0), 0.0),
+                off: (0.1 * sour * sin(s.t * 75.0), 0.0),
                 size: 1.0 - 0.13 * sour,
-                squash: -0.12 * sour,
-                white: 0.3 * sour * f64::from(u8::from(s.b > 0.5)),
+                squash: -0.14 * sour,
                 way: way + PI / 2.0,
                 ..Pose::REST
             }
         }
         _ => {
-            // bonk. And bonk
-            let bonk = [1.06, 2.06].map(|k| ring(s.since(k), 2.2, 0.4)).iter().sum::<f64>();
+            // a pump on every beat: it swells, and swells, and trembles
+            let k = swollen(s);
             Pose {
-                off: polar((0.0, 0.0), way, 0.5 * bonk),
-                squash: -0.3 * bonk,
+                size: k,
+                squash: 0.3 * ring(s.age, 5.0, 0.4)
+                    + PUFFS.iter().map(|&p| 0.13 * ring(s.since(p), 3.0, 0.4)).sum::<f64>(),
                 way,
+                off: (0.05 * (k - 1.0) * sin(s.t * 70.0), 0.0),
+                lift: 0.9 * (k - 1.0),
+                white: 0.16 * (k - 1.0),
                 ..Pose::REST
             }
         }
@@ -537,49 +530,154 @@ fn breath(fx: &mut Fx, s: &Strike) {
     if s.b < 4.0 {
         fx.pose(b.ball, pose);
     }
+    if kind == 0 {
+        for (i, at) in posts(s, c, way).into_iter().enumerate().skip(1) {
+            let on = off(at, way, 0.0, 0.0);
+            thud(
+                fx,
+                on,
+                if i < 3 { 2.0 } else { 1.6 },
+                s.since(i as f64),
+                s.seed + 50 + i as u64,
+            );
+        }
+    }
     if kind == 2 {
-        for k in [1.06, 2.06] {
-            fx.star(up(polar(c, way, -1.15), MID + 1.0), 0.95, WHITE, s.since(k), s.seed + 3);
+        // its knot and its string, once the hose has let go
+        let on = eo(s.on(3.15, 3.3)) * f64::from(s.b < 4.0);
+        if on > 0.05 {
+            let r = swollen(s);
+            let at = polar(c, way, -r - 0.12);
+            let mut t = Tool::new(Place::along(up(at, MID + 1.3), way + PI).scaled(on, on));
+            t.slab(&[(-0.2, 0.0), (0.34, 0.34), (0.34, -0.34)], mix(b.glass, WHITE, 0.25));
+            t.taper(&[(0.3, 0.0), (0.8, 0.25), (1.3, -0.15), (1.8, 0.1)], 0.07, 0.06, WHITE);
+            fx.tool(t);
         }
     }
 }
 
-/// The slice of lemon in its mouth: squeezed on the ball it squirts; and it is spat out, onto the ball's rim, as on a
-/// cocktail.
-fn lemon(fx: &mut Fx, s: &Strike, c: P, mouth: P, way: f64, h: f64) {
-    let spat = s.on(3.35, 3.55);
-    let popped = s.blows.first().is_some_and(|b| b.popped) && s.age > 0.0;
-    let in_it = off(mouth, way, 0.3, 0.0);
-    let rim = polar(c, -2.35, 1.12);
-    let p = if popped {
-        along(in_it, polar(c, way, 1.9), eo(s.on(0.0, 0.8)))
-    } else {
-        along(in_it, rim, eo(spat))
+/// Whether what it has got stays with it: only then is there a joke for it.
+fn stuck_here(s: &Strike, whole: bool) -> bool {
+    whole && !s.given.is_empty()
+}
+
+/// When it sips at its cocktail, and when it blows.
+const SIPS: [f64; 3] = [2.0, 2.5, 3.0];
+const PUFFS: [f64; 5] = [1.0, 1.5, 2.0, 2.5, 3.0];
+
+/// How big the ball is that it has blown up.
+fn swollen(s: &Strike) -> f64 {
+    1.0 + PUFFS.iter().map(|&p| 0.2 * eo(s.on(p - 0.04, p + 0.25))).sum::<f64>()
+}
+
+/// Where it beats what it has on its mouth on the page: on its mat at the hit, to this side on 1, to that side on 2, and
+/// home on 3. Where another ball lies near it does not swing as wide.
+fn posts(s: &Strike, c: P, way: f64) -> [P; 4] {
+    let others = balls(s, c);
+    let side = |across: f64| {
+        let far = off(c, way, -0.8, 2.5 * across);
+        if others.iter().any(|&q| dist(q, far) < 2.3) {
+            off(c, way, -1.7, 1.5 * across)
+        } else {
+            far
+        }
     };
-    let k = 1.0 - 0.2 * spat;
+    // (the first blow goes down the screen: the number stands above)
+    let first = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    [c, side(first), side(-first), c]
+}
+
+/// It has it on its mouth and beats it like a carpet: where its mouth is, which way it looks, and where the ball is
+/// (`reach` before the mouth), how high, and how flat.
+fn beaten(s: &Strike, c: P, way: f64, reach: f64) -> (P, f64, (P, f64, f64)) {
+    let at = posts(s, c, way);
+    let leans = |p: P| 0.24 * ((p.1 - c.1) * cos(way) - (p.0 - c.0) * sin(way));
+    let i = (s.b.floor().max(0.0) as usize).min(2);
+    let u = s.on(i as f64 + 0.36, i as f64 + 1.0);
+    let (p, q) = (at[i], at[i + 1]);
+    let ball = along(p, q, ei(u).min(1.0));
+    let look = way + lerp(leans(p), leans(q), eio(u));
+    let flat = if s.b < 1.0 {
+        0.0
+    } else {
+        fade(s.since(s.b.floor()), 0.3)
+    };
+    (polar(ball, look, -reach), look, (ball, 2.0 * bump(u), flat))
+}
+
+/// It has ordered a cocktail, and that is you: the slice of lemon squirts, flips over the ball and sits on its far rim; out
+/// of its mouth comes a straw; a paper umbrella opens; and then it sips.
+fn cocktail(fx: &mut Fx, s: &Strike, c: P, mouth: P, way: f64, h: f64) {
+    let dir = s.dir();
+    // the slice
+    let flips = s.on(0.3, 0.8);
+    let rim = polar(c, if dir > 0.0 { 0.75 } else { PI - 0.75 }, 1.42);
+    let p = along(polar(c, way, -1.7), rim, eio(flips));
+    let p = if s.b < 0.0 { off(mouth, way, 0.3, 0.0) } else { p };
     let squeezed = 0.2 * fade(s.age, 0.35);
-    let mut t = Tool::new(
-        Place::facing(
-            up(p, h + 0.6 * bump(spat) + if spat > 0.0 { 0.2 } else { -0.02 }),
-            5.0 * spat,
-        )
-        .scaled(k * (1.0 - squeezed), k * (1.0 + 0.5 * squeezed)),
-    );
-    slice(&mut t, (0.0, 0.0), 1.12);
+    let k = lerp(1.0, 0.78, flips) * (1.0 + 0.14 * ring(s.since(0.8), 4.0, 0.3));
+    let lies = if flips > 0.0 {
+        up(p, h + 0.25 + 2.2 * bump(flips))
+    } else {
+        up(p, h - 0.02)
+    };
+    let mut t =
+        Tool::new(Place::facing(lies, 5.0 * flips * dir).scaled(k * (1.0 - squeezed), k * (1.0 + 0.5 * squeezed)));
+    slice(&mut t, (0.0, 0.0), 1.05);
     fx.tool(t);
     let touch = polar(c, way, -1.0);
     fx.splash(up(touch, MID + 0.8), None, s.now, 0.7, 16, 8.5, LEMON, s.seed + 11);
-    for (i, b0) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+    // the straw: out of its mouth, into the ball, plop
+    let shoots = s.on(0.85, 1.0);
+    if shoots > 0.0 {
+        let long = 2.9;
+        let inner = lerp(-3.6, 0.1, ei(shoots));
+        let rocks = 0.12 * ring(s.since(1.0), 4.0, 0.4);
+        let mut t = Tool::new(Place::along(up(polar(c, way, inner), h - 0.05), way + rocks));
+        let w = 0.21;
+        t.bar(-long, -w, 0.0, w, WHITE);
+        let mut x = -long + 0.1;
+        while x < -0.3 {
+            t.slab(&[(x, -w), (x + 0.26, -w), (x + 0.46, w), (x + 0.2, w)], RIBBON)
+                .flat();
+            x += 0.56;
+        }
+        fx.tool(t);
+        let age = s.since(1.0);
         fx.splash(
-            up(touch, MID + 0.8),
+            up(polar(c, way, 0.1), MID + 0.8),
             None,
-            s.since(b0),
-            0.5,
-            5,
-            5.0,
-            LEMON,
-            s.seed + 12 + i as u64,
+            age,
+            0.45,
+            8,
+            5.5,
+            WHITE,
+            s.seed + 12,
         );
+    }
+    // the umbrella
+    let opens = pop(s.on(1.5, 1.72));
+    if opens > 0.02 {
+        let hub = (c.0 - 0.95 * dir, c.1 - 1.62);
+        let mut t = Tool::new(Place::facing(up(hub, h + 0.35), -0.5 * dir));
+        t.rod((0.0, 0.1), (0.0, -1.5), 0.075, NUT);
+        let turns = 0.35 * s.since(1.5);
+        let edge = |i: i32, r: f64| {
+            let a = f64::from(i) * TAU / 16.0 + turns;
+            (1.2 * r * opens * cos(a), 0.82 * r * opens * sin(a))
+        };
+        for i in 0..8 {
+            let col = if i % 2 == 0 { PINK } else { PITH };
+            let q = [
+                (0.0, 0.16),
+                edge(2 * i, 1.0),
+                edge(2 * i + 1, 0.86),
+                edge(2 * i + 2, 1.0),
+            ];
+            t.slab(&q, col);
+        }
+        t.dot((0.0, 0.18), 0.13, GOLD).flat();
+        fx.tool(t);
     }
 }
 
