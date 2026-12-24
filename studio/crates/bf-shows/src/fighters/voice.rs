@@ -8,8 +8,8 @@
 //!   chews, and spits it out.
 //! - LV2, DOO-WOP (3 shots): three microphones in dinner jackets and quiffs sway in a row, glide over and butt the enemy with
 //!   their heads: one, two, all three. That has flattened their quiffs. Out come the combs; and the enemy gets a quiff too.
-//! - LV3, YODEL (trap): three mountains stand up behind the enemy, one snowball falls on its head, and a second. That was
-//!   all? Then the avalanche; and what is left is a snowman, whose head is the enemy's ball.
+//! - LV3, YODEL (trap): three mountains stand up round the enemy, and off them come three snowballs, one a beat, and pile up
+//!   on its head: a snowman, that waves. Then the avalanche; and what is left is a snowman whose head is the enemy's ball.
 //! - LOW, MIC DROP (crash): its microphone rises before the lens until it is longer than the page is high, and is let go:
 //!   it lands on its head, everything on the page hops, it topples and feeds back.
 
@@ -1392,12 +1392,18 @@ const CARROT: Col = hex(0xff8c2a);
 const COAL: Col = hex(0x221b2e);
 const TWIG: Col = hex(0x8a5a34);
 /// The three peaks behind the enemy: where their foot is, from the middle of its ball, how wide they are to each side, how
-/// high, and the beat they stand up on. The high one stands behind the other two.
+/// high, and the beat they stand up on. The two high ones stand to its sides and leave the air over its head free: what
+/// falls there is as white as they are.
 const PEAKS: [(P, f64, f64, f64); 3] = [
-    ((0.15, 0.75), 2.7, 4.4, -2.6),
-    ((-2.75, 1.05), 2.15, 3.1, -3.6),
-    ((2.95, 1.1), 2.2, 3.4, -3.1),
+    ((0.0, 0.8), 2.4, 2.1, -2.6),
+    ((-3.0, 1.05), 2.2, 4.3, -3.6),
+    ((3.1, 1.1), 2.2, 4.7, -3.1),
 ];
+/// The three snowballs that come down on its head, one on each beat: how high over its middle they lie on each other, how
+/// big they are, and off which peak they come.
+const STACK: [(f64, f64, usize); 3] = [(1.66, 0.98, 1), (3.0, 0.8, 2), (4.1, 0.62, 1)];
+/// When the third has a face.
+const FACE: f64 = 2.3;
 /// When the snow comes down, if it has not come before.
 const COMES: f64 = 4.0;
 /// How long the snowman stands: until whoever it is has had a turn, beats from the one.
@@ -1680,38 +1686,48 @@ fn yodel(fx: &mut Fx, s: &Strike) {
             0.1 * seg(v, -1.0, -0.2) * (0.6 + 0.4 * sin(s.t * 40.0)),
         );
     }
-    // two snowballs, and that was all
-    let top = (c.0 + 0.15 * s.dir(), c.1 + PEAKS[0].0.1 - PEAKS[0].2);
-    for (i, b) in [0.0, 1.0].into_iter().enumerate() {
-        let side = if i == 0 { -1.0 } else { 1.0 };
-        if i == 1 && (burst.is_some() || !buried) {
+    // three snowballs, big, middle, small: off the peaks as off a ski jump, and on its head, one on the other
+    let stands = left.is_some();
+    // (how the pile leans: it swings out after each)
+    let lean = |b: f64| {
+        let since = |at: f64| (b - at) * s.beat;
+        let hit = |at: f64| if b > at { ring(since(at), 2.2, 0.9) } else { 0.0 };
+        s.dir() * (0.07 * hit(0.0) - 0.09 * hit(1.0) + 0.1 * hit(2.0)) + 0.03 * sin(2.4 * s.t) + 0.6 * shiver
+    };
+    let foot = -0.12 * s.dir();
+    let lies = |i: usize, b: f64| -> P {
+        let (high, _, _) = STACK[i];
+        (c.0 + foot + high * sin(lean(b)), c.1 - high * cos(lean(b)))
+    };
+    for (i, &(_, r, from)) in STACK.iter().enumerate() {
+        let b = i as f64;
+        if i > 0 && !stands {
             continue;
         }
         let u = s.on(b - 0.95, b);
-        let r = lerp(0.35, 0.86, u);
-        let rests = (c.0 + 0.12 * side, c.1 - 0.95 - r);
         if u > 0.0 && s.b < b {
-            // down the slope in three hops
-            let n = (3.0 * u).min(2.999);
-            let g = u.max(0.0);
-            let p = along(top, rests, g * (0.35 + 0.65 * g));
-            let hop = [0.5, 0.75, 0.55][n as usize] * bump(n - n.floor());
-            let at = (p.0 + side * 1.1 * bump(g), p.1 - hop);
-            snowball(fx, up(at, MID + 1.2), r, side * 9.0 * g);
+            let (at, _, high, _) = PEAKS[from];
+            let top = (c.0 + s.dir() * at.0, c.1 + at.1 - high);
+            let g = u * (0.45 + 0.55 * u);
+            let p = along(top, lies(i, b), g);
+            let r = r * lerp(0.45, 1.0, eo(u));
+            fx.streaks(
+                up((p.0, p.1 - 1.5 * bump(g)), MID + 1.0),
+                angle(top, c),
+                2.2,
+                0.8 * r,
+                SNOW,
+                0.8 * u,
+            );
+            snowball(fx, up((p.0, p.1 - 1.7 * bump(g)), MID + 1.2), r, 9.0 * g);
         }
         // plop
         let age = s.since(b);
-        if age >= 0.0 && s.b < b + 0.16 {
-            let k = fade(age, 0.2);
-            snowball(
-                fx,
-                up((rests.0, rests.1 + 0.35 * (1.0 - k)), MID + 1.2),
-                r * (0.9 + 0.1 * k),
-                0.0,
-            );
+        if !stands && age >= 0.0 && s.b < b + 0.16 {
+            snowball(fx, up(lies(i, b), MID + 1.2), r, 0.0);
         }
         fx.chips(
-            up((c.0, c.1 - 1.0), MID + 1.4),
+            up((lies(i, b).0, lies(i, b).1 + 0.8 * r), MID + 1.4),
             Some(-PI / 2.0),
             age,
             0.55,
@@ -1720,31 +1736,85 @@ fn yodel(fx: &mut Fx, s: &Strike) {
             SNOW,
             s.seed + 720 + i as u64,
         );
-        fx.puff(
-            up((c.0 - 0.9, c.1 - 1.1), MID + 1.4),
-            0.6,
-            SNOW,
-            seg(age, 0.0, 0.45),
-            s.seed + 730,
-        );
-        fx.puff(
-            up((c.0 + 0.9, c.1 - 1.1), MID + 1.4),
-            0.6,
-            SNOW,
-            seg(age, 0.0, 0.45),
-            s.seed + 731,
-        );
+        for side in [-1.0, 1.0] {
+            fx.puff(
+                up((c.0 + 0.95 * side, lies(i, b).1 + 0.75 * r), MID + 1.0),
+                0.6,
+                SNOW,
+                seg(age, 0.0, 0.45),
+                s.seed + 730 + i as u64,
+            );
+        }
+    }
+    // there it stands on its head: a snowman, till the great snow has it
+    if stands && s.b >= 0.0 && v < 0.12 {
+        let h = MID + 1.2;
+        let roll = lean(s.b);
+        let grown = pop(s.on(FACE - 0.05, FACE + 0.2));
+        for (i, &(_, r, _)) in STACK.iter().enumerate() {
+            let b = i as f64;
+            if s.b < b {
+                break;
+            }
+            if i == 1 && grown > 0.05 {
+                // its arms, twigs; it waves with one, and throws up both when it hears it coming
+                let mut t = Tool::new(Place::facing(up(lies(1, s.b), h), roll).scaled(grown, grown));
+                let alarm = eo(s.on(3.05, 3.25));
+                let waves = 0.45 * sin(TAU * 1.6 * (s.b - FACE)) * (1.0 - alarm);
+                for side in [-1.0, 1.0] {
+                    let lift = lerp(0.35 + if side == s.dir() { 0.0 } else { waves }, 1.15, alarm);
+                    let hand = (side * 1.75, lift);
+                    t.taper(&[(side * 0.6, 0.0), hand], 0.13, 0.1, TWIG).taper(
+                        &[along((side * 0.6, 0.0), hand, 0.7), (side * 1.5, lift + 0.5)],
+                        0.1,
+                        0.07,
+                        TWIG,
+                    );
+                }
+                fx.tool(t);
+            }
+            // (pressed flat a little as the next one comes down on it)
+            let pressed = if i < 2 {
+                0.1 * bump(seg(s.since(b + 1.0), 0.0, 0.2))
+            } else {
+                0.0
+            };
+            let mine = 0.14 * fade(s.since(b), 0.2);
+            snowball(
+                fx,
+                up((lies(i, s.b).0, lies(i, s.b).1 + pressed + mine), h + 0.1 * b),
+                r * (1.0 + 0.5 * mine),
+                0.0,
+            );
+        }
+        if grown > 0.05 {
+            let mut t = Tool::new(Place::facing(up(lies(2, s.b), h + 0.4), roll).scaled(grown, grown));
+            let looks = s.dir() * lerp(1.0, -1.0, eio(s.on(3.05, 3.2)));
+            for x in [-0.22, 0.2] {
+                t.dot((x + 0.08 * looks, 0.16), 0.115, COAL).flat();
+            }
+            t.slab(
+                &[(0.05 * looks, 0.14), (0.95 * looks, -0.06), (0.05 * looks, -0.16)],
+                CARROT,
+            );
+            fx.tool(t);
+            let mut t = Tool::new(Place::facing(up(lies(1, s.b), h + 0.4), roll).scaled(grown, grown));
+            for y in [-0.25, 0.25] {
+                t.dot((0.0, y), 0.12, COAL).flat();
+            }
+            fx.tool(t);
+        }
     }
     if let Some(b) = struck.filter(|b| !b.popped && !b.shielded && buried) {
-        // that was all? it shrugs; then it feels it too
-        let shrug = bump(s.on(1.35, 1.7));
+        // it gives a little under each; then it feels it too
+        let under = 0.2 * (bump(s.on(1.0, 1.4)) + bump(s.on(2.0, 2.4)));
         fx.pose(
             b.ball,
             Pose {
-                off: (shiver, -0.28 * shrug),
-                squash: 0.12 * shrug,
+                off: (shiver, 0.3 * under),
+                squash: -under,
                 way: PI / 2.0,
-                roll: 14.0 * ring(s.since(1.35), 2.6, 0.6),
+                roll: 14.0 * ring(s.since(1.05), 2.6, 0.6),
                 ..Pose::REST
             },
         );
@@ -1754,14 +1824,10 @@ fn yodel(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// What the ball wears while the snow is still up there: what lay on its head already; and then all of it.
+/// What the ball wears in the end: all the snow there is. (What stands on its head before that is [`yodel`]'s.)
 fn snowed(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Left {
         return;
-    }
-    if w.ended.is_none() {
-        let n = pop(seg(w.b, 0.12, 0.3)) + pop(seg(w.b, 1.12, 1.3));
-        heap(fx, w.at, MID + 1.0, n, 0.0);
     }
     if w.ended.is_none() || w.b > 3.5 {
         avalanche(fx, w.at, w.b - COMES, w.t, w.seed);
