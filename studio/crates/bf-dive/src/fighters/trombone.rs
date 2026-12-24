@@ -101,7 +101,7 @@ impl Lasts for Own {
 
     fn takes(&self, _: &Fight, _: It, who: usize) -> Takes {
         match *self {
-            Own::Hole { on, .. } if usize::from(on) == who => Takes::Walk,
+            Own::Hole { on, .. } if usize::from(on) == who => Takes::Climb,
             _ => Takes::Nothing,
         }
     }
@@ -536,6 +536,25 @@ mod tests {
         assert!(sq(&fight, 3) != (3, 3) && fight.who(q(&fight, 3, 3)).is_none());
         walks(&mut fight, 2, &[(4, 4), (5, 5)]);
         assert_eq!((sq(&fight, 2), fight.of(2).away, fight.stays.len()), ((3, 3), false, 0));
+    }
+
+    #[test]
+    fn nothing_else_walks_whoever_climbs_out() {
+        // The Harp's pup is there first, and would charm the Tuba over to it.
+        let mut fight = on_stage(&[
+            ("TROMBONE", (0, 3)),
+            ("HARP", (6, 0)),
+            ("TUBA", (3, 3)),
+            ("OBOE", (0, 6)),
+        ]);
+        let pup = q(&fight, 6, 3);
+        play_at(&mut fight, 1, Slot::Lv2, Aim::Square(pup));
+        play_at(&mut fight, 0, Slot::Lv3, Aim::Foe(2));
+        walks(&mut fight, 2, &[]);
+        assert_eq!((sq(&fight, 2), losses(&fight, 2).len()), ((3, 3), 1));
+        // On its next turn it can.
+        walks(&mut fight, 2, &[]);
+        assert_eq!((sq(&fight, 2), losses(&fight, 2).len()), ((5, 3), 2));
     }
 
     #[test]

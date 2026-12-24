@@ -35,6 +35,8 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
 
 /// How long somebody's way takes at least when the next one cuts it short, in beats.
 const SHORT: f64 = 0.12;
+/// How far apart the steps of somebody are that has no time for them: a thirty-second note, in beats.
+const NOTE: f64 = 0.125;
 /// How long somebody takes who makes room for another, in beats, and how high it hops, in squares.
 const MAKES_ROOM: (f64, f64) = (0.35, 0.08);
 /// Somebody knocked out leaves the stage this long after the hit, or once it has slid where the hit sends it, for which it
@@ -449,9 +451,13 @@ impl<'m> Show<'m> {
         let closer = [0.5, 0.25, 0.125].into_iter().filter(|&g| g < gap);
         let every = half.or_else(|| closer.into_iter().find(|&g| off(g) >= free - 1e-6));
         let count = steps.len() as f64;
+        // no time at all: the first one lands on the first note after it is free, and the last one no sooner than on its beat
+        let note = one + ((free + SHORT - one) / NOTE).ceil() * NOTE;
+        let late = last.max(note + more * NOTE);
         let time = |i: usize| match every {
             Some(g) => last - (more - i as f64) * g,
-            // (no time at all: from when it is free until just before its strike)
+            None if late <= one - NOTE => late - (more - i as f64) * NOTE,
+            // (not even for that: from when it is free until just before its strike)
             None => {
                 let until = last.max(free + SHORT * count).min(one - SHORT).max(free + 0.01);
                 free + (until - free) * (i as f64 + 1.0) / count

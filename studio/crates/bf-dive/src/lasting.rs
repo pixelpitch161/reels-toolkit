@@ -76,6 +76,8 @@ pub(crate) enum Takes {
     Nothing,
     /// Its walk: then that fighter plays its move from where it is.
     Walk,
+    /// Its walk as well, before anything else can take that or its turn: it has to climb out of somewhere first.
+    Climb,
     /// Its whole turn.
     Turn,
 }
@@ -574,10 +576,14 @@ impl Fight {
         self.ask(|lasts, fight, it| lasts.out(fight, it, who));
     }
 
-    /// What plays the turn of `who`, or its walk.
+    /// What plays the turn of `who`, or its walk: the first thing that takes it, unless it has to climb out of another one.
     pub fn taken(&self, who: usize) -> Option<(It, Takes)> {
         let takes = |s: &Stay| (s.it(), s.own.lasts().takes(self, s.it(), who));
-        self.stays.iter().map(takes).find(|t| t.1 != Takes::Nothing)
+        let all: Vec<(It, Takes)> = (self.stays.iter().map(takes))
+            .filter(|t| t.1 != Takes::Nothing)
+            .collect();
+        let climbs = all.iter().find(|t| t.1 == Takes::Climb);
+        climbs.or(all.first()).copied()
     }
 
     /// Lets `it` play that.

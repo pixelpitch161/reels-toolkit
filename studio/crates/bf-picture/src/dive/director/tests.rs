@@ -8,7 +8,7 @@ use super::super::crowd::{Crowd, carry_off};
 use super::super::cue::{Flare, Sq};
 use super::super::fixtures::{Staged, all, moves};
 use super::super::geo::Geo;
-use super::{ONE_AT_A_TIME, SHORT, apart, spot};
+use super::{Leg, ONE_AT_A_TIME, SHORT, Show, apart, spot};
 use crate::config::{H, W};
 
 /// Which fight, for a failure's words.
@@ -134,6 +134,41 @@ fn every_strike_lands_on_its_beat() {
         struck > 9000 && moved * 25 < stepped,
         "{struck} strikes, {moved} of {stepped} steps moved"
     );
+}
+
+/// Whoever is thrown until just before its steps takes them as soon as it can, each of them on a note of its turn's bar.
+#[test]
+fn a_step_right_after_a_throw_is_on_a_note() {
+    let s = &all()[0];
+    let (at, one) = (Sq::new(0, 0), 40.0);
+    // (when it lands, in beats before the big one; the beats of its steps, and when it takes them)
+    let cases: [(f64, &[f64], &[f64]); 5] = [
+        (3.4, &[3.0], &[3.0]),
+        (3.13, &[3.0], &[3.0]),
+        (3.1, &[3.0], &[2.875]),
+        (1.1, &[2.0, 1.0], &[0.875, 0.75]),
+        (0.8, &[3.0, 2.0, 1.0], &[0.625, 0.5, 0.375]),
+    ];
+    for (lands, steps, taken) in cases {
+        let mut show = Show::new(s.m, &s.geo, &[]);
+        show.tracks[0].legs.push(Leg {
+            t: (one - lands - 0.9, one - lands),
+            from: (1.0, 0.0),
+            to: (0.0, 0.0),
+            sent: true,
+            jump: None,
+        });
+        let steps = steps.iter().map(|b| (one - b, at)).collect();
+        let got: Vec<f64> = show.in_time(0, one, steps).iter().map(|s| one - s.0).collect();
+        assert!(
+            got.len() == taken.len() && got.iter().zip(taken).all(|(a, b)| same(*a, *b)),
+            "lands {lands} before: {got:?} instead of {taken:?}"
+        );
+        // (and the throw is seen to its end)
+        show.tracks[0].go((one - got[0] - 0.4, one - got[0]), (0.0, 1.0), false);
+        let throw = show.tracks[0].legs[0].t;
+        assert!(same(throw.1, one - lands), "lands {lands} before: {throw:?}");
+    }
 }
 
 /// Everybody gets to every square the record has it on, in that order, and is there when it goes on from it; nobody ever

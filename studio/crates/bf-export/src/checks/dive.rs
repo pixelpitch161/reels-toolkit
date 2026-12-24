@@ -330,8 +330,13 @@ pub fn dive_band_levels(levels: &DiveLevels, aims: &[f64]) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    use bf_core::rng::Generator;
+    use bf_dive::clock::Clock;
+    use bf_dive::kit::KITS;
+    use bf_dive::lineup::{Kind, Start};
     use bf_dive::play::run;
-    use bf_dive::setup::Setup;
+    use bf_dive::setup::{Pick, Setup};
+    use bf_dive::stage::READY;
     use bf_picture::dive::director::direct;
     use bf_picture::dive::geo::Geo;
 
@@ -370,6 +375,52 @@ mod tests {
             }
         }
         assert!(won > 120, "{won} fights are won");
+    }
+
+    /// The kinds of fight: how many sides, and how many fighters on each.
+    const KINDS: [(Kind, usize, usize); 6] = [
+        (Kind::Duel, 2, 1),
+        (Kind::Teams, 2, 2),
+        (Kind::Teams, 2, 3),
+        (Kind::Teams, 2, 4),
+        (Kind::FreeForAll, 4, 1),
+        (Kind::FreeForAll, 6, 1),
+    ];
+
+    /// Fight number `n`: its kind, its fighters, its stage and its tempo by the dice. None when the stage has no room for them.
+    fn by_the_dice(n: u64) -> Option<Match> {
+        let mut rng = Generator::new(n);
+        let mut one_of = |n: usize| ((rng.random() * n as f64) as usize).min(n - 1);
+        let (kind, sides, each) = KINDS[one_of(KINDS.len())];
+        let ready = READY.get(one_of(READY.len() + 1));
+        let clock = Clock::of_tempo(94.0 + one_of(80) as f64);
+        let mut left: Vec<&str> = KITS.iter().map(|k| k.key).collect();
+        let mut side = || (0..each).map(|_| left.remove(one_of(left.len())).to_string()).collect();
+        let names: Vec<Vec<String>> = (0..sides).map(|_| side()).collect();
+        let pick = ready.map_or(Pick::Plain, |r| Pick::Ready(r.key));
+        let setup = Setup::new(kind, &names, pick, Start::usual(kind), None, clock, n);
+        Some(run(&setup.ok()?))
+    }
+
+    /// The same for everybody against everybody: what one move does to another is more than anybody thinks of.
+    ///
+    /// `DIVE_BEAT_ANY=1000..9000 cargo test --release -p bf-export -- any_fight` goes through those fights (about forty a
+    /// second); without it there are only a few.
+    #[test]
+    fn any_fight_is_on_the_beat() {
+        let asked = std::env::var("DIVE_BEAT_ANY").unwrap_or("0..200".to_string());
+        let (from, to) = asked.split_once("..").expect("from..to");
+        let (from, to): (u64, u64) = (from.parse().expect("a number"), to.parse().expect("a number"));
+        let mut off = Vec::new();
+        for n in from..to {
+            let Some(m) = by_the_dice(n) else { continue };
+            // (nobody wins every fight)
+            let Ok(sound) = DiveSound::of(&m) else { continue };
+            let cues = direct(&m, &Geo::of(&m.stage), &[]);
+            let checks = [hits_on_beat(&m, &cues, &sound.score), same_ending(&m, &cues)];
+            off.extend((checks.iter().filter(|r| !r.pass)).map(|r| format!("fight {n}: {}", r.summary)));
+        }
+        assert!(off.is_empty(), "{}", off.join("\n"));
     }
 
     #[test]

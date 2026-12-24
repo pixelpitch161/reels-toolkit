@@ -13,18 +13,28 @@ use crate::state::{Field, Fight};
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
 pub(crate) const CARD: f64 = 4.0;
 
-/// The moment nearest to `beat` that music is played on: a thirty-second note, or a note of a triplet or a sextuplet.
-/// Whoever is hit is so on one of them, however long something flew or rolled until it got there, and so is every step:
-/// they are played by the instruments, in time with the band.
+/// Which notes music is played on, by how many of them there are in a beat: thirty-second notes, and those of a triplet or a
+/// sextuplet.
+const NOTES: (f64, f64) = (8.0, 6.0);
+
+/// The moment nearest to `beat` that music is played on, a note of [`NOTES`]. Whoever is hit is so on one of them, however long
+/// something flew or rolled until it got there, and so is every step: they are played by the instruments, in time with the
+/// band.
 fn in_time(beat: f64) -> f64 {
     let near = |parts: f64| (beat * parts).round() / parts;
-    let (straight, swung) = (near(8.0), near(6.0));
+    let (straight, swung) = (near(NOTES.0), near(NOTES.1));
     // (the straight one where both are as near)
     if (swung - beat).abs() + 1e-9 < (straight - beat).abs() {
         swung
     } else {
         straight
     }
+}
+
+/// The first such moment that isn't before `beat`.
+fn next_in_time(beat: f64) -> f64 {
+    let next = |parts: f64| (beat * parts - 1e-6).ceil() / parts;
+    next(NOTES.0).min(next(NOTES.1))
 }
 
 /// Luck, time and the log of a fight.
@@ -71,17 +81,19 @@ impl Tape {
         /// (Turns can't be counted instead: one that is missed takes no time, and several can be missed in a row.)
         const LATELY: f64 = 8.0;
         let sn = self.sn;
-        let now = if what.is_heard() {
-            self.beat_heard()
-        } else {
-            self.beat()
-        };
+        let heard = what.is_heard();
+        let now = if heard { self.beat_heard() } else { self.beat() };
         let lately = self.log.iter().rev().take_while(|e| e.beat > now - LATELY);
         // (a later hit may have been played before this)
-        let beat = lately
+        let after = lately
             .filter(|e| what.follows(&e.what))
             .map(|e| e.beat)
             .fold(now, f64::max);
+        let beat = if heard && after > now {
+            next_in_time(after)
+        } else {
+            after
+        };
         self.log.push(Event { beat, sn, what });
         beat
     }
@@ -143,6 +155,11 @@ impl Fight {
         if let Some(tape) = &mut self.tape {
             (tape.sn, tape.t, tape.later) = (sn, t, 0.0);
         }
+    }
+
+    /// The time in beats, if this fight is really played: in a head none goes by.
+    pub fn now_is(&self) -> Option<f64> {
+        self.tape.as_ref().map(|t| t.t + t.later)
     }
 
     /// A random number, if this fight is really played: nobody knows them before.
@@ -289,5 +306,37 @@ impl Fight {
         if let Some(tape) = self.tape.as_mut().filter(|_| hp > 0) {
             tape.lights.health(tape.beat_heard(), who, hp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::Way;
+    use crate::stage::Sq;
+
+    #[test]
+    fn what_has_to_wait_for_a_way_is_on_a_note_too() {
+        let mut tape = Tape::new(Generator::new(1));
+        let to = Sq::new(0, 0);
+        let step = |how| What::Move {
+            who: 0,
+            to,
+            how,
+            way: None,
+        };
+        let sent = What::Move {
+            who: 0,
+            to,
+            how: How::Own,
+            way: Some(Way::HOP),
+        };
+        tape.t = 0.9;
+        assert_eq!(tape.write(sent), 4.9, "it has a time of its own");
+        tape.t = 0.5;
+        assert_eq!(tape.write(step(How::Push)), 5.0, "but not somebody who only makes room");
+        assert_eq!(tape.write(step(How::Step)), 5.0);
+        tape.t = 1.26;
+        assert_eq!(tape.write(step(How::Step)), 5.25, "(as it always was)");
     }
 }

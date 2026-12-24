@@ -66,6 +66,13 @@ impl Fight {
             space = [1.0, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
             last = t - lead - space;
         }
+        // (who gets back onto the stage in the middle of that takes its steps after it, never two of them at once)
+        let lands = self.now_is().map_or(f64::MIN, |now| now + self.still_moves(me));
+        if n > 1 && lands + 0.1 > last - space * (n - 2) as f64 {
+            let fits = |space: &f64| lands + space * n as f64 <= last + 1e-6;
+            space = [0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
+            last = last.max(lands + space * n as f64);
+        }
         (self.now.walks, self.now.halted) = (Some(me as u8), false);
         for (i, q) in path.into_iter().enumerate() {
             let from = self.at(me);
