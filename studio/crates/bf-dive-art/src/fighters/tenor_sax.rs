@@ -28,7 +28,10 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let own = if who == p.who { on_her_feet(p, b) } else { Body::SAME };
     own.and(match p.slot {
         Slot::Ability => whacked(s, p, b, who),
-        Slot::Lv2 => p.told("storm").map_or(Body::SAME, |t| stormed(s, t, b - t.b - 0.3, who, p.who, 1.0)),
+        Slot::Lv2 => p
+            .all("storm")
+            .last()
+            .map_or(Body::SAME, |t| stormed(s, t, b - t.b - 0.3, who, p.who, 1.0)),
         Slot::Lv3 => trampled(s, p, b, who),
         Slot::Low => stretched(s, p, b, who),
     })
@@ -41,7 +44,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             ..Body::SAME
         },
         "kids" => {
-            let storms = it.all("storm").map(|t| stormed(s, t, b - t.b - 0.35, who, it.by, 0.7));
+            let storms = it.all("storm").map(|t| stormed(s, t, b - t.b - THERE, who, it.by, 0.7));
             storms.fold(Body::SAME, Body::and)
         }
         _ => Body::SAME,
@@ -56,11 +59,20 @@ const BILL: V3 = [255.0, 146.0, 36.0];
 const BILL_DARK: V3 = [204.0, 90.0, 24.0];
 const BEAD: V3 = [28.0, 24.0, 36.0];
 
+/// When she has stormed at somebody at the start of this turn: whom, from where, and the beat she got there.
+fn came_storming(p: &Played) -> Option<(usize, Sq, f64)> {
+    let storm = p.told("storm").filter(|t| t.b < -2.0)?;
+    Some((*storm.who.first()?, *storm.sq.first()?, storm.b + THERE))
+}
+
+/// How long she is on her way when she storms at somebody at the start of her turn.
+const THERE: f64 = 0.35;
+
 /// How far she is out of her ball: all the time from the start of her turn until she [`LEAVES`]. When she has stormed at somebody
-/// first she is out already ([`trotting`] draws her until then).
+/// first she is out already ([`trotting`] draws her until she gets there).
 fn comes_out(p: &Played, b: f64) -> f64 {
-    let comes = match p.told("storm").filter(|t| t.b < -2.0) {
-        Some(storm) => seg(b, storm.b + 0.45, storm.b + 0.75),
+    let comes = match came_storming(p) {
+        Some((_, _, there)) => f64::from(u8::from(b >= there)),
         None => spring(seg(b, -3.95, -3.35)),
     };
     comes * (1.0 - ei(seg(b, LEAVES - 0.4, LEAVES)))
@@ -103,10 +115,24 @@ fn head(t: &mut Tool, at: (f64, f64), look: Look, k: f64) {
     t.dot(p((0.0, 0.0)), 17.0 * k, FEATHERS);
     if look.at_us > 0.5 {
         // right at us: two eyes, and the beak in the middle
-        t.slab(&[(-10.0, -3.0), (0.0, 3.0), (10.0, -3.0), (7.0, -15.0), (0.0, -19.0), (-7.0, -15.0)].map(p), BILL);
+        t.slab(
+            &[
+                (-10.0, -3.0),
+                (0.0, 3.0),
+                (10.0, -3.0),
+                (7.0, -15.0),
+                (0.0, -19.0),
+                (-7.0, -15.0),
+            ]
+            .map(p),
+            BILL,
+        );
         t.slab(&[(-6.0, -13.0), (6.0, -13.0), (0.0, -20.0)].map(p), BILL_DARK);
         for x in [-8.0, 8.0] {
-            t.dot(p((x, 6.0)), 8.6 * k, BEAD).flat().dot(p((x, 6.0)), 7.0 * k, WHITE).flat();
+            t.dot(p((x, 6.0)), 8.6 * k, BEAD)
+                .flat()
+                .dot(p((x, 6.0)), 7.0 * k, WHITE)
+                .flat();
             t.dot(p((0.86 * x, 5.4)), 3.8 * k, BEAD).flat();
             let brow = [p((2.2 * x, 17.0)), p((1.2 * x, 14.5)), p((0.2 * x, 9.0))];
             t.taper(&brow, 1.8 * k, 2.8 * k, BEAD).flat();
@@ -123,16 +149,33 @@ fn head(t: &mut Tool, at: (f64, f64), look: Look, k: f64) {
         pts.iter().map(about).collect::<Vec<_>>()
     };
     let lower = [(9.0, -3.0), (36.0, -5.0), (40.0, -8.0), (32.0, -12.0), (12.0, -12.0)];
-    let upper = [(8.0, 7.0), (18.0, 8.0), (32.0, 3.0), (46.0, -1.0), (47.0, -7.0), (38.0, -6.0), (10.0, -5.0)];
+    let upper = [
+        (8.0, 7.0),
+        (18.0, 8.0),
+        (32.0, 3.0),
+        (46.0, -1.0),
+        (47.0, -7.0),
+        (38.0, -6.0),
+        (10.0, -5.0),
+    ];
     t.slab(&turned(&lower, -0.42 * look.beak), BILL_DARK);
     t.slab(&turned(&upper, 0.42 * look.beak), BILL);
     t.dot(p((13.0, 7.0)), 5.0 * k, BILL);
     // two eyes, and the brow of somebody who is up to no good
     for (x, r) in [(10.5, 5.6), (0.5, 7.6)] {
-        t.dot(p((x, 6.5)), (r + 1.5) * k, BEAD).flat().dot(p((x, 6.5)), r * k, WHITE).flat();
+        t.dot(p((x, 6.5)), (r + 1.5) * k, BEAD)
+            .flat()
+            .dot(p((x, 6.5)), r * k, WHITE)
+            .flat();
         t.dot(p((x + 2.4, 5.4)), 0.52 * r * k, BEAD).flat();
     }
-    t.taper(&[p((-9.0, 16.0)), p((2.0, 13.0)), p((15.0, 9.5))], 1.6 * k, 2.4 * k, BEAD).flat();
+    t.taper(
+        &[p((-9.0, 16.0)), p((2.0, 13.0)), p((15.0, 9.5))],
+        1.6 * k,
+        2.4 * k,
+        BEAD,
+    )
+    .flat();
 }
 
 /// A goose: her ball is her body.
@@ -154,7 +197,11 @@ struct Goose {
 fn towards(s: &Scene, foot: (f64, f64), to: (f64, f64)) -> f64 {
     let far = to.0 - foot.0;
     let middle = 0.5 * s.geo.side() + 1.0 - foot.0;
-    if far.abs() > 20.0 { far.signum() } else { middle.signum() }
+    if far.abs() > 20.0 {
+        far.signum()
+    } else {
+        middle.signum()
+    }
 }
 
 /// How far before the middle of her ball her neck is as a rule.
@@ -169,7 +216,7 @@ impl Goose {
         for (i, step) in p.steps.iter().enumerate() {
             feet[i % 2] += 15.0 * hop(b, step.0.0 - 0.1, step.0.1);
         }
-        Goose {
+        let mut goose = Goose {
             mid: s.mid(p.who),
             out: comes_out(p, b),
             look: Look {
@@ -182,7 +229,11 @@ impl Goose {
             wings: (0.0, 0.0),
             feet,
             near: NEAR,
+        };
+        if let Some((foe, from, there)) = came_storming(p) {
+            charging(&mut goose, angle(s.at(from), s.foot(foe)), b - there);
         }
+        goose
     }
 
     /// Where her head is when it has nothing to do.
@@ -243,7 +294,16 @@ impl Goose {
         for (x, lift) in [(-17.0, self.feet[0]), (15.0, self.feet[1])] {
             let y = -47.0 + lift;
             feet.rod((x, y + 14.0), (x, y + 2.0), 4.6 * k, BILL_DARK);
-            let web = [(-9.0, 4.0), (4.0, 5.0), (24.0, 1.0), (17.0, -5.0), (13.0, -3.0), (6.0, -9.0), (2.0, -5.0), (-8.0, -7.0)];
+            let web = [
+                (-9.0, 4.0),
+                (4.0, 5.0),
+                (24.0, 1.0),
+                (17.0, -5.0),
+                (13.0, -3.0),
+                (6.0, -9.0),
+                (2.0, -5.0),
+                (-8.0, -7.0),
+            ];
             feet.slab(&web.map(|(a, c)| (x + side * a * k, y + c * k)), BILL);
         }
         fx.tool(feet);
@@ -255,7 +315,10 @@ impl Goose {
         let up = (0.42 * far).clamp(20.0, 90.0);
         let (p1, p2) = (
             (root.0 + side * 20.0, root.1 + up),
-            (to.0 - side * 0.12 * far - 14.0 * side, to.1 - 0.42 * up * dmath::cos(self.look.tip)),
+            (
+                to.0 - side * 0.12 * far - 14.0 * side,
+                to.1 - 0.42 * up * dmath::cos(self.look.tip),
+            ),
         );
         let at = |u: f64| {
             let (a, b, c) = (along(root, p1, u), along(p1, p2, u), along(p2, to, u));
@@ -296,9 +359,19 @@ fn wings(fx: &mut Fx, mid: P3, side: f64, (open, flap): (f64, f64), k: f64) {
             (44.0, -40.0),
             (10.0, -24.0),
         ];
-        t.slab(&edge.map(p), if way == side { FEATHERS } else { mix(FEATHERS, SHADE, 0.4) });
-        t.slab(&[(8.0, 8.0), (48.0, 20.0), (88.0, 12.0), (60.0, -4.0), (24.0, -8.0)].map(p), WHITE)
-            .flat();
+        t.slab(
+            &edge.map(p),
+            if way == side {
+                FEATHERS
+            } else {
+                mix(FEATHERS, SHADE, 0.4)
+            },
+        );
+        t.slab(
+            &[(8.0, 8.0), (48.0, 20.0), (88.0, 12.0), (60.0, -4.0), (24.0, -8.0)].map(p),
+            WHITE,
+        )
+        .flat();
     }
     fx.tool(t);
 }
@@ -316,11 +389,24 @@ fn feathers(fx: &mut Fx, at: P3, u: f64, n: u64, far: f64, seed: u32) {
         let sways = 14.0 * wave(1.4 * u + d(3)) * u;
         let p = polar((at.0, at.1), way, out);
         let mut t = Tool::sized(
-            Place::facing((p.0 + sways, p.1, high.max(4.0)), 1.2 * wave(1.1 * u + d(4)) + 6.0 * d(5)),
+            Place::facing(
+                (p.0 + sways, p.1, high.max(4.0)),
+                1.2 * wave(1.1 * u + d(4)) + 6.0 * d(5),
+            ),
             (0.75 + 0.5 * d(6)) * (1.0 - seg(u, 0.75, 1.0)),
         );
-        t.slab(&[(-20.0, 0.0), (-8.0, 8.0), (10.0, 6.0), (18.0, 0.0), (8.0, -6.0), (-10.0, -5.0)], FEATHERS)
-            .rod((-23.0, 0.0), (6.0, 0.0), 1.4, SHADE);
+        t.slab(
+            &[
+                (-20.0, 0.0),
+                (-8.0, 8.0),
+                (10.0, 6.0),
+                (18.0, 0.0),
+                (8.0, -6.0),
+                (-10.0, -5.0),
+            ],
+            FEATHERS,
+        )
+        .rod((-23.0, 0.0), (6.0, 0.0), 1.4, SHADE);
         fx.tool(t);
     }
 }
@@ -359,7 +445,9 @@ fn falls_down(u: f64) -> f64 {
 /// The number of the last hit, which lies there until she takes it, or until another one falls down.
 fn lying_number(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let all = || std::iter::once(&it.came).chain(it.all("drops"));
-    let Some(now) = all().filter(|t| t.b <= b).last() else { return };
+    let Some(now) = all().filter(|t| t.b <= b).last() else {
+        return;
+    };
     let Some(&q) = now.sq.first() else { return };
     let taken = it.last("taken", b).is_some_and(|t| t.b >= now.b);
     let left = 1.0 - seg(b, it.goes, it.goes + 0.4);
@@ -378,12 +466,22 @@ fn lying_number(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
     let u = seg(age, 0.3, 1.0);
     let ticks = 5.0 * hop(b.rem_euclid(1.0), 0.0, 0.3) * f64::from(u8::from(u >= 1.0));
-    put(fx, s, now.n as u32, at, falls_down(u) + ticks, 0.25 * b * (1.0 - u), left * seg(age, 0.3, 0.42));
+    put(
+        fx,
+        s,
+        now.n as u32,
+        at,
+        falls_down(u) + ticks,
+        0.25 * b * (1.0 - u),
+        left * seg(age, 0.3, 0.42),
+    );
     fx.dust(at, 60.0, seg(age, 0.73, 1.4), u64::from(it.id) + 7);
 }
 
 fn whacked(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let Some(takes) = p.told("takes") else { return Body::SAME };
+    let Some(takes) = p.told("takes") else {
+        return Body::SAME;
+    };
     if takes.who.first() != Some(&who) {
         return Body::SAME;
     }
@@ -445,7 +543,8 @@ fn finders_keepers(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let u = eo(seg(b, 0.32, 0.8));
         (along(hits, rest, u), lerp(-0.75, 0.0, u))
     };
-    goose.look.beak = there(b, -1.45, -1.0, 0.2) * f64::from(u8::from(b < -1.0)) + 0.35 * f64::from(u8::from((-1.0..0.0).contains(&b)))
+    goose.look.beak = there(b, -1.45, -1.0, 0.2) * f64::from(u8::from(b < -1.0))
+        + 0.35 * f64::from(u8::from((-1.0..0.0).contains(&b)))
         + 0.8 * hop(b, 0.75, 1.2);
     goose.draw(fx);
     // the number in her beak
@@ -467,7 +566,11 @@ fn finders_keepers(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if let Some(u) = after(b, 0.0, 1.1) {
         let at = (foe_at.0, foe_at.1 + 8.0, foe_at.2 + 40.0);
         for (i, d) in number(s, n, (at.0, at.1), high(n)).into_iter().enumerate() {
-            for piece in d.stood(0.5).up(at.2 - 26.0).shattered(u, 150.0, 5, p.sn + 11 * i as u32) {
+            for piece in d
+                .stood(0.5)
+                .up(at.2 - 26.0)
+                .shattered(u, 150.0, 5, p.sn + 11 * i as u32)
+            {
                 piece.draw(fx);
             }
         }
@@ -493,11 +596,22 @@ fn gosling(at: P3, way: f64, size: f64, run: (f64, f64), look: P3, b: f64) -> Cr
         .limb((-18.0, 0.0, 24.0 + bob), (-26.0, 0.0, 31.0 + bob), 5.0, 2.4, FLUFF);
     for side in [-1.0, 1.0] {
         let flaps = 6.0 * run.1 * wave(run.0 + 0.2).max(0.0);
-        c.limb((1.0, 12.0 * side, 22.0 + bob), (-12.0, (15.0 + flaps) * side, 19.0 + bob + flaps), 5.0, 3.0, [238.0, 184.0, 48.0]);
+        c.limb(
+            (1.0, 12.0 * side, 22.0 + bob),
+            (-12.0, (15.0 + flaps) * side, 19.0 + bob + flaps),
+            5.0,
+            3.0,
+            [238.0, 184.0, 48.0],
+        );
     }
     c.from((9.0, 0.0, 43.0 + bob), 0.0, 0.0)
         .ball((0.0, 0.0, 0.0), 13.5, FLUFF)
-        .bend(&[(-2.0, 0.0, 12.0), (-3.0, 0.0, 18.0), (1.0, 0.0, 22.0)], 2.4, 1.6, FLUFF)
+        .bend(
+            &[(-2.0, 0.0, 12.0), (-3.0, 0.0, 18.0), (1.0, 0.0, 22.0)],
+            2.4,
+            1.6,
+            FLUFF,
+        )
         .limb((10.0, 0.0, -3.0), (21.0, 0.0, -5.0), 5.0, 2.8, BILL)
         .eyes((7.0, 6.5, 2.5), 5.2, look, b);
     c
@@ -521,7 +635,9 @@ fn heart(fx: &mut Fx, at: P3, r: f64, roll: f64) {
         (11.0, 6.0),
         (10.5, 0.0),
     ];
-    t.slab(&line, LOVE).slab(&[(-7.5, 3.0), (-6.5, 7.0), (-3.5, 7.0), (-5.0, 3.0)], WHITE).flat();
+    t.slab(&line, LOVE)
+        .slab(&[(-7.5, 3.0), (-6.5, 7.0), (-3.5, 7.0), (-5.0, 3.0)], WHITE)
+        .flat();
     fx.tool(t);
 }
 
@@ -531,7 +647,11 @@ const KIDS: [usize; 3] = [0, 1, 2];
 /// On which side of `foe` there is room for three goslings at second `t`, 1 or -1, and whether there is.
 fn free_side(s: &Scene, foe: usize, t: f64) -> (f64, bool) {
     let at = s.foot_at(foe, t);
-    let others: Vec<P3> = (0..8).filter(|&v| v != foe).filter_map(|v| s.ball_at(v, t)).map(|b| b.0).collect();
+    let others: Vec<P3> = (0..8)
+        .filter(|&v| v != foe)
+        .filter_map(|v| s.ball_at(v, t))
+        .map(|b| b.0)
+        .collect();
     let taken = |side: f64| {
         let near = |p: &&P3| (20.0..170.0).contains(&(side * (p.0 - at.0))) && (-70.0..90.0).contains(&(p.1 - at.1));
         let room = if side > 0.0 { s.geo.side() - at.0 } else { at.0 };
@@ -564,13 +684,37 @@ fn adores(fx: &mut Fx, s: &Scene, i: usize, foe: usize, at: &dyn Fn(f64) -> (f64
     let (now, was) = (at(s.t), at(s.t - 0.05 * s.beat));
     let fast = (dist(now, was) / 5.0).min(1.0);
     let looks = s.mid(foe);
-    let way = if fast > 0.2 { angle(was, now) } else { angle(now, (looks.0, looks.1 + 40.0)) };
+    let way = if fast > 0.2 {
+        angle(was, now)
+    } else {
+        angle(now, (looks.0, looks.1 + 40.0))
+    };
     let own = (b + 0.33 * i as f64).rem_euclid(1.0);
     let hops = 9.0 * hop(own, 0.0, 0.35) * (1.0 - fast);
-    gosling(up(now, hops), way, 1.05 * k, (3.0 * b + 0.35 * i as f64, fast), looks, b + 1.3 * i as f64).draw(fx);
+    waddles(fx, up(now, hops), way, k, fast, looks, b + 1.3 * i as f64);
     let beats = 1.0 + 0.25 * bump(own);
-    let over = (now.0, now.1 + 6.0, 96.0 + hops - 26.0 * (1.0 - love));
-    heart(fx, over, 12.0 * k * love * beats, 0.12 * wave(0.5 * b + 0.3 * i as f64));
+    let over = (now.0, now.1 + 6.0, 92.0 * k + hops - 26.0 * (1.0 - love));
+    heart(
+        fx,
+        before_all(over),
+        11.5 * k * love * beats,
+        0.12 * wave(0.5 * b + 0.3 * i as f64),
+    );
+}
+
+/// The same point of the picture, but before the balls that stand beside it.
+fn before_all(p: P3) -> P3 {
+    behind(p, -36.0)
+}
+
+/// A gosling that waddles, `fast` of it, on the boards; over a gap it flutters.
+fn waddles(fx: &mut Fx, at: P3, way: f64, k: f64, fast: f64, looks: P3, b: f64) {
+    let (h, fast) = if fx.over_boards((at.0, at.1)) {
+        (at.2, fast)
+    } else {
+        (at.2 + 14.0 + 4.0 * wave(2.0 * b), 1.0)
+    };
+    gosling(before_all((at.0, at.1, h)), way, k, (3.0 * b, fast), looks, b).draw(fx);
 }
 
 /// Who is stormed at, or over, `b` beats after she has got there; `hard`: how hard.
@@ -583,7 +727,9 @@ fn stormed(s: &Scene, storm: &Told, b: f64, who: usize, me: usize, hard: f64) ->
             ..Body::SAME
         };
     }
-    let Some(i) = storm.who.iter().position(|&v| v == who) else { return Body::SAME };
+    let Some(i) = storm.who.iter().position(|&v| v == who) else {
+        return Body::SAME;
+    };
     let from = storm.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
     let side = if s.foot(who).0 < from.0 { -1.0 } else { 1.0 };
     let b = if i == 0 { b } else { b + 0.12 };
@@ -620,15 +766,43 @@ fn charge(fx: &mut Fx, s: &Scene, storm: &Told, me: usize, b: f64, (size, seed):
     }
     let on = along((mid.0, mid.1), to, 0.62);
     if let Some(u) = after(b, 0.0, 1.0) {
-        fx.blow(up(on, 52.0), Some(angle(from, to)), WHITE, 1.8 * size, u * s.beat, seed.into());
+        fx.blow(
+            up(on, 52.0),
+            Some(angle(from, to)),
+            WHITE,
+            1.8 * size,
+            u * s.beat,
+            seed.into(),
+        );
         fx.shock(to, 170.0 * size, u / 0.6, WHITE);
     }
-    feathers(fx, up(on, 50.0), seg(b, 0.0, 1.5), (13.0 * size) as u64, 150.0 * size, seed);
+    feathers(
+        fx,
+        up(on, 50.0),
+        seg(b, 0.0, 1.5),
+        (13.0 * size) as u64,
+        150.0 * size,
+        seed,
+    );
     for (i, &v) in storm.who.iter().skip(1).enumerate() {
         if let Some(u) = after(b, -0.12, 0.9) {
-            fx.blow(up(s.foot(v), 48.0), None, WHITE, 0.9, u * s.beat, u64::from(seed) + 5 + i as u64);
+            fx.blow(
+                up(s.foot(v), 48.0),
+                None,
+                WHITE,
+                0.9,
+                u * s.beat,
+                u64::from(seed) + 5 + i as u64,
+            );
         }
-        feathers(fx, up(s.foot(v), 50.0), seg(b, -0.12, 1.1), 5, 90.0, seed + 9 + i as u32);
+        feathers(
+            fx,
+            up(s.foot(v), 50.0),
+            seg(b, -0.12, 1.1),
+            5,
+            90.0,
+            seed + 9 + i as u32,
+        );
     }
 }
 
@@ -696,13 +870,21 @@ fn my_kids(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 (x, y + 34.0 * bump(u))
             };
             let grows = spring(seg(b, -3.95 + 0.6 * d, -3.5 + 0.6 * d));
-            adores(fx, s, i, foe, &at, b, (grows, spring(seg(b, -1.7 + d, -1.35 + d))));
+            adores(
+                fx,
+                s,
+                i,
+                foe,
+                &at,
+                b,
+                (1.05 * grows, spring(seg(b, -1.7 + d, -1.35 + d))),
+            );
         }
         return;
     }
     goes_home(fx, s, (p.who, foe), 0, in_line(s, foe, 0, lined_up), b);
-    if !s.there(foe) {
-        // (nobody left to trot behind: they all come home)
+    if p.told("home").is_some() {
+        // (nobody left to trot behind)
         for i in [1, 2] {
             goes_home(fx, s, (p.who, foe), i, in_line(s, foe, i, lined_up), b);
         }
@@ -714,18 +896,29 @@ fn my_kids(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 fn goes_home(fx: &mut Fx, s: &Scene, (me, foe): (usize, usize), i: usize, from: (f64, f64), b: f64) {
     let foot = s.foot(me);
     let side = if s.foot(foe).0 < foot.0 { -1.0 } else { 1.0 };
-    let beside = (foot.0 - side * (50.0 - 26.0 * f64::from(u8::from(i == 2))), foot.1 + 24.0 + 6.0 * (i % 2) as f64);
+    let beside = (
+        foot.0 - side * (50.0 - 26.0 * f64::from(u8::from(i == 2))),
+        foot.1 + 24.0 + 6.0 * (i % 2) as f64,
+    );
     let (runs, leaps) = (seg(b, 0.1, 0.75), seg(b, 1.4, 1.75));
     let (x, y) = along(from, beside, runs);
-    let on_the_floor = (x, y + 20.0 * bump(runs), 8.0 * hop((4.0 * b).rem_euclid(1.0), 0.0, 0.7) * f64::from(u8::from(runs < 1.0)));
-    let at = if leaps > 0.0 { Throw::new(up(beside, 0.0), s.mid(me), 40.0).at(leaps) } else { on_the_floor };
+    let on_the_floor = (x, y + 20.0 * bump(runs), 0.0);
+    let at = if leaps > 0.0 {
+        Throw::new(up(beside, 0.0), s.mid(me), 40.0).at(leaps)
+    } else {
+        on_the_floor
+    };
     let k = 1.05 * (1.0 - ei(leaps));
     if k < 0.1 {
         return;
     }
-    let way = if runs < 1.0 { angle(from, beside) } else { angle(beside, (foot.0, foot.1 + 30.0)) };
+    let way = if runs < 1.0 {
+        angle(from, beside)
+    } else {
+        angle(beside, (foot.0, foot.1 + 30.0))
+    };
     let mother = (foot.0, foot.1, 130.0);
-    gosling(at, way, k, (4.0 * b, f64::from(u8::from(runs < 1.0))), mother, b).draw(fx);
+    waddles(fx, at, way, k, f64::from(u8::from(runs < 1.0)), mother, b);
 }
 
 /// Two goslings, then one, trot after the enemy, until she storms after them.
@@ -734,29 +927,41 @@ fn trotting(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let storms: Vec<&Told> = it.all("storm").collect();
     // (they stood in line when it began)
     let lined_up = s.t - (b + 1.0) * s.beat;
-    let left = 1.0 - seg(b, it.goes, it.goes + 0.5);
+    let left = 1.0 - ei(seg(b, it.goes, it.goes + 0.5));
+    // (not into the crowd with it)
+    let until = s.t - (b - it.goes) * s.beat;
     for i in [1, 2] {
-        let fetched = storms.get(i - 1).map(|t| t.b + 0.35);
+        let fetched = storms.get(i - 1).map(|t| t.b + THERE);
         if fetched.is_some_and(|z| z <= b) {
             continue;
         }
         let at = |t: f64| {
             let u = seg(b + (t - s.t) / s.beat, 0.1 + 0.15 * i as f64, 0.7 + 0.15 * i as f64);
-            let to = at_its_feet(s, foe, i, t);
-            if u < 1.0 { along(in_line(s, foe, i, lined_up), to, u) } else { to }
+            let to = at_its_feet(s, foe, i, t.min(until));
+            if u < 1.0 {
+                along(in_line(s, foe, i, lined_up), to, u)
+            } else {
+                to
+            }
         };
-        adores(fx, s, i, foe, &at, b, (if fetched.is_some() { 1.0 } else { left }, 1.0));
+        let k = lerp(1.05, 0.9, seg(b, 0.2, 0.9)) * if fetched.is_some() { 1.0 } else { left };
+        adores(fx, s, i, foe, &at, b, (k, 1.0));
     }
     for (i, storm) in storms.into_iter().enumerate() {
-        let b = b - storm.b - 0.35;
+        let there = storm.b + THERE;
+        // (if she plays a move in this turn, that one draws her from then on)
+        let busy = it.goes < there + 0.2 || it.all("plays").any(|t| (there..there + 5.0).contains(&t.b));
+        let (all, b) = (b, b - there);
         if !(-0.9..1.9).contains(&b) {
             continue;
         }
         let from = storm.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
-        // (from then on she is out for the move of this turn, if there is one)
-        let out = spring(seg(b, -0.8, -0.45)) * (1.0 - ei(seg(b, 0.4, 0.7)));
-        let to = s.foot(foe);
-        let foot = s.foot(it.by);
+        let (foot, to) = (s.foot(it.by), s.foot(foe));
+        let out = if b < 0.0 {
+            spring(seg(b, -0.8, -0.45))
+        } else {
+            f64::from(u8::from(!busy)) * (1.0 - ei(seg(b, 0.5, 0.9)))
+        };
         let side = towards(s, foot, to);
         let mut goose = Goose {
             mid: s.mid(it.by),
@@ -767,8 +972,8 @@ fn trotting(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
                 beak: 0.8 * f64::from(u8::from(b < 0.2)),
                 at_us: 0.0,
             },
-            head: Goose::rest(s, foot, side, b + storm.b + 0.35),
-            wings: (there(b, -0.6, 0.45, 0.2), 0.7),
+            head: Goose::rest(s, foot, side, all),
+            wings: (seg(b, -0.6, -0.4) * f64::from(u8::from(b < 0.0)), 0.7),
             feet: [0.0; 2],
             near: NEAR,
         };
@@ -786,7 +991,7 @@ fn trotting(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 
 const CRUST: V3 = [204.0, 128.0, 56.0];
 const CRUMB: V3 = [255.0, 230.0, 172.0];
-const BUTTER: V3 = [255.0, 206.0, 60.0];
+const BUTTER: V3 = [255.0, 186.0, 24.0];
 
 /// When the necks come up along the edges, when their owners set off, and when they are gone again.
 const STARE: f64 = -1.35;
@@ -819,13 +1024,38 @@ fn toast(fx: &mut Fx, at: P3, roll: f64, turn: f64, k: f64) {
         .slab(&slice(1.0), CRUST)
         .slab(&slice(0.82), CRUMB)
         .flat()
-        .slab(&[(-20.0, 6.0), (-24.0, 16.0), (-20.0, 23.0), (-10.0, 25.0), (2.0, 21.0), (-12.0, 16.0)], mix(CRUMB, WHITE, 0.6))
+        .slab(
+            &[
+                (-20.0, 6.0),
+                (-24.0, 16.0),
+                (-20.0, 23.0),
+                (-10.0, 25.0),
+                (2.0, 21.0),
+                (-12.0, 16.0),
+            ],
+            mix(CRUMB, WHITE, 0.6),
+        )
         .flat();
     // a pat of butter, and it runs
-    t.slab(&[(-15.0, -4.0), (-8.0, 7.0), (6.0, 11.0), (17.0, 3.0), (15.0, -9.0), (8.0, -19.0), (4.0, -11.0), (-7.0, -13.0)], BUTTER)
-        .flat()
-        .slab(&[(-8.0, -5.0), (-3.0, 8.0), (11.0, 3.0), (6.0, -9.0)], mix(BUTTER, WHITE, 0.55))
-        .flat();
+    t.slab(
+        &[
+            (-15.0, -4.0),
+            (-8.0, 7.0),
+            (6.0, 11.0),
+            (17.0, 3.0),
+            (15.0, -9.0),
+            (8.0, -19.0),
+            (4.0, -11.0),
+            (-7.0, -13.0),
+        ],
+        BUTTER,
+    )
+    .flat()
+    .slab(
+        &[(-9.0, -3.0), (-5.0, 6.0), (4.0, 8.0), (-2.0, 0.0)],
+        mix(BUTTER, WHITE, 0.6),
+    )
+    .flat();
     fx.tool(t);
 }
 
@@ -846,14 +1076,29 @@ fn neck(fx: &mut Fx, at: P3, to: (f64, f64), tall: f64, cut: bool, b: f64) {
     let sways = 3.0 * wave(0.5 * b);
     let far = (to.1 - at.1).clamp(-120.0, 120.0) / 120.0;
     if cut {
-        let edge = [(-15.0, 0.0), (15.0, 0.0), (side * 3.0 + sways + 10.0, tall), (side * 3.0 + sways - 10.0, tall)];
+        let edge = [
+            (-15.0, 0.0),
+            (15.0, 0.0),
+            (side * 3.0 + sways + 10.0, tall),
+            (side * 3.0 + sways - 10.0, tall),
+        ];
         t.slab(&edge, FEATHERS);
-        t.slab(&[(-15.0, 0.0), (15.0, 0.0), (14.0, 9.0), (-14.0, 9.0)], [112.0, 96.0, 140.0]).flat();
+        t.slab(
+            &[(-15.0, 0.0), (15.0, 0.0), (14.0, 9.0), (-14.0, 9.0)],
+            [112.0, 96.0, 140.0],
+        )
+        .flat();
     } else {
-        let line = [(-side * 6.0, -26.0), (-side * 12.0 + sways, 0.45 * tall), (side * 3.0 + sways, tall)];
+        let line = [
+            (-side * 6.0, -26.0),
+            (-side * 12.0 + sways, 0.45 * tall),
+            (side * 3.0 + sways, tall),
+        ];
         t.taper(&line, 15.0, 9.5, FEATHERS);
-        t.rod((-side * 6.0, -28.0), (-side * 9.0, -8.0), 16.0, [122.0, 106.0, 150.0]).flat();
-        t.rod((-side * 6.0, -32.0), (-side * 7.0, -20.0), 16.5, [44.0, 32.0, 62.0]).flat();
+        t.rod((-side * 6.0, -28.0), (-side * 9.0, -8.0), 16.0, [122.0, 106.0, 150.0])
+            .flat();
+        t.rod((-side * 6.0, -32.0), (-side * 7.0, -20.0), 16.5, [44.0, 32.0, 62.0])
+            .flat();
     }
     let look = Look {
         side,
@@ -866,7 +1111,9 @@ fn neck(fx: &mut Fx, at: P3, to: (f64, f64), tall: f64, cut: bool, b: f64) {
 }
 
 fn trampled(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let Some(geese) = p.told("geese") else { return Body::SAME };
+    let Some(geese) = p.told("geese") else {
+        return Body::SAME;
+    };
     if geese.who.first() == Some(&who) {
         let flop = hop(b, -2.03, -1.7);
         // under all of them, and there it is again
@@ -874,7 +1121,10 @@ fn trampled(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let shakes = wave(5.0 * b) * under;
         return Body {
             by: (6.0 * shakes, 0.0, 0.0),
-            squash: (1.0 + 0.16 * flop + 0.3 * under + 0.06 * shakes, 1.0 - 0.16 * flop - 0.42 * under - 0.08 * shakes),
+            squash: (
+                1.0 + 0.16 * flop + 0.3 * under + 0.06 * shakes,
+                1.0 - 0.16 * flop - 0.42 * under - 0.08 * shakes,
+            ),
             roll: 9.0 * shakes + 10.0 * wave(1.5 * b) * there(b, GONE, GONE + 1.0, 0.2),
             bar: 1.0 - under,
             ..Body::SAME
@@ -906,7 +1156,10 @@ fn do_not_feed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let side = goose.look.side;
     // she throws the bread with a swing of her neck
     let swing = there(b, -3.75, -3.0, 0.3) - hop(b, -3.05, -2.5);
-    goose.head = (rest.0 - side * 40.0 * swing, rest.1 + 8.0 * swing - 24.0 * hop(b, -3.05, -2.5));
+    goose.head = (
+        rest.0 - side * 40.0 * swing,
+        rest.1 + 8.0 * swing - 24.0 * hop(b, -3.05, -2.5),
+    );
     goose.look.tip = 0.5 * swing.max(0.0) - 0.3 * hop(b, -3.05, -2.5);
     goose.look.beak = 0.3 * there(b, -3.75, -2.6, 0.1) + 0.7 * hop(b, -3.0, -2.5) + 0.9 * hop(b, -0.9, -0.5);
     // (and minds her own business)
@@ -919,7 +1172,19 @@ fn do_not_feed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let held = goose.spot(goose.tip());
     let hits = on_top(s, foe);
     if b < -3.0 {
-        toast(fx, (held.0, held.1 + 4.0, held.2), 0.3 * swing, 0.0, 0.85 * spring(seg(b, -3.9, -3.5)));
+        // (not while she storms at somebody)
+        let k = if came_storming(p).is_some_and(|c| b < c.2) {
+            0.0
+        } else {
+            0.85
+        };
+        toast(
+            fx,
+            (held.0, held.1 + 4.0, held.2),
+            0.3 * swing,
+            0.0,
+            k * spring(seg(b, -3.9, -3.5)),
+        );
     } else if b < -2.0 {
         let fly = Throw::new(held, hits, 130.0).in_view(s, 36.0);
         let u = seg(b, -3.0, -2.0);
@@ -936,8 +1201,13 @@ fn do_not_feed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
     // necks all round the stage
     let (wide, front) = (s.geo.side(), s.geo.front());
-    let (cols, rows) = ((wide / Geo::SQ).round() as i32, (s.geo.depth() / Geo::SQ).round() as i32);
-    let k = |far: f64| spring(seg(b, STARE + 0.0009 * far, STARE + 0.4 + 0.0009 * far)) * (1.0 - ei(seg(b, RACE, RACE + 0.2)));
+    let (cols, rows) = (
+        (wide / Geo::SQ).round() as i32,
+        (s.geo.depth() / Geo::SQ).round() as i32,
+    );
+    let k = |far: f64| {
+        spring(seg(b, STARE + 0.0009 * far, STARE + 0.4 + 0.0009 * far)) * (1.0 - ei(seg(b, RACE, RACE + 0.2)))
+    };
     if (STARE..RACE + 0.2).contains(&b) {
         for r in 0..rows {
             let y = Geo::SQ * (f64::from(r) + 0.5);
@@ -1000,7 +1270,15 @@ fn do_not_feed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let hops = 13.0 * hop((3.0 * b + d(1)).rem_euclid(1.0), 0.0, 0.6);
             let fly = h + hops + 150.0 * off;
             let way = a + if off > 0.0 { 0.0 } else { dmath::PI };
-            let mut one = bird((spot.0, spot.1, fly), way, 1.0 * (1.0 - 0.6 * off) * (1.0 - seg(off, 0.75, 1.0)), (6.0 * b + d(2), 1.0), (0.85, wave(4.0 * b + d(3))), up(at, 40.0), b);
+            let mut one = bird(
+                (spot.0, spot.1, fly),
+                way,
+                1.0 * (1.0 - 0.6 * off) * (1.0 - seg(off, 0.75, 1.0)),
+                (6.0 * b + d(2), 1.0),
+                (0.85, wave(4.0 * b + d(3))),
+                up(at, 40.0),
+                b,
+            );
             one.leaning(0.0, 0.5 * bump((3.0 * b + d(1)).rem_euclid(1.0)) * (1.0 - off));
             one.draw(fx);
         }
@@ -1016,22 +1294,31 @@ fn do_not_feed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     feathers(fx, up(at, 70.0), seg(b, 0.02, 1.7), 14, 190.0, p.sn + 3);
     // one is back for the last crumb
     if (0.95..2.6).contains(&b) {
-        let crumb = (at.0 + 58.0 * if at.0 > 0.5 * wide { -1.0 } else { 1.0 }, at.1 + 34.0);
+        let crumb = (at.0 + 40.0 * if at.0 > 0.5 * wide { -1.0 } else { 1.0 }, at.1 + 34.0);
         let away = if crumb.0 < 0.5 * wide { -60.0 } else { wide + 60.0 };
         let (comes, goes) = (eo(seg(b, 0.95, 1.55)), ei(seg(b, 1.95, 2.6)));
         let from = (away, crumb.1 + 20.0);
         let beside = (crumb.0 + if away < 0.0 { -34.0 } else { 34.0 }, crumb.1);
-        let spot = if b < 1.75 { along(from, beside, comes) } else { along(beside, from, goes) };
+        let spot = if b < 1.75 {
+            along(from, beside, comes)
+        } else {
+            along(beside, from, goes)
+        };
         let way = angle(from, beside) + if b < 1.95 { 0.0 } else { dmath::PI };
-        let runs = f64::from(u8::from(!(1.55..1.95).contains(&b)));
-        let mut one = gosling(up(spot, 0.0), way, 1.15, (4.0 * b, runs), up(crumb, 0.0), b);
+        let dry = fx.over_boards(spot);
+        let runs = f64::from(u8::from(!dry || !(1.55..1.95).contains(&b)));
+        let h = if dry { 0.0 } else { 14.0 };
+        let mut one = gosling(before_all(up(spot, h)), way, 1.15, (4.0 * b, runs), up(crumb, 0.0), b);
         one.leaning(0.0, 0.7 * hop(b, 1.58, 1.88));
         one.draw(fx);
         if b < 1.75 {
             let mut t = Tool::new(Place::facing(up(crumb, 6.0), 0.3));
-            t.slab(&[(-10.0, -6.0), (8.0, -8.0), (11.0, 3.0), (2.0, 9.0), (-9.0, 5.0)], CRUST)
-                .slab(&[(-6.0, -3.0), (5.0, -4.0), (7.0, 2.0), (1.0, 5.0), (-6.0, 3.0)], CRUMB)
-                .flat();
+            t.slab(
+                &[(-10.0, -6.0), (8.0, -8.0), (11.0, 3.0), (2.0, 9.0), (-9.0, 5.0)],
+                CRUST,
+            )
+            .slab(&[(-6.0, -3.0), (5.0, -4.0), (7.0, 2.0), (1.0, 5.0), (-6.0, 3.0)], CRUMB)
+            .flat();
             fx.tool(t);
         }
     }
@@ -1045,9 +1332,15 @@ const AT_US: (f64, f64) = (-0.95, -0.24);
 const LETS_GO: f64 = -0.16;
 const CATCHES: f64 = 0.62;
 
-/// The page point of the end of somebody's health bar over its ball, on the side `side` of it.
-fn bar_end(mid: P3, side: f64) -> P3 {
-    Place::facing(behind(mid, -20.0), 0.0).point((side * 31.0, 57.0))
+/// The point of somebody's health bar over its ball that is `x` to the right of its middle.
+fn bar_end(mid: P3, x: f64) -> P3 {
+    Place::facing(behind(mid, -20.0), 0.0).point((x, 57.0))
+}
+
+/// How far the enemy hangs on to its end of the bar, 0 to 1.
+fn hangs_on(b: f64) -> f64 {
+    eo(seg(b, BITES, -1.0)) * f64::from(u8::from(b < LETS_GO))
+        + (1.0 - seg(b, LETS_GO, 0.0)) * f64::from(u8::from((LETS_GO..0.0).contains(&b)))
 }
 
 fn stretched(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
@@ -1065,19 +1358,19 @@ fn stretched(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let way = angle(foot, me);
     let (co, si) = (dmath::cos(way), dmath::sin(way));
     // it hangs on to its end, leaning after it, and gets it all back in the face
-    let pulls = eo(seg(b, BITES, -0.4)) * f64::from(u8::from(b < 0.0));
+    let pulls = hangs_on(b);
     let shakes = 2.6 * wave(8.0 * b) * pulls;
     let hit = hop(b, -0.02, 0.7);
     let flat = hop(b, -0.02, 0.26);
     let side = if co.abs() > 0.2 { co.signum() } else { 1.0 };
     Body {
         by: (
-            co * (20.0 * pulls - 46.0 * hit) + shakes,
-            si * (20.0 * pulls - 30.0 * hit),
-            9.0 * pulls + 30.0 * hop(b, 0.0, 0.5),
+            co * (14.0 * pulls - 46.0 * hit) + shakes,
+            si * (14.0 * pulls - 30.0 * hit),
+            24.0 * pulls + 30.0 * hop(b, 0.0, 0.5),
         ),
-        roll: side * (22.0 * pulls - 40.0 * hit) + 10.0 * wave(1.5 * b) * there(b, 0.5, 1.6, 0.25),
-        squash: (1.0 + 0.1 * pulls - 0.34 * flat, 1.0 - 0.1 * pulls + 0.22 * flat),
+        roll: side * (20.0 * pulls - 40.0 * hit) + 10.0 * wave(1.5 * b) * there(b, 0.5, 1.6, 0.25),
+        squash: (1.0 - 0.1 * pulls - 0.34 * flat, 1.0 + 0.14 * pulls + 0.22 * flat),
         bar: if (BITES..0.3).contains(&b) { 0.0 } else { 1.0 },
         ..Body::SAME
     }
@@ -1099,7 +1392,10 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.dust(s.at(step.1), 44.0, seg(b, step.0.1, step.0.1 + 0.6), seed);
     }
     let rest = goose.head;
-    let (near, far) = (bar_end(mid, -side), bar_end(mid, side));
+    // (when it is pulled, what is left to the enemy is the very end of it, over its middle, and low)
+    let on = hangs_on(b);
+    let (near, end) = (bar_end(mid, -31.0 * side), bar_end(mid, side * lerp(31.0, 4.0, on)));
+    let far = moved(end, (0.0, 0.0, -10.0 * on));
     // (she takes the end on her side)
     let grab = goose.sees(near);
     let reach = (grab.0 - side * 34.0, grab.1 + 7.0);
@@ -1131,28 +1427,25 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let thin = (74.0 / long).sqrt().clamp(0.3, 1.0);
         let back = ei(seg(b, LETS_GO, 0.0));
         let end = between(beak, near, back);
-        let whips = if b > LETS_GO { 26.0 * wave(3.0 * back) * (1.0 - back) } else { 0.0 };
-        let hum = 2.4 * wave(9.0 * b) * seg(b, -1.2, -0.3) * f64::from(u8::from(b < LETS_GO));
+        let whips = 26.0 * wave(3.0 * back) * (1.0 - back);
         let thick = lerp(thin, 1.35, seg(b, LETS_GO, 0.05));
         let (from, to) = if side > 0.0 { (end, far) } else { (far, end) };
-        let middle = moved(between(from, to, 0.5), (0.0, 0.0, whips + hum));
-        // (two halves, so that it can hum)
         let whole = Bar::of(s, foe, from, to).thick(thick);
-        let half = |from: P3, to: P3, a: f64, z: f64| {
-            let cut = |v: f64| ((v - a) / (z - a)).clamp(0.0, 1.0);
-            Bar {
-                from,
-                to,
-                full: cut(whole.full),
-                white: cut(whole.white),
-                ..whole
-            }
-        };
-        if whips.abs() + hum.abs() > 0.3 {
-            fx.bar(half(from, middle, 0.0, 0.5));
-            fx.bar(half(middle, to, 0.5, 1.0));
-        } else {
+        if whips.abs() < 0.3 {
             fx.bar(whole);
+        } else {
+            // (it whips: two halves that meet over or under the line)
+            let middle = moved(between(from, to, 0.5), (0.0, 0.0, whips));
+            for (from, to, a) in [(from, middle, 0.0), (middle, to, 0.5)] {
+                let cut = |v: f64| (2.0 * (v - a)).clamp(0.0, 1.0);
+                fx.bar(Bar {
+                    from,
+                    to,
+                    full: cut(whole.full),
+                    white: cut(whole.white),
+                    ..whole
+                });
+            }
         }
     }
     // two screws fly out of it as she bites
@@ -1162,7 +1455,9 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let to = (from.0 + way * 74.0, from.1 + 60.0, 5.0);
             let at = Throw::new(from, to, 62.0).in_view(s, 14.0).at(u);
             let mut t = Tool::sized(Place::facing(at, way * 11.0 * u), 1.25 * (1.0 - seg(u, 0.8, 1.0)));
-            t.oval((0.0, 9.0), 9.0, 5.5, STEEL).rod((0.0, 6.0), (0.0, -9.0), 3.4, STEEL).metal();
+            t.oval((0.0, 9.0), 9.0, 5.5, STEEL)
+                .rod((0.0, 6.0), (0.0, -9.0), 3.4, STEEL)
+                .metal();
             t.rod((-5.0, 9.0), (5.0, 9.0), 1.4, BEAD).flat();
             fx.tool(t);
         }
@@ -1171,7 +1466,14 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // snap
     let foot = s.foot(foe);
     if let Some(u) = after(b, 0.0, 1.0) {
-        fx.blow(up(foot, 58.0), Some(angle(s.foot(p.who), foot)), s.bar_color(foe), 1.3 + 0.28 * snap.n, u * s.beat, seed);
+        fx.blow(
+            up(foot, 58.0),
+            Some(angle(s.foot(p.who), foot)),
+            s.bar_color(foe),
+            1.3 + 0.28 * snap.n,
+            u * s.beat,
+            seed,
+        );
         fx.shock(foot, 110.0 + 34.0 * snap.n, seg(b, 0.0, 0.6), WHITE);
         for (i, &v) in snap.who.iter().skip(1).enumerate() {
             fx.blow(up(s.foot(v), 60.0), None, WHITE, 1.0, u * s.beat, seed + 5 + i as u64);
@@ -1185,9 +1487,18 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let fly = Throw::new(from, to, 90.0).in_view(s, 18.0);
         let u = seg(b, 0.0, CATCHES);
         let mut t = Tool::sized(Place::facing(fly.at(u), side * -9.0 * u), 1.0 + 0.4 * bump(u));
-        t.slab(&[(-18.0, -8.0), (18.0, -8.0), (18.0, 8.0), (-18.0, 8.0)], BEAD).flat();
-        t.slab(&[(-15.0, -5.5), (15.0, -5.5), (12.0, 5.5), (-15.0, 5.5)], s.bar_color(foe)).flat();
-        t.slab(&[(-15.0, 1.5), (13.0, 1.5), (12.0, 5.5), (-15.0, 5.5)], mix(s.bar_color(foe), WHITE, 0.55)).flat();
+        t.slab(&[(-18.0, -8.0), (18.0, -8.0), (18.0, 8.0), (-18.0, 8.0)], BEAD)
+            .flat();
+        t.slab(
+            &[(-15.0, -5.5), (15.0, -5.5), (12.0, 5.5), (-15.0, 5.5)],
+            s.bar_color(foe),
+        )
+        .flat();
+        t.slab(
+            &[(-15.0, 1.5), (13.0, 1.5), (12.0, 5.5), (-15.0, 5.5)],
+            mix(s.bar_color(foe), WHITE, 0.55),
+        )
+        .flat();
         fx.tool(t);
         fx.trail(&fly.trail(u, 0.3), 16.0, s.bar_color(foe), 0.8);
         fx.glow(fly.at(u), 46.0, s.bar_color(foe), 0.5);
@@ -1197,7 +1508,13 @@ fn mine_now(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..5u32 {
             let a = f64::from(i) * dmath::TAU / 5.0;
             let to = polar((at.0, at.1), a, 60.0 * eo(u));
-            little_star(fx, (to.0, to.1, at.2 + 26.0 * u), 11.0 * (1.0 - u), 3.0 * u, [130.0, 255.0, 150.0]);
+            little_star(
+                fx,
+                (to.0, to.1, at.2 + 26.0 * u),
+                11.0 * (1.0 - u),
+                3.0 * u,
+                [130.0, 255.0, 150.0],
+            );
         }
     }
 }

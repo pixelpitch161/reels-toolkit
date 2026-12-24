@@ -53,8 +53,15 @@ pub(crate) enum Own {
 impl Lasts for Own {
     fn turn_starts(&self, fight: &mut Fight, it: It, who: usize) {
         let Own::Kids { on, left } = *self else { return };
-        if who == it.by && it.born != fight.now.sn && !fight.of(on.into()).away {
+        if left > 0 && who == it.by && it.born != fight.now.sn && !fight.of(on.into()).away {
             fetches(fight, it, on.into(), left - 1);
+        }
+    }
+
+    /// They are all home.
+    fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
+        if matches!(self, Own::Kids { left: 0, .. }) && who == it.by {
+            fight.end(it);
         }
     }
 
@@ -92,6 +99,17 @@ impl Lasts for Own {
     }
 }
 
+/// A move of hers starts: her goslings are told that she `plays`, so that the picture knows whether she stays a goose after she has
+/// fetched one of them.
+fn starts(fight: &mut Fight, me: usize) {
+    let kids = fight
+        .stays_of(me)
+        .find(|(_, own)| matches!(own, All::TenorSax(Own::Kids { .. })));
+    if let Some((it, _)) = kids {
+        fight.does(it, say("plays"));
+    }
+}
+
 // ---- Finders keepers
 
 fn in_reach(fight: &Fight, me: usize) -> Heads {
@@ -109,6 +127,7 @@ fn number_there(fight: &Fight) -> Option<It> {
 /// names), whether it `lay` there already, and of the `whack`. The number of that one lies there from then on: see
 /// [`Own::Number`].
 fn finders_keepers(fight: &mut Fight, me: usize, foe: usize) {
+    starts(fight, me);
     let lies = number_there(fight);
     // (when nobody has hit anybody yet, it is what an average hit takes)
     let (d, at) = match fight.now.number {
@@ -163,10 +182,13 @@ fn storms(fight: &mut Fight, me: usize, foe: usize, beats: f64) {
 }
 
 /// Tells of the `kids` four beats early, behind whom they go, and of the `storm` as she sets off: from which square, at whom, and
-/// through whom.
+/// through whom. When that has put the enemy out, they all come `home`.
 fn my_kids(fight: &mut Fight, me: usize, foe: usize) {
+    starts(fight, me);
     let through = in_her_way(fight, me, foe);
-    fight.later(-4.0, |fight| fight.tell(me, say("kids").on(foe).at(usize::from(fight.now.start))));
+    fight.later(-4.0, |fight| {
+        fight.tell(me, say("kids").on(foe).at(usize::from(fight.now.start)))
+    });
     fight.later(-0.3, |fight| {
         let from = fight.at(me);
         let whom = through.into_iter().fold(say("storm").at(from).on(foe), Say::on);
@@ -179,11 +201,10 @@ fn my_kids(fight: &mut Fight, me: usize, foe: usize) {
     }
     if fight.alive(foe) {
         fight.end_all(|by, own| by == me && matches!(own, All::TenorSax(Own::Kids { .. })));
-        let kids = Own::Kids {
-            on: foe as u8,
-            left: 2,
-        };
+        let kids = Own::Kids { on: foe as u8, left: 2 };
         fight.comes_to_stay(me, kids, Span::Open, say("kids").on(foe).n(2.0));
+    } else {
+        fight.tell(me, say("home"));
     }
 }
 
@@ -192,7 +213,10 @@ fn my_kids(fight: &mut Fight, me: usize, foe: usize) {
 fn fetches(fight: &mut Fight, it: It, foe: usize, left: u8) {
     let me = it.by;
     let through = in_her_way(fight, me, foe);
-    let busy = fight.still_moves(me).max(fight.still_moves(foe)).max(fight.still_hit(foe));
+    let busy = fight
+        .still_moves(me)
+        .max(fight.still_moves(foe))
+        .max(fight.still_hit(foe));
     fight.later(busy - 0.45, |fight| {
         let from = fight.at(me);
         let storm = say("storm").at(from).n(f64::from(left));
@@ -203,10 +227,7 @@ fn fetches(fight: &mut Fight, it: It, foe: usize, left: u8) {
         storms(fight, me, foe, 0.35);
     });
     fight.later(busy - 0.1, |fight| {
-        match left {
-            0 => fight.end(it),
-            _ => fight.becomes(it, Own::Kids { on: foe as u8, left }),
-        }
+        fight.becomes(it, Own::Kids { on: foe as u8, left });
         for v in through {
             fight.bites(it, v, 0.3);
         }
@@ -223,6 +244,7 @@ fn within_five(fight: &Fight, me: usize) -> Heads {
 /// Tells of the `bread` three beats early (from where, onto whom), and of the `geese`: on which square they meet, and whom they
 /// trample on their way.
 fn do_not_feed(fight: &mut Fight, me: usize, foe: usize) {
+    starts(fight, me);
     let (from, on) = (fight.at(me), fight.at(foe));
     fight.later(-3.0, |fight| fight.tell(me, say("bread").on(foe).at(from).at(on)));
     let stage = &fight.field.stage;
@@ -287,6 +309,7 @@ fn ways_back(fight: &Fight, me: usize) -> Vec<Aim> {
 /// got it in the face besides. And see [`Own::Crooked`].
 fn mine_now(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::At(foe, end) = aim else { return };
+    starts(fight, me);
     let from = fight.at(me);
     fight.later(-2.0, |fight| fight.tell(me, say("bite").on(foe).at(from)));
     let path = backs(fight, me, foe, fight.field.stage.dir_to(from, end));
@@ -302,7 +325,9 @@ fn mine_now(fight: &mut Fight, me: usize, aim: Aim) {
     }
     let long = fight.apart(me, foe).min(LONGEST);
     let between = in_her_way(fight, me, foe);
-    let snap = between.into_iter().fold(say("snap").n(f64::from(long)).on(foe), Say::on);
+    let snap = between
+        .into_iter()
+        .fold(say("snap").n(f64::from(long)).on(foe), Say::on);
     fight.tell(me, snap);
     fight.hit(me, foe, 0.45 * f64::from(long));
     for v in between {
@@ -364,7 +389,11 @@ mod tests {
         ];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
-        assert_eq!((losses(&fight, 2).len(), losses(&fight, 3).len()), (1, 1), "right through the Harp");
+        assert_eq!(
+            (losses(&fight, 2).len(), losses(&fight, 3).len()),
+            (1, 1),
+            "right through the Harp"
+        );
         assert_eq!(fight.apart(0, 2), 1);
         walks(&mut fight, 2, &[(5, 4), (6, 5)]);
         walks(&mut fight, 0, &[]);
@@ -403,6 +432,9 @@ mod tests {
         assert!(fight.hp(0) > hp, "she caught a piece");
         let mut fight = on_stage(&[("TENOR SAX", (0, 0)), ("TUBA", (1, 1))]);
         play(&mut fight, 0, Slot::Low);
-        assert!(long > 2 * losses(&fight, 1)[0].1, "in a corner there is no room for more");
+        assert!(
+            long > 2 * losses(&fight, 1)[0].1,
+            "in a corner there is no room for more"
+        );
     }
 }
