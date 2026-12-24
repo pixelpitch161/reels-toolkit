@@ -98,18 +98,10 @@ impl Lasts for Own {
     }
 }
 
-/// How many beats from now `who` has both feet on the floor after it has set off, but no later than the next turn starts, a beat
-/// after the big one.
+/// How many beats from now `who` comes down, but no later than the next turn starts, a beat after the big one.
 fn lands_in(fight: &Fight, who: usize) -> f64 {
-    let Some(tape) = &fight.tape else { return 0.0 };
-    let its = |what: &What| match *what {
-        What::Move { who: v, way, .. } if v == who => Some(way.filter(|w| !w.lands).map_or(0.0, |w| w.beats)),
-        _ => None,
-    };
-    let last = tape.written().iter().rev().find_map(|e| Some((e.beat, its(&e.what)?)));
-    let lands = last.map_or(0.0, |(beat, takes)| beat + takes - tape.beat());
-    let left = 1.0 - (tape.beat() - CARD - fight.now.hit);
-    lands.min(left).max(0.0)
+    let left = fight.tape.as_ref().map_or(0.0, |t| 1.0 + fight.now.hit - (t.beat() - CARD));
+    fight.still_flies(who).min(left).max(0.0)
 }
 
 // ---- Shadow boxing
