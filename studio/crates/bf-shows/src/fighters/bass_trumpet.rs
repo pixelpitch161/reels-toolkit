@@ -9,8 +9,8 @@
 //! whirls overhead until it nearly takes off, with a sword on it, a red-hot horseshoe that comes down round the ball like a
 //! ringer, or, by mistake, its lunch: a string of sausages with a ham on the end, which slaps him, winds itself round him, and
 //! he eats it up and gets fat; and in the end it gets the same itself; riders in silver, helmets shut,
-//! on white horses with manes of fire; five shields in a row like roof tiles, spears between them, and when they fall flat
-//! there stands one small pig that carried them all; and an anvil split by the sword, whose cracks run out full of white-hot
+//! on white horses with manes of fire; three great shields side by side, spears between them, and all there is behind them is
+//! one pig in a winged helmet, which finds that out when they fall flat; and an anvil split by the sword, whose cracks run out full of white-hot
 //! metal and dip everybody in silver.
 
 use super::horn::{blaze, drawing, flare, is_gone, lick, smoke};
@@ -434,8 +434,13 @@ fn ham(fx: &mut Fx, place: Place, k: f64) {
 fn sausage(t: &mut Tool, c: P, a: f64, k: f64, up_: f64) {
     let q = |on: f64, side: f64| off(c, a, on * k, side * k);
     t.taper(&[q(-0.32, 0.0), q(0.0, 0.07), q(0.32, 0.0)], 0.27 * k, 0.27 * k, SKIN);
-    t.taper(&[q(-0.24, -0.1 * up_), q(0.22, -0.1 * up_)], 0.07 * k, 0.07 * k, SKIN_HI)
-        .flat();
+    t.taper(
+        &[q(-0.24, -0.1 * up_), q(0.22, -0.1 * up_)],
+        0.07 * k,
+        0.07 * k,
+        SKIN_HI,
+    )
+    .flat();
 }
 
 /// A string of sausages along `pts` at the height `h`, `k` big.
@@ -484,7 +489,13 @@ fn fed(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
             // from where it hit him, round and round
             let a = w.way + PI + w.spin * TAU * (i as f64 + 0.5) / LINKS as f64;
             let c = polar(b.at, a, r * small);
-            sausage(&mut t, c, a + 0.5 * PI, 1.05 * small, if sin(a) > 0.0 { 1.0 } else { -1.0 });
+            sausage(
+                &mut t,
+                c,
+                a + 0.5 * PI,
+                1.05 * small,
+                if sin(a) > 0.0 { 1.0 } else { -1.0 },
+            );
         }
         fx.tool(t);
     }
@@ -493,7 +504,11 @@ fn fed(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
     }
     let bites = eaten.min(LINKS as f64);
     let done = EATS + 0.25 * LINKS as f64;
-    let bite = if s.b >= EATS && s.b < done { fade(s.since(EATS + 0.25 * ((s.b - EATS) / 0.25).floor()), 0.1) } else { 0.0 };
+    let bite = if s.b >= EATS && s.b < done {
+        fade(s.since(EATS + 0.25 * ((s.b - EATS) / 0.25).floor()), 0.1)
+    } else {
+        0.0
+    };
     let thin = ei(s.on(done, done + 0.3));
     fx.pose(
         b.ball,
@@ -508,7 +523,16 @@ fn fed(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
     if s.b >= EATS && s.b < done + 0.3 {
         for i in 0..LINKS {
             let at = EATS + 0.25 * i as f64;
-            fx.chips(up(b.at, MID + 0.8), None, s.since(at), 0.4, 3, 5.0, SKIN, s.seed + 70 + i as u64);
+            fx.chips(
+                up(b.at, MID + 0.8),
+                None,
+                s.since(at),
+                0.4,
+                3,
+                5.0,
+                SKIN,
+                s.seed + 70 + i as u64,
+            );
         }
     }
 }
@@ -1403,15 +1427,17 @@ fn hoofprints(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- SHIELD CHARGE: five shields like roof tiles, spears between them, and who holds it all up
+// ---- SHIELD CHARGE: three great shields side by side, spears between them, and who runs behind them
 
 /// When the wall is locked, when it goes, beats from the one; how far the heap before it reaches as it arrives.
 const LOCKS: f64 = -1.5;
 const CHARGES: f64 = -1.0;
-const HEAP: f64 = 2.3;
+const HEAP: f64 = 1.9;
 /// Where in the wall each of its shields stands, across its way, and how big one is.
-const RANKS: [f64; 5] = [-2.04, -1.02, 0.0, 1.02, 2.04];
-const SHIELD_R: f64 = 1.08;
+const RANKS: [f64; 3] = [-1.95, 0.0, 1.95];
+const SHIELD_R: f64 = 1.5;
+/// How far behind the wall the pig runs.
+const BEHIND: f64 = 1.9;
 /// When the first of them falls flat, how long after it the next one does, and when the pig takes to its heels.
 const TUMBLES: f64 = 0.45;
 const NEXT: f64 = 0.13;
@@ -1424,7 +1450,7 @@ fn wall_at(s: &Strike, shot: &Shot, b: f64) -> (P, f64) {
     let far = dist(s.me, touch) - HEAP;
     let start = 2.5f64.min(0.6 * far);
     let u = seg(b, CHARGES, 0.0);
-    let past = 0.9 * eo(seg(b, 0.0, 0.3));
+    let past = 0.7 * eo(seg(b, 0.0, 0.3));
     (polar(s.me, way, lerp(start, far, 0.35 * u + 0.65 * u * u) + past), way)
 }
 
@@ -1448,12 +1474,29 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
         );
         for i in 0..6u64 {
             let u = (s.t * 2.6 + i as f64 / 6.0).fract();
-            let p = off(at, way, -0.6 - 1.4 * u, 2.4 * rnd2(s.seed + drawing(s.t) / 3, 20 + i));
+            let p = off(at, way, -3.2 - 1.6 * u, 1.6 * rnd2(s.seed + drawing(s.t) / 3, 20 + i));
             smoke(fx, up(p, 0.8), 0.8, hex(0xd9c7a8), u, s.seed + i);
         }
     }
     if !apart {
         let shake = 0.35 * ring(s.since(LOCKS), 9.0, 0.25);
+        // who runs behind it, its helmet's wings over the edge of the shields
+        let there = pop(s.on(LOCKS - 0.1, LOCKS + 0.25));
+        if there > 0.05 {
+            let trots = s.t * 5.0 * f64::from(s.b > CHARGES);
+            let hop = 0.35 * sin(TAU * trots).abs() * f64::from(s.b < 0.0) + 0.6 * bump(s.on(LOCKS, LOCKS + 0.4));
+            let p = off(at, way, -BEHIND, 0.0);
+            let bangs = 0.3 * fade(s.age, 0.25) * f64::from(s.b >= 0.0);
+            let looks = cos(way);
+            piglet(
+                fx,
+                up((p.0, p.1 - 0.35 * hop), LOW + hop),
+                PIG * there,
+                looks,
+                bangs,
+                trots,
+            );
+        }
         spears(fx, s, at, way);
         for (i, across) in RANKS.into_iter().enumerate() {
             // one comes up every half beat, and joins the others going round the shooter
@@ -1462,7 +1505,7 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
             if shown <= 0.0 {
                 continue;
             }
-            let round = way + PI + TAU * i as f64 / 5.0 + 2.2 * (s.b + 4.0);
+            let round = way + PI + TAU * i as f64 / 3.0 + 2.2 * (s.b + 4.0);
             let circles = polar(s.me, round, 2.0);
             let stands = off(at, way, 0.0, across * (1.0 + 0.4 * shake));
             let c = (lerp(circles.0, stands.0, locked), lerp(circles.1, stands.1, locked));
@@ -1608,8 +1651,8 @@ fn folds(s: &Strike, front: f64) -> Vec<(Vec<P>, Col, Vec<Vec<P>>)> {
         .map(|(j, (k, col))| {
             let edge: Vec<P> = (0..=10u64)
                 .map(|i| {
-                    let y = lerp(-2.75, 2.75, i as f64 / 10.0) * (0.55 + 0.45 * k);
-                    let bow = 1.0 - pow(y / 3.2, 2.0);
+                    let y = lerp(-3.1, 3.1, i as f64 / 10.0) * (0.55 + 0.45 * k);
+                    let bow = 1.0 - pow(y / 3.6, 2.0);
                     (front * k * bow * (0.86 + 0.22 * rnd(s.seed + j as u64, 40 + i)), y)
                 })
                 .collect();
@@ -1627,7 +1670,7 @@ fn folds(s: &Strike, front: f64) -> Vec<(Vec<P>, Col, Vec<Vec<P>>)> {
         .collect()
 }
 
-/// What the wall pushes before it: the staves crumpled up like a rug, notes and all, more with every ball of its way.
+/// What the wall pushes before it: the staves crumpled up like a rug, more with every ball of its way.
 fn heap(fx: &mut Fx, s: &Strike, shot: &Shot, at: P, way: f64) {
     let grown = eo(seg(s.b, CHARGES, -0.15));
     let (touch, _) = shot.at(1.0);
@@ -1639,42 +1682,23 @@ fn heap(fx: &mut Fx, s: &Strike, shot: &Shot, at: P, way: f64) {
             t.taper(&line, 0.03, 0.03, PRINT).flat();
         }
     }
-    // the notes it has swept up stick out of it, thrown about
-    for i in 0..5u64 {
-        if grown < 0.15 * i as f64 {
-            break;
-        }
-        let y = lerp(-1.9, 1.9, i as f64 / 4.0) + 0.3 * rnd2(s.seed, 50 + i);
-        let x = (0.55 + 0.4 * rnd(s.seed, 55 + i)) * lerp(0.8, HEAP, grown) * (1.0 - pow(y / 3.4, 2.0));
-        let a = 1.2 * rnd2(s.seed, 60 + i) + 0.25 * sin(s.t * 21.0 + i as f64);
-        let c = |u: f64, v: f64| off((x, y), a, u, v);
-        t.rod(c(0.36, 0.1), c(0.42, 1.55), 0.075, INK);
-        t.taper(&[c(-0.14, -0.05), c(0.16, 0.05)], 0.33, 0.33, INK).metal();
-        if i % 2 == 0 {
-            t.slab(
-                &[c(0.42, 1.55), c(1.0, 0.95), c(0.86, 0.55), c(0.78, 0.98), c(0.42, 1.2)],
-                INK,
-            );
-        }
-    }
     fx.tool(t);
     if s.b < 0.0 {
         fx.scraps(
             up(off(at, way, HEAP * grown, 0.0), 1.6),
             (s.b - CHARGES) * s.beat,
             1.0,
-            14,
+            7,
             9.0,
             SCRAP,
             s.seed + 70,
         );
     } else {
-        fx.scraps(up(touch, 1.6), s.age, 1.2, 22, 12.0, SCRAP, s.seed + 71);
-        fx.chips(up(touch, 1.6), Some(way), s.age, 1.1, 12, 13.0, INK, s.seed + 72);
+        fx.scraps(up(touch, 1.6), s.age, 1.2, 9, 12.0, SCRAP, s.seed + 71);
     }
 }
 
-/// The wall falls flat, one shield after the other, and there stands who carried all of it: one small pig in a helmet much
+/// The wall falls flat, one shield after the other, and there stands all there is behind it: one pig in a helmet much
 /// too big for it. It looks round for its wall, loses sight of everything, and bolts; the shields roll after it.
 fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let (at, way) = wall_at(s, shot, TUMBLES);
@@ -1707,7 +1731,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let falls = seg(s.b, t0, t0 + 0.3);
         let clang = s.since(t0 + 0.3);
         // they fan out over the crumpled paper before them
-        let (from, lies) = (off(at, way, 0.0, across), off(at, way, 0.95, 1.38 * across));
+        let (from, lies) = (off(at, way, 0.0, across), off(at, way, 0.4, 1.3 * across));
         let u = ei(falls);
         let p = (lerp(from.0, lies.0, u), lerp(from.1, lies.1, u));
         let t1 = BOLTS + 0.22 + 0.1 * i as f64;
@@ -1719,7 +1743,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         }
         if rolls <= 0.0 {
             // the wall's own spears lie under it
-            if i < 4 {
+            if i < RANKS.len() - 1 {
                 let y = 0.5 * (across + RANKS[i + 1]);
                 let slides = eo(falls);
                 let c = off(at, way, -1.0 + 0.7 * slides, y * (1.0 + 0.3 * slides));
@@ -1747,7 +1771,8 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         }
     }
     let bolts = runs(BOLTS);
-    let p = polar(off(at, way, -0.35, 0.0), home, bolts);
+    let steps = lerp(-BEHIND, -0.55, eio(s.on(TUMBLES + 0.1, 0.95)));
+    let p = polar(off(at, way, steps, 0.0), home, bolts);
     if on_page(p) {
         let trots = if bolts > 0.0 { s.t * 7.0 } else { 0.0 };
         let hop = if bolts > 0.0 {
@@ -1759,7 +1784,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let looks = keyed(
             s.b,
             &[
-                (1.0, 0.0),
+                (0.9, cos(way)),
                 (1.15, -1.0),
                 (1.4, -1.0),
                 (1.55, 1.0),
@@ -1768,9 +1793,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
             ],
         );
         let slips = eo(s.on(1.95, 2.05)) - 0.12 * bump(s.on(2.05, 2.2));
-        // (it draws itself up as they fall)
-        let k = 1.12 * lerp(0.45, 1.0, pop(s.on(0.6, 0.95)));
-        piglet(fx, up((p.0, p.1 - 0.35 * hop), LOW + hop), k, looks, slips, trots);
+        piglet(fx, up((p.0, p.1 - 0.35 * hop), LOW + hop), PIG, looks, slips, trots);
         if bolts > 0.3 {
             for i in 0..4u64 {
                 let u = (s.t * 3.4 + i as f64 / 4.0).fract();
@@ -1798,6 +1821,9 @@ fn keyed(b: f64, keys: &[(f64, f64)]) -> f64 {
     }
     at
 }
+
+/// How big the pig is.
+const PIG: f64 = 1.32;
 
 /// The one behind the wall, its middle at `at`: a round pink pig in a winged silver helmet as big as itself. `looks` to which
 /// side (-1 to 1), `slips` how far the helmet is down over its eyes, `trots` its steps.
@@ -1982,6 +2008,9 @@ const CLEAVER: f64 = 1.25;
 const MOLTEN: [Col; 4] = [hex(0xd9a441), hex(0xffd978), hex(0xfff0bf), hex(0xfffdf2)];
 const SILVER: Col = hex(0xdfe5f0);
 const LEAD: Col = hex(0x8b91a4);
+/// The anvil: brighter than its other iron, for the lamp is down as it lands.
+const BLOCK: Col = hex(0xa7b1ca);
+const BLOCK_HI: Col = hex(0xe9eefa);
 
 /// Where the anvil's middle comes down: on the shooter's side of those it strikes and a little lower, where the camera has
 /// them all, and as far from every ball as there is room.
@@ -2098,7 +2127,7 @@ fn anvil(fx: &mut Fx, s: &Strike) {
             let place =
                 Place::facing(up(base, h), turned).scaled(HUGE * (1.0 - 0.45 * sinks), HUGE * (1.0 - 0.75 * sinks));
             let mut t = Tool::new(place);
-            t.slab(half, mix(IRON, INK, 0.7 * sinks));
+            t.slab(half, mix(BLOCK, INK, 0.7 * sinks));
             let top: &[P] = if side < 0.0 {
                 &[(0.1, 2.75), (-0.06, 2.42), (-2.1, 2.42), (-2.1, 2.75)]
             } else {
@@ -2111,7 +2140,7 @@ fn anvil(fx: &mut Fx, s: &Strike) {
                     (1.5, 2.75),
                 ]
             };
-            t.slab(top, mix(IRON_HI, INK, 0.6 * sinks)).metal();
+            t.slab(top, mix(BLOCK_HI, INK, 0.6 * sinks)).metal();
             if side < 0.0 {
                 t.bar(-1.85, 2.0, -1.45, 2.3, IRON_LO).flat();
             }
