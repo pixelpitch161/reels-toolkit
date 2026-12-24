@@ -24,6 +24,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         "holes" => holes(fx, s, it, b),
         "bell" => under_the_bell(fx, s, it, b),
         "hiccups" => {
+            still_has_them(fx, s, it, b);
             for t in it.all("hic") {
                 hic(fx, s, it.by, t, b, it.id * 7 + (2.0 * t.b) as u32);
             }
@@ -38,7 +39,9 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Lv2 => bulging(p, b, who),
         Slot::Lv3 => throwing(p, b, who),
         Slot::Low => {
-            let hops = p.all("hic").fold(Body::SAME, |all, t| all.and(hopping(s, p.who, t, b, who)));
+            let hops = p
+                .all("hic")
+                .fold(Body::SAME, |all, t| all.and(hopping(s, p.who, t, b, who)));
             if who == p.who { hops.and(upset(b)) } else { hops }
         }
     }
@@ -48,8 +51,14 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "bell" => covered(it, b, who),
         "hiccups" => {
-            let hops = it.all("hic").fold(Body::SAME, |all, t| all.and(hopping(s, it.by, t, b, who)));
-            if who == it.by && b < it.goes { hops.and(twitching(it, b)) } else { hops }
+            let hops = it
+                .all("hic")
+                .fold(Body::SAME, |all, t| all.and(hopping(s, it.by, t, b, who)));
+            if who == it.by && b < it.goes {
+                hops.and(twitching(it, b))
+            } else {
+                hops
+            }
         }
         _ => Body::SAME,
     }
@@ -95,7 +104,7 @@ fn big_bell(fx: &mut Fx, s: &Scene, who: usize, way: P3, k: f64) -> P3 {
     let at = (c.0 + out * way.0, c.1 + out * way.1, c.2 + out * way.2);
     let page = Place::axis(at, way);
     if k > 0.03 {
-        let mut t = Tool::sized(page, 1.25 * k);
+        let mut t = Tool::sized(page, 1.25 * k * (r / MID).max(1.0).sqrt());
         t.oval((41.0, 0.0), 11.0, 37.0, DARK);
         t.slab(
             &[
@@ -130,7 +139,13 @@ fn brass_star(fx: &mut Fx, at: (f64, f64), r: f64, u: f64) {
     let a = 1.0 - seg(u, 0.55, 1.0);
     let shape = |k: f64| -> Vec<(f64, f64)> {
         (0..16)
-            .map(|i| polar(at, f64::from(i) * dmath::TAU / 16.0, k * if i % 2 == 0 { r } else { 0.55 * r }))
+            .map(|i| {
+                polar(
+                    at,
+                    f64::from(i) * dmath::TAU / 16.0,
+                    k * if i % 2 == 0 { r } else { 0.55 * r },
+                )
+            })
             .collect()
     };
     fx.floor().poly(&shape(1.1), DARK, a);
@@ -143,12 +158,12 @@ fn brass_star(fx: &mut Fx, at: (f64, f64), r: f64, u: f64) {
 
 /// When its bell comes out, when it turns to somebody, when that one gives way, when it is inside, and when it is spat out.
 const OUT: f64 = -3.0;
-const TURNS: f64 = -1.35;
-const LIFTS: f64 = -0.98;
-const INSIDE: f64 = -0.66;
-const PTOO: f64 = -0.32;
+const TURNS: f64 = -1.8;
+const LIFTS: f64 = -1.2;
+const INSIDE: f64 = -0.88;
+const PTOO: f64 = -0.34;
 /// How big the Tuba is with somebody in it.
-const FULL: f64 = 1.62;
+const FULL: f64 = 1.9;
 
 /// Whom it eats, from where on the floor, and onto which place of it that one is spat.
 fn meal(s: &Scene, p: &Played) -> Option<(usize, (f64, f64), (f64, f64))> {
@@ -168,7 +183,11 @@ fn gulp(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (to_foe, to_there) = (level(angle(me, at)), level(angle(me, to)));
     let up_there = (0.0, 0.12, 1.0);
     let turned = between(up_there, to_foe, smooth(seg(b, TURNS, LIFTS - 0.05)));
-    let aims = between(up_there, moved(to_there, (0.0, 0.0, 0.5)), smooth(seg(b, INSIDE + 0.12, PTOO - 0.02)));
+    let aims = between(
+        up_there,
+        moved(to_there, (0.0, 0.0, 0.5)),
+        smooth(seg(b, INSIDE + 0.12, PTOO - 0.02)),
+    );
     let way = if b < INSIDE {
         turned
     } else if b < INSIDE + 0.12 {
@@ -179,34 +198,39 @@ fn gulp(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         between(aims, up_there, smooth(seg(b, 0.45, 0.8)))
     };
     // it opens wider to swallow, and is shut while somebody is inside
-    let gapes = 0.3 * bump(seg(b, TURNS, INSIDE)) - 0.35 * there(b, INSIDE, PTOO, 0.08) + 0.35 * bump(seg(b, PTOO, 0.2));
+    let gapes =
+        0.3 * bump(seg(b, TURNS, INSIDE)) - 0.35 * there(b, INSIDE, PTOO, 0.08) + 0.35 * bump(seg(b, PTOO, 0.2));
     let k = spring(seg(b, OUT, OUT + 0.5)) * (1.0 - ei(seg(b, 1.1, 1.5))) * (1.0 + gapes);
     let mouth = big_bell(fx, s, p.who, way, k);
     // white streaks of air rush in
     let blows = there(b, TURNS + 0.15, INSIDE + 0.05, 0.12);
     if blows > 0.0 {
         let mid = up(at, MID);
-        for i in 0..16u32 {
+        for i in 0..18u32 {
             let d = |k: u64| dice(p.sn, 5 * u64::from(i) + k);
-            let u = (2.1 * b + d(0)).rem_euclid(1.0);
+            let u = (1.9 * b + d(0)).rem_euclid(1.0);
             let a = d(1) * dmath::TAU;
-            let r = 58.0 + 74.0 * d(2);
-            let from = (mid.0 + r * dmath::cos(a), mid.1 + 0.6 * r * dmath::sin(a), mid.2 + 70.0 * (d(3) - 0.4));
+            let r = 62.0 + 84.0 * d(2);
+            let from = (
+                mid.0 + r * dmath::cos(a),
+                mid.1 + 0.6 * r * dmath::sin(a),
+                mid.2 + 84.0 * (d(3) - 0.4),
+            );
             let on = |u: f64| between(from, mouth, ei(u.clamp(0.0, 1.0)));
-            let pts: Vec<P3> = (0..5).map(|j| on(u - 0.07 * f64::from(4 - j))).collect();
-            fx.trail(&pts, 9.0, WHITE, blows * bump(u).sqrt());
+            let pts: Vec<P3> = (0..6).map(|j| on(u - 0.09 * f64::from(5 - j))).collect();
+            fx.trail(&pts, 13.0, WHITE, blows * bump(u).sqrt());
         }
     }
     // the little ball rattles in there
     if (INSIDE..PTOO).contains(&b) {
         let page = s.inside(p.who);
         let u = b - INSIDE;
-        let c = page.point((13.0 * wave(5.1 * u), -4.0 + 11.0 * wave(6.7 * u + 0.2)));
-        fx.inside(Card::new(foe, page.moved(c)).size(0.5).roll(900.0 * u));
+        let c = page.point((15.0 * wave(3.4 * u), -2.0 + 13.0 * wave(4.7 * u + 0.2)));
+        fx.inside(Card::new(foe, page.moved(c)).size(0.6).roll(800.0 * u));
         let (mid, r) = s.ball(p.who).unwrap_or((s.mid(p.who), MID));
-        for i in 0..3 {
+        for i in 0..4 {
             // it bumps against the glass
-            let hit = INSIDE + 0.05 + 0.1 * f64::from(i);
+            let hit = INSIDE + 0.06 + 0.12 * f64::from(i);
             let a = f64::from(i) * 2.3 + 0.5;
             let at = nearer((mid.0 + r * dmath::cos(a), mid.1, mid.2 + r * dmath::sin(a)), 12.0);
             fx.star(at, 26.0, SUN, (b - hit) * s.beat, u64::from(p.sn) + i as u64);
@@ -223,7 +247,14 @@ fn gulp(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.shock(to, 142.0, seg(b, 0.0, 0.7), SUN);
         for h in p.blows.iter().filter(|h| h.who != foe && b >= h.b) {
             let (at, way) = s.side(h.who, to);
-            fx.blow(at, Some(way), BRASS, 0.8, (b - h.b) * s.beat, u64::from(p.sn) + h.who as u64);
+            fx.blow(
+                at,
+                Some(way),
+                BRASS,
+                0.8,
+                (b - h.b) * s.beat,
+                u64::from(p.sn) + h.who as u64,
+            );
         }
         // and that was good: a little one comes up
         if let Some(u) = after(b, 0.85, 0.7) {
@@ -233,7 +264,9 @@ fn gulp(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 }
 
 fn eaten(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let Some((foe, at, to)) = meal(s, p) else { return Body::SAME };
+    let Some((foe, at, to)) = meal(s, p) else {
+        return Body::SAME;
+    };
     let me = s.foot(p.who);
     if who == p.who {
         // it leans back to get it all in, swells, and shrinks with a jerk
@@ -244,7 +277,10 @@ fn eaten(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let shakes = if big > 0.5 { wave(8.0 * b) } else { 0.0 };
         return Body {
             scale: 1.0 + (FULL - 1.0) * big,
-            squash: (1.0 - 0.12 * sucks + 0.16 * spits + 0.04 * shakes, 1.0 + 0.12 * sucks - 0.16 * spits - 0.04 * shakes),
+            squash: (
+                1.0 - 0.12 * sucks + 0.16 * spits + 0.04 * shakes,
+                1.0 + 0.12 * sucks - 0.16 * spits - 0.04 * shakes,
+            ),
             roll: 9.0 * side * sucks + 3.0 * shakes,
             ..Body::SAME
         };
@@ -260,7 +296,11 @@ fn eaten(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let pull = seg(b, TURNS + 0.1, LIFTS);
         let way = angle(at, me);
         return Body {
-            by: (13.0 * pull * dmath::cos(way) + 2.5 * pull * wave(7.0 * b), 13.0 * pull * dmath::sin(way), 0.0),
+            by: (
+                13.0 * pull * dmath::cos(way) + 2.5 * pull * wave(7.0 * b),
+                13.0 * pull * dmath::sin(way),
+                0.0,
+            ),
             roll: 17.0 * pull * dmath::cos(way),
             ..Body::SAME
         };
@@ -277,7 +317,10 @@ fn eaten(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let small = 1.0 - 0.72 * ei(u);
         return Body {
             by: place((c.0, c.1, c.2 - MID)),
-            squash: (1.0 + long * lerp(-0.45, 0.85, wide), 1.0 + long * lerp(0.85, -0.45, wide)),
+            squash: (
+                1.0 + long * lerp(-0.45, 0.85, wide),
+                1.0 + long * lerp(0.85, -0.45, wide),
+            ),
             scale: small,
             ring: 1.0 - u,
             ..Body::SAME
@@ -288,6 +331,7 @@ fn eaten(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             by: place(up(me, 2.0 * MID + 40.0)),
             scale: 0.02,
             ring: 0.0,
+            bar: 0.0,
             ..Body::SAME
         };
     }
@@ -334,7 +378,10 @@ fn clacks(i: usize) -> f64 {
 
 /// What square there is in the floor, light all over, on its way.
 fn tile(s: &Scene, q: Sq) -> Plate {
-    Plate::of(s, &[q]).thick(16.0).painted(SUN, 0.35).glowing([255.0, 190.0, 90.0], 0.55)
+    Plate::of(s, &[q])
+        .thick(16.0)
+        .painted(SUN, 0.35)
+        .glowing([255.0, 190.0, 90.0], 0.55)
 }
 
 fn oompah(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -344,17 +391,26 @@ fn oompah(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (me, there_at) = (s.foot(p.who), s.foot(foe));
     let ang = angle(me, there_at);
     let up_there = (0.0, 0.12, 1.0);
-    let way = between(up_there, moved(level(ang), (0.0, 0.0, 0.18)), smooth(seg(b, -0.75, -0.35)));
+    let way = between(
+        up_there,
+        moved(level(ang), (0.0, 0.0, 0.18)),
+        smooth(seg(b, -0.75, -0.35)),
+    );
     let way = between(way, up_there, smooth(seg(b, 0.8, 1.1)));
     let last = clacks(bits.len().saturating_sub(1));
-    let shot = (0..bits.len()).map(|i| bump(seg(b, clacks(i) - FLIES - 0.06, clacks(i) - FLIES + 0.16))).fold(0.0, f64::max);
+    let shot = (0..bits.len())
+        .map(|i| bump(seg(b, clacks(i) - FLIES - 0.06, clacks(i) - FLIES + 0.16)))
+        .fold(0.0, f64::max);
     let k = spring(seg(b, -2.9, -2.4)) * (1.0 - ei(seg(b, 1.2, 1.6))) * (1.0 + 0.25 * shot);
     square_belly(fx, s, p, b, bits.len());
     let mouth = big_bell(fx, s, p.who, way, k);
     for (i, &q) in bits.iter().enumerate() {
         let seed = p.sn + 11 * i as u32;
         let tears = OOM + NEXT * i as f64;
-        let (rises, whirls) = (seg(b, tears, tears + RISES), seg(b, tears + RISES, tears + RISES + WHIRLS));
+        let (rises, whirls) = (
+            seg(b, tears, tears + RISES),
+            seg(b, tears + RISES, tears + RISES + WHIRLS),
+        );
         let from = s.at(q);
         if b >= tears - 0.05 && whirls < 1.0 {
             // it tears loose, hangs there and shivers, and whirls into the bell
@@ -382,7 +438,11 @@ fn oompah(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let side = [-0.16, 0.2, -0.05][i % 3];
         let front = |k: f64| -> P3 {
             let (c, r) = s.ball(foe).unwrap_or((s.mid(foe), MID));
-            (c.0 + 9.0 * (i as f64 - 1.0), c.1 + (r + 6.0 + 9.0 * i as f64) * k, c.2 + 6.0 * (i as f64 - 1.0) + 0.5 * r * k)
+            (
+                c.0 + 9.0 * (i as f64 - 1.0),
+                c.1 + (r + 6.0 + 9.0 * i as f64) * k,
+                c.2 + 6.0 * (i as f64 - 1.0) + 0.5 * r * k,
+            )
         };
         if flies > 0.0 && b < hits {
             let at = between(mouth, front(0.7), flies);
@@ -397,7 +457,14 @@ fn oompah(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let falls = hits + STICKS;
         if b >= hits && b < falls + 0.8 {
             let age = (b - hits) * s.beat;
-            fx.blow(front(1.0), Some(ang), SUN, 0.95 + 0.12 * i as f64, age, u64::from(seed) + 3);
+            fx.blow(
+                front(1.0),
+                Some(ang),
+                SUN,
+                0.95 + 0.12 * i as f64,
+                age,
+                u64::from(seed) + 3,
+            );
             // it sticks there, and then it is off, up and away
             let u = seg(b, falls, falls + 0.8);
             let at = front(0.72);
@@ -437,7 +504,10 @@ fn square_belly(fx: &mut Fx, s: &Scene, p: &Played, b: f64, n: usize) {
     }
     let foot = s.foot(p.who);
     let shake = 3.0 * wave(5.0 * b) * k;
-    let page = Place::facing(up((foot.0 + shake, foot.1), MID * (1.0 + 0.16 * k)), 0.03 * wave(3.0 * b) * k);
+    let page = Place::facing(
+        up((foot.0 + shake, foot.1), MID * (1.0 + 0.16 * k)),
+        0.03 * wave(3.0 * b) * k,
+    );
     // from round to square
     let sharp = 2.0 + 9.0 * k * k;
     let size = 1.0 + 0.5 * k;
@@ -488,20 +558,29 @@ fn bulging(p: &Played, b: f64, who: usize) -> Body {
 /// The holes that are left, until the squares drop back into them.
 fn holes(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     const DROPS: f64 = 0.55;
+    let n = it.came.sq.len();
+    let tears = |i: usize| NEXT * i as f64;
+    let lands = |i: usize| it.goes - 0.1 * (n - 1 - i) as f64;
+    const OPENS: f64 = 0.12;
+    // (those that are open are one pit)
+    let open: Vec<Sq> = (0..n)
+        .filter(|&i| b >= tears(i) + OPENS && b < lands(i))
+        .map(|i| it.came.sq[i])
+        .collect();
+    Hole::of(s, &open).rim(BRASS).torn(0.45).draw(fx);
     for (i, &q) in it.came.sq.iter().enumerate() {
-        let tears = NEXT * i as f64;
-        let lands = it.goes - 0.1 * (it.came.sq.len() - 1 - i) as f64;
+        let (tears, lands) = (tears(i), lands(i));
         if b < tears || b >= lands + 0.8 {
             continue;
         }
         let at = s.at(q);
         if b < lands {
-            Hole::of(s, &[q])
-                .open(eo(seg(b, tears, tears + 0.12)))
-                .deep(80.0)
-                .rim(SUN)
-                .torn(0.7)
-                .draw(fx);
+            if b < tears + OPENS {
+                Hole::of(s, &[q])
+                    .open(eo(seg(b, tears, tears + OPENS)))
+                    .rim(BRASS)
+                    .draw(fx);
+            }
             let u = seg(b, lands - DROPS, lands);
             if u > 0.0 {
                 let turn = 0.5 * dmath::PI * (1.0 - u);
@@ -563,14 +642,26 @@ fn cover(fx: &mut Fx, at: P3, roll: f64, k: f64, dents: Option<f64>, seed: u32) 
     t.taper(&band(20.0, 52.0), 1.8, 1.8, [176.0, 116.0, 38.0]).flat();
     t.taper(&band(114.0, 13.0), 2.4, 2.4, SUN).flat();
     // light runs down its side
-    t.slab(&[(-34.0, 20.0), (-24.0, 14.0), (-24.0, 72.0), (-31.0, 66.0)], [255.0, 240.0, 186.0]).flat();
+    t.slab(
+        &[(-34.0, 20.0), (-24.0, 14.0), (-24.0, 72.0), (-31.0, 66.0)],
+        [255.0, 240.0, 186.0],
+    )
+    .flat();
     if let Some(u) = dents {
-        const AT: [(f64, f64); 6] = [(24.0, 58.0), (-22.0, 36.0), (6.0, 82.0), (34.0, 30.0), (-30.0, 68.0), (4.0, 24.0)];
+        const AT: [(f64, f64); 6] = [
+            (24.0, 58.0),
+            (-22.0, 36.0),
+            (6.0, 82.0),
+            (34.0, 30.0),
+            (-30.0, 68.0),
+            (4.0, 24.0),
+        ];
         for (i, &c) in AT.iter().enumerate() {
             let k = spring(seg(u, 0.09 * i as f64, 0.09 * i as f64 + 0.25));
             if u >= 0.09 * i as f64 && k > 0.05 {
                 t.dot(c, 15.0 * k, [214.0, 150.0, 52.0]).metal();
-                t.dot((c.0 - 4.0 * k, c.1 + 4.0 * k), 5.0 * k, [255.0, 244.0, 200.0]).flat();
+                t.dot((c.0 - 4.0 * k, c.1 + 4.0 * k), 5.0 * k, [255.0, 244.0, 200.0])
+                    .flat();
             }
         }
     }
@@ -594,7 +685,13 @@ fn dinner_bell(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if b < OFF {
         // it rings a little before it comes off
         let shakes = 0.22 * wave(2.0 * b) * seg(b, -2.2, -1.5);
-        big_bell(fx, s, p.who, moved(up_there, (shakes, 0.0, 0.0)), k * (1.0 + 0.12 * seg(b, -1.6, OFF)));
+        big_bell(
+            fx,
+            s,
+            p.who,
+            moved(up_there, (shakes, 0.0, 0.0)),
+            k * (1.0 + 0.12 * seg(b, -1.6, OFF)),
+        );
         return;
     }
     if b < 0.0 {
@@ -607,9 +704,14 @@ fn dinner_bell(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let lift = (room(half) - 0.5 * (from.2 + over)).clamp(0.0, 60.0);
         let u = seg(b, OFF, -0.22);
         let fly = Throw::new((from.0, from.1, from.2 - 12.0), up(to, over), lift);
-        let at = if u < 1.0 { fly.at(smooth(u)) } else { up(to, over * (1.0 - ei(seg(b, -0.2, 0.0)))) };
+        let at = if u < 1.0 {
+            fly.at(smooth(u))
+        } else {
+            up(to, over * (1.0 - ei(seg(b, -0.2, 0.0))))
+        };
         // it turns over on its way
-        let roll = dmath::PI * (1.0 - smooth(seg(u, 0.05, 0.7))) + 0.22 * wave(1.4 * u) * u * (1.0 - seg(b, -0.3, -0.1));
+        let roll =
+            dmath::PI * (1.0 - smooth(seg(u, 0.05, 0.7))) + 0.22 * wave(1.4 * u) * u * (1.0 - seg(b, -0.3, -0.1));
         let mid = nearer(at, 8.0);
         // (turned about its middle, not its rim)
         let h = 58.0;
@@ -620,7 +722,14 @@ fn dinner_bell(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         return;
     }
     let foot = s.foot(foe);
-    fx.blow(up((foot.0, foot.1 + 30.0), 8.0), None, SUN, 1.15, b * s.beat, u64::from(p.sn));
+    fx.blow(
+        up((foot.0, foot.1 + 30.0), 8.0),
+        None,
+        SUN,
+        1.15,
+        b * s.beat,
+        u64::from(p.sn),
+    );
     // bong
     for i in 0..3 {
         let at = 0.16 * f64::from(i);
@@ -727,9 +836,13 @@ fn covered(it: &Stay, b: f64, who: usize) -> Body {
     }
     // black with soot, and dizzy
     let rung = it.all("dents").next().is_some();
-    let k = if rung { 1.0 - seg(b, it.goes + 0.6, it.goes + 1.9) } else { 0.0 };
+    let k = if rung {
+        1.0 - seg(b, it.goes + 1.3, it.goes + 1.95)
+    } else {
+        0.0
+    };
     Body {
-        tint: [1.0 - 0.76 * k, 1.0 - 0.78 * k, 1.0 - 0.74 * k],
+        tint: [1.0 - 0.84 * k, 1.0 - 0.85 * k, 1.0 - 0.81 * k],
         roll: 7.0 * wave(1.5 * (b - it.goes)) * k,
         ..Body::SAME
     }
@@ -747,8 +860,17 @@ fn ate_too_fast(fx: &mut Fx, s: &Scene, p: &Played, t: &Told, b: f64) {
     if b >= t.b - 0.45 || k < 0.03 {
         return;
     }
-    let jerk = LITTLE.map(|l| bump(seg(b, l - 0.05, l + 0.25))).into_iter().sum::<f64>();
-    let mouth = big_bell(fx, s, p.who, (0.12 * wave(1.5 * b), 0.12, 1.0), 0.72 * k * (1.0 + 0.4 * jerk));
+    let jerk = LITTLE
+        .map(|l| bump(seg(b, l - 0.05, l + 0.25)))
+        .into_iter()
+        .sum::<f64>();
+    let mouth = big_bell(
+        fx,
+        s,
+        p.who,
+        (0.12 * wave(1.5 * b), 0.12, 1.0),
+        0.72 * k * (1.0 + 0.4 * jerk),
+    );
     for (i, l) in LITTLE.into_iter().enumerate() {
         if let Some(u) = after(b, l, 0.9) {
             let at = moved(mouth, (0.0, 0.0, 10.0 + 30.0 * eo(u)));
@@ -759,7 +881,10 @@ fn ate_too_fast(fx: &mut Fx, s: &Scene, p: &Played, t: &Told, b: f64) {
 
 /// How the Tuba looks before the first big hiccup.
 fn upset(b: f64) -> Body {
-    let jerk = LITTLE.map(|l| bump(seg(b, l - 0.05, l + 0.25))).into_iter().sum::<f64>();
+    let jerk = LITTLE
+        .map(|l| bump(seg(b, l - 0.05, l + 0.25)))
+        .into_iter()
+        .sum::<f64>();
     let holds = seg(b, HOLDS.0, HOLDS.1) * (1.0 - seg(b, HOLDS.1, HOLDS.1 + 0.1));
     let shakes = holds * wave(9.0 * b);
     Body {
@@ -771,11 +896,20 @@ fn upset(b: f64) -> Body {
     }
 }
 
+/// How big it looks high up, so near to the viewer.
+const NEARER: f64 = 1.34;
+
+/// The same on its way from floor point `from` to `to`: not as big in the back row, where there is little room over it.
+fn grows(s: &Scene, from: (f64, f64), to: (f64, f64)) -> f64 {
+    let room = headroom(s, up(from, 0.0)).min(headroom(s, up(to, 0.0)));
+    lerp(1.0, NEARER, seg(room, 170.0, 250.0))
+}
+
 /// Where the Tuba is in the air, `u` (0 to 1) of its way from floor point `from` to `to`: kicked up, it hangs there, and drops.
 fn thrown(s: &Scene, from: (f64, f64), to: (f64, f64), u: f64) -> P3 {
     // (its bell sticks out at the top)
-    let room = |p: (f64, f64)| headroom(s, up(p, 0.0)) - 2.0 * MID - 62.0;
-    let high = f64::min(250.0, room(from).min(room(to)).max(66.0));
+    let room = |p: (f64, f64)| headroom(s, up(p, 0.0)) - grows(s, from, to) * (2.0 * MID + 50.0);
+    let high = f64::min(250.0, room(from).min(room(to)).max(54.0));
     let h = if u < 0.38 {
         high * eo(seg(u, 0.0, 0.38))
     } else if u < 0.7 {
@@ -788,13 +922,19 @@ fn thrown(s: &Scene, from: (f64, f64), to: (f64, f64), u: f64) -> P3 {
 
 /// A hiccup of `who`, told in `t` as it leaves the floor: a white puff out of its bell, up it goes, and down flat onto somebody.
 fn hic(fx: &mut Fx, s: &Scene, who: usize, t: &Told, b: f64, seed: u32) {
-    let (Some(&from), Some(&to)) = (t.sq.first(), t.sq.get(1)) else { return };
+    let (Some(&from), Some(&to)) = (t.sq.first(), t.sq.get(1)) else {
+        return;
+    };
     let (from, to) = (s.at(from), s.at(to));
     let (u, lands) = (seg(b, t.b, t.b + t.n), t.b + t.n);
     // its bell comes out just before and twitches
     let k = there(b, t.b - 0.45, lands + 0.9, 0.2);
     if k > 0.02 {
-        let twitch = if b < t.b { 0.35 * wave(7.0 * b) } else { 0.12 * wave(2.0 * b) };
+        let twitch = if b < t.b {
+            0.35 * wave(7.0 * b)
+        } else {
+            0.12 * wave(2.0 * b)
+        };
         let pops = 0.35 * bump(seg(b, t.b - 0.1, t.b + 0.25));
         let mouth = big_bell(fx, s, who, (twitch, 0.12, 1.0), 0.86 * k * (1.0 + pops));
         if let Some(v) = after(b, t.b - 0.04, 0.8) {
@@ -814,7 +954,12 @@ fn hic(fx: &mut Fx, s: &Scene, who: usize, t: &Told, b: f64, seed: u32) {
         let (c, r) = s.ball(who).unwrap_or((s.mid(who), MID));
         for i in 0..3 {
             let x = c.0 + 26.0 * f64::from(i - 1);
-            fx.trail(&[(x, c.1 - 4.0, 6.0), (x, c.1 - 4.0, (c.2 - r).max(8.0))], 7.0, WHITE, 0.7 * (1.0 - u / 0.4));
+            fx.trail(
+                &[(x, c.1 - 4.0, 6.0), (x, c.1 - 4.0, (c.2 - r).max(8.0))],
+                7.0,
+                WHITE,
+                0.7 * (1.0 - u / 0.4),
+            );
         }
     }
     if u > 0.7 && b < lands {
@@ -856,6 +1001,7 @@ fn hopping(s: &Scene, me: usize, t: &Told, b: f64, who: usize) -> Body {
             let drops = seg(u, 0.72, 1.0);
             return Body {
                 by: (at.0 - foot.0, at.1 - foot.1, at.2),
+                scale: lerp(1.0, grows(s, from, to), there(u, 0.05, 0.98, 0.3)),
                 squash: (
                     1.0 - 0.24 * kicked + 0.08 * hangs + 0.16 * drops,
                     1.0 + 0.3 * kicked - 0.06 * hangs - 0.14 * drops,
@@ -872,27 +1018,51 @@ fn hopping(s: &Scene, me: usize, t: &Told, b: f64, who: usize) -> Body {
         };
     }
     if t.who.first() == Some(&who) && b >= lands - 0.1 && b < lands + 1.2 {
-        // under it for a moment, then it pops out
-        let flat = seg(b, lands - 0.1, lands) * (1.0 - eo(seg(b, lands + 0.1, lands + 0.45)));
-        let wobble = 0.1 * wave(2.4 * (b - lands)) * seg(b, lands, lands + 0.2) * (1.0 - seg(b, lands + 0.4, lands + 1.2));
+        // flat as a pancake under it, it slides out from there, and springs up again
+        let flat = seg(b, lands - 0.1, lands) * (1.0 - spring(seg(b, lands + 0.24, lands + 1.0)));
         return Body {
-            squash: (1.0 + 0.3 * flat + wobble, 1.0 - 0.45 * flat - wobble),
+            squash: (1.0 + 0.46 * flat, 1.0 - 0.6 * flat),
             ..Body::SAME
         };
     }
     Body::SAME
 }
 
-/// While it has the hiccups it can't keep still: a little one on every beat.
-fn twitching(it: &Stay, b: f64) -> Body {
-    if b < 0.6 || it.all("hic").any(|t| b > t.b - 0.5 && b < t.b + t.n + 0.6) {
-        return Body::SAME;
+/// Whether it is just being thrown up by one of the big ones.
+fn busy(it: &Stay, b: f64) -> bool {
+    it.all("hic").any(|t| b > t.b - 0.45 && b < t.b + t.n + 0.9)
+}
+
+/// While it has the hiccups its bell stays out, and on every beat a little white puff comes up out of it.
+fn still_has_them(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let k = there(b, 0.9, it.goes + 0.4, 0.2);
+    if k < 0.03 || busy(it, b) {
+        return;
     }
     let u = b.rem_euclid(1.0);
-    let k = bump(seg(u, 0.0, 0.28));
+    let k = 0.62 * k * (1.0 + 0.3 * bump(seg(u, 0.0, 0.3)));
+    let mouth = big_bell(fx, s, it.by, (0.10 * wave(0.5 * b), 0.12, 1.0), k);
+    if b < it.goes {
+        let at = moved(mouth, (3.0 * wave(0.4 * b), 0.0, 6.0 + 30.0 * eo(u)));
+        fx.puff(
+            at,
+            17.0,
+            WHITE,
+            (0.05 + u).min(0.99),
+            u64::from(it.id) + b.floor() as u64,
+        );
+    }
+}
+
+/// While it has the hiccups it can't keep still: a little one on every beat.
+fn twitching(it: &Stay, b: f64) -> Body {
+    if b < 0.9 || busy(it, b) {
+        return Body::SAME;
+    }
+    let k = bump(seg(b.rem_euclid(1.0), 0.0, 0.3));
     Body {
-        by: (0.0, 0.0, 9.0 * k),
-        squash: (1.0 - 0.05 * k, 1.0 + 0.07 * k),
+        by: (0.0, 0.0, 13.0 * k),
+        squash: (1.0 - 0.08 * k, 1.0 + 0.11 * k),
         ..Body::SAME
     }
 }

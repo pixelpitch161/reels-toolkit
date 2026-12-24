@@ -37,8 +37,9 @@ pub(crate) const MOVES: Option<Moves> = Some(
     ])
     .walk(Slot::Lv2, Walk::far(1))
     .lead(|slot, _| match slot {
-        Slot::Ability | Slot::Lv3 => 1.25,
+        Slot::Ability => 1.5,
         Slot::Lv2 => 2.25,
+        Slot::Lv3 => 1.25,
         Slot::Low => 1.0,
     }),
 );
@@ -172,7 +173,7 @@ fn whom_and_where(fight: &Fight, me: usize) -> Vec<Aim> {
 fn gulp(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::At(foe, to) = aim else { return };
     let (from, at) = (fight.at(me), fight.at(foe));
-    fight.later(-1.25, |fight| {
+    fight.later(-1.5, |fight| {
         fight.tell(me, say("eats").at(from).at(at).at(to).on(foe));
     });
     let beside = fight.near_to(me, to, 1).only(|v| v != foe);
@@ -268,7 +269,11 @@ fn hic(fight: &mut Fight, me: usize, beats: f64, it: Option<It>) {
     let at = foe.map_or(from, |v| fight.at(v));
     // (where there is no room, or that one can't be moved, it bounces back to where it was)
     let out = foe.filter(|&v| loose(fight, v));
-    let out = out.and_then(|_| best_of(fight.spots(at, 2), |q| fight.straight(q, from) - 3.0 * fight.straight(q, at)));
+    let out = out.and_then(|_| {
+        best_of(fight.spots(at, 2), |q| {
+            fight.straight(q, from) - 3.0 * fight.straight(q, at)
+        })
+    });
     let hic = say("hic").at(from).at(if out.is_some() { at } else { from });
     let hic = foe.map_or(hic, |v| hic.on(v).at(out.unwrap_or(at)));
     let still = foe.map_or(0.0, |v| fight.still_moves(v).max(fight.still_hit(v)));
