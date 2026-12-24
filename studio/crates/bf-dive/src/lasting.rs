@@ -345,12 +345,18 @@ impl Fight {
 
     /// Says something for the drawing of what stays on the stage as `it`.
     pub fn does(&mut self, it: It, say: Say) {
-        self.say(Some(it.id), it.by, say);
+        // (what somebody met on its way may have ended it)
+        if self.stays_on(it) {
+            self.say(Some(it.id), it.by, say);
+        }
     }
 
     /// Says something for the drawing of the move that `me` plays.
     pub fn tell(&mut self, me: usize, say: Say) {
-        self.say(None, me, say);
+        // (its own move may have brought something down on it)
+        if self.alive(me) {
+            self.say(None, me, say);
+        }
     }
 
     fn say(&mut self, id: Option<u32>, by: usize, say: Say) {

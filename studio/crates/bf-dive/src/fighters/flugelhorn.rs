@@ -142,7 +142,7 @@ fn on_the_thread(fight: &Fight, me: usize, dir: Dir) -> bool {
 }
 
 /// When whoever has fallen in climbs out, in beats after the big one, and how long that takes.
-const CLIMBS: (f64, f64) = (0.52, 0.42);
+const CLIMBS: (f64, f64) = (0.48, 0.42);
 
 /// When the square `i` of the row goes, in beats after the big one, if the first enemy stands on square `first`: that one goes
 /// right then, those before it one by one in the beat before, and the others right after it.

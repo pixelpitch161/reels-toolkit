@@ -7,6 +7,8 @@ use bf_picture::dive::air::Band;
 
 use super::prelude::*;
 
+mod cobra;
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -205,7 +207,10 @@ fn basket_flies(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let rise = eo(seg(b, t1 + 0.14, -0.02));
         let look = first.map_or(dmath::PI / 2.0, |f| angle(q, s.foot(f)));
         basket(fx, up(q, 0.0), 1.0, 0.0, lid, 1.0 - 0.3 * hop(b, t1 - 0.01, t1 + 0.25));
-        cobra(fx, q, rise * 0.8, look, b, 0.3 * rise, None);
+        let mut she = rears(s, q, 0.8 * rise, look, b);
+        (she.hood, she.anger) = (0.2 + 0.6 * rise, 1.0);
+        cobra::cobra(fx, &she);
+        lip(fx, q);
     }
     fx.dust(q, 58.0, seg(b, t1, t1 + 0.9), u64::from(p.sn));
     guarded(fx, s, q, seg(b, t1, 0.0));
@@ -244,28 +249,44 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if sinks >= 1.0 {
         return;
     }
-    // her last lunge, or the next one
-    const REACHES: f64 = 0.14;
-    let near = |t: &&Told| b >= t.b - REACHES && b < t.b + 0.75;
+    // her last lunge, or the next one: she rears back, throws herself at it, holds on, and swings back
+    let near = |t: &&Told| b >= t.b - REARS && b < t.b + 0.9;
     let bite = it.all("bite").rfind(near);
-    let foes = |f: usize| s.ring(f) == s.ring(it.by);
-    let looks = s
-        .nearest(q, 420.0, foes)
-        .map_or(dmath::PI / 2.0, |f| angle(q, s.foot(f)));
-    let lunge = bite.and_then(|t| Some((t, *t.who.first()?))).map(|(t, who)| {
-        let k = if b < t.b {
-            ei(seg(b, t.b - REACHES, t.b))
-        } else {
-            1.0 - eo(seg(b, t.b + 0.1, t.b + 0.7))
-        };
+    let mut she = rears(s, q, 1.0 - ei(sinks), watches(s, it.by, q), b);
+    she.hood *= 1.0 - 0.8 * sinks;
+    if let Some((t, &who)) = bite.and_then(|t| Some((t, t.who.first()?))) {
         // (while it lasts she bites where it stood)
         let foot = s.foot_at(who, it.from + (t.b * s.beat).max(0.0));
         let way = angle(q, foot);
-        (up(polar(foot, way, -MID), MID + 14.0), way, k, (b - t.b) * s.beat, who)
-    });
-    let look = lunge.map_or(looks, |l| l.1);
-    let up_now = (0.8 + 0.2 * spring(seg(b, 0.0, 0.8))) * (1.0 - ei(sinks));
-    cobra(fx, q, up_now, look, b, 1.0 - sinks, lunge.map(|l| (l.0, l.2)));
+        let since = b - t.b;
+        let back = hop(since, -REARS, -REACHES);
+        let out = if since < 0.0 {
+            ei(seg(since, -REACHES, 0.0))
+        } else {
+            1.0 - eo(seg(since, 0.16, 0.8))
+        };
+        let on = up(polar(foot, way, -0.62 * MID), MID + 10.0);
+        // (her head's length before it)
+        let head = up(polar((on.0, on.1), way, -34.0), on.2 + 6.0);
+        she.way = turned(she.way, way, seg(since, -REARS, -0.2) * (1.0 - seg(since, 0.5, 0.9)));
+        let rest = moved(
+            she.head,
+            (
+                -30.0 * back * dmath::cos(way),
+                -22.0 * back * dmath::sin(way),
+                10.0 * back,
+            ),
+        );
+        she.head = between(rest, head, out);
+        she.thrust = out;
+        she.hood *= (1.0 + 0.16 * back) * lerp(1.0, 0.5, out);
+        she.jaw = (0.7 * back).max(if since < 0.0 { out } else { 0.35 * out });
+        she.anger = 1.0 - seg(since, 0.5, 0.9);
+        she.lean *= 1.0 - out;
+        she.tongue *= 1.0 - out.max(back);
+    }
+    cobra::cobra(fx, &she);
+    lip(fx, q);
     for t in it.all("bite") {
         let Some(&who) = t.who.first() else { continue };
         let foot = s.foot_at(who, it.from + t.b * s.beat);
@@ -343,113 +364,75 @@ fn basket(fx: &mut Fx, at: P3, size: f64, roll: f64, off: f64, tall: f64) {
     }
 }
 
-/// The cobra out of the basket at floor point `q`, `k` (0 to 1) of her height, looking toward `way`, her hood `hood` open;
-/// in a lunge at somebody her head is at its point as far as that says.
-fn cobra(fx: &mut Fx, q: (f64, f64), k: f64, way: f64, b: f64, hood: f64, lunge: Option<(P3, f64)>) {
-    if k < 0.05 {
-        return;
-    }
-    let sway = wave(0.5 * b);
-    let (dx, dy) = (dmath::cos(way), dmath::sin(way));
-    let tall = 128.0 * k;
-    let rest = (q.0 + 12.0 * sway + 14.0 * dx, q.1 + 10.0 * dy, 16.0 + tall);
-    let (head, thrust) = match lunge {
-        Some((to, u)) => (between(rest, to, u), u),
-        None => (rest, 0.0),
+/// The front of the basket's mouth again, before what comes out of it.
+fn lip(fx: &mut Fx, q: (f64, f64)) {
+    let rim = |r: (f64, f64), i: u32| {
+        let a = dmath::PI * (1.0 + f64::from(i) / 8.0);
+        (r.0 * dmath::cos(a), RIM + r.1 * dmath::sin(a))
     };
-    // an S out of the basket up to her head
-    let base = up(q, 16.0);
-    let c1 = (q.0 - 26.0 * sway - 10.0 * dx, q.1 - 6.0, 16.0 + 0.45 * tall);
-    let c2 = (
-        lerp(q.0 + 20.0 * sway - 12.0 * dx, head.0 - 40.0 * dx, thrust),
-        lerp(q.1 - 8.0 * dy, head.1 - 40.0 * dy, thrust),
-        lerp(16.0 + 0.8 * tall, head.2 + 16.0, thrust),
-    );
-    let spot = |u: f64| -> P3 {
-        let v = 1.0 - u;
-        let f =
-            |a: f64, b: f64, c: f64, d: f64| v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d;
-        (
-            f(base.0, c1.0, c2.0, head.0),
-            f(base.1, c1.1, c2.1, head.1),
-            f(base.2, c1.2, c2.2, head.2),
-        )
-    };
-    const N: usize = 14;
-    let neck: Vec<(P3, f64)> = (0..=N)
-        .map(|i| (spot(i as f64 / N as f64), 13.0 - 3.5 * i as f64 / N as f64))
+    let (out, inner) = ((33.0, 19.0), (27.0, 14.0));
+    let mut t = Tool::new(Place::facing(behind(up(q, 0.0), -14.0), 0.0));
+    let pts: Vec<(f64, f64)> = (0..=8)
+        .map(|i| rim(out, i))
+        .chain((0..=8).rev().map(|i| rim(inner, i)))
         .collect();
-    fx.pipe(&neck, STEEL, 0.0);
-    // the bands of her belly
-    for i in 1..N {
-        let (p, r) = neck[i];
-        let mut scale = Tool::new(Place::facing(behind(p, -5.0), 0.0));
-        scale.oval((3.0 * dx, 0.0), 0.62 * r, 0.30 * r, PALE).flat();
-        fx.tool(scale);
+    t.slab(&pts, mix([214.0, 164.0, 92.0], WHITE, 0.25)).flat();
+    fx.tool(t);
+}
+
+/// How long she rears back before she bites, and how long her way there takes, beats.
+const REARS: f64 = 0.55;
+const REACHES: f64 = 0.13;
+
+/// Which way she looks from floor point `q`: at whoever of the others is near, the nearer the more.
+fn watches(s: &Scene, by: usize, q: (f64, f64)) -> f64 {
+    let (mut x, mut y) = (0.0, 0.02);
+    let mut seen = Vec::new();
+    while let Some(f) = s.nearest(q, 900.0, |f| seen.contains(&f) || s.ring(f) == s.ring(by)) {
+        let to = s.foot(f);
+        let far = dist(q, to).max(60.0) / 100.0;
+        let k = 0.01 / (far * far * far * far * far);
+        (x, y) = (x + k * (to.0 - q.0), y + k * (to.1 - q.1));
+        seen.push(f);
     }
-    // her hood, wide open behind her head, with its two marks
-    let lean = 0.22 * sway + 0.5 * thrust * dx;
-    let page = Place::facing(behind(head, 2.0), lean);
-    let w = 0.35 + 0.65 * hood;
-    let mut back = Tool::new(page);
-    back.slab(
-        &[
-            (0.0, 17.0),
-            (-17.0 * w, 13.0),
-            (-31.0 * w, -2.0),
-            (-30.0 * w, -20.0),
-            (-16.0 * w, -38.0),
-            (0.0, -46.0),
-            (16.0 * w, -38.0),
-            (30.0 * w, -20.0),
-            (31.0 * w, -2.0),
-            (17.0 * w, 13.0),
-        ],
-        DEEP,
-    )
-    .slab(
-        &[
-            (0.0, 10.0),
-            (-13.0 * w, 6.0),
-            (-22.0 * w, -5.0),
-            (-21.0 * w, -18.0),
-            (-10.0 * w, -33.0),
-            (10.0 * w, -33.0),
-            (21.0 * w, -18.0),
-            (22.0 * w, -5.0),
-            (13.0 * w, 6.0),
-        ],
-        STEEL,
-    )
-    .slab(&[(-7.0, 6.0), (-8.0, -34.0), (8.0, -34.0), (7.0, 6.0)], PALE);
-    for y in [-8.0, -18.0, -28.0] {
-        back.rod((-7.0, y), (7.0, y), 1.3, STEEL);
+    dmath::atan2(y, x)
+}
+
+/// The angle `k` of the way from `a` to `b`, the short way round.
+fn turned(a: f64, b: f64, k: f64) -> f64 {
+    a + k * ((b - a + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI)
+}
+
+/// She sways upright out of the basket at floor point `q`, `k` of her height, looking `way`.
+fn rears(s: &Scene, q: (f64, f64), k: f64, way: f64, b: f64) -> cobra::Pose {
+    let sway = wave(0.5 * b);
+    // (its mouth is drawn so far up the page)
+    let rim = RIM * std::f64::consts::FRAC_1_SQRT_2;
+    let tall = 128.0f64.min(headroom(s, up(q, 0.0)) - 26.0);
+    let tick = b.rem_euclid(1.0);
+    // she leans aside for whoever stands right behind her
+    let spot = (q.0, q.1 - 100.0);
+    let aside = s.nearest(spot, 80.0, |_| false).map_or(0.0, |f| {
+        let foot = s.foot(f);
+        let near = 1.0 - dist(foot, spot) / 80.0;
+        near * near * (3.0 - 2.0 * near) * ((14.0 - (foot.0 - q.0)) / 14.0).clamp(-1.0, 1.0)
+    });
+    cobra::Pose {
+        from: (q.0, q.1 - rim, rim),
+        head: (
+            q.0 + (15.0 - 6.0 * aside.abs()) * sway + 8.0 * dmath::cos(way) + 44.0 * k * aside,
+            q.1 + 7.0 * dmath::sin(way),
+            lerp(RIM + 14.0, 30.0 + tall, k) + 4.0 * k * wave(b),
+        ),
+        way,
+        hood: 1.0 + 0.09 * (1.0 - seg(tick, 0.0, 0.5)),
+        thrust: 0.0,
+        jaw: 0.0,
+        anger: 0.0,
+        lean: 0.1 * sway + 0.2 * k * aside,
+        size: lerp(0.4, 0.88, k) * (6.0 * k).min(1.0),
+        tongue: bump(seg(tick, 0.0, 0.22)).max(bump(seg(tick, 0.28, 0.5))),
     }
-    back.dot((-15.0 * w, -11.0), 4.6, GOLD)
-        .dot((15.0 * w, -11.0), 4.6, GOLD);
-    // her head toward whom she looks at, two eyes, a red tongue that flutters
-    let nose = (15.0 * dx, 15.0 - 9.0 * dy * 0.7);
-    let flick = 0.6 + 0.4 * wave(3.0 * b);
-    let tip = (
-        nose.0 + (12.0 + 12.0 * flick) * dx,
-        nose.1 - 4.0 - (9.0 + 8.0 * flick) * dy.max(0.25),
-    );
-    let fork = |a: f64| (tip.0 + 5.0 * dx + a, tip.1 - 4.0);
-    if dy > -0.5 {
-        back.rod(nose, tip, 1.9, TONGUE)
-            .rod(tip, fork(-3.5), 1.4, TONGUE)
-            .rod(tip, fork(3.5), 1.4, TONGUE);
-    }
-    back.taper(&[(-3.0 * dx, 16.0), nose], 13.0, 9.0, mix(STEEL, WHITE, 0.12));
-    if dy > -0.5 {
-        let eye = |side: f64| (nose.0 * 0.45 + side * (8.5 - 3.0 * dx.abs()), nose.1 * 0.5 + 12.0);
-        for side in [-1.0, 1.0] {
-            let e = eye(side);
-            back.dot(e, 4.2, [255.0, 226.0, 90.0])
-                .dot((e.0 + 1.6 * dx, e.1 - 0.8 * dy), 2.0, [24.0, 18.0, 34.0]);
-        }
-    }
-    fx.tool(back);
 }
 
 // ---- SNAKES AND LADDERS

@@ -552,7 +552,7 @@ struct Knitted {
 /// When it has the thread, and when it pulls.
 const BITES: f64 = -1.5;
 /// When whoever has fallen in climbs out, and how long that takes.
-const CLIMBS: (f64, f64) = (0.52, 0.42);
+const CLIMBS: (f64, f64) = (0.48, 0.42);
 
 impl Knitted {
     fn of(s: &Scene, me: (f64, f64), squares: &[Sq], first: f64) -> Option<Knitted> {
