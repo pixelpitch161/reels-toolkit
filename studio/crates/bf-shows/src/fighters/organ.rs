@@ -5,8 +5,8 @@
 //!   the last. The tallest comes up under the enemy, who sits on it like a cork, till the steam throws it off: toot.
 //!   (Boxing's pipes; the cork is new.)
 //! - LV2, CATHEDRAL (shield): a rose window opens round each of its balls and throws its colours on the paper; a shot
-//!   breaks the window. And a little ghost rings the bell for it, till the rope takes it along. (Boxing's stained glass,
-//!   on the ball it belongs to; the ringer is new.)
+//!   breaks the window. A little ghost rings the bell, and that wakes the gargoyle over the shooter's window: its neck
+//!   comes out, jerk by jerk, right up to the enemy, its cheeks fill, and it spits. A last drop, and it is stone again.
 //! - LV3, PULL ALL STOPS (three shots): out of three stops come three ghosts. The first says boo, and nobody minds; the
 //!   second is bigger; the third gets up behind the enemy. The first one sees it too, and runs. (New.)
 //! - LOW, TOCCATA (crash): twelve pipes grow round the enemy like the bars of a cage, bend over it and play the chord
@@ -29,15 +29,17 @@ pub const SHOW: Show = Show {
         dust: 0.5,
         ..Hit::FULL
     }),
-    // (a little ghost rings the bell to one side of the shooter's window, on beats 1, 2 and 3)
+    // (a little ghost rings the bell to one side of the shooter's window, and that wakes the gargoyle)
     lv2: Act::new(cathedral)
-        .marks(holes)
+        .marks(puddles)
         .hit(Hit {
-            star: 0.8,
-            dust: 0.5,
-            ..Hit::FULL
+            star: 0.5,
+            dust: 0.0,
+            jolt: 0.6,
+            ..Hit::FULL.in_col(WATER)
         })
-        .camera(Wants::Shooter((0.0, 0.6), 4.1), 1.0, 3.0),
+        .cold()
+        .camera(Wants::Shooter((0.0, 0.6), 4.1), -4.0, -2.4),
     lv3: Act::new(pull_all_stops).hit(Hit {
         star: 0.8,
         dust: 0.2,
@@ -57,6 +59,12 @@ const LEAD: Col = hex(0x1c0a18);
 const STONE: Col = hex(0xd8d0c4);
 /// The four glasses of its windows.
 const GLASS: [Col; 4] = [hex(0xe0305c), hex(0x2f6ae0), hex(0xf6bc34), hex(0x2fae72)];
+/// What a gargoyle is full of; the pale stone it is of, and its horns.
+const WATER: Col = hex(0x4fc3f2);
+const WATER_LO: Col = hex(0x1f78c8);
+const PALE: Col = hex(0xefe8dc);
+const PALE_LO: Col = hex(0xa79fae);
+const HORN: Col = hex(0xc9ae84);
 /// What shines up out of the crypt.
 const GLOW: Col = hex(0xff3a6a);
 
@@ -428,24 +436,466 @@ const PETALS: usize = 12;
 const ROSE: (f64, f64, f64) = (1.30, 2.06, 2.36);
 
 fn cathedral(fx: &mut Fx, s: &Strike) {
-    pipes(fx, s);
+    fx.no_launch();
     for g in s.given.iter().filter(|g| g.what == Wear::Shield && g.age < 0.0) {
         opening(fx, s, g);
     }
     ringer(fx, s);
+    gargoyle(fx, s);
+}
+
+/// The beats its neck comes on, a jerk each, and how far out it is after each; the beats its cheeks fill on.
+const CREAKS: [(f64, f64); 4] = [(-2.5, 0.22), (-2.0, 0.52), (-1.5, 0.82), (-1.25, 1.0)];
+const FILLS: [(f64, f64); 3] = [(-1.5, 0.35), (-1.0, 0.7), (-0.5, 1.0)];
+/// From when to when it spits, in beats, and by when it has nothing left.
+const SPITS: f64 = -0.13;
+const EMPTY: f64 = 2.0;
+/// How far its lips are from the middle of its head, in balls.
+const LIPS: f64 = 1.62;
+
+/// What the stairs `steps` (a beat, and what it is from then on) come to at the beat `b`, each taken with a jerk.
+fn jerks(b: f64, from: f64, steps: &[(f64, f64)]) -> f64 {
+    steps
+        .iter()
+        .fold(from, |v, &(at, to)| lerp(v, to, pop(seg(b, at, at + 0.22))))
+}
+
+/// Where the gargoyle's head comes to a halt before the one it is going to spit at, whose middle is `aim`: on the way to
+/// it, near enough to look it in the eye, and before nobody else.
+fn face_to_face(s: &Strike, aim: P) -> P {
+    let far = dist(s.me, aim);
+    let way = angle(s.me, aim);
+    let nearest = ROSE.2 + 0.9;
+    let mut best = (f64::INFINITY, polar(s.me, way, (far - 4.9).max(nearest)));
+    for i in 0..=8 {
+        for side in [0.0, 1.0, -1.0, 2.0, -2.0] {
+            let on = (far - 4.3 - 0.3 * f64::from(i)).max(nearest);
+            let p = off(s.me, way, on, side);
+            let mut costs = (dist(p, aim) - 4.9).abs() + 0.5 * side.abs();
+            for q in s.mates.iter().chain(&s.foes) {
+                if dist(q.at, aim) > 0.5 {
+                    costs += 4.0 * (3.3 - dist(p, q.at)).max(0.0);
+                }
+            }
+            if costs < best.0 {
+                best = (costs, p);
+            }
+        }
+    }
+    best.1
+}
+
+/// The gargoyle: it pushes out of the stone of the shooter's window, longer and longer, right up to the enemy's nose;
+/// its cheeks fill, rounder and rounder; it spits. Then a drop hangs on its lip, and it sees that we are looking.
+fn gargoyle(fx: &mut Fx, s: &Strike) {
+    let hit = s.blows.first();
+    let shot = s.shots.iter().find(|q| !q.from_hit);
+    let Some(aim) = hit.map(|b| b.at).or(shot.map(|q| q.at(1.0).0)) else {
+        return;
+    };
+    let gone = hit.is_some_and(|b| b.popped);
+    let out = jerks(s.b, 0.0, &CREAKS) * (1.0 - eio(s.on(3.35, 3.9)));
+    if out <= 0.01 || s.b < CREAKS[0].0 {
+        return;
+    }
+    let head = face_to_face(s, aim);
+    let way = angle(head, aim);
+    let root = polar(s.me, angle(s.me, head), ROSE.2 - 0.25);
+    // it leans back, and throws itself into it
+    let back = 0.75 * eio(s.on(-0.45, -0.14)) * (1.0 - eo(s.on(SPITS, 0.0)));
+    let throws = 0.35 * eo(s.on(SPITS, 0.0)) * (1.0 - eio(s.on(EMPTY - 0.5, EMPTY)));
+    let full = jerks(s.b, 0.0, &FILLS);
+    let left = 1.0 - s.on(0.0, EMPTY - 0.2);
+    let cheeks = if s.b < SPITS {
+        full
+    } else {
+        full * (0.25 + 0.75 * left) * (1.0 - s.on(EMPTY - 0.3, EMPTY))
+    };
+    // it gargles
+    let gargles = if s.b < -0.45 {
+        0.05 * full * sin(s.t * 60.0)
+    } else {
+        0.0
+    };
+    let shakes = if (SPITS..EMPTY - 0.3).contains(&s.b) {
+        0.05 * left * sin(s.t * 80.0)
+    } else {
+        0.0
+    };
+    let at = along(root, head, out);
+    let at = polar(at, way, throws - back + gargles + shakes);
+    let at = (at.0, at.1 + 0.6 * gargles);
+    // the neck, ring by ring; it swings a little with every jerk
+    let bend = 0.10 * dist(root, at) * (1.0 + 0.5 * ring(s.since(-1.25), 2.0, 0.6) * f64::from(s.b > -1.25));
+    let mid = along(root, at, 0.5);
+    let nape = polar(at, way + PI, 0.7);
+    let line: Vec<P> = bf_picture::page::strike::geom::curve(root, (mid.0, mid.1 + 1.4 * bend), nape, 18);
+    neck(fx, &line);
+    // it sees us
+    let sees = eio(s.on(2.35, 2.6)) * (1.0 - s.on(3.3, 3.5));
+    let stone = s.on(2.95, 3.05);
+    let looks = if gone {
+        // where did it go?
+        sin(PI * 2.0 * s.on(0.5, 1.7))
+    } else {
+        0.0
+    };
+    let face = Face {
+        cheeks: cheeks.clamp(0.0, 1.15),
+        spits: s.on(SPITS, 0.0) * (1.0 - s.on(EMPTY - 0.25, EMPTY)),
+        sees,
+        stone,
+        looks,
+        brow: s.on(-0.55, -0.42) * (1.0 - s.on(0.0, 0.1)),
+        wings: eo(s.on(-2.3, -1.6)) + 0.5 * ring(s.since(SPITS), 3.0, 0.7) * f64::from(s.b >= SPITS),
+    };
+    // (its jet comes from behind its lips)
+    let lips = polar(at, way, LIPS);
+    jet(fx, s, lips, aim, hit);
+    head_of_stone(fx, up(at, MID + 0.7), way, s.dir(), &face);
+    // the last drop: it hangs, it grows, plip
+    let hangs = s.on(EMPTY - 0.05, 2.75);
+    if hangs > 0.0 && s.b < 3.2 {
+        let lip = lerp(LIPS - 0.1, 0.0, sees);
+        let p = polar(at, way, lip);
+        let falls = ei(s.on(2.75, 2.95));
+        let y = p.1 + 0.42 + 0.35 * hangs + 2.0 * falls;
+        if falls < 1.0 {
+            drop_of(fx, up((p.0, y), MID + 1.0), 0.18 + 0.20 * hangs);
+        }
+        let ground = (p.0, p.1 + 2.7);
+        fx.shock(ground, 1.1, seg(s.since(2.95), 0.0, 0.3), WATER);
+        fx.splash(up(ground, 0.3), None, s.since(2.95), 0.4, 5, 3.0, WATER, s.seed + 9);
+    }
+}
+
+/// A drop hanging: round below, a point above.
+fn drop_of(fx: &mut Fx, at: P3, r: f64) {
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(r, r));
+    t.slab(&[(-0.75, 0.5), (0.0, 2.0), (0.75, 0.5)], WATER).flat();
+    t.dot((0.0, 0.0), r, WATER);
+    t.oval((-0.35, 0.25), 0.25, 0.35, WHITE).flat();
+    fx.tool(t);
+}
+
+/// Its neck along `line`: rings of pale stone, a dark seam between each two, a comb of small spikes along its back.
+fn neck(fx: &mut Fx, line: &[P]) {
+    let long: f64 = line.windows(2).map(|q| dist(q[0], q[1])).sum();
+    if long < 0.3 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(MID + 0.5));
+    let n = (long / 0.62).ceil().max(1.0) as usize;
+    let at = |u: f64| bf_picture::page::strike::geom::along_path(line, u);
+    // the spikes first: they stand up behind it
+    for i in 0..n {
+        let (p, a) = at((i as f64 + 0.5) / n as f64);
+        let a = if cos(a) >= 0.0 { a } else { a + PI };
+        let up_ = |on: f64, high: f64| off(p, a, on, -high);
+        t.slab(&[up_(-0.26, 0.4), up_(0.0, 1.0), up_(0.26, 0.4)], HORN);
+    }
+    let wide = |u: f64| lerp(0.72, 0.5, u);
+    t.taper(line, wide(0.0), wide(1.0), PALE);
+    for i in 1..n {
+        let u = i as f64 / n as f64;
+        let (p, a) = at(u);
+        let r = wide(u) * 0.96;
+        t.taper(
+            &[off(p, a, -0.10, -r), off(p, a, 0.10, 0.0), off(p, a, -0.10, r)],
+            0.05,
+            0.05,
+            PALE_LO,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// How the gargoyle looks: how full its cheeks are, how far its mouth is open to spit, how far it has turned to us, how
+/// much of stone its eyes are, to which side it looks (-1 to 1), how high its brow is, how far its wings are out.
+struct Face {
+    cheeks: f64,
+    spits: f64,
+    sees: f64,
+    stone: f64,
+    looks: f64,
+    brow: f64,
+    wings: f64,
+}
+
+/// Its head, its middle at `at`, looking along `way`: ram's horns, a bad temper, and two wings behind it.
+fn head_of_stone(fx: &mut Fx, at: P3, way: f64, dir: f64, f: &Face) {
+    let tilt = if dir > 0.0 { way } else { way - PI };
+    let tilt = (tilt + PI).rem_euclid(TAU) - PI;
+    let roll = tilt * (1.0 - f.sees);
+    let mut t = Tool::new(Place::facing(at, roll).scaled(dir, 1.0));
+    // the wings: a bone, three fingers, the skin between them
+    for (far, col, bone) in [
+        (true, PALE_LO, mix(PALE_LO, INK, 0.25)),
+        (false, mix(PALE, PALE_LO, 0.45), PALE_LO),
+    ] {
+        let k = f.wings.max(0.05) * if far { 0.85 } else { 1.0 };
+        let o = if far { (-0.5, 0.45) } else { (-1.05, 0.25) };
+        let q = |x: f64, y: f64| (o.0 + x * k, o.1 + y * k);
+        let (elbow, a, b, c) = (q(-0.55, 1.5), q(-1.5, 2.15), q(-2.35, 1.05), q(-2.05, 0.05));
+        let skin = [o, elbow, a, q(-1.65, 1.35), b, q(-1.65, 0.55), c, q(-0.95, 0.12)];
+        t.slab(&skin, col);
+        for tip in [a, b, c] {
+            t.taper(&[elbow, tip], 0.09, 0.05, bone).flat();
+        }
+        t.taper(&[o, elbow], 0.15, 0.11, bone);
+    }
+    // the skull
+    t.oval((-0.05, 0.12), 1.12, 1.0, PALE);
+    // ram's horns: back, down and forward again
+    for (x, col) in [(0.42, mix(HORN, INK, 0.2)), (-0.42, HORN)] {
+        let x = lerp(x, x * 1.9, f.sees);
+        let turns = if x < 0.0 || f.sees < 0.5 { -1.0 } else { 1.0 };
+        let curl: Vec<P> = (0..=14)
+            .map(|i| f64::from(i) / 14.0)
+            .map(|u| {
+                let a = 0.4 * PI + 1.55 * PI * u;
+                let r = lerp(0.82, 0.34, u);
+                let c = (x + turns * 0.62, 0.72);
+                (c.0 - turns * r * cos(a), c.1 + r * sin(a))
+            })
+            .collect();
+        t.taper(&curl, 0.30, 0.10, col);
+        for i in [3, 6, 9] {
+            let (p, q) = (curl[i], curl[i + 1]);
+            let a = angle(p, q) + PI / 2.0;
+            let r = lerp(0.25, 0.12, i as f64 / 14.0);
+            t.taper(&[polar(p, a, r), polar(p, a, -r)], 0.045, 0.045, mix(HORN, INK, 0.45))
+                .flat();
+        }
+    }
+    // the cheek it fills, and the far one
+    let r = lerp(0.42, 1.02, f.cheeks);
+    let near = lerp(0.62, -0.62, f.sees);
+    if f.sees > 0.05 {
+        t.oval((0.62, -0.34), 0.46, 0.44, PALE);
+    }
+    t.oval((near, -0.34 - 0.10 * f.cheeks), r * 1.02, r, PALE);
+    if f.cheeks > 0.35 {
+        t.oval((near - 0.3 * r, -0.05 + 0.25 * f.cheeks), 0.26 * r, 0.16 * r, WHITE)
+            .flat();
+    }
+    // the lips: pursed, then a round spout
+    let m = (
+        lerp(1.12 + 0.34 * f.cheeks.max(f.spits), 0.0, f.sees),
+        lerp(-0.30, -0.52, f.sees),
+    );
+    if f.sees < 0.5 {
+        t.oval(m, 0.30 + 0.05 * f.spits, 0.32 + 0.12 * f.spits, PALE_LO);
+        t.oval((m.0 + 0.10, m.1), 0.13 + 0.10 * f.spits, 0.12 + 0.17 * f.spits, LEAD)
+            .flat();
+    } else {
+        // nothing has happened
+        t.taper(&[(m.0 - 0.42, m.1), (m.0 + 0.42, m.1)], 0.07, 0.07, LEAD)
+            .flat();
+    }
+    for x in [-0.24, 0.24] {
+        let x = m.0 - 0.12 * (1.0 - f.sees) + x * lerp(0.6, 1.3, f.sees);
+        t.slab(
+            &[(x - 0.10, m.1 - 0.22), (x + 0.10, m.1 - 0.22), (x, m.1 + 0.16)],
+            WHITE,
+        )
+        .flat();
+    }
+    // its eyes, yellow under two heavy brows; of stone, they are empty
+    let glass = mix(hex(0xffe23a), PALE, f.stone);
+    for (i, x) in [lerp(0.08, -0.42, f.sees), lerp(0.72, 0.42, f.sees)]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 0.46;
+        t.oval((x, y), 0.29, 0.30, LEAD).flat();
+        t.oval((x, y), 0.23, 0.24, glass).flat();
+        if f.stone < 0.5 {
+            let look = 0.10 * (1.0 - f.sees) + 0.13 * f.looks;
+            t.oval((x + look, y - 0.02), 0.08, 0.15, LEAD).flat();
+        }
+        let s = if i == 0 { 1.0 } else { -1.0 };
+        let calm = f.sees.max(f.looks.abs());
+        let high = 0.24 * f.brow * f64::from(u8::from(i == 1)) + 0.18 * calm;
+        let (inner, outer) = (lerp(0.62, 0.76, calm) + high, lerp(0.92, 0.80, calm) + high);
+        t.taper(&[(x - 0.36 * s, outer), (x + 0.34 * s, inner)], 0.14, 0.12, PALE_LO);
+    }
+    fx.tool(t);
+}
+
+/// The jet from its lips at `lips` to the enemy at `aim`: on it at the one, hard as a fire hose's; and as it has nothing
+/// left, it falls shorter and shorter. What it hits goes round and round, and the splash reaches the next one.
+fn jet(fx: &mut Fx, s: &Strike, lips: P, aim: P, hit: Option<&Blow>) {
+    let way = angle(lips, aim);
+    let rim = if hit.is_some_and(|b| b.shielded) { 1.8 } else { 0.92 };
+    let gone = hit.is_some_and(|b| b.popped);
+    let full = (dist(lips, aim) - if gone && s.b > 0.1 { -0.6 } else { rim }).max(0.3);
+    let reach = full * s.on(SPITS, 0.0) * (1.0 - 0.86 * ei(s.on(EMPTY - 0.7, EMPTY - 0.1)));
+    let k = 1.0 - eio(s.on(EMPTY - 0.35, EMPTY));
+    if s.b > SPITS && k > 0.02 {
+        let droop = 0.9 * s.on(EMPTY - 0.7, EMPTY - 0.1);
+        let wide = lerp(1.0, 0.5, s.on(0.3, EMPTY - 0.5)) * k;
+        let line = |w0: f64, w1: f64, side: f64| -> Vec<(P, f64)> {
+            (0..=8)
+                .map(|i| f64::from(i) / 8.0)
+                .map(|u| {
+                    let p = off(lips, way, reach * u, side * lerp(0.5, 1.0, u));
+                    (
+                        (p.0, p.1 + droop * u * u),
+                        lerp(w0, w1, u) * (1.0 + 0.07 * sin(s.t * 50.0 - 9.0 * u)),
+                    )
+                })
+                .collect()
+        };
+        fx.band(MID + 0.5, line(0.30 * wide, 0.74 * wide, 0.0), WATER, 0.0, true, 1.0);
+        fx.band(
+            MID + 0.52,
+            line(0.10 * wide, 0.22 * wide, 0.42 * wide),
+            WATER_LO,
+            0.0,
+            false,
+            0.8,
+        );
+        fx.band(
+            MID + 0.54,
+            line(0.11 * wide, 0.27 * wide, -0.16 * wide),
+            WHITE,
+            0.0,
+            false,
+            0.95,
+        );
+        // drops that fly beside it
+        for i in 0..4u64 {
+            let u = (s.t * 2.6 + rnd(s.seed, 400 + i)).fract();
+            let side = 0.62 + 0.75 * u + 0.3 * rnd(s.seed, 410 + i);
+            let p = off(lips, way, reach * u, side * wide * if i % 2 == 0 { 1.0 } else { -1.0 });
+            let mut t = Tool::new(Place::page(MID + 0.8));
+            t.dot((p.0, p.1 + droop * u * u), 0.13 + 0.05 * rnd(s.seed, 420 + i), WATER);
+            fx.tool(t);
+        }
+        // where it falls short it splashes on the paper
+        if s.b > EMPTY - 0.7 {
+            let end = off(lips, way, reach, 0.0);
+            fx.splash(
+                up((end.0, end.1 + droop), 0.4),
+                Some(PI / 2.0),
+                (s.t * 2.0).fract() * 0.4,
+                0.4,
+                5,
+                3.0,
+                WATER,
+                s.seed,
+            );
+        }
+    }
+    for b in &s.blows {
+        soaked(fx, s, b, if b.i == 0 { way } else { b.way });
+    }
+    // it glances off, a second jet, and has the next one by the ear
+    for shot in s.shots.iter().filter(|q| q.from_hit && q.gone > 0.0) {
+        let dries = seg(shot.age, 0.25 * s.beat, 0.7 * s.beat);
+        let head = shot.at(ei(seg(shot.u, 0.35, 1.0)));
+        if shot.u < 0.35 || dries >= 1.0 {
+            continue;
+        }
+        let n = 7;
+        let body: Vec<(P, f64)> = (0..=n)
+            .map(|i| f64::from(i) / f64::from(n))
+            .map(|u| {
+                let far = lerp(
+                    ei(seg(shot.u, 0.35, 1.0)) * u,
+                    lerp(u, 1.0, dries),
+                    seg(shot.age, 0.0, 0.01),
+                );
+                let q = shot.at(far).0;
+                ((q.0, q.1 - 0.7 * bump(far)), lerp(0.20, 0.46, u) * (1.0 - 0.7 * dries))
+            })
+            .collect();
+        let thin = |k: f64| body.iter().map(|(p, w)| (*p, w * k)).collect::<Vec<_>>();
+        fx.band(MID + 0.5, body.clone(), WATER, 0.0, true, 1.0);
+        fx.band(MID + 0.52, thin(0.36), WHITE, 0.0, false, 0.95);
+        if shot.flies() {
+            fx.streaks(up(head.0, MID + 0.6), head.1, 1.2, 0.8, WHITE, 0.6);
+        }
+    }
+}
+
+/// A ball the water hits, from the angle `way`: a crown of it bursts off it, it goes round itself as long as the jet
+/// lasts, and it drips.
+fn soaked(fx: &mut Fx, s: &Strike, b: &Blow, way: f64) {
+    if !b.landed() || b.above {
+        return;
+    }
+    let first = b.i == 0;
+    let rim = polar(b.at, way + PI, if b.shielded { 1.7 } else { 0.8 });
+    let n = s.seed + 50 + b.i as u64;
+    // (under the ball, that one sees who has it)
+    let c = polar(b.at, way, 0.25);
+    fx.crown(
+        up(c, LOW + 0.4),
+        if first { 3.0 } else { 2.3 },
+        seg(b.now, 0.0, 0.46),
+        WATER,
+        n,
+    );
+    // it goes on splashing off it on every sixteenth
+    let more = if first { 6 } else { 1 };
+    for i in 0..more {
+        let t = b.now - 0.25 * s.beat * f64::from(i);
+        let side = if i % 2 == 0 { 0.9 } else { -0.9 };
+        fx.splash(up(rim, MID), Some(way + side), t, 0.5, 7, 7.0, WATER, n + 7 * i as u64);
+    }
+    if b.shielded || b.popped {
+        return;
+    }
+    let held = if first { EMPTY - 0.5 } else { 0.4 };
+    let u = seg(b.age, 0.0, held * s.beat);
+    let turns = if first { 900.0 } else { 360.0 };
+    fx.pose(
+        b.ball,
+        Pose {
+            off: polar(
+                (0.0, 0.0),
+                way,
+                if first { 0.55 } else { 0.3 } * eo(seg(b.age, 0.0, 0.1)) * (1.0 - eio(seg(u, 0.75, 1.0))),
+            ),
+            roll: turns * eo(u) * s.dir(),
+            squash: -0.12 * (1.0 - u),
+            way,
+            ..Pose::REST
+        },
+    );
+}
+
+/// What stays: a puddle under each of them, with the colours of the window in it.
+fn puddles(fx: &mut Fx, s: &Strike) {
+    for b in s.blows.iter().filter(|b| b.landed() && !b.above) {
+        let n = s.seed + 90 + b.i as u64;
+        let r = if b.i == 0 { 2.5 } else { 1.7 };
+        let c = polar(b.at, b.way, 0.5);
+        let k = eo(seg(b.age, 0.0, 0.9));
+        fx.soak(c, r * k, hex(0x8fc8e8), 0.62, n);
+        let mut pen = fx.stain();
+        for (i, col) in GLASS.into_iter().enumerate() {
+            let a = TAU * (i as f64 + 0.3 * rnd(n, 3)) / 4.0 + 0.5;
+            let p = polar(c, a, 0.62 * r * k);
+            pen.oval(p, 0.44 * r * k, 0.17 * r * k, a + PI / 2.0, mix(col, WHITE, 0.25), 0.55);
+        }
+    }
 }
 
 /// When the bell-ringer hangs on its rope, in beats, and how far up the rope takes it after each, in balls: the last time
 /// it does not bring it back.
-const TOLLS: [(f64, f64); 3] = [(1.0, 1.5), (2.0, 2.6), (3.0, 13.0)];
+const TOLLS: [(f64, f64); 3] = [(-3.5, 1.2), (-3.0, 1.9), (-2.5, 13.0)];
 /// Half its width, and how much room it wants, in balls.
 const RINGER: (f64, f64) = (0.66, 2.1);
 
 /// The bell-ringer: a little ghost gets up out of the paper beside the window and hangs with all its weight on a rope
 /// that comes from somewhere up there. It goes down, and then the rope goes up, and the ghost with it, higher each time.
 fn ringer(fx: &mut Fx, s: &Strike) {
-    let comes = pop(s.on(0.5, 0.85));
-    if comes < 0.05 {
+    let comes = pop(s.on(-4.0, -3.7));
+    if comes < 0.05 || s.b > -1.4 {
         return;
     }
     // beside the window, where nobody stands and the page goes on
@@ -464,9 +914,9 @@ fn ringer(fx: &mut Fx, s: &Strike) {
     for (i, (toll, takes)) in TOLLS.into_iter().enumerate() {
         let t = s.b - toll;
         // it lets itself fall into the rope, and off it goes
-        high -= 0.22 * bump(seg(t, -0.12, 0.14));
+        high -= 0.22 * bump(seg(t, -0.08, 0.08));
         high += if i + 1 < TOLLS.len() {
-            takes * bump(seg(t, 0.12, 0.92))
+            takes * bump(seg(t, 0.06, 0.46))
         } else {
             takes * ei(seg(t, 0.12, 0.95))
         };
@@ -489,7 +939,7 @@ fn ringer(fx: &mut Fx, s: &Strike) {
         hangs: true,
     };
     // the rope with its woollen grip, over the hands
-    let falls = eo(s.on(0.55, 0.85));
+    let falls = eo(s.on(-3.95, -3.7));
     let end = (mid.0, mid.1 - 1.5 * k - 12.0 * (1.0 - falls));
     let mut rope = Tool::new(Place::page(h - 0.02));
     rope.rod(end, (end.0, end.1 - 16.0), 0.09, STONE);
@@ -545,6 +995,17 @@ fn window(fx: &mut Fx, at: P, k: f64, lit: f64, hot: f64, turned: f64) {
         let gem = mix(GLASS[(i + 2) % 4], WHITE, 0.35 + 0.5 * hot);
         pen.disc(on(polar(o, an, ROSE.1 + 0.02)), 0.13 * k, gem, 1.0);
     }
+    // the sun stands behind it: the panes shine by themselves, however dark the church is
+    let mut sun = fx.light();
+    for i in 0..PETALS {
+        let full = (lit - i as f64).clamp(0.0, 1.0);
+        if full > 0.0 {
+            let outer: Vec<P> = pane(i, full, 0.07).into_iter().map(on).collect();
+            let inner: Vec<P> = pane(i, 0.62 * full, 0.15).into_iter().map(on).collect();
+            sun.poly(&outer, mix(GLASS[i % 4], WHITE, 0.10 + hot), 0.62);
+            sun.poly(&inner, mix(GLASS[i % 4], WHITE, 0.45 + 0.5 * hot), 0.70);
+        }
+    }
 }
 
 /// The window's light on the paper beside it, where the sun behind it throws it: `a` strong, wandering with `t`.
@@ -567,7 +1028,7 @@ fn colours(fx: &mut Fx, at: P, lit: f64, a: f64, t: f64) {
             .map(|(an, r)| polar((0.0, 0.0), an, r * lerp(0.4, 1.0, full)))
             .map(|p| (c.0 + p.0 + 0.42 * p.1, c.1 + 0.88 * p.1))
             .to_vec();
-            pen.poly(&pts, GLASS[i % 4], 0.30 * a);
+            pen.poly(&pts, GLASS[i % 4], 0.20 * a);
         }
     }
 }
@@ -578,9 +1039,15 @@ fn opening(fx: &mut Fx, s: &Strike, g: &Given) {
     if k <= 0.02 {
         return;
     }
-    let lit = PETALS as f64 * s.on(-3.3, -1.2);
+    let lit = PETALS as f64 * s.on(-3.6, -2.0);
     colours(fx, g.at, lit, 1.0, s.t);
-    window(fx, g.at, k, lit, 0.7 * bump(s.on(-1.2, -0.8)), 0.9 * (1.0 - k));
+    fx.lit(
+        up(g.at, 1.5),
+        WHITE,
+        0.45 * s.on(-3.6, -2.2) * (1.0 - s.on(-0.9, -0.3)),
+        3.6,
+    );
+    window(fx, g.at, k, lit, 0.7 * bump(s.on(-2.0, -1.6)), 0.9 * (1.0 - k));
 }
 
 /// The window as its ball wears it, and as a shot breaks it.
