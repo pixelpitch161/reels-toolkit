@@ -12,13 +12,16 @@ pub static ART: Art = Art { play, stay, body, held };
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => coil(fx, s, p, b),
+        Slot::Lv2 => shed_skin(fx, s, p, b),
         _ => {}
     }
 }
 
 fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    if it.came.name == "snake" {
-        snake(fx, s, it, b);
+    match it.came.name.as_str() {
+        "snake" => snake(fx, s, it, b),
+        "skin" => skin(fx, s, it, b),
+        _ => {}
     }
 }
 
@@ -31,7 +34,8 @@ fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
 
 fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
-        "snake" => squeezed(it, b, who),
+        "snake" => squeezed(it, b, who).and(bitten(it, b, who)),
+        "skin" => clapped(it, b, who),
         _ => Body::SAME,
     }
 }
@@ -102,36 +106,52 @@ fn snake(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some((trail, from, long)) = lies(s, it, b.min(it.goes)) else {
         return;
     };
-    if long < 0.05 || gone > 0.0 && (shed || gone > 1.6) {
+    let strike = strikes(it, b);
+    if long.max(strike.map_or(0.0, |t| t.1)) < 0.05 || gone > 0.0 && (shed || gone > 1.6) {
         return;
     }
     let tight = tight(it, b);
     let feet: Vec<((f64, f64), f64)> = tight.iter().map(|&(v, k)| (s.foot(v), k)).collect();
-    let at = |p: (f64, f64), _: f64| pulled(p, &feet);
+    // (it shivers as it goes pale)
+    let pales = it.last("pales", b).map_or(-1.0, |t| b - t.b);
+    let shivers = 5.0 * hop(pales, -0.1, 1.9);
+    let at = |p: (f64, f64), k: f64| {
+        let by = shivers * wave(4.0 * b + 0.8 * k);
+        pulled((p.0 + by, p.1 + 0.6 * by), &feet)
+    };
     // (its lids stand open while it crawls, and clap shut as it squeezes)
     let clap = it.last("squeezes", b).map_or(f64::INFINITY, |t| b - t.b);
     let shut = eo(seg(clap, 0.0, 0.08)) * (1.0 - eo(seg(clap, 1.0, 1.7)));
     let soon = it.next("squeezes", b).map_or(0.0, |t| eo(seg(b, t.b - 0.9, t.b - 0.3)));
     let open = |k: f64| (0.86 + 0.14 * wave((0.5 + 3.0 * soon) * b - 0.4 * k) + 0.1 * soon) * (1.0 - shut);
     let whole = |k: f64| 1.0 - seg(gone, 0.14 * (long - k), 0.14 * (long - k) + 0.6);
-    let coat = Coat::BRASS;
-    let way = trail.way(from + HEAD);
-    // (it keeps low before the ball, or one couldn't see that)
-    let low = seg(-dmath::sin(way), 0.0, 0.8);
-    let foot = at(trail.at(from + HEAD + 0.06 * low), HEAD);
-    let look = Head {
-        tongue: hop(b.rem_euclid(2.0), 1.1, 1.8),
-        size: whole(0.0),
-        ..Head::new(
-            up(foot, lerp(HELD, 8.0, low) + 4.0 * wave(0.5 * b).abs()),
-            faces_us(way),
-        )
+    // (one that has just come out of its skin is wet for a while)
+    let fresh = it.came.n > 0.0;
+    let coat = match fresh {
+        true => Coat::WET.turning(Coat::BRASS, seg(b, 2.5, 5.0)),
+        false => Coat::BRASS.turning(Coat::PAPER, seg(pales, 0.0, 1.7)),
     };
+    let mut look = rests(&trail, from, b, &at);
+    look.size = whole(0.0) * if fresh { seg(b, 0.0, 0.5) } else { 1.0 };
+    look.tongue = hop(b.rem_euclid(2.0), 1.1, 1.8);
+    if let Some((foe, k, jaw)) = strike {
+        let (foot, way) = (s.foot(foe), angle(s.foot(it.by), s.foot(foe)));
+        let to = up(polar(foot, way, -40.0), s.mid(foe).2 + 26.0);
+        look = Head {
+            jaw,
+            tongue: 0.0,
+            anger: 1.0,
+            size: look.size * lerp(1.0, 1.15, k),
+            ..look.striking(to, way, k)
+        };
+    }
+    let over = strike.map_or(0.0, |t| t.1);
     let lying = Lying {
         trail: &trail,
         from,
-        long,
+        long: long.max(over),
         nape: look.nape(),
+        over: over.max(0.0),
         at: &at,
         open: &open,
         whole: &whole,
@@ -172,6 +192,16 @@ fn snake(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             );
         }
     }
+}
+
+/// How it holds its head when it does nothing: up a little on its neck behind the ball, its face to us.
+fn rests(trail: &Trail, from: f64, b: f64, at: &dyn Fn((f64, f64), f64) -> (f64, f64)) -> Head {
+    let way = trail.way(from + HEAD);
+    // (it keeps low before the ball, or one couldn't see that)
+    let low = seg(-dmath::sin(way), 0.0, 0.8);
+    let foot = at(trail.at(from + HEAD + 0.06 * low), HEAD);
+    let high = lerp(HELD, 8.0, low) + 4.0 * wave(0.5 * b).abs();
+    Head::new(up(foot, high), faces_us(way))
 }
 
 /// The floor point `p` of its body when it pulls tight round those who stand on `feet`, each so much.
@@ -226,5 +256,142 @@ fn coil(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let (at, way) = s.side(blow.who, s.at(p.at));
         let age = (b - blow.b) * s.beat;
         fx.blow(at, Some(way), GOLD, 1.0, age, p.sn.into());
+    }
+}
+
+// ---- SHED SKIN
+
+/// Whom its new head strikes just now, how far it is out over the ball (0 to 1), and how far its mouth is open.
+fn strikes(it: &Stay, b: f64) -> Option<(usize, f64, f64)> {
+    let t = it.all("strikes").find(|t| (t.b - 0.55..t.b + 1.1).contains(&b))?;
+    let u = b - t.b;
+    let back = -0.12 * hop(u, -0.55, -0.2);
+    let k = ei(seg(u, -0.24, 0.0)) * (1.0 - eo(seg(u, 0.4, 1.05)));
+    let jaw = seg(u, -0.5, -0.15) * (1.0 - 0.55 * eo(seg(u, 0.0, 0.12))) * (1.0 - seg(u, 0.4, 0.8));
+    Some((*t.who.first()?, if k > 0.0 { k } else { back }, jaw))
+}
+
+/// Whom it has bitten is thrown back.
+fn bitten(it: &Stay, b: f64, who: usize) -> Body {
+    let hit = it.all("strikes").find(|t| t.who.contains(&who) && t.b <= b);
+    let Some(u) = hit.and_then(|t| after(b, t.b, 1.1)) else {
+        return Body::SAME;
+    };
+    let k = (1.0 - u) * (1.0 - u);
+    Body {
+        roll: 26.0 * k * wave(1.5 * u + 0.2),
+        squash: (1.0 + 0.22 * k, 1.0 - 0.2 * k),
+        ..Body::SAME
+    }
+}
+
+/// When its keys clap shut from its front end to its tail, one after the other: so many beats after it came, and from square
+/// to square.
+const FIRST: f64 = 1.2;
+const NEXT: f64 = 0.12;
+
+/// The old skin: pale, thin and empty, with holes for eyes and an open mouth. Its keys clap shut like a row of dominoes as the
+/// new one strikes, and later on whoever steps next to it. In the end it is dust.
+fn skin(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let trail = Trail::over(s, &it.came.sq);
+    let long = it.came.sq.len() as f64 - 1.0;
+    let gone = b - it.goes;
+    if gone > 1.8 {
+        return;
+    }
+    let shut = |at: f64| eo(seg(b, at, at + 0.08)) * (1.0 - eo(seg(b, at + 0.9, at + 1.6)));
+    let first = |k: f64| FIRST + NEXT * (k - 1.0);
+    // (the squares next to somebody, counted from its front end)
+    let later: Vec<(f64, f64)> = (it.all("claps").filter(|t| t.b > FIRST + NEXT * long + 0.3))
+        .flat_map(|t| {
+            let on = |q: &Sq| it.came.sq.iter().position(|c| c == q);
+            t.sq.iter().filter_map(on).map(|k| (t.b, k as f64))
+        })
+        .collect();
+    let open = |k: f64| {
+        let now = later.iter().filter(|l| (l.1 - k).abs() < 0.8).map(|l| shut(l.0));
+        let shut = now.fold(shut(first(k)), f64::max);
+        (0.8 + 0.12 * wave(0.25 * b - 0.3 * k)) * (1.0 - shut)
+    };
+    let falls = |k: f64| 0.16 * k;
+    let whole = |k: f64| 1.0 - ei(seg(gone, falls(k), falls(k) + 0.5));
+    let rustles = |p: (f64, f64), k: f64| (p.0 + 1.6 * wave(0.7 * b + 0.45 * k), p.1);
+    let mut look = rests(&trail, 0.0, 0.0, &rustles);
+    look.jaw = 0.25 + 0.35 * eo(seg(b, -0.1, 0.35));
+    look.size = whole(0.0);
+    look.at.2 = lerp(look.at.2, 4.0, eo(seg(b, 0.8, 1.6)));
+    let lying = Lying {
+        trail: &trail,
+        from: 0.0,
+        long,
+        nape: look.nape(),
+        over: 0.0,
+        at: &rustles,
+        open: &open,
+        whole: &whole,
+        coat: Coat::PAPER,
+    };
+    lying.draw(fx);
+    look.draw(fx, &Coat::PAPER);
+    for (i, (k, p, r)) in lying.cups().enumerate() {
+        let now = later.iter().filter(|l| (l.1 - k).abs() < 0.8).map(|l| l.0);
+        for at in now.chain([first(k)]) {
+            fx.star(moved(p, (0.0, 0.0, 4.0)), 2.0 * r, WHITE, (b - at) * s.beat, i as u64);
+        }
+    }
+    for t in it.all("claps") {
+        if let (Some(&foe), Some(q)) = (t.who.first(), t.sq.first()) {
+            let (at, way) = s.side(foe, s.at(*q));
+            fx.blow(
+                at,
+                Some(way),
+                [255.0, 240.0, 200.0],
+                0.75,
+                (b - t.b) * s.beat,
+                it.id.into(),
+            );
+        }
+    }
+    for k in 0..=long as u32 {
+        let at = up(lying.foot(f64::from(k).max(0.8)), 16.0);
+        let u = seg(gone, falls(f64::from(k)), falls(f64::from(k)) + 1.1);
+        cloud(fx, at, 46.0, 6, [240.0, 234.0, 222.0], u, it.id + k);
+    }
+}
+
+/// Whoever its keys have clapped shut on jumps.
+fn clapped(it: &Stay, b: f64, who: usize) -> Body {
+    let last = it.all("claps").rfind(|t| t.who.contains(&who) && t.b <= b);
+    let Some(u) = last.and_then(|t| after(b, t.b, 0.8)) else {
+        return Body::SAME;
+    };
+    Body {
+        by: (0.0, 0.0, 22.0 * hop(u, 0.0, 0.6)),
+        roll: 16.0 * (1.0 - u) * wave(1.5 * u),
+        ..Body::SAME
+    }
+}
+
+/// The new one strikes, and it is wet: drops fly.
+fn shed_skin(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    const WATER: V3 = [214.0, 240.0, 255.0];
+    let Some(foe) = p.foe() else { return };
+    let (at, way) = s.side(foe, s.foot(p.who));
+    fx.blow(at, Some(way), GOLD, 1.25, b * s.beat, p.sn.into());
+    fx.splash(at, b * s.beat, 0.8, 12, 300.0, WATER, p.sn.into());
+    // out of the mouth of the old one
+    if let Some(from) = p.told("skin").and_then(|t| t.sq.first()) {
+        let at = up(s.at(*from), 30.0);
+        for (i, u) in [0.0, 0.3, 0.6].into_iter().enumerate() {
+            fx.splash(
+                at,
+                (b + 1.0 - u) * s.beat,
+                0.7,
+                6,
+                220.0,
+                WATER,
+                u64::from(p.sn) + i as u64,
+            );
+        }
     }
 }

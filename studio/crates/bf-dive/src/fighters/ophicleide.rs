@@ -465,7 +465,7 @@ fn slips(fight: &Fight, me: usize, foe: usize) -> Row {
 }
 
 /// Tells of the old one that it `pales`. Then its skin comes with the squares it lies on, and out of that a new snake (n is 1),
-/// which `strikes` (from where, at whom).
+/// which `strikes` (at whom, and on which square).
 fn shed_skin(fight: &mut Fight, me: usize, foe: usize) {
     let (it, old) = its_snake(fight, me);
     let (from, way) = (fight.at(me), slips(fight, me, foe));
@@ -475,20 +475,21 @@ fn shed_skin(fight: &mut Fight, me: usize, foe: usize) {
         bitten: 0,
         sn: 0,
     };
-    let mut its = None;
+    let mut both = None;
     fight.later(-1.0, |fight| {
         // (it has one skin at a time)
         fight.end_all(|by, own| by == me && matches!(own, All::Ophicleide(Own::Snake(_) | Own::Skin(_))));
-        its = Some(fight.comes_to_stay(me, Own::Skin(skin), Span::Rounds(2), say("skin").at(from).all(old.at)));
-        fight.comes_to_stay(me, Own::Snake(Snake::NEW), Span::Open, say("snake").at(from).n(1.0));
+        let skin = fight.comes_to_stay(me, Own::Skin(skin), Span::Rounds(2), say("skin").at(from).all(old.at));
+        let new = fight.comes_to_stay(me, Own::Snake(Snake::NEW), Span::Open, say("snake").at(from).n(1.0));
+        both = Some((skin, new));
     });
     for (i, q) in way.into_iter().enumerate() {
         let beats = if way.len() == 1 { 0.0 } else { 0.5 * (1.0 - i as f64) };
         let slide = Way::slides(0.9 / way.len() as f64).landing();
         fight.later(-0.1 - beats, |fight| fight.send(me, q, slide));
     }
-    let Some(its) = its else { return };
-    fight.tell(me, say("strikes").at(fight.at(me)).at(fight.at(foe)).on(foe));
+    let Some((its, new)) = both else { return };
+    fight.does(new, say("strikes").on(foe).at(fight.at(foe)));
     fight.hit(me, foe, 1.0);
     // Its keys clap shut from the front end to the tail, one after the other.
     let first = |v: usize| skin.at.into_iter().position(|q| fight.far(q, v) <= 1);

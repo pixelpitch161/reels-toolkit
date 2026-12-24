@@ -37,8 +37,8 @@ pub struct Coat {
     pub eye: V3,
     /// How much of its back is a white streak.
     pub shine: f64,
-    /// Nobody is in there: it has holes for eyes, and an open mouth.
-    pub hollow: bool,
+    /// How empty it is, 0 to 1: with nobody in there it has holes for eyes, and its mouth hangs open.
+    pub hollow: f64,
 }
 
 impl Coat {
@@ -49,7 +49,7 @@ impl Coat {
         pad: Tones([255.0, 248.0, 226.0], [238.0, 220.0, 178.0], [178.0, 146.0, 108.0]),
         eye: [255.0, 232.0, 40.0],
         shine: 0.0,
-        hollow: false,
+        hollow: 0.0,
     };
     /// The same, fresh out of its skin: wet, and as yellow as the sun.
     pub const WET: Coat = Coat {
@@ -64,7 +64,7 @@ impl Coat {
         pad: Tones([255.0, 255.0, 250.0], [236.0, 232.0, 222.0], [180.0, 172.0, 166.0]),
         eye: [40.0, 30.0, 46.0],
         shine: 0.0,
-        hollow: true,
+        hollow: 1.0,
     };
 
     /// `k` of the way from this one to `to`.
@@ -75,7 +75,7 @@ impl Coat {
             pad: self.pad.mixed(to.pad, k),
             eye: mix(self.eye, to.eye, k),
             shine: lerp(self.shine, to.shine, k),
-            hollow: if k < 0.5 { self.hollow } else { to.hollow },
+            hollow: lerp(self.hollow, to.hollow, k),
         }
     }
 }
@@ -176,6 +176,8 @@ pub struct Lying<'a> {
     pub long: f64,
     /// Where its neck ends: at the back of its head.
     pub nape: P3,
+    /// How far it is thrown over the ball for a strike, 0 to 1: in a high arc.
+    pub over: f64,
     /// Where a point of it is that lies on this point of the floor: whom it squeezes draws it in, a shiver shakes it.
     pub at: &'a dyn Fn((f64, f64), f64) -> (f64, f64),
     /// How far the key cup so many squares behind the ball is open, 0 to 1.
@@ -205,8 +207,9 @@ impl Lying<'_> {
     pub fn point(&self, k: f64) -> (P3, f64) {
         let r = self.thick(k);
         // (its neck comes up from the floor)
-        let u = 1.0 - seg(k, NECK, NECK + 0.8);
-        (between(up(self.foot(k), r), self.nape, u * u * (3.0 - 2.0 * u)), r)
+        let u = 1.0 - seg(k, NECK, NECK + 0.8 + 0.5 * self.over);
+        let on = between(up(self.foot(k), r), self.nape, u * u * (3.0 - 2.0 * u));
+        (moved(on, (0.0, 0.0, 330.0 * self.over * u * (1.0 - u))), r)
     }
 
     /// Its key cups: how many squares behind the ball each is, where, and how big.
@@ -298,8 +301,9 @@ pub struct Head {
     pub at: P3,
     /// Which way it looks over the floor.
     pub way: f64,
-    /// How far it nods down.
+    /// How far it nods down, and is turned on the screen, clockwise.
     pub nod: f64,
+    pub roll: f64,
     pub size: f64,
     /// How far its mouth is open, 0 to 1.
     pub jaw: f64,
@@ -317,6 +321,7 @@ impl Head {
             at,
             way,
             nod: 0.0,
+            roll: 0.0,
             size: 1.0,
             jaw: 0.0,
             tongue: 0.0,
@@ -341,7 +346,29 @@ impl Head {
 
     fn page(&self, p: P3) -> (f64, f64) {
         let (x, y, h) = self.world(p);
-        (x, HIGH * h - FRONT * y)
+        let (x, y) = (x, HIGH * h - FRONT * y);
+        let (c, s) = (dmath::cos(self.roll), dmath::sin(self.roll));
+        (x * c + y * s, y * c - x * s)
+    }
+
+    /// The same head on its way to strike: `k` of the way to `to`, where it bites somebody who is `way` from it. One always
+    /// sees it a little from the front, and turned on the screen the way it goes.
+    pub fn striking(self, to: P3, way: f64, k: f64) -> Head {
+        let seen = dmath::atan2(dmath::sin(way).max(0.3), dmath::cos(way));
+        let turn = |a: f64| (a + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI;
+        let at = between(self.at, to, k);
+        let there = Head {
+            way: self.way + k * turn(seen - self.way),
+            nod: lerp(self.nod, 0.35, k),
+            ..self
+        };
+        let (x, y) = there.page((1.0, 0.0, 0.0));
+        let on = dmath::atan2(y, x) - dmath::atan2(-FRONT * dmath::sin(way) - 0.25, dmath::cos(way));
+        Head {
+            at: moved(at, (0.0, 0.0, 200.0 * k * (1.0 - k))),
+            roll: k * turn(on),
+            ..there
+        }
     }
 
     /// How far the way `d` of it goes toward the viewer.
@@ -364,7 +391,8 @@ impl Head {
         if self.size < 0.05 {
             return;
         }
-        let jaw = if coat.hollow { self.jaw.max(0.55) } else { self.jaw };
+        let jaw = self.jaw.max(0.6 * coat.hollow);
+        let empty = coat.hollow > 0.5;
         // (its upper jaw goes up as its mouth opens, and the lower one down)
         let up = |(a, r, u): P3| {
             let (c, s) = (dmath::cos(0.5 * jaw), dmath::sin(0.5 * jaw));
@@ -410,7 +438,7 @@ impl Head {
         let floor =
             |s: f64| [(-24.0, 35.0, 2.0), (9.0, 27.0, 3.0), (40.0, 13.0, 3.0)].map(|(a, r, u)| low((a, r * s, u)));
         let chin = |s: f64| [(-22.0, 27.0, -7.0), (36.0, 9.0, -6.0)].map(|(a, r, u)| low((a, r * s, u)));
-        let (gums, deep) = match coat.hollow {
+        let (gums, deep) = match empty {
             true => ([70.0, 56.0, 74.0], [34.0, 24.0, 42.0]),
             false => (MOUTH, THROAT),
         };
@@ -480,7 +508,7 @@ impl Head {
                 t.dot(self.page(up((43.5, 5.5 * s, 15.0))), 2.0, LINE).flat();
             }
         }
-        if jaw > 0.3 && !coat.hollow {
+        if jaw > 0.3 && !empty {
             for s in [1.0, -1.0] {
                 let root = |a: f64| up((a, 12.0 * s, 5.0));
                 let fang = page(&[root(24.0), root(38.0), up((28.0, 11.0 * s, 5.0 - 26.0 * jaw))]);
@@ -533,7 +561,7 @@ impl Head {
             t.rod(eye[i], eye[(i + 1) % eye.len()], 1.6, LINE).flat();
         }
         t.slab(&eye, coat.eye).flat();
-        if !coat.hollow {
+        if coat.hollow < 0.5 {
             t.rod(at(0.6, top + 0.05), at(0.56, low - 0.02), 2.0, LINE).flat();
             t.rod(at(-0.06, 0.4), at(0.42, top - 0.06), 2.0, coat.brass.0).flat();
             t.rod(at(0.42, top - 0.06), at(1.1, 0.3 + deep), 2.0, coat.brass.0)
