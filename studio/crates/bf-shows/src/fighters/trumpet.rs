@@ -414,6 +414,7 @@ fn rug(s: &Strike) -> Rug {
 }
 
 fn red_carpet(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let l = Lane::of(s);
     let kind = rug(s);
     let kicks = fade(s.since(-2.0), 0.3);
@@ -813,6 +814,7 @@ fn over_soft(u: f64, _: f64) -> f64 {
 
 fn knighty_knight(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
+    fx.no_launch();
     let l = Lane::of(s);
     let struck = s.blows.first();
     let kept = s.given.iter().any(|g| g.what == Wear::Frozen);
@@ -1138,6 +1140,7 @@ fn bearskin(t: &mut Tool, at: P, k: f64) {
 
 fn guard_of_honor(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
+    fx.no_launch();
     let l = Lane::of(s);
     let d = s.dir();
     let b = s.blows.first();
@@ -1519,6 +1522,7 @@ fn long_trumpet(fx: &mut Fx, s: &Strike, k: f64, blow: f64) {
 
 fn crown_fits(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
+    fx.no_launch();
     let l = Lane::of(s);
     let struck = s.blows.first();
     // (whom it misses or bursts, it still gets its crown made to measure)
