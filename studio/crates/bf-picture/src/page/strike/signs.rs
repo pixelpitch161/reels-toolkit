@@ -23,7 +23,7 @@ use bf_core::dmath::{PI, TAU, atan2, cos, sin};
 
 use super::air::{INK, WHITE, heats, mix, puff};
 use super::burst::{self, Star};
-use super::fx::{DUST, Fx};
+use super::fx::{DUST, Fx, Tint};
 use super::geom::{eo, len, polar, rnd};
 use super::hit::DOME;
 use super::litter::{Scale, drop};
@@ -146,7 +146,14 @@ pub(super) fn aims(fx: &mut Fx, d: &Draw, k: usize, now: f64, u: f64) {
     };
     let there = ss(0.0, 0.25, now - turn.t_aim) * (1.0 - ss(0.0, 0.3, now - go));
     let col = mix(glass::worn_colour(d.color(turn.side)), WHITE, 0.45);
-    fx.tint((me.x / u, me.y / u), (1.0, 2.3), col, 0.5 * there);
+    if there > 0.0 {
+        fx.out.aims.push(Tint {
+            at: (me.x / u, me.y / u),
+            r: (1.0, 2.3),
+            col,
+            k: 0.5 * there,
+        });
+    }
 }
 
 /// The ball that lets something fly: a small star at its rim, on the side the shot leaves by, and two puffs that roll
@@ -157,7 +164,7 @@ fn lets_go(arr: &mut Img<f32>, w: &World) {
     for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
         let flies = matches!(d.pic.scene.ways[k].first(), Some(Leaves::Shooter));
         let stands = |i: &usize| w.balls.iter().any(|b| b.ball == *i);
-        let shot = flies && !matches!(turn.play, Play::Lost | Play::Over);
+        let shot = flies && !matches!(turn.play, Play::Lost | Play::Over) && !w.struck.unlaunched.contains(&k);
         let Some(me) = turn.ball.filter(|i| shot && stands(i)) else {
             continue;
         };

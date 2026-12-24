@@ -86,6 +86,14 @@ impl Struck {
     /// The paper's colours `paper` (a screen pixel each) soaked in the shows' stains, with their paint on them, and in the
     /// colour the blows throw on it.
     pub(crate) fn paint(&self, paper: &mut Rgb8) {
+        for t in &self.aims {
+            self.tinted(paper, t);
+        }
+        self.dyed(paper);
+    }
+
+    /// [`Struck::paint`] without what the page does by itself round a shooter.
+    fn dyed(&self, paper: &mut Rgb8) {
         for t in &self.tints {
             self.tinted(paper, t);
         }
@@ -425,7 +433,7 @@ impl Swells {
 pub(crate) fn alone(w: &World) -> (usize, Rgb8) {
     let s = &w.struck;
     let mut paper = Rgb8::filled(W, H, &FLAT);
-    s.paint(&mut paper);
+    s.dyed(&mut paper);
     let mut arr = Img::<f32>::new(W, H, 3);
     for y in 0..H {
         for x in 0..W {

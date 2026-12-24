@@ -383,7 +383,8 @@ The page draws some things itself round your show: the target's ring until the h
 a note or in the paper with its glowing rim, a beam's bright lane and the brown one it leaves (`Act::new(f).cold()` leaves both out,
 for a beam that burns nothing: OBOE's is a wire), the damage number, the special's name. Around the shooter: its side's colour on the
 paper while it aims, its lean away from the shot with its drink piled up behind it, a small star and two puffs at its rim as
-something leaves it, its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
+something leaves it (`fx.no_launch()` leaves both out, called in every frame: for a shooter that has got up from its mat itself, as
+TENOR SAX's goose, or whose blow comes from somewhere else), its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
 after: the struck ball's mates start, the side that landed one hops, the struck ball shakes the last drops off, the next shooter is
 called. And what goes from ball to ball with no shot of its own: the drink that flies on from a popped ball, the shot that a dome
 throws back. Do not draw them again.
@@ -410,7 +411,9 @@ hit on a ball that stays, and need not know. Only do not hide the ball in the fi
   that bursts into slabs; a block of ice with a fermata over it; a note with a burning flag on the mat's corner and an arc that runs
   down until it goes off; sinking arrows and a *p* for a weak one. With it none of these, nor their pieces, are drawn: yours says it
   all, how long it still lasts too (`left`). (`Healed` is in `s.given` only: HP that came back is not worn.) `side` is
-  the side that gave it (0 left, 1 right): what stands before a ball faces the other one.
+  the side that gave it (0 left, 1 right): what stands before a ball faces the other one. `at` is where the ball is in this very
+  frame: what it wears goes along where a later act carries the ball off or knocks it (`fx.pose`'s `off`), and is not drawn while the
+  act has the ball posed smaller than a fifth of its size: swallowed, in a pipe, down a drain.
 
 ## The verbs
 
