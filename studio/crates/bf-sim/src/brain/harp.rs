@@ -269,6 +269,7 @@ pub(super) fn moving(f: &Fight, o: usize) -> bool {
         || super::btrombone::busy(f, o)
         || super::trumpet::busy(f, o)
         || super::bclar::busy(f, o)
+        || super::accordion::busy(f, o)
         || super::flugel::busy(f, o)
         || super::btrumpet::charge::busy(&b.btrumpet[o])
         || super::btrumpet::anvil::busy(&b.btrumpet[o])

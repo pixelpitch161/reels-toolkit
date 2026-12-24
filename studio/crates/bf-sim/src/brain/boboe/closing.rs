@@ -278,7 +278,8 @@ fn stands(f: &Fight, o: usize) -> Option<V2> {
 /// Whether nothing can reach fighter `o` now: in the air, sunk away, in pieces, rewinding.
 fn away(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
-    b.air || b.swan.is_some() || b.dive.is_some() || b.smashed > 0.0 || b.shadow > 0.0 || rewinding(f, o)
+    let flat = crate::brain::accordion::squeezes(f, o);
+    flat || b.air || b.swan.is_some() || b.dive.is_some() || b.smashed > 0.0 || b.shadow > 0.0 || rewinding(f, o)
 }
 
 /// How far `p` can go along the unit vector `u` until its middle is `lim` from the ring's.

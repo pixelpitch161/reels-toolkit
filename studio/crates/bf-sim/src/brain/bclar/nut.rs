@@ -83,6 +83,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         to: foe,
         done: 0,
     });
+    super::super::accordion::unfold(f, 1 - k);
     f.ev(
         "bcn_start",
         k as i64,

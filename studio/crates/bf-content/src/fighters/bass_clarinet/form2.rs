@@ -87,6 +87,11 @@ fn ball_deep(cam: &Cam, st: &BallState) -> f64 {
     deep(cam, st.p, st.paint_h.unwrap_or(R + st.lift)) - st.air_bias
 }
 
+/// Whether the second form's ACCORDION has folded its ball up: it draws all of it itself then, and there is no dancer.
+fn folded(st: &BallState) -> bool {
+    st.scale < 0.05
+}
+
 /// How far before and behind the middle of its ball the two halves of its body are painted.
 const SKIRT: f64 = 0.02;
 
@@ -257,6 +262,9 @@ impl Prima {
             st.extra.insert((*key).to_string(), v);
         }
         if kk == self.k {
+            if folded(st) {
+                return;
+            }
             let own = self.first(|a| a.ball(&s, true));
             if own.is_some_and(|b| b.hidden) {
                 st.vis = false;
@@ -395,7 +403,7 @@ impl Prima {
     /// Its body's parts and how deep each lies: behind its ball, before it, and its shoe on whom it meets.
     fn parts(&self, s: &Scene<'_>, f: &FrameCtx<'_>) -> Vec<(Part, f64)> {
         let (me, foe) = (&f.fs[self.k], &f.fs[1 - self.k]);
-        if !me.vis || me.shattered {
+        if !me.vis || me.shattered || folded(me) {
             return Vec::new();
         }
         let Some(b) = self.body(s) else { return Vec::new() };

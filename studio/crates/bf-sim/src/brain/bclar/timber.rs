@@ -84,6 +84,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         to: geom::scale(U2, TIP * side),
         done: 0,
     });
+    super::super::accordion::unfold(f, 1 - k);
     f.ev("bct_start", k as i64, vec![fv(t0), iv(side as i64)]);
 }
 

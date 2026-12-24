@@ -1117,6 +1117,7 @@ fn choose(f: &mut Fight, k: usize, hit: f64, want: Figure, turns: usize) {
         },
         Figure::Bow => Mode::Bow { t0, hit },
     };
+    super::accordion::unfold(f, 1 - k);
     f.ev(
         "bc_figure",
         k as i64,
