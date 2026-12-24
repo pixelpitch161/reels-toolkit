@@ -10,6 +10,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => sequencer(fx, s, p, b),
         Slot::Lv2 => cuts(fx, s, p, b),
+        Slot::Lv3 => goes_to_sleep(fx, s, p, b),
         _ => {}
     }
 }
@@ -18,6 +19,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "pad" => pad(fx, s, it, b),
         "island" => island(fx, s, it, b),
+        "drifts" => drifts(fx, s, it, b),
         _ => {}
     }
 }
@@ -34,6 +36,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "pad" => on_a_pad(s, it, b, who),
         "island" => on_the_island(s, it, b, who),
+        "drifts" => is_adrift(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -60,26 +63,25 @@ fn the_bar(s: &Scene, p: &Played, b: f64) -> Option<(f64, f64)> {
 /// The floor is a drum machine: its pads glow faintly, and the bar of light runs over them column by column.
 fn sequencer(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (geo, seed) = (s.geo, u64::from(p.sn));
-    let (side, deep) = (geo.side(), geo.depth());
+    let (left, right, deep) = (geo.x0, geo.x1(), geo.depth());
     let on = there(b, -3.4, 0.9, 0.5);
     let Some((x, speed)) = the_bar(s, p, b) else { return };
     // the grid of all its pads, and those of the columns the bar has just passed
     for (c, r) in geo.squares().filter(|_| on > 0.0) {
-        let mid = 100.0 * (f64::from(c) + 0.5);
-        let since = (x - mid) / (100.0 * speed);
+        let (px, py) = geo.tc(f64::from(c), f64::from(r));
+        let since = (x - px) / (100.0 * speed);
         let lit = if since > -0.5 / speed.abs() && b > -2.0 {
             dmath::exp(-2.6 * (since + 0.5 / speed.abs()).max(0.0))
         } else {
             0.0
         };
         let wave_in = seg(on, 0.0, 1.0);
-        let (px, py) = (100.0 * f64::from(c), 100.0 * f64::from(r));
         let col = mix(CYAN, WHITE, lit);
         fx.light()
-            .rrect(px + 9.0, py + 9.0, 82.0, 82.0, 14.0, col, 0.1 * wave_in + 0.42 * lit);
+            .rrect(px - 41.0, py - 41.0, 82.0, 82.0, 14.0, col, 0.1 * wave_in + 0.42 * lit);
     }
     // the bar itself: a tube between two carriages that run along the edges
-    let there = seg(x, -40.0, 0.0) * (1.0 - seg(x, side, side + 40.0)) * seg(b, -2.0, -1.9);
+    let there = seg(x, left - 40.0, left) * (1.0 - seg(x, right, right + 40.0)) * seg(b, -2.0, -1.9);
     if there > 0.0 {
         fx.light().rrect(x - 13.0, 0.0, 26.0, deep, 4.0, WHITE, 0.75 * there);
         let rows = geo.rows as u32;
@@ -110,15 +112,8 @@ fn sequencer(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 .filter(|&(c, r)| (c - i32::from(q.c)).abs().max((r - i32::from(q.r)).abs()) == far);
             for (c, r) in ring {
                 let k = (1.0 - u) * (1.0 - 0.25 * f64::from(far));
-                fx.light().rrect(
-                    100.0 * f64::from(c) + 9.0,
-                    100.0 * f64::from(r) + 9.0,
-                    82.0,
-                    82.0,
-                    14.0,
-                    CYAN,
-                    k,
-                );
+                let (x, y) = geo.tc(f64::from(c), f64::from(r));
+                fx.light().rrect(x - 41.0, y - 41.0, 82.0, 82.0, 14.0, CYAN, k);
             }
         }
         if p.blows.iter().any(|h| h.who == foe) {
@@ -308,8 +303,8 @@ impl<'t> Cut<'t> {
 
     /// Where it is pasted: before the stage, over the crowd.
     fn pasted(&self, s: &Scene) -> P3 {
-        let (half, side) = (0.5 * (self.z.0 - self.a.0), s.geo.side());
-        let x = lerp(self.mid().0, 0.5 * side, 0.25).clamp(half, (side - half).max(half));
+        let (half, left, right) = (0.5 * (self.z.0 - self.a.0), s.geo.x0, s.geo.x1());
+        let x = lerp(self.mid().0, 0.5 * (left + right), 0.25).clamp(left + half, (right - half).max(left + half));
         (x, s.geo.depth() + 28.0 + 0.5 * (self.z.1 - self.a.1), HANGS)
     }
 
@@ -688,4 +683,291 @@ fn on_the_island(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         squash: (1.0 + 0.04 * afraid * wave(3.0 * b), 1.0 - 0.05 * afraid * wave(3.0 * b)),
         ..Body::SAME
     })
+}
+
+// ---- SCREENSAVER
+
+/// The colours it drifts in, one after the other: a new one at every edge.
+const SAVERS: [V3; 4] = [CYAN, PINK, [255.0, 222.0, 40.0], [80.0, 255.0, 110.0]];
+/// How dark the stage is meanwhile.
+const ASLEEP: f64 = 0.5;
+
+/// How high it floats at depth `y`: at the back it would be behind the name of the move. (The same more for every step, so
+/// that its way stays straight.)
+fn floats(s: &Scene, y: f64) -> f64 {
+    lerp(14.0, 74.0, y / s.geo.depth())
+}
+
+/// The stage as a screen that is off, `k` of the way.
+fn dark(fx: &mut Fx, s: &Scene, k: f64) {
+    let (left, right) = (s.geo.x0, s.geo.x1());
+    fx.floor()
+        .rect(left, 0.0, right - left, s.geo.depth(), [6.0, 4.0, 20.0], k);
+}
+
+/// The edges of the screen: the back one, the front one, the left one and the right one.
+fn edges(s: &Scene) -> [(Foot, Foot); 4] {
+    let (l, r, d) = (s.geo.x0 + 3.0, s.geo.x1() - 3.0, s.geo.depth() - 3.0);
+    [
+        ((l, 3.0), (r, 3.0)),
+        ((l, d), (r, d)),
+        ((l, 3.0), (l, d)),
+        ((r, 3.0), (r, d)),
+    ]
+}
+
+/// The screen goes off: its picture falls together to a line, and the line to a dot under the one it is about.
+fn goes_to_sleep(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(told) = p.told("drifts").filter(|t| !t.sq.is_empty()) else {
+        return;
+    };
+    let (x, y) = s.at(told.sq[0]);
+    let (l, r, d) = (s.geo.x0, s.geo.x1(), s.geo.depth());
+    if b < 0.0 {
+        let shut = ei(seg(b, -3.0, -2.1));
+        if shut < 1.0 {
+            // from the back and from the front it goes black, up to a line of light
+            let (back, front) = (y * shut, d - (d - y) * shut);
+            let mut pen = fx.floor();
+            pen.rect(l, 0.0, r - l, back, [6.0, 4.0, 20.0], 0.8);
+            pen.rect(l, front, r - l, d - front, [6.0, 4.0, 20.0], 0.8);
+            let mut pen = fx.light();
+            for at in [back, front] {
+                pen.rect(l, at - 5.0, r - l, 10.0, WHITE, 0.4 + 0.6 * shut);
+            }
+        } else {
+            dark(fx, s, lerp(0.8, ASLEEP, seg(b, -1.0, 0.0)));
+            // the line runs together to a dot
+            let u = ei(seg(b, -1.9, -1.1));
+            let (left, right) = (lerp(l, x - 26.0, u), lerp(r, x + 26.0, u));
+            let thick = 11.0 + 5.0 * bump(seg(b, -2.1, -1.8));
+            let mut pen = fx.light();
+            if u < 1.0 {
+                pen.rect(left, y - 0.5 * thick, right - left, thick, WHITE, 1.0);
+            }
+            if u > 0.0 {
+                let beats = 0.5 + 0.5 * wave(2.0 * b);
+                pen.disc((x, y), 44.0 * u + 12.0 * beats, mix(WHITE, CYAN, 0.6 * beats), 0.85 * u);
+            }
+        }
+        // and the frame of the screen lights up round it
+        let u = seg(b, -1.1, -0.1);
+        for (from, to) in edges(s) {
+            let mid = along(from, to, 0.5);
+            if u > 0.0 {
+                fx.beam(
+                    up(along(mid, from, u), 5.0),
+                    up(along(mid, to, u), 5.0),
+                    13.0,
+                    CYAN,
+                    0.8,
+                );
+            }
+        }
+        return;
+    }
+    // a click, and it is off the ground
+    let age = b * s.beat;
+    for (i, hit) in p.blows.iter().enumerate() {
+        fx.blow(s.mid(hit.who), None, CYAN, 1.0, age, u64::from(p.sn) + i as u64);
+    }
+    for k in 0..3 {
+        if let Some(u) = after(b, 0.12 * f64::from(k), 0.8) {
+            fx.light()
+                .ring((x, y), 40.0 + 90.0 * eo(u), 11.0, CYAN, 0.9 * (1.0 - u));
+        }
+    }
+}
+
+/// The way somebody drifts: the points it goes through, each with its beat.
+fn course(s: &Scene, it: &Stay) -> Vec<(f64, Foot)> {
+    let mut all = vec![(0.0, it.came.sq.first().map_or((0.0, 0.0), |q| s.at(*q)))];
+    let mut shoved: Option<f64> = None;
+    for t in &it.did {
+        let (last, at) = all[all.len() - 1];
+        match t.name.as_str() {
+            "glides" => {
+                // (over which column and row it is then: `n` is a hundred for a row and one for a column)
+                let to = s.geo.tc(t.n.rem_euclid(100.0), (t.n / 100.0).floor());
+                let when = shoved.take().map_or(t.b, |b| t.b.max(b + 0.45));
+                all.push((when.max(last), to));
+            }
+            "shoved" => {
+                // (up to there it went on as before)
+                let (first, from) = if all.len() > 1 {
+                    all[all.len() - 2]
+                } else {
+                    (last - 1.0, at)
+                };
+                let on = seg(t.b, last, last + 1.0) / (last - first).max(0.5);
+                let got = (
+                    (at.0 + (at.0 - from.0) * on).clamp(s.geo.x0 + 50.0, s.geo.x1() - 50.0),
+                    (at.1 + (at.1 - from.1) * on).clamp(50.0, s.geo.depth() - 50.0),
+                );
+                all.push((t.b.max(last), got));
+                if let Some(q) = t.sq.first() {
+                    all.push((t.b.max(last) + 0.35, s.at(*q)));
+                }
+                shoved = Some(t.b);
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// Where on its `course` it is at beat `b`.
+fn on_course(course: &[(f64, Foot)], b: f64) -> Foot {
+    let next = course.iter().position(|p| p.0 > b).unwrap_or(course.len());
+    match (next.checked_sub(1).map(|i| course[i]), course.get(next)) {
+        (Some(p), Some(q)) => along(p.1, q.1, seg(b, p.0, q.0)),
+        (Some(p), None) => p.1,
+        (None, _) => course.first().map_or((0.0, 0.0), |p| p.1),
+    }
+}
+
+/// What colour it has at beat `b`.
+fn saver(it: &Stay, b: f64) -> V3 {
+    SAVERS[it.all("bounces").filter(|t| t.b <= b).count() % 4]
+}
+
+fn is_adrift(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let left = 1.0 - eo(seg(b, it.goes, it.goes + 0.6));
+    if !it.came.who.contains(&who) || left <= 0.0 {
+        return Body::SAME;
+    }
+    let (x, y) = s.foot(who);
+    let on = on_course(&course(s, it), b.min(it.goes));
+    let ticks = it.last("bounces", b).map_or(0.0, |t| 1.0 - seg(b, t.b, t.b + 0.4));
+    let pops = hop(b, 0.0, 0.25);
+    Body {
+        by: (
+            (on.0 - x) * left,
+            (on.1 - y) * left,
+            floats(s, on.1) * eo(seg(b, 0.0, 0.6)) * left,
+        ),
+        tint: dyed(s.color(who), saver(it, b), 0.85 * left * seg(b, 0.0, 0.2)),
+        glow: (0.12 + 0.3 * ticks) * left,
+        squash: (1.0 - 0.12 * ticks + 0.12 * pops, 1.0 + 0.1 * ticks - 0.16 * pops),
+        ring: 1.0 - left,
+        ..Body::SAME
+    }
+}
+
+/// Somebody drifts over the sleeping stage. At every edge it gets another colour, and in a corner there are fireworks.
+fn drifts(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&who) = it.came.who.first() else { return };
+    let way = course(s, it);
+    let left = 1.0 - seg(b, it.goes, it.goes + 0.7);
+    let (at, col) = (on_course(&way, b.min(it.goes)), saver(it, b));
+    dark(fx, s, ASLEEP * left);
+    let (l, r, d) = (s.geo.x0, s.geo.x1(), s.geo.depth());
+    let touches = |p: Foot| [p.1 < 100.0, p.1 > d - 100.0, p.0 < l + 100.0, p.0 > r - 100.0];
+    let bounced = it.last("bounces", b).map(|t| (t.b, touches(on_course(&way, t.b))));
+    for (i, (from, to)) in edges(s).into_iter().enumerate() {
+        let hit = bounced.filter(|t| t.1[i]).map_or(0.0, |t| 1.0 - seg(b, t.0, t.0 + 0.7));
+        fx.beam(
+            up(from, 5.0),
+            up(to, 5.0),
+            13.0 + 16.0 * hit,
+            mix(col, WHITE, 0.6 * hit),
+            (0.8 + 0.2 * hit) * left,
+        );
+    }
+    if b < it.goes {
+        // where it goes next: a dash, a gap, up to the edge and on from there
+        let mut from = b + 0.35;
+        for i in 0..18 {
+            let to = from + 0.13;
+            if to > (b + 4.0).min(it.goes) {
+                break;
+            }
+            let k = 1.0 - 0.8 * seg(f64::from(i), 0.0, 18.0);
+            fx.beam(
+                up(on_course(&way, from), 5.0),
+                up(on_course(&way, to), 5.0),
+                8.0,
+                saver(it, from),
+                0.85 * k,
+            );
+            from += 0.22;
+        }
+        // the light it throws on the floor
+        let lift = eo(seg(b, 0.0, 0.6));
+        let mut pen = fx.light();
+        pen.disc(at, 40.0, col, 0.35 * lift);
+        pen.ring(at, 46.0, 9.0, col, lift);
+        // what stays on a screen for a moment of something that moves
+        if s.there(who) {
+            for k in (1..6).rev() {
+                let was = b - 0.32 * f64::from(k);
+                if was > 0.0 {
+                    let p = on_course(&way, was);
+                    let a = 0.95 - 0.16 * f64::from(k);
+                    fx.ghost(up(p, MID + floats(s, p.1)), who, MID, saver(it, was), a);
+                }
+            }
+        }
+    }
+    let seed = u64::from(it.id);
+    for t in it.all("bounces").filter(|t| b >= t.b) {
+        let (p, new) = (on_course(&way, t.b), saver(it, t.b));
+        let (age, on) = ((b - t.b) * s.beat, touches(p));
+        let side = |a: bool, z: bool| {
+            if a {
+                -46.0
+            } else if z {
+                46.0
+            } else {
+                0.0
+            }
+        };
+        let high = MID + floats(s, p.1);
+        let edge = (p.0 + side(on[2], on[3]), p.1 + side(on[0], on[1]), high);
+        fx.blow(up(p, high), None, new, 0.8, age, seed + t.b as u64);
+        fx.star(edge, 40.0, new, age, seed + t.b as u64);
+        fx.sparks(edge, new, 12, age, seed + t.b as u64);
+    }
+    if let Some(t) = it.last("corner", b) {
+        in_the_corner(fx, s, on_course(&way, t.b), b - t.b, seed);
+        fx.blow(s.mid(who), None, WHITE, 1.5, (b - t.b) * s.beat, seed);
+    }
+}
+
+/// Fireworks in all four colours, from the corner inward.
+fn in_the_corner(fx: &mut Fx, s: &Scene, at: Foot, b: f64, seed: u64) {
+    let left = at.0 < 0.5 * (s.geo.x0 + s.geo.x1());
+    let back = at.1 < 0.5 * s.geo.depth();
+    let from = Place::facing(up(at, 90.0), 0.0);
+    for (i, col) in SAVERS.into_iter().enumerate() {
+        let (across, along) = ([10.0, 150.0, 40.0, 195.0][i], [30.0, 50.0, 190.0, 215.0][i]);
+        // (on the screen: down from a back corner, up from a front one)
+        let to = (if left { across } else { -across }, if back { -along } else { along });
+        if let Some(u) = after(b, 0.17 * i as f64, 1.2) {
+            burst(fx, from.point(to), 122.0 - 5.0 * i as f64, u, col, seed + i as u64);
+        }
+    }
+}
+
+/// A round firework that opens to `r`, hangs and falls.
+fn burst(fx: &mut Fx, at: P3, r: f64, u: f64, col: V3, seed: u64) {
+    const N: u64 = 16;
+    let (far, falls) = (r * eo(seg(u, 0.0, 0.5)), 46.0 * u * u);
+    let left = 1.0 - seg(u, 0.55, 1.0);
+    let on = Place::facing(at, 0.0);
+    let p = |a: f64, k: f64| {
+        moved(
+            on.point((far * k * dmath::cos(a), far * k * dmath::sin(a))),
+            (0.0, 0.0, -falls * k),
+        )
+    };
+    for i in 0..N {
+        let a = (i as f64 + 0.5 * dice(seed as u32, i)) * dmath::TAU / N as f64;
+        let inner = i % 2 == 1;
+        let long = if inner { 0.62 } else { 1.0 };
+        let hot = if inner { mix(col, WHITE, 0.35) } else { col };
+        fx.trail(&[p(a, long * (0.35 + 0.4 * u)), p(a, long)], 10.0, hot, left);
+        fx.glow(p(a, long), 16.0, hot, 0.8 * left);
+    }
+    fx.flash(at, col, 0.7, 2.0 * r, u);
 }
