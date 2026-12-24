@@ -8,8 +8,9 @@
 //! - LV2, DISTORTION (freeze): a guitar pedal clanks down round the enemy, which is its switch. It throws its plug over
 //!   its shoulder, right into the jack; a round wave goes in, a square one comes out: the enemy is a cube, and a cube
 //!   does not roll when it is its turn.
-//! - LV3, TAPPING (many shots): two bolts are its legs. It stands beside the enemy on one of them, taps it on the shoulder
-//!   with the toe of the other and does not look; then it looks at its feet, they cross, it falls and sits on the enemy.
+//! - LV3, TAPPING (many shots): two bolts are its legs, in tap shoes. It tap-dances over the enemy, a toe on the one
+//!   shoulder, a toe on the other, and does not look; then it looks at its feet, and they slide apart: the splits, on the
+//!   enemy's head, and its glasses jump.
 //! - LOW, GLASSES OFF (every ball): three steps toward us. It pushes its glasses up, turns round and looks: two bolts out
 //!   of its eyes, from enemy to enemy, right through to their bones, which cover themselves. Then it looks at us, and its
 //!   eyes begin to spark. The glasses are on again.
@@ -1323,45 +1324,80 @@ fn cube(fx: &mut Fx, w: &Worn) {
 
 // ---- TAPPING
 
-/// How high over its feet its ball is on its legs, and how near the page's upper edge it goes.
+/// How high over its feet its ball is as it walks, and how near the page's upper edge it goes.
 const STILTS: f64 = 5.2;
 const CEILING: f64 = 2.7;
+/// How high over the enemy it dances: over the number, that stands between its legs.
+const OVER_IT: f64 = 3.55;
 /// How big it is up there.
-const TALL: f64 = 1.34;
-/// Where it stands while it taps: this far on its own side of the enemy, and this far below it.
-const BESIDE: P = (3.3, 2.2);
-/// Where its toe comes down: on the enemy's near shoulder, as far from its middle (over its head stands the number).
-const SHOULDER: P = (0.6, 0.74);
-/// How thick its legs are at the hip and at the toe.
-const THICK: P = (1.3, 0.62);
+const TALL: f64 = 1.3;
+/// Where a toe comes down: on one of the enemy's shoulders, as far from its middle (over its head stands the number).
+const SHOULDER: P = (0.66, 0.62);
+/// How thick its legs are at the hip and at the ankle.
+const THICK: P = (1.05, 0.52);
+/// How big its shoes are, and where a shoe's ankle is from the tip of its sole: back and up.
+const SHOE: f64 = 1.25;
+const ANKLE: P = (0.78, 0.86);
+/// When it looks at its feet, and when these begin to slide apart; on the third beat after the one it sits.
+const LOOKS_DOWN: f64 = 2.1;
+const SLIDES: f64 = 2.4;
+const SPLITS: f64 = 3.0;
+/// Patent leather and white leather.
+const PATENT: Col = hex(0x20222e);
+const LEATHER: Col = hex(0xf7f3e8);
 
-/// A step of its: the foot (0 the tapping one, 1 the other), when it lifts it and when it puts it down, and where.
+/// A step of its: the foot (0 the one nearer to the enemy, 1 the other), when it lifts it and when it puts it down, and
+/// where.
 type Step = (usize, f64, f64, P);
+/// Which of its steps land on the enemy.
+const TAPS: [usize; 3] = [4, 6, 8];
+/// Which of them burn their print into the page.
+const PRINTS: [usize; 3] = [2, 3, 5];
 
-/// Its steps from its mat at `h` to the enemy at `e`, and its three taps there.
-fn steps(h: P, e: P, d: f64) -> [Step; 7] {
-    let on = shoulder(e, d);
-    let stands = (e.0 - BESIDE.0 * d, e.1 + BESIDE.1);
-    let half = along(h, stands, 0.5);
+/// Whether the enemy at `e` is no longer there `b` beats after the one: its ball has burst.
+fn left(s: &Strike, b: f64) -> bool {
+    s.blows.iter().any(|w| w.popped && 0.5 * f64::from(w.slot as u32) < b - 0.01)
+}
+
+/// Where the tip of its shoe is on the page beside the enemy at `e`, on the side `side`: where it treads on nobody.
+fn floor(s: &Strike, e: P, side: f64) -> P {
+    let others: Vec<P> = (s.foes.iter().chain(&s.mates))
+        .map(|o| o.at)
+        .filter(|&o| dist(o, e) > 0.5 && dist(o, s.me) > 0.5)
+        .collect();
+    let room = |p: P| others.iter().map(|&o| dist(o, p)).fold(1.9, f64::min);
+    let mut best = (e.0 + 2.3 * side, e.1 + 1.25);
+    for (x, y) in [(2.5, 0.5), (2.2, 1.75), (2.6, -0.5), (1.9, 2.1)] {
+        let p = (e.0 + x * side, e.1 + y);
+        if room(p) > room(best) + 0.2 {
+            best = p;
+        }
+    }
+    best
+}
+
+/// Its steps from its mat to the enemy at `e`, and its dance there: a toe on the one shoulder, over with it, a toe of the
+/// other foot, back with that, and the first again from the other side.
+fn steps(s: &Strike, e: P, d: f64) -> [Step; 10] {
+    let h = s.me;
+    let (near, far) = (floor(s, e, -d), floor(s, e, d));
+    let half = along(h, near, 0.5);
+    let on = |side: f64, b: f64| {
+        let y = if left(s, b) { -0.4 } else { SHOULDER.1 };
+        (e.0 + SHOULDER.0 * side * d, e.1 - y)
+    };
     [
         (1, -9.0, -3.5, (h.0 - 0.8 * d, h.1 + 0.7)),
         (0, -9.0, -3.0, (h.0 + 0.8 * d, h.1 + 0.7)),
         (0, -2.75, -2.0, (half.0 + 0.8 * d, half.1 + 0.6)),
-        (1, -1.75, -1.0, stands),
-        (0, -0.75, 0.0, on),
-        (0, 0.35, 1.0, on),
-        (0, 1.35, 2.0, on),
+        (1, -1.75, -1.0, near),
+        (0, -0.75, 0.0, on(-1.0, 0.0)),
+        (0, 0.12, 0.5, far),
+        (1, 0.62, 1.0, on(-1.0, 1.0)),
+        (1, 1.12, 1.5, near),
+        (0, 1.62, 2.0, on(1.0, 2.0)),
+        (0, 2.08, 2.3, far),
     ]
-}
-
-/// The near shoulder of the enemy at `e`.
-fn shoulder(e: P, d: f64) -> P {
-    (e.0 - SHOULDER.0 * d, e.1 - SHOULDER.1)
-}
-
-/// Whether the step `st` is a tap on the enemy at `e`.
-fn taps(st: &Step, e: P, d: f64) -> bool {
-    dist(st.3, shoulder(e, d)) < 0.01
 }
 
 /// Where its foot `i` is at the beat `b`, and how high it lifts it.
@@ -1383,21 +1419,71 @@ fn foot_at(steps: &[Step], i: usize, b: f64) -> (P, f64) {
     }
 }
 
-/// One of its legs: a bolt from the hip to the foot, its knee out to the side `out`.
-fn leg(fx: &mut Fx, h: f64, hip: P, foot: P, out: f64, w: f64) {
-    let a = angle(hip, foot);
-    let long = dist(hip, foot);
-    let side = -out;
+/// One of its legs: a bolt from the hip to the ankle, its knee out to the side `out`; `bent` how much it is one.
+fn leg(fx: &mut Fx, h: f64, (hip, ankle): (P, P), out: f64, bent: f64, k: f64) {
+    let a = angle(hip, ankle);
+    let long = dist(hip, ankle);
     // (the nearer the foot, the farther out the knee)
-    let knee = 0.35 + 0.17 * long + 0.24 * (4.0 - long).max(0.0);
+    let knee = bent * (0.3 + 0.13 * long + 0.24 * (3.4 - long).max(0.0));
     let pts = [
         hip,
-        off(hip, a, 0.40 * long, side * knee),
-        off(hip, a, 0.60 * long, -side * 0.10 * long),
-        foot,
+        off(hip, a, 0.40 * long, -out * knee),
+        off(hip, a, 0.60 * long, out * 0.10 * long),
+        ankle,
     ];
     let mut t = Tool::new(Place::page(h));
-    planks(&mut t, &pts, (-sin(a), cos(a)), THICK.0 * w, THICK.1 * w);
+    planks(&mut t, &pts, (-sin(a), cos(a)), THICK.0 * k, THICK.1 * k);
+    fx.tool(t);
+}
+
+/// Where the ankle of a shoe is whose sole ends at `tip`, its toe to the side `to` and turned up by `up` (radians).
+fn ankle(tip: P, to: f64, up: f64, k: f64) -> P {
+    let (c, n) = (cos(up), sin(up));
+    let (x, y) = (-ANKLE.0 * SHOE * k, ANKLE.1 * SHOE * k);
+    (tip.0 + to * (x * c - y * n), tip.1 - (x * n + y * c))
+}
+
+/// A tap shoe, its sole's tip at `tip`: white leather, toe and heel of black patent, a bow, and iron under both.
+fn tap_shoe(fx: &mut Fx, h: f64, tip: P, to: f64, turned: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let (c, n) = (cos(turned), sin(turned));
+    // (its own page: x to its toe, y up, the tip of its sole the middle)
+    let p = |x: f64, y: f64| (to * (x * c - y * n), x * n + y * c);
+    let mut t = Tool::new(Place::facing(up(tip, h), 0.0).scaled(SHOE * k, SHOE * k));
+    t.slab(&[p(-0.62, -0.12), p(0.12, -0.12), p(0.2, 0.04), p(-0.62, 0.04)], STEEL)
+        .metal();
+    t.slab(&[p(-1.24, -0.12), p(-0.88, -0.12), p(-0.88, 0.04), p(-1.24, 0.04)], STEEL)
+        .metal();
+    t.slab(
+        &[
+            p(-1.24, 0.0),
+            p(-0.9, 0.0),
+            p(-0.82, 0.12),
+            p(-0.62, 0.0),
+            p(0.1, 0.0),
+            p(0.3, 0.12),
+            p(0.32, 0.3),
+            p(0.14, 0.46),
+            p(-0.24, 0.52),
+            p(-0.5, 0.66),
+            p(-0.56, 0.96),
+            p(-1.18, 0.96),
+            p(-1.24, 0.5),
+        ],
+        LEATHER,
+    );
+    t.slab(
+        &[p(-0.2, 0.0), p(0.1, 0.0), p(0.3, 0.12), p(0.32, 0.3), p(0.14, 0.46), p(-0.12, 0.5)],
+        PATENT,
+    )
+    .flat();
+    t.slab(&[p(-1.24, 0.0), p(-0.9, 0.0), p(-0.94, 0.44), p(-1.24, 0.5)], PATENT)
+        .flat();
+    t.rod(p(0.04, 0.36), p(0.16, 0.3), 0.055 * SHOE * k, WHITE).flat();
+    t.dot(p(-0.62, 0.74), 0.15 * SHOE * k, NEON).flat();
+    t.dot(p(-0.36, 0.7), 0.15 * SHOE * k, NEON).flat();
     fx.tool(t);
 }
 
@@ -1411,102 +1497,123 @@ fn tapping(fx: &mut Fx, s: &Strike) {
     let e = s.aim.unwrap_or(polar(touch, way, 1.0));
     let d = if e.0 >= s.me.0 { 1.0 } else { -1.0 };
     let b = s.b;
-    let steps = steps(s.me, e, d);
+    let steps = steps(s, e, d);
     // up it goes: a bolt under one side, a bolt under the other
     let rises = 0.45 * pop(s.on(-3.62, -3.3)) + 0.55 * pop(s.on(-3.12, -2.8));
     let feet = [foot_at(&steps, 0, b), foot_at(&steps, 1, b)];
-    // it taps, and does not look; and then it does look, at its feet, and they cross
-    let bored = eio(s.on(-1.0, -0.5));
-    let looks = eio(s.on(2.12, 2.35));
-    let cross = eio(s.on(2.3, 2.6));
-    let falls = ei(s.on(2.6, 3.0));
+    // it dances and does not look; and then it does look, at its feet, and they slide apart
+    let dances = eio(s.on(-1.0, -0.15));
+    let looks = eio(s.on(LOOKS_DOWN, LOOKS_DOWN + 0.22));
+    let slides = ei(s.on(SLIDES, SPLITS));
     let home = eio(s.on(3.75, 4.4));
-    let sits = (e.0, e.1 - 1.55);
-    // over both feet as it walks, over the one it stands on as it taps
-    let middle = lerp(0.5 * (feet[0].0.0 + feet[1].0.0), feet[1].0.0 + 0.1 * d, bored);
-    let low = lerp(feet[0].0.1.max(feet[1].0.1), feet[1].0.1, bored);
-    let sway = 0.12 * sin(TAU * 0.5 * b) + 0.55 * cross * sin(TAU * 2.6 * b) * (1.0 - falls);
-    let high = (
-        middle + sway,
-        (low - STILTS + 0.3 * bump(feet[0].1.max(feet[1].1))).max(CEILING),
+    let bare = left(s, 3.0);
+    let sits = (e.0, e.1 - if bare { 1.1 } else { 2.3 });
+    // over both feet as it walks; over the enemy from one side to the other and back as it dances, down and up with
+    // every step
+    let walks = (
+        0.5 * (feet[0].0.0 + feet[1].0.0),
+        (feet[0].0.1.max(feet[1].0.1) - STILTS + 0.3 * bump(feet[0].1.max(feet[1].1))).max(CEILING),
     );
-    let body = along(s.me, high, rises.min(1.0));
-    let body = (body.0, lerp(s.me.1, high.1, rises));
-    let mut at = along(body, sits, falls);
-    let after = s.since(3.0);
-    at.1 -= 0.35 * ring(after, 2.4, 0.5).abs();
+    let sways = if b < 2.0 { -cos(PI * b.max(0.0)) } else { -(1.0 - eio(s.on(2.0, 2.3))) };
+    let dips = if (0.0..2.3).contains(&b) { bump((2.0 * b).fract()) } else { 0.0 };
+    let shivers = 0.1 * sin(70.0 * s.t) * looks * (1.0 - s.on(SPLITS - 0.1, SPLITS));
+    let high = (e.0 + 0.8 * d * sways + shivers, e.1 - OVER_IT - 0.3 * dips);
+    let high = along(walks, high, dances);
+    let body = (
+        lerp(s.me.0, high.0, rises.min(1.0)),
+        lerp(s.me.1, high.1, rises),
+    );
+    let mut at = along(body, sits, slides);
+    let after = s.since(SPLITS);
+    at.1 -= 0.3 * ring(after, 2.4, 0.5).abs();
     let at = along(at, s.me, home);
-    let size = lerp(1.0, TALL, rises.min(1.0)) - (TALL - 1.16) * home;
-    let calm = eo(s.on(3.3, 3.42));
+    let calm = eo(s.on(3.5, 3.62));
+    // (its glasses slide down its nose, and jump up as it sits: ouch)
+    let jump = bump(seg(s.b, SPLITS, 3.5));
     let it = Cool {
         at: (at.0, at.1 - 1.4 * bump(home)),
-        size,
-        face: d * lerp(lerp(lerp(0.42, -0.55, bored), 0.3, looks * (1.0 - falls)), -0.5, home),
-        lean: d * lerp(-OVER, OVER, home) + 0.35 * ring(after, 2.0, 0.7) + 0.25 * sway + 0.8 * d * bump(s.on(2.5, 3.0)),
+        size: lerp(1.0, TALL, rises.min(1.0)) - (TALL - 1.16) * home,
+        face: d * lerp(lerp(lerp(0.42, -0.4, dances), 0.0, looks), -0.5, home),
+        lean: d
+            * lerp(
+                lerp(-OVER, 0.32 * sways, dances * (1.0 - slides)) * (1.0 - slides),
+                OVER,
+                home,
+            )
+            + 0.35 * ring(after, 2.0, 0.7),
         out: pop(s.on(-4.0, -3.7)),
-        shades: -looks * (1.0 - calm),
+        shades: if b < SPLITS { -looks } else { lerp(-1.0, 0.0, eo(s.on(SPLITS, 3.2))) * (1.0 - calm) + 1.35 * jump },
         eyes: looks * (1.0 - calm),
-        squash: -0.22 * fade(after, 0.35),
+        squash: -0.24 * fade(after, 0.35) + 0.05 * dips * dances,
         ..CALM
     };
-    // its legs, crossed in the end; they break as it falls
-    if b > -3.6 && falls < 1.0 {
-        // (where the tapping foot ends up: on the wrong side of the other one)
-        let wrong = (feet[1].0.0 - 1.2 * d, feet[1].0.1 + 0.3);
+    // its legs, in tap shoes; flat on the page in the end, and back into its ball
+    let folds = eio(s.on(3.6, 3.85));
+    if b > -3.6 && folds < 1.0 {
         for i in [1, 0] {
-            let foot = if i == 0 {
-                along(feet[0].0, wrong, cross)
-            } else {
-                feet[1].0
-            };
             let side = if i == 0 { d } else { -d };
-            let hip = (it.at.0 + 0.5 * side * it.size, it.at.1 + 0.8 * it.size);
-            let p = along(hip, foot, eo(s.on(-3.12 - 0.5 * i as f64, -2.82 - 0.5 * i as f64)));
-            leg(fx, MID + 0.3, hip, p, side * lerp(1.0, -0.5, cross), 1.0 - 0.5 * falls);
+            let shows = eo(s.on(-3.12 - 0.5 * i as f64, -2.82 - 0.5 * i as f64)) * (1.0 - folds);
+            // (as it dances each toe points at the enemy, as it slides away from it)
+            let inward = i as f64 > 0.5 || b > -0.4;
+            let to = if b >= SLIDES || !inward { side } else { -side };
+            let (foot, lift) = feet[i];
+            // (they turn out on their heels, and off they go)
+            let foot = if b < SLIDES {
+                foot
+            } else {
+                let flat = if bare { 0.2 } else { -0.5 };
+                along((foot.0 + 1.5 * side, foot.1), (e.0 + 4.7 * side, e.1 + flat), slides)
+            };
+            let turned = if b < SLIDES { -0.45 * lift } else { 0.5 * slides };
+            let hip = (it.at.0 + 0.5 * side * it.size, it.at.1 + 0.82 * it.size);
+            let tip = along(hip, foot, shows);
+            let k = shows.max(0.3);
+            leg(
+                fx,
+                MID + 0.3,
+                (hip, ankle(tip, to, turned, k)),
+                side,
+                1.0 - 0.75 * slides,
+                1.0 - 0.4 * folds,
+            );
+            tap_shoe(fx, MID + 0.9, tip, to, turned, k);
         }
     }
-    if falls > 0.0 {
-        for i in 0..2u64 {
-            let p = (lerp(high.0, e.0, 0.3) + 1.2 * (i as f64 - 0.5), e.1 - 0.6);
-            pieces(fx, up(p, MID + 1.0), s.since(2.7), 4, 5.0, s.seed + 11 * i);
-        }
-    }
-    // each foot it puts down burns its print
-    for st in &steps[2..] {
+    // each foot it puts down burns its print, and clacks
+    for (i, st) in steps.iter().enumerate().skip(2) {
         let age = s.since(st.2);
-        if !taps(st, e, d) {
+        if PRINTS.contains(&i) {
             let old = mix(NEON, SOOT, seg(age, 0.2, 0.6));
             fern(
                 fx,
                 st.3,
-                1.15,
+                1.0,
                 eo(seg(age, 0.0, 0.12)),
                 old,
                 f64::from(age > 0.0) * (1.0 - s.on(3.4, 4.2)),
-                s.seed + st.0 as u64,
+                s.seed + i as u64,
             );
-            fx.dust(st.3, 1.2, seg(age, 0.0, 0.4), s.seed + 3);
+        }
+        if !TAPS.contains(&i) || left(s, st.2) {
+            fx.dust(st.3, 1.1, seg(age, 0.0, 0.4), s.seed + i as u64);
         }
     }
     for hit in s.blows.iter().filter(|hit| hit.slot < 6) {
-        pieces(
-            fx,
-            up(shoulder(hit.at, d), MID + 1.0),
-            hit.now,
-            2,
-            4.0,
-            s.seed + 40 + hit.i as u64,
-        );
+        let side = if hit.slot == 4 { d } else { -d };
+        let p = (hit.at.0 + SHOULDER.0 * side, hit.at.1 - SHOULDER.1);
+        pieces(fx, up(p, MID + 1.0), hit.now, 3, 4.5, s.seed + 40 + hit.i as u64);
     }
-    // it sits on the enemy, who is as flat as a cushion
-    if let Some(hit) = s.blows.last().filter(|hit| !hit.popped) {
-        let flat = f64::from(b >= 3.0) * (1.0 - eo(s.on(3.8, 4.1)));
+    // the enemy looks round to where it was tapped, and there is nobody; in the end it is as flat as a cushion
+    if let Some(hit) = s.blows.last().filter(|hit| !hit.popped && !hit.shielded) {
+        let flat = f64::from(b >= SPLITS) * (1.0 - eo(s.on(3.8, 4.1)));
+        let turns = |from: f64, side: f64| side * d * bump(s.on(from + 0.15, from + 0.95));
         fx.pose(
             hit.ball,
             Pose {
                 squash: -0.42 * flat,
                 way: PI / 2.0,
                 off: (0.0, 0.3 * flat),
+                roll: 24.0 * (turns(0.0, -1.0) + turns(1.0, -1.0) + turns(2.0, 1.0)),
                 ..Pose::REST
             },
         );
@@ -1518,19 +1625,18 @@ fn tapping(fx: &mut Fx, s: &Strike) {
 /// What stays of TAPPING: the prints of its two feet.
 fn toe_prints(fx: &mut Fx, s: &Strike) {
     let e = s.blows.first().map_or(s.spot(), |b| b.at);
-    let d = s.dir();
-    for (i, st) in steps(s.me, e, d).iter().enumerate().skip(2) {
-        if !taps(st, e, d) {
-            fern(
-                fx,
-                st.3,
-                1.05,
-                1.0,
-                SOOT,
-                0.55 * f64::from(s.b > st.2),
-                s.seed + i as u64,
-            );
-        }
+    let steps = steps(s, e, s.dir());
+    for i in PRINTS {
+        let st = &steps[i];
+        fern(
+            fx,
+            st.3,
+            0.95,
+            1.0,
+            SOOT,
+            0.55 * f64::from(s.b > st.2),
+            s.seed + i as u64,
+        );
     }
 }
 
