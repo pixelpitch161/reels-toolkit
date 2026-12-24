@@ -17,7 +17,6 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Lv2 => shed_skin(fx, s, p, b),
         Slot::Lv3 => old_game(fx, s, p, b),
         Slot::Low => bad_hair_day(fx, s, p, b),
-        _ => {}
     }
 }
 
