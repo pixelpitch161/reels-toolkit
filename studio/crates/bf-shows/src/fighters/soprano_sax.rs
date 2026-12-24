@@ -3,9 +3,10 @@
 //!
 //! - Ordinary, Hornet swarm (homing, split): a fat hornet has its needle ground to a point, turns round and comes at you
 //!   backwards, needle first, like a dart; the other three go and look for somebody else. (Boxing's hornets, new manners.)
-//!   Three times another one: on a whetstone, and you swell up in a throbbing bump; in a red pencil sharpener, and it is so
-//!   sharp that it does not come out again: the hornet has you on its behind and shakes you off; in an inkwell, and the ink
-//!   makes stripes: you are a hornet yourself, wings and all.
+//!   Three times another one: on a whetstone, and you swell up in a throbbing bump that ends as big as you are, with two
+//!   plasters on it; in a red pencil sharpener, and it is so sharp that it does not come out again: the hornet has you on
+//!   its behind, clean off your mat, and swings you to and fro till you fly; in an inkwell, and the ink makes stripes: you
+//!   are a hornet yourself, wings and all.
 //! - LV2, KICK THE HIVE (swarm): it boots a papery nest over everybody's heads; there it breaks like an egg, and honey
 //!   comes down on them. Its hornets come home to the honey, a cloud on every hit, and settle as bees do on the men who
 //!   hold the world records: a moustache, a goatee, a full beard, Father Christmas's. The nest rolls home, and all the
@@ -171,7 +172,7 @@ fn sore(fx: &mut Fx, c: P, an: f64, k: f64, stuck: f64, b: f64) {
     }
     let throb = fade(b.rem_euclid(1.0), 0.45);
     let r = 0.6 * k * (1.0 + 0.22 * throb);
-    let p = polar(c, an, 0.85 + 0.2 * k);
+    let p = polar(c, an, 0.5 + 0.72 * k);
     let mut t = Tool::new(Place::facing(up(p, MID + 0.9), 0.0));
     t.oval((0.0, 0.0), r, r, SORE)
         .oval((-0.4 * r, 0.45 * r), 0.24 * r, 0.17 * r, hex(0xffd2b8))
@@ -332,11 +333,11 @@ fn whetted(fx: &mut Fx, s: &Strike) {
         stuck_fast(fx, s, b, stuck, way);
     } else {
         // in it; a moment later it pulls itself out, plop, and goes home as if nothing had been
-        let out = eo(s.on(0.55, 0.9));
+        let out = eo(s.on(0.3, 0.6));
         let free = off(stuck, way, -1.5 * out, 0.0);
-        let (p, w) = if s.b > 1.1 {
-            let (p, w) = home_by(s, free, 1.1, 3.2, 1.0);
-            (p, lerp(way + PI, w, eo(s.on(1.1, 1.4))))
+        let (p, w) = if s.b > 0.7 {
+            let (p, w) = home_by(s, free, 0.7, 3.0, 1.0);
+            (p, lerp(way + PI, w, eo(s.on(0.7, 1.0))))
         } else {
             (free, way + PI)
         };
@@ -356,7 +357,7 @@ fn whetted(fx: &mut Fx, s: &Strike) {
     for b in &s.blows {
         let another = first.is_none_or(|f| f.ball != b.ball);
         if turn_of == Turn::Stone || another {
-            stung(fx, s, b);
+            stung(fx, s, b, !another);
         }
     }
     if let Some(b) = first.filter(|b| turn_of == Turn::Stone && !stands(s, b)) {
@@ -398,24 +399,27 @@ fn whetted(fx: &mut Fx, s: &Strike) {
 }
 
 /// When it has had enough of pulling, and when it has shaken the ball off: beats.
-const SHAKES: f64 = 1.6;
+const SHAKES: f64 = 0.6;
 const FLINGS: f64 = 2.5;
-/// How many times a beat its behind goes to and fro meanwhile.
-const SHAKEN: f64 = 1.66;
 
-/// So sharp that it does not come out again: a tug on every eighth, the ball drawn out long. Then up it goes, the ball on
-/// its needle like an olive on a stick, and shakes its behind, left, right, left, till that flies off. Of a ball that is
+/// How far its behind is to the one side meanwhile: there on every beat, on the other on every half.
+fn shaken(b: f64) -> f64 {
+    1.15 * eio(seg(b, SHAKES, SHAKES + 0.35)) * cos(TAU * b)
+}
+
+/// So sharp that it does not come out again: a tug, the ball drawn out long. Then up it goes, the ball on its needle like an
+/// olive on a stick, and shakes its behind, left, right, left, right, till that flies off. Of a ball that is
 /// gone there is a splinter on it.
 fn stuck_fast(fx: &mut Fx, s: &Strike, b: &Blow, stuck: P, way: f64) {
     let there = stands(s, b);
     let tug = |b0: f64| bump(s.on(b0 - 0.2, b0 + 0.15));
-    let tugs = tug(0.55) + tug(1.0) + 1.3 * tug(1.45);
+    let tugs = 1.3 * tug(0.45);
     let lifts = eio(s.on(SHAKES, SHAKES + 0.3));
     let wild = lifts * (1.0 - s.on(FLINGS - 0.05, FLINGS + 0.1));
     // the hornet turns on its own middle: at the end of its needle the ball swings far
-    let swings = 0.75 * wild * sin((s.b - SHAKES) * TAU * SHAKEN);
+    let swings = shaken(s.b) * wild.min(1.0);
     let mut p = off(stuck, way, -0.35 * tugs - 0.9 * lifts, 0.0);
-    p.1 -= 0.9 * lifts;
+    p.1 -= 0.6 * lifts;
     let mut looks = way + PI + swings;
     let at_tip = |p: P, looks: f64| polar(p, looks + PI, TIP - 0.45 + 1.0);
     let k = LEADER * (1.0 - s.on(3.6, 3.9));
@@ -423,9 +427,9 @@ fn stuck_fast(fx: &mut Fx, s: &Strike, b: &Blow, stuck: P, way: f64) {
     // where the ball is: on the needle, then in a bow back to its mat
     let held = {
         let b1 = s.b.min(FLINGS);
-        let w1 = 0.75 * sin((b1 - SHAKES) * TAU * SHAKEN) * eio(seg(b1, SHAKES, SHAKES + 0.3));
+        let w1 = shaken(b1);
         let mut q = off(stuck, way, -0.9 * eio(seg(b1, SHAKES, SHAKES + 0.3)), 0.0);
-        q.1 -= 0.9 * eio(seg(b1, SHAKES, SHAKES + 0.3));
+        q.1 -= 0.6 * eio(seg(b1, SHAKES, SHAKES + 0.3));
         at_tip(q, way + PI + w1)
     };
     if flung > 0.0 {
@@ -780,8 +784,9 @@ fn stands(s: &Strike, b: &Blow) -> bool {
     b.landed() && !s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed())
 }
 
-/// The ball that was stung: up into the air, and down with a bump that throbs.
-fn stung(fx: &mut Fx, s: &Strike, b: &Blow) {
+/// The ball that was stung: up into the air, and down with a bump that throbs; `badly`: on every beat it is bigger, till it
+/// is as big as the ball.
+fn stung(fx: &mut Fx, s: &Strike, b: &Blow, badly: bool) {
     if !stands(s, b) {
         return;
     }
@@ -797,8 +802,12 @@ fn stung(fx: &mut Fx, s: &Strike, b: &Blow) {
         },
     );
     let swells = pop(seg(b.age, 0.06, 0.4)) * (1.0 - eio(s.on(3.0, 3.8)));
-    if jump >= 1.0 || b.age < 0.03 {
-        sore(fx, b.at, b.way + PI, swells, pop(s.on(1.75, 2.0)), s.b);
+    // (a ball that is struck twice has one bump)
+    let first = !s.blows.iter().any(|o| o.ball == b.ball && o.slot < b.slot);
+    if first && (jump >= 1.0 || b.age < 0.03) {
+        let more = 0.6 * pop(s.on(0.95, 1.12)) + 0.75 * pop(s.on(1.45, 1.62));
+        let swells = swells * if badly { 1.0 + more } else { 1.0 };
+        sore(fx, b.at, b.way + PI, swells, pop(s.on(1.95, 2.15)), s.b);
     }
 }
 
@@ -1665,10 +1674,10 @@ fn queen(fx: &mut Fx, s: &Strike) {
     fx.dim(0.4 * eio(s.on(-4.0, -2.6)) * (1.0 - eio(s.on(2.0, 3.8))));
     let long = dist(s.me, c);
     let line = angle(s.me, c);
-    // her guard: four on each side of the way, looking at her as she passes
-    for i in 0..8 {
+    // her guard: three on each side of the way, looking at her as she passes
+    for i in 0..6 {
         let (d, side) = (f64::from(i / 2), if i % 2 == 0 { 1.0 } else { -1.0 });
-        let place = off(s.me, line, lerp(1.2, (long - 2.6).max(2.4), d / 3.0), side * 3.0);
+        let place = off(s.me, line, lerp(1.2, (long - 2.6).max(2.4), d / 2.0), side * 3.0);
         let out = eo(s.on(-4.0 + 0.08 * f64::from(i), -3.4 + 0.08 * f64::from(i)));
         let mut p = along(s.me, place, out);
         let mut looks = line - side * PI / 2.0;
