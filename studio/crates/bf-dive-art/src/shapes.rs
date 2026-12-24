@@ -95,9 +95,18 @@ pub fn cloud(fx: &mut Fx, at: P3, r: f64, n: u64, col: V3, u: f64, seed: u32) {
         let d = |k: u64| dice(seed, 10 * i + k);
         let ang = (i as f64 + 0.7 * d(1)) * dmath::TAU / n as f64;
         let far = r * eo(u) * (0.45 + 0.55 * d(2));
-        let at = up(polar((at.0, at.1), ang, far), at.2 + r * (0.5 * d(3) * eo(u) + 0.35 * u));
+        let at = up(
+            polar((at.0, at.1), ang, far),
+            at.2 + r * (0.5 * d(3) * eo(u) + 0.35 * u),
+        );
         let col = mix(col, WHITE, 0.35 * d(4));
-        fx.puff(at, r * (0.34 + 0.2 * d(5)), col, (u + 0.12 * d(6)).min(0.99), u64::from(seed) + i);
+        fx.puff(
+            at,
+            r * (0.34 + 0.2 * d(5)),
+            col,
+            (u + 0.12 * d(6)).min(0.99),
+            u64::from(seed) + i,
+        );
     }
 }
 
@@ -124,7 +133,13 @@ pub fn explosion(fx: &mut Fx, at: P3, r: f64, age: f64, seed: u32) {
         let h = at.2 + r * (0.85 * d(4) - 0.15) * (0.4 + 0.6 * eo(2.0 * u)) + 0.6 * r * u;
         let fire = mix([255.0, 232.0, 150.0], FIRE, seg(u, 0.0, 0.22));
         let col = mix(fire, SOOT, seg(u, 0.18, 0.6));
-        fx.puff(up(p, h.max(6.0)), r * (0.38 + 0.2 * d(5)), col, 0.12 + 0.88 * u, one * 7 + u64::from(i));
+        fx.puff(
+            up(p, h.max(6.0)),
+            r * (0.38 + 0.2 * d(5)),
+            col,
+            0.12 + 0.88 * u,
+            one * 7 + u64::from(i),
+        );
     }
     fx.star(at, 1.15 * r, FIRE, age, one);
     let hot = 1.0 - seg(age, 0.04, 0.4);
@@ -145,7 +160,11 @@ pub fn dizzy(fx: &mut Fx, top: P3, turns: f64, k: f64, col: V3) {
     const N: u32 = 4;
     for i in 0..N {
         let u = turns + f64::from(i) / f64::from(N);
-        let at = (top.0 + 40.0 * wave(u + 0.25), top.1 + 26.0 * wave(u), top.2 + 14.0 + 3.0 * wave(3.0 * u));
+        let at = (
+            top.0 + 40.0 * wave(u + 0.25),
+            top.1 + 26.0 * wave(u),
+            top.2 + 14.0 + 3.0 * wave(3.0 * u),
+        );
         little_star(fx, at, 11.0 * k, 0.4 * wave(2.0 * u), col);
     }
 }
@@ -183,7 +202,11 @@ pub fn headroom(s: &Scene, p: P3) -> f64 {
     let (mut low, mut high) = (0.0, 1000.0);
     for _ in 0..12 {
         let mid = 0.5 * (low + high);
-        if view.to_screen(p.0, p.1, mid).1 > RIBBON { low = mid } else { high = mid }
+        if view.to_screen(p.0, p.1, mid).1 > RIBBON {
+            low = mid
+        } else {
+            high = mid
+        }
     }
     low
 }

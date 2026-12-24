@@ -301,7 +301,9 @@ impl<'m> Show<'m> {
             _ => None,
         });
         let own = has_new_moves(&self.m.fighters[me].name);
-        let move_art = strike.filter(|_| !own).and_then(|(_, slot)| self.art_of(me, slot, copied));
+        let move_art = strike
+            .filter(|_| !own)
+            .and_then(|(_, slot)| self.art_of(me, slot, copied));
         let form = move_art.as_ref().and_then(|a| a.1);
         let on_foot = |e: &Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == me && e.beat < one);
         let steps: Vec<(f64, Sq)> = (log.iter().filter(|e| on_foot(e)))
@@ -374,7 +376,11 @@ impl<'m> Show<'m> {
             self.brings(me, one, move_art, &log, &blows, &stood, &mut does);
         }
         // (one with drawings of its own winds up until the big beat, whatever it does before)
-        let first = does.iter().map(|d| d.struck.min(d.t)).filter(|_| !own).fold(one, f64::min);
+        let first = does
+            .iter()
+            .map(|d| d.struck.min(d.t))
+            .filter(|_| !own)
+            .fold(one, f64::min);
         let start = walked
             .first()
             .map_or(first - RING_ON.1, |s| s.t.1.min(first) - RING_ON.0);
@@ -702,7 +708,11 @@ impl<'m> Show<'m> {
     /// Fighter `who` gets to `to` by a move with drawings of its own, on the way the move says: it is there at `t`, or it sets
     /// off then.
     fn sent(&mut self, who: usize, to: Sq, way: Way, t: f64) {
-        let time = if way.lands { (t - way.beats, t) } else { (t, t + way.beats) };
+        let time = if way.lands {
+            (t - way.beats, t)
+        } else {
+            (t, t + way.beats)
+        };
         let to = spot(to);
         self.jump(who, time, to, false, |from| Jump {
             who,

@@ -62,7 +62,11 @@ fn pages() {
         let row = on_all_cores(N, |i| {
             let b = from + (to - from) * i as f64 / (N - 1) as f64;
             // (the one next to the big beat shows the hit)
-            let b = if b.abs() < 0.5 * (to - from) / (N - 1) as f64 { 0.12 } else { b };
+            let b = if b.abs() < 0.5 * (to - from) / (N - 1) as f64 {
+                0.12
+            } else {
+                b
+            };
             let img = fight.at(fight.m.clock.at(one + b).min(VIDEO - 0.04));
             named(smaller(&play_of(&img), 2), &format!("{b:+.1}"))
         });
@@ -103,16 +107,45 @@ fn clips() {
 /// Writes the frames `which` of `fight` to `video`, with their stretch of the sound in `wav` if there is that file.
 fn encode(fight: &Fight, which: std::ops::Range<usize>, wav: &Path, video: &Path) {
     let mut ffmpeg = Command::new("ffmpeg");
-    ffmpeg.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "360x640", "-r", "30"]);
+    ffmpeg.args([
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        "360x640",
+        "-r",
+        "30",
+    ]);
     ffmpeg.args(["-i", "pipe:0"]);
     if wav.exists() {
-        ffmpeg.args(["-ss", &format!("{:.5}", which.start as f64 / 30.0)]).arg("-i").arg(wav);
+        ffmpeg
+            .args(["-ss", &format!("{:.5}", which.start as f64 / 30.0)])
+            .arg("-i")
+            .arg(wav);
         let long = which.len() as f64 / 30.0;
         ffmpeg.args(["-t", &format!("{long:.5}"), "-c:a", "aac", "-b:a", "192k"]);
-        ffmpeg.args(["-af", &format!("afade=in:d=0.02,afade=out:st={:.3}:d=0.08", long - 0.08)]);
+        ffmpeg.args([
+            "-af",
+            &format!("afade=in:d=0.02,afade=out:st={:.3}:d=0.08", long - 0.08),
+        ]);
     }
-    ffmpeg.args(["-vf", "scale=1080:1920:flags=neighbor", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19"]);
-    ffmpeg.args(["-pix_fmt", "yuv420p", "-movflags", "+faststart"]).arg(video);
+    ffmpeg.args([
+        "-vf",
+        "scale=1080:1920:flags=neighbor",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "19",
+    ]);
+    ffmpeg
+        .args(["-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+        .arg(video);
     let mut ffmpeg = ffmpeg.stdin(Stdio::piped()).spawn().expect("ffmpeg");
     let mut pipe = ffmpeg.stdin.take().expect("its input");
     let all: Vec<usize> = which.collect();

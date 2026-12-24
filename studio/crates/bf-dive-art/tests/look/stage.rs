@@ -67,7 +67,9 @@ fn given(s: &str) -> Option<Given> {
 impl Shown {
     fn parse(file: &str, number: usize, line: &str) -> Option<Shown> {
         let parts: Vec<&str> = line.split(';').map(str::trim).collect();
-        let &[name, who, on, show] = parts.as_slice() else { return None };
+        let &[name, who, on, show] = parts.as_slice() else {
+            return None;
+        };
         let fighter = |s: &str| -> Option<(String, Part)> {
             let (key, turns) = s.trim().split_once(':').unwrap_or((s.trim(), ""));
             // (a square has a comma of its own)
@@ -152,7 +154,10 @@ impl Shown {
     /// From when until when it is shown, seconds.
     pub fn times(&self, m: &Match) -> (f64, f64) {
         let one = bf_dive::clock::hit_beat(self.turn);
-        (m.clock.at(one + self.beats.0).max(0.0), m.clock.at(one + self.beats.1).min(VIDEO))
+        (
+            m.clock.at(one + self.beats.0).max(0.0),
+            m.clock.at(one + self.beats.1).min(VIDEO),
+        )
     }
 }
 
@@ -176,7 +181,10 @@ pub fn scenes() -> Vec<Shown> {
     for path in files {
         let file = path.file_stem().expect("a name").to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).expect("the file");
-        let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+        let lines = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'));
         for (i, line) in lines.enumerate() {
             let (best, line) = line.strip_prefix('*').map_or(("", line), |rest| ("*", rest));
             let shown = Shown::parse(&file, i + 1, line).unwrap_or_else(|| panic!("{file}: {line}"));
@@ -191,7 +199,8 @@ pub fn scenes() -> Vec<Shown> {
 
 #[test]
 fn a_scene_is_read() {
-    let line = "The Marcher; EUPHONIUM:2,- + TUBA | FLUTE + HARP:>4,3,low>1,2,a; twin 1,3 1,5 | 5,3 5,5; 1: -4..12 /0.5";
+    let line =
+        "The Marcher; EUPHONIUM:2,- + TUBA | FLUTE + HARP:>4,3,low>1,2,a; twin 1,3 1,5 | 5,3 5,5; 1: -4..12 /0.5";
     let shown = Shown::parse("euphonium", 2, line).expect("a scene");
     let told = |key: &str, part: &[Given]| (key.to_string(), part.to_vec());
     assert_eq!(shown.name, "euphonium_02_the marcher");
