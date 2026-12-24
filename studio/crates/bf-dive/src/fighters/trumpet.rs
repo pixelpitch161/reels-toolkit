@@ -271,7 +271,9 @@ impl Stone {
         fight.becomes(it, Own::Stone(self));
         fight.halt(who);
         fight.does(it, say("pulls").on(who).at(fight.at(who)));
-        fight.later(0.5, |fight| {
+        // (whoever a move pushes there is still being hit by it: that comes first)
+        let slips = if fight.now.hitting { 0.0 } else { 0.5 };
+        fight.later(slips, |fight| {
             fight.bites(it, who, PULLS);
         });
     }
