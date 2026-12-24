@@ -2,9 +2,11 @@
 //! ball is the body of a fluffy sage-green luna moth, seen from above. It has nothing against anybody. It only wants the
 //! lamp, and its enemy is wearing it.
 //!
-//! - Ordinary, Lamp (wave, small area): CLICK, there is a lampshade on the enemy's head and its glass lights up. The moth
-//!   cannot help it: three wiggles, and BONK, face flat on the glass. The light is out. (One time in three it has a loose
-//!   contact and goes out while the moth is on its way; one time in three the moth hugs it until it goes POP.)
+//! - Ordinary, Lamp (wave, small area): CLICK, there is a light on the enemy's head, another one each time, and the moth
+//!   cannot help it: three wiggles, and off it goes. First a lampshade: BONK, face flat on the glass, light out. Then a
+//!   candle: wax everywhere, and now it burns at both feelers: a light, right before its nose! It flies after it, round
+//!   and round, till it is black. Then a paper lantern, and everybody else has seen it too: nine small ones come and sit
+//!   round it like the petals of a sunflower. CLICK. They look at each other.
 //! - LV2, LOOSE THREAD (chain): the whole enemy team gets a red Christmas jumper. The moth finds one loose thread, and that
 //!   one undoes them all, one after the other. There they stand in their underpants, and the moth has a scarf.
 //! - LV3, GLOW UP (2 shots): it winds the enemy up in silk. The cocoon splits, and the enemy has pink wings of its own. A
@@ -19,7 +21,8 @@ use bf_picture::page::strike::geom::{
     sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, WHITE, hex, mix, thud, up,
+    Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SMOKE, Show, Strike, Tool, WHITE, hex, mix,
+    thud, up,
 };
 
 /// The show.
@@ -130,6 +133,8 @@ struct Moth {
     /// How flat its face is pressed against something, and how far its fur stands on end, 0 to 1.
     press: f64,
     frizz: f64,
+    /// How black its face is with soot, 0 to 1.
+    soot: f64,
     /// Which way its tails stream, on its own page (balls).
     lag: P,
     /// How far its ball is rolled, degrees.
@@ -152,6 +157,7 @@ const MOTH: Moth = Moth {
     daze: false,
     press: 0.0,
     frizz: 0.0,
+    soot: 0.0,
     lag: (0.0, 0.0),
     roll: 0.0,
     high: false,
@@ -231,7 +237,8 @@ impl Moth {
         let h0 = if self.high { MID + 0.65 } else { MID + 0.2 };
         let mut c = Tool::new(Place::facing(up(self.at, h0), self.way + PI / 2.0).scaled(k, k));
         let p = |r: f64, a: f64| (r * self.out * cos(a), r * self.out * sin(a));
-        for (n, from, to, col) in [(10, 1.12, 1.60, FUR_LO), (9, 1.08, 1.50, FUR)] {
+        let sooty = |col: Col| mix(col, SOOT, 0.88 * self.soot);
+        for (n, from, to, col) in [(10, 1.12, 1.60, FUR_LO), (9, 1.08, 1.50, sooty(FUR))] {
             // two rows of tufts, the longest at the nape
             for i in 0..n {
                 let v = (f64::from(i) - 0.5 * f64::from(n - 1)) / (0.5 * f64::from(n - 1));
@@ -294,10 +301,10 @@ impl Moth {
             // a tuft on its brow
             let x = (f64::from(i) - 2.0) * 0.13;
             let up = 0.50 + 0.18 * (1.0 - (x * 2.4).abs()) + 0.34 * self.frizz;
-            h.taper(&[(x, 0.36), (1.4 * x, up)], 0.10, 0.03, FUR).flat();
+            h.taper(&[(x, 0.36), (1.4 * x, up)], 0.10, 0.03, sooty(FUR)).flat();
         }
-        h.oval((0.0, -0.03), wide, high, FUR_LO).flat();
-        h.oval((0.0, 0.03), 0.97 * wide, 0.93 * high, FUR).flat();
+        h.oval((0.0, -0.03), wide, high, sooty(FUR_LO)).flat();
+        h.oval((0.0, 0.03), 0.97 * wide, 0.93 * high, sooty(FUR)).flat();
         for side in [-1.0, 1.0] {
             h.oval((side * 0.52 + 0.05 * self.look.0, -0.24), 0.12, 0.08, BLUSH)
                 .flat();
@@ -310,6 +317,12 @@ impl Moth {
                     INK,
                 )
                 .flat();
+                continue;
+            }
+            if self.soot > 0.5 {
+                // two white eyes in all that black
+                h.oval(e, 0.25, 0.3, WHITE).flat();
+                h.oval((e.0, e.1 - 0.02), 0.1, 0.13, INK).flat();
                 continue;
             }
             h.oval(e, 0.215, 0.275, INK).flat();
@@ -359,6 +372,18 @@ impl Moth {
         self.draw(fx, s.side, s.t);
     }
 
+    /// The tips of its feelers, up as they are when it is excited ([`Moth::head`] draws them so).
+    fn feelers(&self) -> [P; 2] {
+        let gone = turn(0.0, self.way + PI / 2.0, 1.0);
+        let tilt = (0.35 * gone).clamp(-0.55, 0.55);
+        let k = self.size * self.out;
+        let at = polar(self.at, self.way, k * (NECK - 0.28 * self.press));
+        let place = Place::facing(up(at, MID), tilt).scaled(k, k);
+        let lean = 0.55 * (gone - tilt);
+        let (c, s) = (cos(-lean), sin(-lean));
+        [-0.62, 0.62].map(|x| place.point((x * c - 1.62 * s, x * s + 1.62 * c)))
+    }
+
     /// The point before its mouth.
     fn mouth(&self) -> P {
         polar(self.at, self.way, self.size * (NECK + BROW))
@@ -401,16 +426,16 @@ fn brow(c: P) -> P {
     (c.0, c.1 - 0.66)
 }
 
-/// The light of a lamp in the glass at `c`: `k` how bright, 0 to 1.
-fn shining(fx: &mut Fx, c: P, k: f64, t: f64) {
+/// The light of a lamp in the glass at `c`: `k` how bright, 0 to 1, in the colour `col`.
+fn shining(fx: &mut Fx, c: P, k: f64, t: f64, col: Col) {
     if k <= 0.0 {
         return;
     }
-    fx.pool(c, 4.6, AMBER, 0.75 * k);
-    fx.lit(up(c, 2.8), AMBER, 1.1 * k, 5.0);
-    fx.glow(up(c, 2.0), 1.7, AMBER, 0.45 * k);
+    fx.pool(c, 4.6, col, 0.75 * k);
+    fx.lit(up(c, 2.8), col, 1.1 * k, 5.0);
+    fx.glow(up(c, 2.0), 1.7, col, 0.45 * k);
     let mut g = Tool::new(Place::facing(up(c, MID + 0.08), 0.0));
-    g.dot((0.0, 0.0), 0.90, AMBER).flat().glass(0.42 * k);
+    g.dot((0.0, 0.0), 0.90, col).flat().glass(0.42 * k);
     fx.tool(g);
     // the ticks round a lamp that is on, in a picture book
     let r = 1.42 + 0.05 * sin(t * 9.0);
@@ -420,7 +445,7 @@ fn shining(fx: &mut Fx, c: P, k: f64, t: f64) {
         fx.band(
             MID + 0.1,
             vec![(p, 0.075), (q, 0.055)],
-            mix(AMBER, WHITE, 0.6),
+            mix(col, WHITE, 0.6),
             0.6,
             true,
             1.0,
@@ -428,35 +453,255 @@ fn shining(fx: &mut Fx, c: P, k: f64, t: f64) {
     }
 }
 
+/// A tongue of flame with its foot at `at`, blown toward `way`, `long` balls long.
+fn flame(fx: &mut Fx, at: P3, way: f64, long: f64) {
+    if long <= 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way));
+    for (k, col) in [(1.0, hex(0xf0561c)), (0.7, hex(0xffb02c)), (0.4, hex(0xfff6d0))] {
+        let (l, w) = (long * k, 0.36 * long * k);
+        t.slab(
+            &closed(
+                &[
+                    (-0.12 * l, 0.0),
+                    (0.12 * l, w),
+                    (0.45 * l, 0.75 * w),
+                    (l, 0.0),
+                    (0.45 * l, -0.75 * w),
+                    (0.12 * l, -w),
+                ],
+                3,
+            ),
+            col,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// Wax, warm and in the shade.
+const WAX: Col = hex(0xfff8e8);
+const WAX_LO: Col = hex(0xe2cfa8);
+/// How far over the ball's middle the foot of the candle's flame is, balls.
+const WICK: f64 = 2.35;
+
+/// A fat candle on a ball's head at `c`, `h` over the page, leaning by `tilt`, its flame `lit` high (0 to 1); its wax has
+/// run down over the glass as far as `runs`.
+fn candle(fx: &mut Fx, c: P, h: f64, tilt: f64, lit: f64, runs: f64, t: f64) {
+    let place = Place::facing(up(c, h), tilt);
+    let mut w = Tool::new(place);
+    w.bar(-0.42, 0.5, 0.42, 2.02, WAX);
+    w.bar(0.18, 0.5, 0.42, 1.95, WAX_LO).flat();
+    w.oval((0.0, 2.02), 0.42, 0.15, WAX_LO);
+    w.rod((0.0, 2.0), (0.04, WICK - 0.08), 0.06, INK);
+    // the wax over its brow, and down
+    let d = |y: f64| y - 0.75 * runs;
+    w.slab(
+        &closed(
+            &[
+                (-0.96, 0.2),
+                (-0.86, 0.6),
+                (-0.4, 0.98),
+                (0.4, 0.98),
+                (0.86, 0.6),
+                (0.98, 0.2),
+                (0.84, d(0.3)),
+                (0.66, 0.42),
+                (0.44, 0.44),
+                (0.26, d(0.42)),
+                (0.08, 0.46),
+                (-0.16, 0.48),
+                (-0.36, d(0.5) - 0.2 * runs),
+                (-0.54, 0.4),
+                (-0.76, d(0.34) + 0.1 * runs),
+            ],
+            2,
+        ),
+        WAX,
+    );
+    w.rod((-0.42, 1.8), (-0.42, 1.3), 0.1, WAX)
+        .rod((0.3, 1.9), (0.3, 1.55), 0.09, WAX);
+    fx.tool(w);
+    if lit > 0.0 {
+        let foot = place.point((0.02, WICK - 0.12));
+        flame(
+            fx,
+            up(foot, h + 0.1),
+            -PI / 2.0 + 0.14 * sin(t * 13.0),
+            lit * (1.55 + 0.16 * sin(t * 31.0)),
+        );
+        fx.pool(c, 4.6, FIRE, 0.75 * lit);
+        fx.lit(up(foot, 3.4), FIRE, 1.1 * lit, 5.0);
+        fx.glow(up((foot.0, foot.1 - 0.5), h), 1.6, FIRE, 0.5 * lit);
+    }
+}
+
+const FIRE: Col = hex(0xff9a2c);
+/// A paper lantern's light, its paper's ribs and its lacquer.
+const MINT: Col = hex(0x6ff2d4);
+const RIBS: Col = hex(0x1f9c94);
+const LACQUER: Col = hex(0xd83a4c);
+
+/// A paper lantern round the ball at `c`: ribs, two caps, a tassel; `h` over the page, `lit` or not.
+fn lantern(fx: &mut Fx, c: P, h: f64, tilt: f64, lit: f64, t: f64) {
+    let mut l = Tool::new(Place::facing(up(c, h), tilt));
+    l.oval((0.0, 0.0), 1.12, 1.02, mix(hex(0xd6f6ee), WHITE, 0.6 * lit))
+        .glass(0.36);
+    for side in [-1.0, 1.0] {
+        for r in [0.42, 0.82, 1.1] {
+            let line: Vec<P> = (0..=8)
+                .map(|i| -0.94 + 1.88 * f64::from(i) / 8.0)
+                .map(|y| (side * r * (1.0 - y * y).max(0.0).sqrt(), y))
+                .collect();
+            l.taper(&line, 0.045, 0.045, RIBS).flat();
+        }
+    }
+    let swing = 0.14 * sin(t * 4.0);
+    for x in [-0.14, 0.0, 0.14] {
+        l.taper(&[(x, -1.1), (1.3 * x + swing, -1.85)], 0.09, 0.06, GOLD);
+    }
+    l.bar(-0.5, -1.2, 0.5, -0.9, LACQUER).bar(-0.5, 0.9, 0.5, 1.2, LACQUER);
+    l.bar(-0.52, -1.0, 0.52, -0.9, GOLD)
+        .flat()
+        .bar(-0.52, 0.9, 0.52, 1.0, GOLD)
+        .flat();
+    l.rod((0.0, 1.2), (0.0, 1.5), 0.05, GOLD).dot((0.0, 1.56), 0.13, GOLD);
+    fx.tool(l);
+}
+
+/// One of the others: a small moth with its head at `at` toward `way`, `k` its size, its fur `col`, its wings open by
+/// `open` (0 to 1); it looks `look` far to the side (-1 to 1).
+fn other(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, col: Col, open: f64, look: f64) {
+    let mut m = Tool::new(Place::facing(up(at, h), way + PI / 2.0).scaled(k, k));
+    let f = lerp(0.35, 1.0, open);
+    for side in [-1.0, 1.0] {
+        m.slab(
+            &closed(
+                &[
+                    (0.12 * side, -0.9),
+                    (0.9 * f * side, -1.0),
+                    (1.15 * f * side, -1.75),
+                    (0.6 * f * side, -2.1),
+                    (0.15 * side, -1.6),
+                ],
+                2,
+            ),
+            mix(col, COMB, 0.35),
+        );
+        m.slab(
+            &closed(
+                &[
+                    (0.15 * side, -0.35),
+                    (1.0 * f * side, 0.1),
+                    (1.75 * f * side, -0.25),
+                    (1.4 * f * side, -1.0),
+                    (0.3 * side, -1.05),
+                ],
+                2,
+            ),
+            mix(col, COMB, 0.14),
+        );
+        m.oval((1.12 * f * side, -0.42), 0.24 * f, 0.24, WINE).flat();
+    }
+    m.oval((0.0, -0.95), 0.36, 0.8, col);
+    m.oval((0.0, -0.42), 0.52, 0.34, mix(col, WHITE, 0.6)).flat();
+    for side in [-1.0, 1.0] {
+        m.taper(&[(0.16 * side, 0.3), (0.5 * side, 0.72)], 0.09, 0.05, COMB);
+    }
+    m.oval((0.0, 0.05), 0.56, 0.46, col);
+    for side in [-1.0, 1.0] {
+        m.oval((0.24 * side + 0.05 * look, 0.08), 0.2, 0.24, WHITE).flat();
+        m.oval((0.24 * side + 0.14 * look, 0.1), 0.11, 0.15, INK).flat();
+    }
+    fx.tool(m);
+}
+
 // ---- ordinary: Lamp
 
-/// CLICK, and here it comes.
+/// How many others come, and the beat the first one sits down on; when the light goes out on them, when they leave.
+const OTHERS: usize = 9;
+const FIRST: f64 = 0.25;
+const DARK: f64 = 2.5;
+const LEAVE: f64 = 3.0;
+
+/// CLICK, and here it comes. First to a lampshade, then to a candle, then to a lantern that everybody else has seen too.
 fn lamp(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let blow = s.blows.first();
     let c = s.aim.unwrap_or(s.to);
     let ball = s.foes.iter().find(|f| dist(f.at, c) < 0.8).map(|f| f.ball);
-    let how = (rnd(s.seed, 91) * 3.0) as usize;
-    // the light: on with the click, off with the blow; a loose contact; the hug that squeezes it brighter
-    let lit = match how {
-        1 if (-1.25..-0.5).contains(&s.b) => 0.0,
-        2 => s.on(-3.5, -3.4) * (0.75 + 0.55 * s.on(-1.0, 0.0)),
-        _ => s.on(-3.5, -3.4),
-    } * (1.0 - seg(s.now, 0.0, 0.10));
-    fx.dim(0.42 * s.on(-3.9, -3.0) * (1.0 - s.on(0.3, 1.6)));
-    // the shade drops on its head and clicks on; the blow leaves it askew
+    let how = s.nth % 3;
+    let popped = blow.is_some_and(|b| b.popped && b.landed());
+    // the light: on with the click, off with the blow (or once everybody has come)
+    let on = s.on(-3.5, -3.4);
+    let lit = if how == 2 && !popped {
+        on * (1.0 - s.on(DARK, DARK + 0.05))
+    } else {
+        on * (1.0 - seg(s.now, 0.0, 0.10))
+    };
+    let dark = if how == 2 { (2.2, 3.4) } else { (0.3, 1.6) };
+    fx.dim(0.42 * s.on(-3.9, -3.0) * (1.0 - s.on(dark.0, dark.1)));
+    // it drops on its head and goes on; the blow leaves it askew
     let down = ei(s.on(-4.0, -3.55));
     let jolt = if blow.is_some() { ring(s.now, 2.5, 0.9) } else { 0.0 };
-    let popped = blow.is_some_and(|b| b.popped && b.landed());
-    let (at, tilt) = if popped {
-        let u = seg(s.age, 0.0, 0.9);
-        (off(brow(c), shot.way, 2.2 * eo(u), 0.5 * u), 0.16 + 5.0 * eo(u))
-    } else {
-        (brow(c), 0.16 + 0.35 * jolt + 0.22 * s.on(0.0, 0.3))
-    };
-    shade(fx, at, MID + 0.45 + HIGH * (1.0 - down), tilt, lit.min(1.0), s.t);
-    if !popped {
-        shining(fx, c, lit, s.t);
+    let from_above = HIGH * (1.0 - down);
+    match how {
+        0 => {
+            let (at, tilt) = if popped {
+                let u = seg(s.age, 0.0, 0.9);
+                (off(brow(c), shot.way, 2.2 * eo(u), 0.5 * u), 0.16 + 5.0 * eo(u))
+            } else {
+                (brow(c), 0.16 + 0.35 * jolt + 0.22 * s.on(0.0, 0.3))
+            };
+            shade(fx, at, MID + 0.45 + from_above, tilt, lit.min(1.0), s.t);
+            if !popped {
+                shining(fx, c, lit, s.t, AMBER);
+            }
+        }
+        1 => {
+            let u = seg(s.age, 0.0, 0.7);
+            let (at, tilt) = if popped {
+                (off(c, shot.way, 1.4 * eo(u), 0.0), s.dir() * 1.5 * eo(u))
+            } else {
+                (c, 0.3 * jolt + 0.2 * s.dir() * s.on(0.0, 0.3))
+            };
+            let runs = 0.35 * s.on(-3.0, -0.2) + 0.65 * eo(s.on(0.0, 1.0));
+            candle(fx, at, MID + 0.45 + from_above, tilt, lit, runs, s.t);
+            let (touch, way) = shot.at(1.0);
+            if s.age >= 0.0 {
+                // hot wax everywhere
+                fx.crown(
+                    up(off(touch, way, -0.2, 0.0), LOW),
+                    3.0,
+                    seg(s.now, 0.02, 0.8),
+                    WAX,
+                    s.seed + 21,
+                );
+                fx.splash(up(touch, MID + 0.6), None, s.age, 0.7, 10, 8.0, WAX, s.seed + 22);
+            }
+            let wick = polar(at, -PI / 2.0 + tilt, WICK);
+            for i in 0..4u64 {
+                let b = 0.3 + 0.35 * i as f64;
+                let u = s.on(b, b + 1.1);
+                if u > 0.0 && u < 1.0 {
+                    let p = (wick.0 + 0.3 * sin(4.0 * u + i as f64), wick.1 - 1.7 * u);
+                    fx.puff(up(p, MID + 1.0), 0.5, SMOKE, u, s.seed + 24 + i);
+                }
+            }
+        }
+        _ => {
+            if !popped {
+                shining(fx, c, lit, s.t, MINT);
+            }
+            let tilt = 0.12 * sin(s.t * 3.0) * (1.0 - s.on(-0.5, 0.0)) + 0.25 * jolt;
+            let at = if popped {
+                off(c, shot.way, 2.0 * eo(seg(s.age, 0.0, 0.9)), 0.0)
+            } else {
+                c
+            };
+            lantern(fx, at, MID + 0.3 + from_above, tilt, lit, s.t);
+        }
     }
     if let Some(ball) = ball {
         fx.pose(
@@ -469,6 +714,81 @@ fn lamp(fx: &mut Fx, s: &Strike) {
     }
     let m = flight(s, how);
     m.shown(fx, s);
+    if how == 1 && s.b > 0.05 {
+        // now it has a light of its own
+        let burns = pop(s.on(0.05, 0.3)) * (1.0 - s.on(2.2, 2.3));
+        for (i, p) in m.feelers().into_iter().enumerate() {
+            let way = -PI / 2.0 + 0.2 * sin(s.t * 17.0 + i as f64);
+            flame(
+                fx,
+                up(p, MID + 1.4),
+                way,
+                burns * (1.15 + 0.12 * sin(s.t * 37.0 + 2.0 * i as f64)),
+            );
+            let u = s.on(2.2, 3.2);
+            if u > 0.0 && u < 1.0 {
+                fx.puff(
+                    up((p.0, p.1 - 1.3 * u), MID + 1.4),
+                    0.6,
+                    SMOKE,
+                    u,
+                    s.seed + 30 + i as u64,
+                );
+            }
+        }
+        if burns > 0.0 {
+            fx.lit(up(m.mouth(), 3.0), FIRE, 0.9 * burns, 3.0);
+        }
+    }
+    if how == 2 {
+        everybody(fx, s, c, shot.at(1.0).1);
+    }
+}
+
+/// Nine others come from all round and sit down on the lantern at `c` too, till it wears them like a sunflower. Then the
+/// light goes out; they look at each other; and off they go.
+fn everybody(fx: &mut Fx, s: &Strike, c: P, way: f64) {
+    const FURS: [Col; 5] = [
+        hex(0xfff2dc),
+        hex(0xf7c9d8),
+        hex(0xffe08a),
+        hex(0xd9c6f4),
+        hex(0xf2b98a),
+    ];
+    // (the two places beside our moth first, the one over against it last)
+    const PLACES: [usize; OTHERS] = [1, 9, 2, 8, 3, 7, 4, 6, 5];
+    for (i, &place) in PLACES.iter().enumerate() {
+        let n = i as f64;
+        let sits = FIRST + 0.25 * n;
+        let u = s.on(sits - 1.2, sits);
+        let goes = ei(s.on(LEAVE + 0.04 * n, LEAVE + 0.85));
+        if u <= 0.0 || goes >= 1.0 {
+            continue;
+        }
+        let an = way + PI + TAU * place as f64 / (OTHERS as f64 + 1.0);
+        let air = if u < 1.0 || goes > 0.0 { 1.0 } else { 0.0 };
+        // (it turns round to go: then its behind is where its head was)
+        let round = if goes > 0.0 { 1.5 } else { 0.0 };
+        let far = 1.42 + 7.0 * (1.0 - eo(u)) + round + 9.0 * goes;
+        let p = polar(c, an + 0.25 * air * sin(5.0 * u + n) * (1.0 - u), far);
+        let p = (p.0, p.1 + 0.18 * air * sin(s.t * 24.0 + n));
+        let since = s.since(sits);
+        let open = if air > 0.0 {
+            0.5 + 0.5 * sin(s.t * 40.0 + 2.0 * n)
+        } else {
+            0.72 + 0.2 * ring(since, 3.0, 0.4)
+        };
+        let look = if s.b < DARK + 0.12 {
+            0.0
+        } else if s.b < DARK + 0.32 {
+            -1.0
+        } else {
+            1.0
+        };
+        let turned = if goes > 0.0 { an } else { an + PI };
+        let k = 0.74 * pop(seg(u, 0.0, 0.2));
+        other(fx, p, MID + 0.5, turned, k, FURS[i % 5], open, look);
+    }
 }
 
 /// Where the moth is on its way to the lamp and back, and how it feels about it.
@@ -507,43 +827,84 @@ fn flight(s: &Strike, how: usize) -> Moth {
         };
     }
     if b < 0.0 {
-        let u = match how {
-            1 if b < -1.25 => 0.5 * eio(s.on(-2.0, -1.25)),
-            1 if b < -0.5 => 0.5,
-            1 => 0.5 + 0.5 * ei(s.on(-0.5, 0.0)),
-            2 => eio(s.on(-2.0, -1.0)),
-            _ => {
-                let u = s.on(-2.0, 0.0);
-                0.30 * u + 0.70 * u * u * u
-            }
-        };
+        let u = s.on(-2.0, 0.0);
+        let u = 0.30 * u + 0.70 * u * u * u;
         let (at, w) = fly(u);
-        let hangs = how == 1 && (-1.25..-0.5).contains(&b);
-        let looks = if hangs { if b < -0.9 { -1.0 } else { 1.0 } } else { 0.0 };
-        let near = if how == 2 { s.on(-1.1, -0.9) } else { s.on(-0.25, 0.0) };
+        let near = s.on(-0.25, 0.0);
         return Moth {
             at: (at.0, at.1 + wobble * (1.0 - near)),
             way: turn(to_lamp, turn(w, way, u), seg(u, 0.0, 0.3)),
             open: if near > 0.5 { [0.9; 2] } else { flap(s.t, 0.0) },
             fwd: 0.9 * near,
-            feel: if hangs { 0.0 } else { lerp(1.0, -1.0, s.on(-0.6, -0.1)) },
-            look: (looks, 0.0),
-            shine: if hangs { 0.0 } else { 1.0 },
+            feel: lerp(1.0, -1.0, s.on(-0.6, -0.1)),
+            shine: 1.0,
             press: 0.9 * near,
             lag: (0.0, -0.4),
             ..MOTH
         };
     }
-    // BONK: flat on the glass, then thrown back, head over heels; it sits there; and goes home
     let hit = 1.0 - seg(s.now, s.held, s.held + 0.12);
-    let thrown = eo(s.on(0.15, 0.9));
-    let sits = off(stop, way, -1.5 * thrown, 0.3 * thrown);
-    let home = eio(s.on(2.3, 4.2));
+    let popped = s.blows.first().is_some_and(|b| b.popped);
+    if how == 2 && !popped && b < LEAVE {
+        // it has got there, it hugs it, it is happy; and then it is dark
+        let dark = b >= DARK;
+        return Moth {
+            at: off(stop, way, 0.05 * sin(s.t * 5.0), 0.0),
+            way,
+            open: [0.95; 2],
+            fwd: 0.9,
+            feel: if dark { 0.3 } else { -1.0 },
+            press: lerp(0.35, 0.9, hit),
+            shut: !dark,
+            look: (if b < DARK + 0.25 { -1.0 } else { 1.0 }, 0.0),
+            ..MOTH
+        };
+    }
+    if how == 1 && b < 2.75 {
+        // it burns at both feelers: a light! before its very nose! it flies after it, and it flies on before it
+        let thrown = eo(s.on(0.12, 0.55));
+        let sits = off(stop, way, -0.7 * thrown, 0.0);
+        let chase = s.on(0.6, 2.2);
+        let round = way + s.dir() * TAU * 2.0 * chase;
+        let wide = 1.25 * (seg(chase, 0.0, 0.12) - seg(chase, 0.9, 1.0));
+        let mid = off(sits, way, -0.1 * thrown, 0.0);
+        let flies = chase > 0.0 && chase < 1.0;
+        return Moth {
+            at: polar(mid, round - s.dir() * PI / 2.0, wide),
+            way: round,
+            open: if flies { flap(s.t, 0.0) } else { [0.9; 2] },
+            fwd: 0.9 * hit,
+            feel: 1.0,
+            look: (0.0, if b < 2.2 { 1.0 } else { 0.0 }),
+            shine: if flies { 0.9 } else { 0.0 },
+            press: hit,
+            shut: s.now < 0.2,
+            soot: if b >= 2.2 { 1.0 } else { 0.0 },
+            lag: (0.0, if flies { -0.35 } else { 0.0 }),
+            ..MOTH
+        };
+    }
+    // BONK: flat on the glass, then thrown back, head over heels; it sits there; and goes home
+    let thrown = if how == 0 || popped { eo(s.on(0.15, 0.9)) } else { 1.0 };
+    let (sits, roll) = match how {
+        1 => (off(stop, way, -0.8, 0.0), 0.0),
+        2 if !popped => (stop, 0.0),
+        _ => (off(stop, way, -1.5 * thrown, 0.3 * thrown), thrown),
+    };
+    let home = eio(match how {
+        1 => s.on(2.75, 4.2),
+        2 if !popped => s.on(LEAVE, 4.2),
+        _ => s.on(2.3, 4.2),
+    });
     let at = along(sits, s.me, home);
-    let going = s.on(2.0, 2.4);
+    let going = match how {
+        1 => s.on(2.75, 2.95),
+        2 if !popped => s.on(LEAVE, LEAVE + 0.2),
+        _ => s.on(2.0, 2.4),
+    };
     Moth {
         at: (at.0, at.1 + (1.0 - (2.0 * home - 1.0).abs()) * wobble * 1.5),
-        way: turn(way + TAU * thrown * (1.0 - going), angle(sits, s.me), eio(going)),
+        way: turn(way + TAU * roll * (1.0 - going), angle(sits, s.me), eio(going)),
         open: if going > 0.0 {
             flap(s.t, 0.3)
         } else {
@@ -553,9 +914,10 @@ fn flight(s: &Strike, how: usize) -> Moth {
         feel: lerp(-1.0, -2.0, thrown),
         press: hit,
         shut: s.now < 0.25,
-        daze: b < 2.0,
+        daze: how == 0 && b < 2.0,
+        soot: if how == 1 { 1.0 - s.on(3.7, 4.2) } else { 0.0 },
         lag: (0.0, -0.3 * home),
-        roll: 360.0 * thrown,
+        roll: 360.0 * roll,
         ..MOTH
     }
 }
@@ -1530,7 +1892,7 @@ fn husks(fx: &mut Fx, s: &Strike) {
 // ---- LOW: BIG LAMP
 
 /// How big the shadow is when it is as big as the page (1: the moth itself).
-const VAST: f64 = 2.75;
+const VAST: f64 = 2.2;
 
 /// The shadow of the moth on the page: its middle, how big it is, how open its wings, `k` how dark; `eyes` how its eyespots
 /// burn, 0 to 1.
@@ -1667,7 +2029,7 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     let tremble = (0.10 * jolts * sin(s.t * 70.0), 0.10 * jolts * cos(s.t * 63.0));
     giant(
         fx,
-        (c.0 + tremble.0, c.1 + tremble.1 + 0.25 * size * (1.0 - leaves)),
+        (c.0 + tremble.0, c.1 + tremble.1 + 0.5 * size * (1.0 - leaves)),
         size,
         open,
         s.on(-2.9, -2.3) * (1.0 - s.on(last + 1.0, last + 1.35)),
@@ -1812,7 +2174,7 @@ fn dusted(fx: &mut Fx, s: &Strike) {
     }
     let n = s.foes.len() as f64;
     let mid = (s.foes.iter()).fold((0.0, 0.0), |m, f| (m.0 + f.at.0 / n, m.1 + f.at.1 / n));
-    let page = |(x, y): P| (mid.0 + x * VAST, mid.1 + (0.25 - y) * VAST);
+    let page = |(x, y): P| (mid.0 + x * VAST, mid.1 + (0.5 - y) * VAST);
     let mut pen = fx.stain();
     for side in [-1.0, 1.0] {
         for form in [&HIND[..], &FORE[..]] {
