@@ -3,11 +3,13 @@
 mod cow;
 mod crop;
 mod saucer;
+mod ship;
 
 use super::prelude::*;
 use cow::{LEGS, Pose, bursts, cow, shows};
 use crop::Crop;
 use saucer::{COPPER_LIT, Look, MINT, light, saucer};
+use ship::Cut;
 
 pub static ART: Art = Art {
     play,
@@ -21,7 +23,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => abduction(fx, s, p, b),
         Slot::Lv2 => holy_cow(fx, s, p, b),
         Slot::Lv3 => crop_circle(fx, s, p, b),
-        _ => {}
+        Slot::Low => mothership(fx, s, p, b),
     }
 }
 
@@ -30,7 +32,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => abducted(s, p, b, who),
         Slot::Lv2 => sucked_in(s, p, b, who),
         Slot::Lv3 => drawn_with(s, p, b, who),
-        _ => Body::SAME,
+        Slot::Low => rides(s, p, b, who),
     }
 }
 
@@ -609,6 +611,64 @@ fn crop_circle(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         );
         for (i, &v) in c.under.iter().enumerate() {
             fx.star(s.top(v), 40.0, GOLD, age, u64::from(seed) + 20 + i as u64);
+        }
+    }
+}
+
+// ---- MOTHERSHIP
+
+/// How high it floats in its own small hull while the big one is there.
+fn floats(b: f64) -> f64 {
+    (30.0 + 5.0 * wave(0.5 * b)) * soft(seg(b, -4.0, -3.4)) * (1.0 - soft(seg(b, 1.1, 1.7)))
+}
+
+fn rides(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(c) = Cut::of(s, p) else { return Body::SAME };
+    let friend = !p.blows.iter().any(|h| h.who == who);
+    let own = if who == p.who { Body::up(floats(b)) } else { Body::SAME };
+    if c.on.contains(&who) {
+        return own.and(c.rides(b, friend));
+    }
+    own
+}
+
+fn mothership(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(c) = Cut::of(s, p) else { return };
+    let seed = p.sn * 47;
+    let look = Look {
+        out: spring(seg(b, -4.0, -3.5)) * (1.0 - eo(seg(b, 1.4, 1.8))),
+        lean: 0.1 * wave(0.5 * b),
+        ..Look::default()
+    };
+    // (its own hull stands upright, also while the piece it stands on turns)
+    let me = s.mid(p.who);
+    let me = if c.on.contains(&p.who) { c.goes(me, b) } else { me };
+    fx.apart_from_stage(|fx| saucer(fx, me, look, b));
+    // its aerials call the big one
+    for t in [-4.0, -3.5, -3.0] {
+        if let Some(u) = after(b, t, 0.8) {
+            fx.ring3(
+                moved(me, (0.0, 0.0, 120.0 + 90.0 * u)),
+                26.0 + 60.0 * u,
+                13.0 * (1.0 - u),
+                MINT,
+                1.0 - u,
+            );
+        }
+    }
+    c.draws(fx, s, b, seed);
+    if b >= 0.0 {
+        for (i, h) in p.blows.iter().enumerate() {
+            let seed = u64::from(seed) + 60 + i as u64;
+            fx.blow(
+                up(s.foot(h.who), 22.0),
+                None,
+                [255.0, 236.0, 190.0],
+                1.5,
+                b * s.beat,
+                seed,
+            );
+            dizzy(fx, s.top(h.who), 0.8 * b, there(b, 0.9, 2.4, 0.3), GOLD);
         }
     }
 }
