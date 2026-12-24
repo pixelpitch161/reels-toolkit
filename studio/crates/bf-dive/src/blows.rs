@@ -61,8 +61,10 @@ impl Fight {
 
     /// Any hit. Who goes out over its own move stops there.
     fn blow(&mut self, me: usize, foe: usize, hard: Hard, from: Cause, through: bool) -> u16 {
+        // (what somebody leaves behind may still hit when that one is out already)
+        let stood = self.alive(me);
         let took = self.land(me, foe, hard, from, through);
-        if self.now.hitting && !self.alive(me) {
+        if self.now.hitting && stood && !self.alive(me) {
             self.set_aside();
         }
         took
