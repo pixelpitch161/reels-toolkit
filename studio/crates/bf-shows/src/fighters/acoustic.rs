@@ -5,9 +5,9 @@
 //! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy to look inside: the ball bursts up through its belly and
 //!   wears it, what was in it flies on (a sock, the keys, a comb), and out of the sound hole comes the lodger and moves out:
 //!   a mouse with its bundle, a dust bunny, or, very slowly, a snail.
-//! - LV2 [`just_tuning`]: a tuning peg, pearl button, cog, a bit of string and all, goes into the enemy's side, and he tunes it.
-//!   Creak, creak, creak: with every turn a wheel jumps out of the ball. Let go, and it is a car: lamps on, it races round its
-//!   mat till it has run down, and loses one of them. (If the ball bursts at once, its four wheels roll away, and the last one
+//! - LV2 [`just_tuning`]: a tuning key as big as the ball, two loops like a wind-up toy's and a bit of string, goes into the
+//!   enemy's side, and he tunes it. Creak, creak, creak: out jump four wheels, a nose with lamps, a tail with a wing. Let go,
+//!   and it is a toy racing car with the ball at the wheel: it races round its mat till it has run down, and loses a wheel. (If the ball bursts at once, its four wheels roll away, and the last one
 //!   comes back to the bare mat and lies down there like a coin.)
 //! - LV3 [`wrong_pick`]: he needs a pick. He gets a toothpick (with cheese), a pickaxe, and a pickup truck, which picks the
 //!   enemy up.
@@ -592,59 +592,40 @@ fn half(t: &mut Tool, skin: Skin, up_side: f64, turn: impl Fn(P) -> P) {
 
 // ---- JUST TUNING
 
-/// Mother-of-pearl, and its shade.
+/// Mother-of-pearl.
 const PEARL: Col = hex(0xfff0cf);
-const PEARL_LO: Col = hex(0xefb98a);
 
-/// A tuning peg off a guitar's head, its post along x to its end at the origin: a button of pearl, a cog, and round the post
-/// what is left of a string. `face` is how much of its button looks at us, -1 to 1.
+/// The key he tunes with, its post along x to its end at the origin: two big loops of pearl like a toy's, a collar, and round
+/// the post what is left of a string. `face` is how much of its loops looks at us, -1 to 1.
 fn peg(fx: &mut Fx, at: P3, way: f64, face: f64, k: f64) {
     let mut t = Tool::new(Place::along(at, way).scaled(k, k));
-    t.rod((-1.5, 0.0), (0.0, 0.0), 0.17, hex(0xb7c4dc)).metal();
+    t.rod((-1.2, 0.0), (0.0, 0.0), 0.2, hex(0xd3ddec)).metal();
     // the string's loose end, a curl
     let curl: Vec<P> = (0..=12)
         .map(|i| f64::from(i) / 12.0)
         .map(|u| {
             (
-                -0.5 - 0.62 * u + 0.16 * sin(9.0 * u),
-                -0.2 - 1.05 * u + 0.12 * cos(9.0 * u),
+                -0.4 - 0.5 * u + 0.16 * sin(9.0 * u),
+                -0.2 - 0.95 * u + 0.12 * cos(9.0 * u),
             )
         })
         .collect();
-    t.taper(&curl, 0.07, 0.045, GOLD);
-    // its button: seen flat, or on its edge
-    let wide = 0.3 + 0.7 * face.abs();
-    t.oval((-2.08, 0.0), 0.68, 1.06 * wide, PEARL_LO);
-    t.oval((-2.12, 0.0), 0.52, 0.86 * wide, PEARL).flat();
-    t.oval((-2.26, 0.36 * wide), 0.17, 0.3 * wide, WHITE).flat();
-    t.bar(-1.52, -0.3 * wide, -1.34, 0.3 * wide, hex(0xb7c4dc));
-    // the cog that turns it, its teeth running
-    t.bar(-1.3, -0.46, -0.98, 0.46, GOLD).metal();
-    for i in 0..3 {
-        let y = -0.3 + 0.3 * f64::from(i) + 0.1 * face;
-        t.bar(-1.3, y - 0.04, -0.98, y + 0.04, hex(0x8a5a1c)).flat();
+    t.taper(&curl, 0.08, 0.055, GOLD);
+    // its two loops: seen flat, or on their edge
+    let wide = 0.22 + 0.78 * face.abs();
+    for y in [-0.8 * wide, 0.8 * wide] {
+        t.oval((-1.86, y), 0.76, 0.84 * wide, PEARL);
     }
-    for (i, x) in [-0.74, -0.56, -0.38].into_iter().enumerate() {
+    t.oval((-1.7, 0.0), 0.5, 0.42 * wide, PEARL);
+    for y in [-0.86 * wide, 0.86 * wide] {
+        t.oval((-1.88, y), 0.36, 0.42 * wide, hex(0x4a2140)).flat();
+    }
+    t.bar(-1.3, -0.36, -1.0, 0.36, GOLD).metal();
+    for (i, x) in [-0.74, -0.54, -0.34].into_iter().enumerate() {
         let col = if i % 2 == 0 { GOLD } else { hex(0xffe08a) };
-        t.rod((x - 0.05, -0.24), (x + 0.05, 0.24), 0.085, col);
+        t.rod((x - 0.05, -0.26), (x + 0.05, 0.26), 0.095, col);
     }
     fx.tool(t);
-}
-
-/// A string laid across a ball, `up_to` how far round it is by now.
-fn loops(fx: &mut Fx, c: P, way: f64, on: f64, up_to: f64) {
-    if up_to <= 0.0 {
-        return;
-    }
-    let half = (1.0 - on * on).max(0.0).sqrt();
-    let string: Vec<(P, f64)> = (0..=10)
-        .map(|i| {
-            let x = lerp(-1.0, 1.0, up_to * f64::from(i) / 10.0);
-            let round = (1.0 - x * x).max(0.0).sqrt();
-            (off(c, way, on + 0.2 * round * half, 1.02 * half * x), 0.09)
-        })
-        .collect();
-    fx.band(MID + 0.4, string, PEARL, 0.55, true, 1.0);
 }
 
 /// A small plate with its corners off, from (`x0`, `y0`) to (`x1`, `y1`).
@@ -661,8 +642,18 @@ fn chip((x0, y0): P, (x1, y1): P, r: f64) -> [P; 8] {
     ]
 }
 
-/// Where the four wheels of the car sit, its nose along x: the first that comes out is the left one in front.
-const WHEELS: [P; 4] = [(0.74, 1.24), (0.74, -1.24), (-0.74, 1.24), (-0.74, -1.24)];
+/// Where the four wheels of the car sit, its nose along x, and how big each is: a hot rod's, the hind ones fat. The first is
+/// the one it loses.
+const WHEELS: [(P, f64); 4] = [
+    ((1.3, 1.2), 0.98),
+    ((1.3, -1.2), 0.98),
+    ((-1.12, 1.26), 1.28),
+    ((-1.12, -1.26), 1.28),
+];
+
+/// Its paint, and the stripes on it.
+const CREAM: Col = hex(0xfff1d6);
+const STRIPE: Col = hex(0x14a89c);
 
 /// A toy's wheel, `long` and `wide` (halves): a white wall round it, its tread running as it has `rolled`. As far as it lies
 /// on its side (`flat`) one sees its hub.
@@ -698,34 +689,79 @@ fn wheel(t: &mut Tool, (x, y): P, k: f64, rolled: f64, flat: f64) {
     }
 }
 
-/// The wound-up car under its ball, seen from above: `nose` first, how far each of its wheels is out, how far its bumper and
-/// its lamps are (`front`), `rolled` how far it has run. One of its wheels comes off in the end.
-fn wheels(fx: &mut Fx, at: P, nose: f64, out: [f64; 4], front: f64, rolled: f64, loose: f64) {
-    let mut t = Tool::new(Place::along(up(at, 1.0), nose));
-    for (i, &(x, y)) in WHEELS.iter().enumerate() {
-        let k = out[i];
-        if k > 0.05 {
-            t.rod((x, 0.5 * y.signum()), (x, y * k.min(1.0)), 0.1, CHROME_LO)
-                .metal();
+/// The toy car round its ball, seen from above, its nose first: how far its wheels, its nose and its tail are out (`out`),
+/// `rolled` how far it has run. One of its wheels comes off in the end (`loose`).
+fn car(fx: &mut Fx, at: P, nose: f64, out: [f64; 3], rolled: f64, loose: f64) {
+    let [feet, front, back] = out;
+    let mut t = Tool::new(Place::along(up(at, 0.9), nose));
+    if feet > 0.05 {
+        for (i, &((x, y), k)) in WHEELS.iter().enumerate() {
+            if !(i == 0 && loose > 0.0) {
+                wheel(
+                    &mut t,
+                    (x * lerp(0.6, 1.0, feet), y * feet.min(1.1)),
+                    k * feet.min(1.15),
+                    rolled,
+                    0.0,
+                );
+            }
         }
-        if k > 0.05 && !(i == 0 && loose > 0.0) {
-            wheel(&mut t, (x, lerp(0.6 * y.signum(), y, k)), k, rolled, 0.0);
+    }
+    // the tail: two pipes, and a wing across it
+    let (xb, xf) = (lerp(-0.6, -1.72, back), lerp(0.6, 2.26, front));
+    if back > 0.05 {
+        for y in [-0.52, 0.52] {
+            t.rod((xb + 0.2, y), (xb - 0.34, y), 0.17, CHROME).metal();
+        }
+    }
+    if front > 0.05 || back > 0.05 {
+        t.slab(
+            &[
+                (xb, -0.74),
+                (xb + 0.24, -0.98),
+                (xf - 0.8, -0.94),
+                (xf - 0.16, -0.64),
+                (xf, -0.28),
+                (xf, 0.28),
+                (xf - 0.16, 0.64),
+                (xf - 0.8, 0.94),
+                (xb + 0.24, 0.98),
+                (xb, 0.74),
+            ],
+            CREAM,
+        );
+        for y in [-0.24, 0.24] {
+            t.bar(xb + 0.06, y - 0.14, xf - 0.1, y + 0.14, STRIPE).flat();
+        }
+    }
+    if back > 0.05 {
+        t.bar(xb - 0.2, -1.36 * back, xb + 0.2, 1.36 * back, STRIPE);
+        for y in [-1.36, 1.36] {
+            t.bar(xb - 0.3, y * back - 0.13, xb + 0.34, y * back + 0.13, CREAM);
         }
     }
     if front > 0.05 {
-        let x = lerp(0.8, 1.22, front);
-        t.slab(&chip((x - 0.16, -0.86 * front), (x + 0.16, 0.86 * front), 0.12), CHROME)
-            .metal();
-        for y in [-0.52, 0.52] {
-            t.oval((x + 0.14, y * front), 0.17, 0.24, hex(0xffe04a)).hot();
+        // its lamps, two eyes wide open, and the windscreen before its driver
+        for y in [-0.56, 0.56] {
+            t.oval((xf - 0.2, y * front), 0.27, 0.25, hex(0xffe04a)).hot();
         }
+        t.slab(
+            &[
+                (0.86, -0.72 * front),
+                (1.24, -0.56 * front),
+                (1.24, 0.56 * front),
+                (0.86, 0.72 * front),
+            ],
+            hex(0x9fe6ff),
+        )
+        .flat();
     }
     fx.tool(t);
     if loose > 0.0 {
         // it rolls on by itself, round a bend, and lies down
         let a = nose + 0.9 * loose;
-        let k = out[0];
-        let on = off(at, nose, WHEELS[0].0, -WHEELS[0].1 * k);
+        let k = feet * WHEELS[0].1;
+        let on = off(at, nose, WHEELS[0].0.0, -WHEELS[0].0.1 * feet);
         let at = off(on, a, 3.1 * eo(loose), 0.0);
         let mut t = Tool::new(Place::along(up(at, 0.7), a));
         wheel(&mut t, (0.0, 0.0), k, 9.0 * eo(loose), eo(seg(loose, 0.6, 1.0)));
@@ -761,7 +797,7 @@ fn scattered(fx: &mut Fx, s: &Strike, c: P, way: f64, n: f64) {
             up(at(u), 0.7 + 1.6 * bump(seg(u, 0.0, 0.25))),
             angle(p, q) + spins,
         ));
-        wheel(&mut t, (0.0, 0.0), 1.05, 7.0 * eo(u), flat);
+        wheel(&mut t, (0.0, 0.0), 1.3, 7.0 * eo(u), flat);
         fx.tool(t);
     }
 }
@@ -784,7 +820,7 @@ fn tracks(fx: &mut Fx, s: &Strike) {
         return;
     }
     let way = angle(s.me, first.at);
-    for side in [-1.24, 1.24] {
+    for side in [-1.26, 1.26] {
         let steps = 90;
         let pts: Vec<P> = (0..=steps)
             .map(|i| {
@@ -854,8 +890,16 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         // it clanks off the dome, or there is nothing left to wind up: there it lies
         let u = seg(s.age, 0.0, 0.6);
         let at = if burst {
-            // (clear of the mat: its wheels have that)
-            along(rim, (c.0 - 1.4 * s.dir(), c.1 + 2.3), eo(u))
+            // (clear of the mat, which its wheels have, and of whoever stands about)
+            let near = |p: P| {
+                let others = s.foes.iter().filter(|f| dist(f.at, c) > 0.5);
+                others.map(|f| dist(f.at, p)).fold(9.0, f64::min)
+            };
+            let spots = [2.2, 3.1, 4.0, 1.4].map(|a| polar(c, way + a * s.dir(), 2.9));
+            let free = spots
+                .into_iter()
+                .fold(spots[0], |a, b| if near(b) > near(a) + 0.4 { b } else { a });
+            along(rim, free, eo(u))
         } else {
             off(polar(c, way, -1.9), way, -1.8 * eo(u), 1.0 * u)
         };
@@ -896,31 +940,12 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
                 },
             );
         }
-        // what it is being made into: a wheel jumps out as the peg goes in, and one more at every creak; with the last of
-        // them the lamps
-        let out = [0.06, 0.5, 1.0, 1.5].map(|k| pop(seg(n, k, k + 0.2)));
-        let front = pop(seg(n, 1.62, 1.84));
-        wheels(fx, polar(c, way + 0.5 * PI, shake), way, out, front, 0.0, 0.0);
-        peg(
-            fx,
-            up(polar(rim, way + 0.5 * PI, shake), MID + 0.5),
-            way,
-            cos(PI * wound),
-            1.3,
-        );
-        // a string goes round it with every turn
-        if !popped {
-            for j in 0..3_u8 {
-                let laid = (wound - f64::from(j)).clamp(0.0, 1.0);
-                loops(
-                    fx,
-                    off(c, way + 0.5 * PI, shake, 0.0),
-                    way,
-                    0.42 * (f64::from(j) - 1.0),
-                    laid,
-                );
-            }
-        }
+        // what it is being made into: four wheels jump out at the first creak, its nose and lamps at the next, and its tail with
+        // a wing on it at the last
+        let out = [0.5, 1.0, 1.5].map(|k| pop(seg(n, k, k + 0.24)));
+        car(fx, polar(c, way + 0.5 * PI, shake), way, out, 0.0, 0.0);
+        let behind = -0.72 - 1.0 * out[2];
+        peg(fx, up(off(c, way, behind, shake), MID + 0.5), way, cos(PI * wound), 1.3);
         if creak > 0.0 {
             // the turn of it, and how tight it is
             for side in [0.0, PI] {
@@ -965,8 +990,8 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         // its lamps go before it
         let on = (1.0 - seg(n, 3.3, 3.6)) * out;
         for side in [-0.5, 0.5] {
-            let lamp = off(here, nose, 1.3, side);
-            let far = off(here, nose, 4.4, 1.9 * side);
+            let lamp = off(here, nose, 2.1, side);
+            let far = off(here, nose, 5.0, 1.9 * side);
             fx.light().poly(
                 &[
                     lamp,
@@ -978,7 +1003,7 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
                 0.32 * on,
             );
         }
-        wheels(fx, here, nose, [out; 4], out, 14.0 * run, seg(n, 3.45, 4.3));
+        car(fx, here, nose, [out; 3], 14.0 * run, seg(n, 3.45, 4.3));
     }
     // (if a blow in between breaks it, the wheels and the key drive on without it)
     if !popped {
@@ -1010,7 +1035,7 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
         fx.puff(up(at, 0.8), 0.5, hex(0xe9dfc9), 0.16 * (i as f64 + 1.0), s.seed + i);
     }
     // in the end the key drops out of its back
-    let back = polar(here, nose, -0.72 - 0.9 * down);
+    let back = polar(here, nose, -1.72 - 0.9 * down);
     let fallen = (back.0, back.1 + 0.7 * down);
     peg(
         fx,
