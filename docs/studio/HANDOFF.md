@@ -1918,17 +1918,37 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `checks/mod.rs`. What both games' jobs share is in `job.rs` (`in_new_folder`, `sound_beside`, `Making`).
   - `bf-cli`: every command reads the file's `game` (below; the helpers `bar_setup`, `bar_match` and `boxing_only`
     are in `main.rs`).
-  - `bf-app`: the recipe's Mode row, Balls a side under Fighters and the Page row (Cover, Mix and the page preview)
-    in place of Show (`screens/recipe.rs`; `Draft.game` and `Draft.bar`, saved only when not boxing's defaults;
-    `engine/convert.rs` writes the fight file). The desk's engine fights each game's own fight: `Fought`
-    (`engine/balance.rs`: the balance, measuring, the request health, the finder) and `Seeded` (`engine/search.rs`:
-    the search and the finder); `engine/takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make a Bar Fight's
-    preview, card frames and page preview, render and line-up card. The story tags (`model/story.rs`, `tags_for`:
-    boxing's four, and Bar Fight's four beside them), the turn strip in place of the lead ribbon
-    (`widgets/turn_strip.rs`: the fight cards, the review tiles, the timeline's Story lane), the request health in
-    the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
-    (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
-    autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
+  - `bf-app`: "The app in this mode", below.
+- **The app in this mode** (Dec 24). Everything boxing has, for the second game; one desk, one autopilot, one list of videos.
+  - **The recipe** (`screens/recipe.rs`): Mode, the first row, turns the pair to the other game; Fighters has Balls a side;
+    Page stands in Show's place (Cover, Note heads, the page before the first turn, damage numbers, frame rate).
+    `Draft.game` and `Draft.bar` are saved only when not boxing's defaults; `engine/convert.rs` writes the fight file. A
+    pair the game has no moves for is said once, in the fights panel, with "Make it Boxing"
+    (`ViewModel::pair_has_no_moves`).
+  - **Nothing is lost** (`state/kept.rs`): each game of a pair keeps its balance, fights, stars, pick, captions and stopped
+    search, and so does each of the last four pages; "Undo" in the fights panel brings the last page that had fights back. A
+    new search setting goes on `Kept`'s one struct (`Found`), or it is lost on a Mode flip.
+  - **Where a page comes from** (`ViewModel::start_bar`): a rematch has the first video's balls and page, a new pair those in
+    Settings ("Bar Fight"). The desk and the autopilot ask the same function, so a video made at night is the one the desk
+    would make (`a_nights_bar_fight_is_the_desks`).
+  - **Health is of a page.** A check counts only for the balls, cover and note heads it was made with (`HealthRow::is_of`);
+    for any other page the desk says "Not measured for this page yet".
+  - **The autopilot** (`MakeAs`): "Make them as: As asked, Boxing, Bar Fight" sets every row, a row's own switch that one;
+    it starts on Boxing (Aedan's pick) until he saves another with "Save as my usual run", and the run that starts by itself
+    uses the saved one. A Bar Fight's row in the run plan has "3 a side" and "Cover 50%" where boxing has arena and mood.
+  - **Fights** are told by their turns (`model/story.rs`, `widgets/turn_strip.rs`): the strip stands on the cards, the
+    review wall and the Story lane, and a block says its turn in words. `TurnMark.pops` are balls that are out;
+    `TurnMark.glasses` are glasses that broke with the ball still in (one or two a side), which the words, the highlights
+    and a card's pictures count apart. Tags name what is rare among the pair's own fits.
+  - **Numbers are read, never typed:** the K.O. window of either game from `model/shortlist.rs` `ko_window`, move names from
+    the kits through `wording::move_name`, a pair's names through `wording::pair`. A retuned fighter needs nothing here.
+  - The engine's side: `Fought` (`engine/balance.rs`: balance, measuring, health, the finder) and `Seeded`
+    (`engine/search.rs`: the search and the finder); `takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make its preview,
+    card frames, render and line-up card.
+  - **Speed.** `bf_story`'s search hands out blocks of up to 32 seeds and wakes one worker a block; what it finds does not
+    depend on the workers (`a_bar_fights_search_is_one_match_after_another`). It has **not been measured on Aedan's PC**. To
+    do, once: `ballfight search studio/fights/bar/trumpet_vs_tuba.toml --stop 5000 --workers 1`, then with 4, 12 and 23, and
+    `ballfight balance` of the same file; write the five numbers here. Aim: with 23 at least 8 times one worker's speed.
 - **The look** (Dec 23; plan `docs/studio/2026-12-23-bar-fight-better-plan.md`, which replaced the desk of Dec 18). The page
   lies on the counter of a soda bar at closing time, seen from straight above: bottles behind it, neon along its edge, one
   warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`).
