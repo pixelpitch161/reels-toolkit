@@ -20,7 +20,7 @@ use bf_picture::page::strike::geom::{
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, SILVER, SILVER_LO, SMOKE, Shot, Show,
-    Strike, Tool, WHITE, Wear, Worn, blob, hex, mix, up,
+    Strike, Tool, WHITE, Wear, Worn, blob, hex, jagged, mix, up,
 };
 
 /// The show.
@@ -562,7 +562,7 @@ fn tomatoes(fx: &mut Fx, s: &Strike, shot: &Shot) {
             pulp(fx, p, 0.95 * eo(seg(since, 0.0, 0.1)), dries, s.seed + 3 + i as u64);
         }
         if since > 0.012 {
-            fx.crown(up(p, LOW), 1.5, seg(since, 0.0, 0.5), TOMATO, s.seed + 13 + i as u64);
+            burst(fx, p, 1.5, seg(since, 0.0, 0.5), s.seed + 13 + i as u64);
         }
         // ... on its way there, from somewhere in the dark
         let u = seg(since, -0.95 * s.beat, 0.0);
@@ -674,6 +674,21 @@ fn pulp(fx: &mut Fx, c: P, r: f64, a: f64, seed: u64) {
         let p = polar(c, rnd(seed, i) * TAU, r * (0.35 + 0.5 * rnd(seed, 20 + i)));
         pen.oval(p, 0.11, 0.07, rnd(seed, 30 + i) * PI, SEED, a);
     }
+}
+
+/// A small tomato bursting flat on the page at `p`, as far as `r`, as `u` goes from 0 to 1.
+fn burst(fx: &mut Fx, p: P, r: f64, u: f64, seed: u64) {
+    if u >= 1.0 {
+        return;
+    }
+    let out = r * (0.5 + 0.5 * eo(seg(u, 0.0, 0.3))) * (1.0 - 0.5 * ei(seg(u, 0.4, 1.0)));
+    let mut t = Tool::new(Place::page(LOW));
+    t.slab(&jagged(p, out, 9, 0.5, 0.3, 0.0, seed), TOMATO).slab(
+        &jagged((p.0 - 0.05, p.1 - 0.08), 0.6 * out, 9, 0.5, 0.3, 0.0, seed),
+        mix(TOMATO, WHITE, 0.25),
+    );
+    t.flat();
+    fx.tool(t);
 }
 
 /// A tomato in the air, `r` in radius, turned by `roll`, pressed flat along its height by `flat`.
