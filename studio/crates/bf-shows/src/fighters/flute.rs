@@ -2,10 +2,13 @@
 //! cobras of cut crystal.
 //!
 //! - Ordinary, Crystal cobra (homing, plain hit): the lid pops off a wicker basket, a crystal cobra slithers over the
-//!   page, rears with its hood open, bites, and shatters like the glass it is.
+//!   page, rears with its hood open, bites, and shatters like the glass it is. The second time the lid is stuck: the
+//!   basket hops over by itself, and the lid is their hat. The third time it wears spectacles as big as plates, and they
+//!   stay on whom it has bitten.
 //! - LV2, FLUTTER TONGUE (2 shots): Boxing's blowpipe. The first snake sticks in the ball like a dart; the second one
 //!   misses and bites the first one's tail, and that makes it bite down.
-//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, and stand round their balls as clefs that strike.
+//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, stand round their balls as clefs, and pull
+//!   themselves tight; let go, the ball jumps up like a cork.
 //! - LOW, PICCOLO (wave): out of the basket comes a cobra as small as a finger in a crown far too big for it. Behind it,
 //!   without a sound, the right king rises, takes back its crown and bites one after another; with every bite the small
 //!   one bites, too.
@@ -21,7 +24,7 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(crystal_cobra).hit(BITE),
+    ordinary: Act::new(cobras).hit(BITE),
     lv2: Act::new(flutter_tongue).marks(board).hit(PHUT),
     lv3: Act::new(snake_dance).marks(foil).hit(PHUT),
     low: Act::new(king).marks(fangs).hit(BURST),
@@ -396,9 +399,9 @@ impl Snake<'_> {
             }
         }
         if self.glasses {
-            t.taper(&[q(0.34, -0.2), q(0.34, 0.2)], 0.07 * k, 0.07 * k, RIMS).flat();
+            t.taper(&[q(0.4, -0.2), q(0.4, 0.2)], 0.09 * k, 0.09 * k, RIMS).flat();
             for side in [-1.0, 1.0] {
-                lens(&mut t, q(0.24, side * 0.4), 0.34 * k, self.skin.eye);
+                lens(&mut t, q(0.3, side * 0.62), 0.6 * k, self.skin.eye);
             }
         }
         fx.tool(t);
@@ -492,7 +495,7 @@ impl Snake<'_> {
         if self.glasses {
             let c = u(0.28, 0.32);
             t.taper(&[u(-0.5, 0.36), c], 0.06, 0.06, RIMS).flat();
-            lens(&mut t, c, 0.32, self.skin.eye);
+            lens(&mut t, c, 0.58, self.skin.eye);
         }
         fx.tool(t);
     }
@@ -735,6 +738,15 @@ const N: usize = 30;
 const REACH: f64 = 0.62;
 const HELD: f64 = 0.05;
 
+/// The three: it bites; its lid is stuck, and the basket goes by itself; it wears spectacles, and loses them.
+fn cobras(fx: &mut Fx, s: &Strike) {
+    if s.nth % 3 == 1 {
+        hops(fx, s);
+    } else {
+        crystal_cobra(fx, s);
+    }
+}
+
 fn crystal_cobra(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let seed = s.seed;
@@ -781,31 +793,23 @@ fn crystal_cobra(fx: &mut Fx, s: &Strike) {
         wall(fx, base, k_b * (1.0 + squash));
     }
     fx.dust(c, 1.7, seg(drop, 0.0, 0.5), seed + 2);
-    // the lid flies off; or the cobra comes out with it for a hat, and throws it off to bite
-    let hat = gag(s) == 1;
-    let flies = s.since(if hat { -0.98 } else { -3.4 });
-    let (head, looks) = match body.as_ref().map(|(line, _)| line.as_slice()) {
-        Some([.., p, q]) => (*q, angle(*p, *q)),
-        _ => (c, 0.0),
-    };
-    if s.b < -3.4 {
+    // the lid flies off
+    let flies = s.since(-3.4);
+    if flies < 0.0 {
         lid(fx, up((base.0, base.1 - 0.12), LOW + 0.2), 0.0, 1.0, k_b);
-    } else if flies < 0.0 {
-        let hop = bump(seg(s.b.rem_euclid(1.0), 0.0, 0.3));
-        let (shrunk, at) = (lerp(1.0, 0.5, eo(s.on(-3.4, -3.0))), off(head, looks, -0.42, 0.0));
-        lid(fx, up((at.0, at.1 - 0.12 * hop), MID - 0.1), 0.16 * sway, 0.92, shrunk);
     } else {
-        let (from, size) = if hat { (head, 0.5) } else { (c, 1.0) };
-        let side = PI / 2.0 + 0.35 * s.dir() + if hat { PI } else { 0.0 };
-        let (at, lies) = toss(up(from, 1.4), side, 9.5, 7.0, flies);
+        let (at, lies) = toss(up(c, 1.4), PI / 2.0 + 0.35 * s.dir(), 9.5, 7.0, flies);
         let tilt = if lies { 0.9 } else { cos(11.0 * flies).abs().max(0.2) };
-        lid(fx, at, if lies { 0.35 } else { 6.0 * flies }, tilt, k * size);
+        lid(fx, at, if lies { 0.35 } else { 6.0 * flies }, tilt, k);
     }
     if s.age >= HELD
         && let Some((line, sn)) = &body
     {
         shatter(fx, sn, line, s.age - HELD, 17.0, s.to, seed);
         bitten(fx, s);
+        if sn.glasses {
+            sees_well(fx, s, line[line.len() - 1]);
+        }
     }
 }
 
@@ -866,16 +870,11 @@ fn cobra_line<'a>(s: &Strike, shot: &Shot, far: f64, c: P) -> Option<(Vec<P>, Sn
             tongue: lick(-3.15) + lick(-2.2) + lick(-1.3) + lick(-0.7),
             nod: 0.0,
             h: if s.b < -0.36 { LOW + 0.3 } else { MID + 0.3 },
-            glasses: gag(s) == 2,
+            glasses: s.nth % 3 == 2,
             shock: 0.0,
             lump: None,
         },
     ))
-}
-
-/// Which of three cobras comes out this time: a plain one, one with the lid for a hat, one with spectacles.
-fn gag(s: &Strike) -> u32 {
-    (3.0 * rnd(s.seed, 77)) as u32
 }
 
 /// The two holes its fangs leave in the ball's glass, for a second.
@@ -904,6 +903,238 @@ fn bitten(fx: &mut Fx, s: &Strike) {
             .flat();
         }
         fx.tool(t);
+    }
+}
+
+// ---- the second time the lid is stuck, and the third it cannot see
+
+/// How big the basket is that hops.
+const HOPS: f64 = 1.15;
+
+/// The lid is stuck. The basket rattles, hops over by itself, and bumps into them; that opens it. The lid is their hat
+/// now, and the cobra comes out to find that it has all been done.
+fn hops(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let dir = if shot.at(1.0).0.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let hit = s.blows.first().filter(|b| b.landed()).copied();
+    let c = s.blows.first().map_or(shot.at(1.0).0, |b| b.at);
+    let wide = if hit.is_some_and(|b| b.shielded) { 1.8 } else { 1.0 };
+    let first = (s.me.0 + 2.5 * dir, s.me.1 + 0.3);
+    let last = (c.0 - dir * (wide + 1.22 * HOPS), c.1 + 0.25);
+    // it plays, and stops: that is not how it goes
+    let playing = eo(s.on(-4.0, -3.7)) * (1.0 - s.on(-3.0, -2.8));
+    fx.pose(
+        s.who,
+        Pose {
+            roll: 9.0 * sin(PI * s.b) * playing,
+            lift: 0.7 * bump(s.on(-2.6, -2.2)),
+            ..Pose::REST
+        },
+    );
+    // down it comes; the lid jumps and sits as before; and off it hops, higher each time
+    let drop = s.since(-3.75);
+    let fall = 7.0 * (1.0 - ei(s.on(-4.0, -3.75)));
+    let rattle = |b: f64| bump(s.on(b, b + 0.3));
+    let shake = rattle(-3.5) + rattle(-3.0);
+    let steps: [(f64, f64, f64, f64); 3] = [
+        (-2.6, -2.0, 0.0, 0.28),
+        (-1.85, -1.0, 0.28, 0.6),
+        (-0.85, 0.0, 0.6, 1.0),
+    ];
+    let mut far = 0.0;
+    let mut high = 0.0;
+    let mut sits = drop;
+    for (i, &(a, b, from, to)) in steps.iter().enumerate() {
+        let u = s.on(a, b);
+        if u > 0.0 {
+            far = lerp(from, to, u);
+            high = (1.5 + 0.8 * i as f64) * bump(u);
+            sits = s.since(b);
+        }
+    }
+    let rebound = eo(s.on(0.1, 0.6));
+    let p = along(first, last, far);
+    let p = (p.0 - 0.45 * dir * rebound, p.1);
+    let gone = ei(s.on(3.1, 3.6));
+    let k = HOPS * (1.0 - gone) * (1.0 + 0.16 * ring(sits.max(0.0), 4.0, 0.3)) * (1.0 + 0.04 * fall + 0.05 * high);
+    let wag = 0.09 * shake * sin(66.0 * s.t);
+    let base = (p.0 + wag, p.1 - high - 0.5 * fall);
+    if s.b < 0.0 && s.b > -0.8 {
+        fx.streaks(
+            up((base.0 - 1.3 * dir, base.1), MID),
+            angle(first, last),
+            3.0,
+            1.5,
+            WHITE,
+            0.9,
+        );
+    }
+    for (i, &(_, b, _, to)) in steps.iter().enumerate() {
+        fx.dust(
+            along(first, last, to),
+            1.7,
+            seg(s.since(b), 0.0, 0.5),
+            s.seed + 20 + i as u64,
+        );
+    }
+    fx.dust(first, 1.7, seg(drop, 0.0, 0.5), s.seed + 2);
+    if k < 0.05 {
+        return;
+    }
+    basket(fx, base, k);
+    // out at last, a bit giddy: at them; at the hat; at us. Well, then
+    let out = pop(s.on(0.75, 1.0)) * (1.0 - ei(s.on(2.7, 3.05)));
+    if out > 0.03 {
+        let c = base;
+        let giddy = 0.5 * sin(TAU * s.b) * (1.0 - s.on(0.9, 1.7));
+        let line = smooth(
+            &[
+                (c.0, c.1 + 0.2),
+                (c.0 - 0.3 * dir, c.1 - 0.95 * out),
+                (c.0 + 0.1 * dir + 0.3 * giddy, c.1 - 1.85 * out),
+                (c.0 + (0.75 + giddy) * dir * out, c.1 - 2.15 * out),
+            ],
+            8,
+        );
+        let looks = 0.55 * sin(PI * (s.b - 1.5)) * s.on(1.5, 1.7);
+        let sn = Snake {
+            skin: &ICE,
+            thick: 0.34,
+            long: 6.0,
+            head: 1.12,
+            hood: 0.55 * out,
+            jaw: 0.0,
+            tongue: bump(s.on(1.3, 1.6)) + bump(s.on(2.2, 2.5)),
+            nod: looks,
+            h: LOW + 0.3,
+            glasses: false,
+            shock: 0.75 * (1.0 - eo(s.on(1.5, 1.7))),
+            lump: None,
+        };
+        sn.draw(fx, &line, 0.0);
+    }
+    wall(fx, base, k);
+    // the lid: on; and by the bump off, up, and down on their head
+    let top = (base.0, base.1 - 0.12 * k - 0.32 * shake);
+    if s.b < 0.12 {
+        lid(fx, up(top, LOW + 0.2), 0.12 * shake * sin(50.0 * s.t), 1.0, k);
+        return;
+    }
+    let popped = hit.is_none_or(|b| b.popped);
+    let u = s.on(0.12, 0.85);
+    let (to, size) = if popped {
+        ((c.0, c.1), 1.0)
+    } else {
+        ((c.0, c.1 - 0.86 * wide), 0.86 * wide)
+    };
+    let sway = if popped { 0.0 } else { 0.1 * sin(PI * s.b) };
+    let q = along((last.0, last.1 - 0.1), to, eio(u));
+    let falls = seg(s.since(0.85), 0.0, 0.25);
+    lid(
+        fx,
+        up((q.0, q.1 - 3.6 * bump(u)), MID + 0.4 + 2.0 * bump(u)),
+        if u < 1.0 { dir * TAU * u } else { sway + 0.12 * dir },
+        if u < 1.0 {
+            cos(9.0 * u).abs().max(0.3)
+        } else {
+            lerp(0.62, if popped { 0.95 } else { 0.72 }, falls)
+        },
+        lerp(HOPS, size, u) * (1.0 - ei(s.on(3.1, 3.5))),
+    );
+    if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
+        fx.pose(
+            b.ball,
+            Pose {
+                squash: -0.2 * fade(s.since(0.85), 0.3) * f64::from(s.b > 0.85),
+                way: PI / 2.0,
+                roll: 8.0 * sway * s.on(0.85, 1.2) * 10.0 * (1.0 - s.on(3.0, 3.3)),
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// The spectacles without their snake, the middle between the glasses at `at`; with `eyes` somebody looks through them.
+fn specs(fx: &mut Fx, at: P3, roll: f64, k: f64, eyes: Option<(f64, P)>) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.taper(&[(-0.2, 0.08), (0.0, 0.16), (0.2, 0.08)], 0.1 * k, 0.1 * k, RIMS)
+        .flat();
+    for x in [-0.74, 0.74] {
+        t.oval((x, 0.0), 0.72, 0.72, RIMS)
+            .oval((x, 0.0), 0.54, 0.54, hex(0xeafcff))
+            .flat();
+        if let Some((open, look)) = eyes {
+            if open > 0.2 {
+                t.oval((x + 0.16 * look.0, 0.16 * look.1), 0.3, 0.3 * open, ICE.eye)
+                    .flat()
+                    .oval((x + 0.2 * look.0, 0.2 * look.1), 0.15, 0.17 * open, INK)
+                    .flat();
+            } else {
+                t.taper(&[(x - 0.32, 0.0), (x, -0.1), (x + 0.32, 0.0)], 0.06 * k, 0.06 * k, INK)
+                    .flat();
+            }
+        }
+        t.slab(
+            &[(x - 0.4, 0.12), (x - 0.12, 0.42), (x - 0.02, 0.38), (x - 0.34, 0.02)],
+            WHITE,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The third time its spectacles, twice as big as its head, fly on as it breaks, and sit down on whom it has bitten: they
+/// see everything twice as big.
+fn sees_well(fx: &mut Fx, s: &Strike, from: P) {
+    let Some(b) = s.blows.first().filter(|b| b.landed()) else {
+        return;
+    };
+    let dir = s.dir();
+    let u = s.on(0.12, 0.7);
+    let gone = ei(s.on(3.2, 3.6));
+    if u <= 0.0 || gone >= 1.0 {
+        return;
+    }
+    let lands = s.since(0.7);
+    let to = if b.popped {
+        (b.at.0, b.at.1 + 0.1)
+    } else {
+        (b.at.0, b.at.1 - 0.12)
+    };
+    let p = along(from, to, eio(u));
+    let nod = 0.12 * sin(PI * s.b) * s.on(0.9, 1.2);
+    let open = if (1.55..1.7).contains(&s.b) || (1.85..2.0).contains(&s.b) || (2.8..2.95).contains(&s.b) {
+        0.0
+    } else {
+        1.0
+    };
+    let look = match s.b {
+        b if b < 1.3 => (0.0, 0.0),
+        b if b < 1.9 => (-dir, 0.3),
+        b if b < 2.5 => (dir, 0.0),
+        _ => (0.0, -0.2),
+    };
+    let eyes = (!b.popped && u >= 1.0).then_some((open, look));
+    specs(
+        fx,
+        up((p.0, p.1 - 2.2 * bump(u)), MID + 0.4),
+        dir * TAU * (u - 1.0) + if b.popped { 0.35 } else { nod },
+        1.02 * (1.0 + 0.18 * ring(lands.max(0.0), 4.0, 0.3)) * (1.0 - gone),
+        eyes,
+    );
+    if !b.popped && !b.shielded && u >= 1.0 {
+        fx.pose(
+            b.ball,
+            Pose {
+                roll: 57.3 * nod * (1.0 - gone),
+                squash: -0.16 * fade(lands, 0.25),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -1268,14 +1499,23 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
         }
     }
-    for (shot, b) in s
-        .shots
-        .iter()
-        .filter_map(|t| Some((t, s.blows.iter().find(|b| b.of == t.i)?)))
+    // round them they pull themselves tight; and what is let go jumps up like a cork
+    for b in (s.shots.iter())
+        .filter_map(|t| s.blows.iter().find(|b| b.of == t.i))
+        .filter(|b| b.landed() && !b.popped && !b.shielded)
     {
-        let (c, k) = curl(s, shot);
-        let bite = polar(c, -0.95, k);
-        fx.star(up(bite, MID), 1.15 * b.force.max(0.8), ICE.mid, b.age, s.seed + 5);
+        let held = 1.0 - seg(s.b, last + 0.52, last + 0.6);
+        let free = s.on(last + 0.55, last + 1.35);
+        fx.pose(
+            b.ball,
+            Pose {
+                squash: -0.3 * held * (1.0 + 0.16 * sin(62.0 * s.now)),
+                way: 0.0,
+                lift: 2.4 * bump(free),
+                roll: 360.0 * eo(free),
+                ..Pose::REST
+            },
+        );
     }
     // the charmer keeps time, and hops when they snap
     let playing = 1.0 - eio(s.on(-0.6, 0.0));
@@ -1356,6 +1596,14 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     let (c, k) = curl(s, shot);
     // the way it takes: its clef's own line, its shot's path, the line of the clef round the ball
     let from = clef(&TREBLE, home, 0.84, 0.0);
+    // (on the beat its curl snaps tight round what is in it)
+    let land = lands(s, shot);
+    let tight = match s.blows.iter().find(|b| b.of == shot.i) {
+        Some(b) if b.popped => 0.55,
+        Some(b) if b.shielded => 0.94,
+        _ => 0.74,
+    };
+    let (wide, k) = (k, k * lerp(1.0, tight, ei(seg(s.b, land - 0.2, land))));
     let to = clef(&TREBLE, c, k, 0.0);
     let mut pts = smooth(&from, 5);
     let own = Track::new(pts.clone()).long();
@@ -1374,26 +1622,23 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     between.extend(
         (1..n)
             .map(|j| shot.at(f64::from(j) / f64::from(n)).0)
-            .filter(|p| dist(*p, to[0]) < ahead && dist(*p, c) > 3.6 * k),
+            .filter(|p| dist(*p, to[0]) < ahead && dist(*p, c) > 3.6 * wide),
     );
     between.extend([to[0], to[1]]);
     let mid = smooth(&between, 5);
     pts.extend(&mid[5..mid.len() - 5]);
     pts.extend(round);
     let track = Track::new(pts);
-    let land = lands(s, shot);
-    // it rushes round the ball, draws its head back, and bites
-    let u = seg(s.b, runs, land - 0.42);
-    let back = 0.55 * eo(seg(s.b, land - 0.42, land - 0.2));
-    let lunge = ei(seg(s.b, land - 0.16, land));
-    let head = lerp(own, track.long(), 0.25 * u * u + 0.75 * u) - back * (1.0 - lunge);
+    // it rushes round the ball; then it looks at what it has caught, and at us
+    let u = seg(s.b, runs, land - 0.2);
+    let head = lerp(own, track.long(), 0.25 * u * u + 0.75 * u);
     let line = track.piece((head - long).max(0.0), head);
     let looks = Spine::new(&line).at(0.0).1;
-    let bites = pop(seg(s.b, land - 0.4, land - 0.2));
+    let caught = eo(seg(s.b, land + 0.05, land + 0.25));
     sn.long = STUMP * Spine::new(&line).long();
-    sn.jaw = bites * (1.0 - 0.45 * lunge);
-    sn.nod = turn(0.0, angle(line[line.len() - 1], c) - looks, bites);
-    sn.head = 0.95 + 0.1 * bites;
+    sn.nod = 0.75 * turn(0.0, angle(line[line.len() - 1], c) - looks, caught);
+    sn.tongue = bump(seg(s.b, land + 0.15, land + 0.45));
+    sn.head = 0.95 + 0.22 * caught;
     Some((line, sn))
 }
 
