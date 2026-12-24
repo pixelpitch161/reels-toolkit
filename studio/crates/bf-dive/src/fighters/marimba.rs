@@ -28,16 +28,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(|fight, me| fight.near(me, 2), no_peeking),
-        Act::Foe(|fight, me| fight.near(me, 3), your_turn),
-        Act::Foe(|fight, me| fight.near(me, FAR), grandmas_turn),
-        Act::Own(ways_to_lead, conga_line),
-    ])
-    // (it leads the line instead of walking first)
-    .walk(Slot::Low, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(|fight, me| fight.near(me, 2), no_peeking),
+    Act::Foe(|fight, me| fight.near(me, 3), your_turn),
+    Act::Foe(|fight, me| fight.near(me, FAR), grandmas_turn),
+    Act::Own(ways_to_lead, conga_line),
+])
+// (it leads the line instead of walking first)
+.walk(Slot::Low, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

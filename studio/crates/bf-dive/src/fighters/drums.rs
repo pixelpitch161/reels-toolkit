@@ -28,15 +28,13 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(in_its_arms, clap_trap),
-        Act::Foe(without_a_peel, monkey_business),
-        Act::Foe(within_four, pop_goes_the),
-        Act::Own(far_corners, lights_out),
-    ])
-    .walk(Slot::Low, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(in_its_arms, clap_trap),
+    Act::Foe(without_a_peel, monkey_business),
+    Act::Foe(within_four, pop_goes_the),
+    Act::Own(far_corners, lights_out),
+])
+.walk(Slot::Low, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

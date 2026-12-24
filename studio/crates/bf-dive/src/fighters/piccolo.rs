@@ -28,15 +28,13 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_six, crack_shot),
-        Act::Foe(on_a_row, fair_game),
-        Act::Foe(anybody, over_the_band),
-        Act::All(always, glass_shatter),
-    ])
-    .walk(Slot::Lv3, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_six, crack_shot),
+    Act::Foe(on_a_row, fair_game),
+    Act::Foe(anybody, over_the_band),
+    Act::All(always, glass_shatter),
+])
+.walk(Slot::Lv3, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

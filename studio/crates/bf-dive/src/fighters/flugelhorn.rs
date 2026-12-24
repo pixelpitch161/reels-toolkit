@@ -28,23 +28,21 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(lamps, lamp),
-        Act::Way(on_the_thread, loose_thread),
-        Act::Foe(farthest, butterfly_effect),
-        Act::All(anybody, fairy_lights),
-    ])
-    // (it flies to its lamp, it doesn't walk; the thread and the puff of air need their time after a short walk)
-    .walk(Slot::Ability, Walk::STILL)
-    .walk(Slot::Lv2, Walk::far(2))
-    .walk(Slot::Lv3, Walk::far(1))
-    .lead(|slot, _| match slot {
-        Slot::Lv2 => 1.5,
-        Slot::Lv3 => 2.5,
-        _ => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(lamps, lamp),
+    Act::Way(on_the_thread, loose_thread),
+    Act::Foe(farthest, butterfly_effect),
+    Act::All(anybody, fairy_lights),
+])
+// (it flies to its lamp, it doesn't walk; the thread and the puff of air need their time after a short walk)
+.walk(Slot::Ability, Walk::STILL)
+.walk(Slot::Lv2, Walk::far(2))
+.walk(Slot::Lv3, Walk::far(1))
+.lead(|slot, _| match slot {
+    Slot::Lv2 => 1.5,
+    Slot::Lv3 => 2.5,
+    _ => 0.0,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

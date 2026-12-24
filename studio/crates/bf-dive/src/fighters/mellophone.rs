@@ -28,16 +28,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_three, slapback),
-        Act::All(anybody, halftime),
-        Act::Own(couples, kiss_cam),
-        Act::Foe(within_four, grand_finale),
-    ])
-    // (everybody is on the run from the first beat)
-    .walk(Slot::Lv2, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_three, slapback),
+    Act::All(anybody, halftime),
+    Act::Own(couples, kiss_cam),
+    Act::Foe(within_four, grand_finale),
+])
+// (everybody is on the run from the first beat)
+.walk(Slot::Lv2, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

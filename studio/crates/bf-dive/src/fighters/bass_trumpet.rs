@@ -29,17 +29,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Own(for_the_hammer, hammer),
-        Act::Foe(on_its_way, valkyrie_ride),
-        Act::Foe(next_to_it, b_flat),
-        Act::All(always, not_over_yet),
-    ])
-    .walk(Slot::Lv2, Walk::STILL)
-    // (the first of three blows comes two beats before the big one)
-    .lead(|slot, _| if slot == Slot::Lv3 { 2.3 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Own(for_the_hammer, hammer),
+    Act::Foe(on_its_way, valkyrie_ride),
+    Act::Foe(next_to_it, b_flat),
+    Act::All(always, not_over_yet),
+])
+.walk(Slot::Lv2, Walk::STILL)
+// (the first of three blows comes two beats before the big one)
+.lead(|slot, _| if slot == Slot::Lv3 { 2.3 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]
@@ -118,10 +116,6 @@ impl Lasts for Own {
                 if fight.foes(it.by).is_empty() {
                     comes_off(fight, it, *self);
                 }
-            }
-            // (somebody who only plays this back can't sing)
-            Own::Helmet { .. } if who == it.by && it.born != fight.now.sn && fight.field.kit[who].key != KIT.key => {
-                fight.end(it);
             }
             _ => {}
         }

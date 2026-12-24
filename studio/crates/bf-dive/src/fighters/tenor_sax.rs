@@ -28,16 +28,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(in_reach, finders_keepers),
-        Act::Foe(within_four, my_kids),
-        Act::Foe(within_five, do_not_feed),
-        Act::Own(ways_back, mine_now),
-    ])
-    // (she takes hold of the bar two beats early, and backs away with it)
-    .lead(|slot, _| if slot == Slot::Low { 2.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(in_reach, finders_keepers),
+    Act::Foe(within_four, my_kids),
+    Act::Foe(within_five, do_not_feed),
+    Act::Own(ways_back, mine_now),
+])
+// (she takes hold of the bar two beats early, and backs away with it)
+.lead(|slot, _| if slot == Slot::Low { 2.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

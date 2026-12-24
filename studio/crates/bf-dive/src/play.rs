@@ -13,7 +13,6 @@ use crate::clock::{LV2_AT, LV3_AT, VIDEO};
 use crate::kit::Slot;
 use crate::lasting::Takes;
 use crate::luck::Luck;
-use crate::moves::Act;
 use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
 use crate::setup::Setup;
 use crate::stage::Sq;
@@ -107,8 +106,6 @@ struct Game<'a> {
     rests: Vec<bool>,
     /// Who did nobody any harm on its last turn.
     bold: [bool; HEADS],
-    /// Every special played, in order.
-    played: Vec<(usize, Slot)>,
     /// What everybody is told to do with its next turns.
     parts: [VecDeque<Given>; HEADS],
     /// How everybody stood before every turn.
@@ -128,7 +125,6 @@ impl<'a> Game<'a> {
             rests: vec![false; order.len()],
             order,
             bold: [false; HEADS],
-            played: Vec::new(),
             parts: Default::default(),
             stood: Vec::new(),
             turns: Vec::new(),
@@ -237,12 +233,6 @@ impl<'a> Game<'a> {
             fight.end_turn(me);
             return before;
         }
-        // The last special of another side that is more than a help for its own.
-        let heard = self.played.iter().rev().find(|&&(v, slot)| {
-            let act = fight.act(v, slot);
-            fight.against(me, v) && !matches!(act, Act::Copy | Act::Guard(_))
-        });
-        fight.now.heard = heard.copied();
         let mut slots = fight.specials(me, *rests);
         slots.insert(0, Slot::Ability);
         let told = self.parts[me].pop_front().unwrap_or(Given::Free);
@@ -301,9 +291,6 @@ impl<'a> Game<'a> {
             } else {
                 turn.play = Play::Move(slot);
                 fight.play(me, slot, aim);
-            }
-            if slot.special() {
-                self.played.push((me, slot));
             }
         }
         let slot = planned.map(|(slot, _)| slot);

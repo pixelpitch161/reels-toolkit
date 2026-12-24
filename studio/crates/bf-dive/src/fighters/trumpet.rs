@@ -28,17 +28,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Way(on_the_carpet, red_carpet),
-        Act::Foe(within_three, fanfare),
-        Act::Square(for_the_stone, excalibur),
-        Act::Way(in_the_lane, knight_school),
-    ])
-    // (the first one marches in two beats before the big one, and by then the king stands at the end of the row)
-    .walk(Slot::Low, Walk::far(2))
-    .lead(|slot, _| if slot == Slot::Low { 2.5 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Way(on_the_carpet, red_carpet),
+    Act::Foe(within_three, fanfare),
+    Act::Square(for_the_stone, excalibur),
+    Act::Way(in_the_lane, knight_school),
+])
+// (the first one marches in two beats before the big one, and by then the king stands at the end of the row)
+.walk(Slot::Low, Walk::far(2))
+.lead(|slot, _| if slot == Slot::Low { 2.5 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

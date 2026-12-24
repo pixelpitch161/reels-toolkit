@@ -28,21 +28,19 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(at_its_feet, kick_drum),
-        Act::Foe(anybody, foul_play),
-        Act::Own(headers, drum_head),
-        Act::Own(penalties, sudden_death),
-    ])
-    .walk(Slot::Low, Walk::STILL)
-    // (it falls over two beats early, and chips somebody up a beat early)
-    .lead(|slot, _| match slot {
-        Slot::Lv2 => 2.0,
-        Slot::Lv3 => 1.0,
-        _ => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(at_its_feet, kick_drum),
+    Act::Foe(anybody, foul_play),
+    Act::Own(headers, drum_head),
+    Act::Own(penalties, sudden_death),
+])
+.walk(Slot::Low, Walk::STILL)
+// (it falls over two beats early, and chips somebody up a beat early)
+.lead(|slot, _| match slot {
+    Slot::Lv2 => 2.0,
+    Slot::Lv3 => 1.0,
+    _ => 0.0,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

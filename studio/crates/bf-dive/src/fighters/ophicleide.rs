@@ -31,19 +31,17 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::All(can_squeeze, coil),
-        Act::Foe(within_three, shed_skin),
-        Act::Own(races, snake),
-        Act::All(somebody_in_line, bad_hair_day),
-    ])
-    .walk(Slot::Ability, Walk::far(3))
-    .ways(Slot::Ability, winds)
-    .walk(Slot::Lv3, Walk::STILL)
-    // (it takes a beat to slip out of a skin)
-    .lead(|slot, _| if slot == Slot::Lv2 { 1.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::All(can_squeeze, coil),
+    Act::Foe(within_three, shed_skin),
+    Act::Own(races, snake),
+    Act::All(somebody_in_line, bad_hair_day),
+])
+.walk(Slot::Ability, Walk::far(3))
+.ways(Slot::Ability, winds)
+.walk(Slot::Lv3, Walk::STILL)
+// (it takes a beat to slip out of a skin)
+.lead(|slot, _| if slot == Slot::Lv2 { 1.0 } else { 0.0 });
 
 /// How many squares its body lies on at first, and at most.
 const SHORT: usize = 3;

@@ -29,15 +29,13 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Way(hits_somebody, pick_toss),
-        Act::Foe(within_four, strings_attached),
-        Act::Foe(within_a_ring, on_the_ropes),
-        Act::Foe(within_three, slingshot),
-    ])
-    .lead(begins),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Way(hits_somebody, pick_toss),
+    Act::Foe(within_four, strings_attached),
+    Act::Foe(within_a_ring, on_the_ropes),
+    Act::Foe(within_three, slingshot),
+])
+.lead(begins);
 
 /// The pick needs its time for all its edges, and the ropes go up round both of them: it has to be there by then.
 fn begins(slot: Slot, _: u8) -> f64 {

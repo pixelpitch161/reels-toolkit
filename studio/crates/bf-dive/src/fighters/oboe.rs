@@ -30,12 +30,12 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(Moves::new([
+pub(crate) const MOVES: Moves = Moves::new([
     Act::Foe(within_three, pecking_order),
     Act::Own(where_it_can_sit, duck),
     Act::Foe(within_four, mother_duck),
     Act::All(anybody, tune_up),
-]));
+]);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

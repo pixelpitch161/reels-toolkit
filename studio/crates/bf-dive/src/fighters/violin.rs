@@ -28,17 +28,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::All(has_passed, clean_cut),
-        Act::Foe(within_three, duel_at_dawn),
-        Act::Foe(within_four, tremolo),
-        Act::Foe(anybody, by_a_thread),
-    ])
-    .walk(Slot::Ability, Walk::USUAL.through())
-    .ways(Slot::Ability, through_them)
-    .walk(Slot::Lv2, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::All(has_passed, clean_cut),
+    Act::Foe(within_three, duel_at_dawn),
+    Act::Foe(within_four, tremolo),
+    Act::Foe(anybody, by_a_thread),
+])
+.walk(Slot::Ability, Walk::USUAL.through())
+.ways(Slot::Ability, through_them)
+.walk(Slot::Lv2, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

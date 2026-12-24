@@ -29,22 +29,20 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(at_the_end_of_a_row, short_cut),
-        Act::Foe(within_three, paper_dolls),
-        Act::Foe(within_four, da_capo),
-        Act::Way(somebody_on_the_page, page_turner),
-    ])
-    .walk(Slot::Lv2, Walk::far(1))
-    .walk(Slot::Low, Walk::far(1))
-    // (the enemy is folded on beat 2, and the stage opens on beat 2)
-    .lead(|slot, _| match slot {
-        Slot::Ability => 1.0,
-        Slot::Lv2 | Slot::Low => 2.0,
-        Slot::Lv3 => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(at_the_end_of_a_row, short_cut),
+    Act::Foe(within_three, paper_dolls),
+    Act::Foe(within_four, da_capo),
+    Act::Way(somebody_on_the_page, page_turner),
+])
+.walk(Slot::Lv2, Walk::far(1))
+.walk(Slot::Low, Walk::far(1))
+// (the enemy is folded on beat 2, and the stage opens on beat 2)
+.lead(|slot, _| match slot {
+    Slot::Ability => 1.0,
+    Slot::Lv2 | Slot::Low => 2.0,
+    Slot::Lv3 => 0.0,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

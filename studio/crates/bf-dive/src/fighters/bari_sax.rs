@@ -28,16 +28,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_three, brick_by_brick),
-        Act::All(somebody_at_an_end, coming_through),
-        Act::Foe(within_three, blockhead),
-        Act::All(somebody_to_hang_up, click_clack),
-    ])
-    // (the first click comes on beat 2, and it stands still by then)
-    .lead(|slot, _| if matches!(slot, Slot::Low) { 2.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_three, brick_by_brick),
+    Act::All(somebody_at_an_end, coming_through),
+    Act::Foe(within_three, blockhead),
+    Act::All(somebody_to_hang_up, click_clack),
+])
+// (the first click comes on beat 2, and it stands still by then)
+.lead(|slot, _| if matches!(slot, Slot::Low) { 2.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

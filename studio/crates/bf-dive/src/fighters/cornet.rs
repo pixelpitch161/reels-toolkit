@@ -29,19 +29,17 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Own(for_the_plunger, plunger),
-        Act::Foe(within_four, pass_the_hat),
-        Act::Foe(to_be_fooled, derby_hat),
-        Act::All(passes_somebody, stop_time),
-    ])
-    .walk(Slot::Lv2, Walk::STILL)
-    .walk(Slot::Lv3, Walk::STILL)
-    .walk(Slot::Low, Walk::far(6))
-    // (the plunger sticks two beats before the big one)
-    .lead(|slot, _| if slot == Slot::Ability { 2.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Own(for_the_plunger, plunger),
+    Act::Foe(within_four, pass_the_hat),
+    Act::Foe(to_be_fooled, derby_hat),
+    Act::All(passes_somebody, stop_time),
+])
+.walk(Slot::Lv2, Walk::STILL)
+.walk(Slot::Lv3, Walk::STILL)
+.walk(Slot::Low, Walk::far(6))
+// (the plunger sticks two beats before the big one)
+.lead(|slot, _| if slot == Slot::Ability { 2.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

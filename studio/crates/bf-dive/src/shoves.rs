@@ -436,3 +436,22 @@ impl Fight {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fighters::testing::{on_stage, sq};
+
+    #[test]
+    fn nobody_lands_on_somebody() {
+        let mut fight = on_stage(&[("TENOR SAX", (0, 0)), ("TUBA", (3, 3))]);
+        fight.send(0, fight.at(1), Way::flies(0.5, 1.0));
+        assert_eq!(fight.apart(0, 1), 1);
+        // Who is out is put nowhere any more.
+        fight.now.hitting = true;
+        fight.hurt(1, 1000.0, Some(0), Cause::Hit);
+        let there = sq(&fight, 1);
+        fight.put(1, 0, How::Push);
+        assert_eq!((sq(&fight, 1), fight.who(0)), (there, None));
+    }
+}

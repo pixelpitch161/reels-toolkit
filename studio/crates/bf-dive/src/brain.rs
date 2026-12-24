@@ -1,10 +1,9 @@
 //! What a fighter does with its turn: in its head it goes to every square it can walk to and plays every move at every
 //! aim from there, and takes what leaves its side best off.
 
-use crate::fighters::Walk;
 use crate::kit::Slot;
 use crate::list::{List, Squares};
-use crate::moves::Aim;
+use crate::moves::{Aim, Walk};
 use crate::record::{Guard, Lay};
 use crate::stage::{At, Dir};
 use crate::state::{FAR, Fight, Row, SQUARES, ThingKind};

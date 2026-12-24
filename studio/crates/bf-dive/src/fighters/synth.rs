@@ -29,18 +29,16 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_four, step_sequencer),
-        Act::Own(frames, cut_and_paste),
-        Act::Own(ways_off, screensaver),
-        Act::All(anybody, white_noise),
-    ])
-    .lead(|slot, steps| match slot {
-        Slot::Ability | Slot::Lv2 => begins(steps),
-        Slot::Lv3 | Slot::Low => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_four, step_sequencer),
+    Act::Own(frames, cut_and_paste),
+    Act::Own(ways_off, screensaver),
+    Act::All(anybody, white_noise),
+])
+.lead(|slot, steps| match slot {
+    Slot::Ability | Slot::Lv2 => begins(steps),
+    Slot::Lv3 | Slot::Low => 0.0,
+});
 
 /// How many beats before the big one it switches a square on or frames a piece, after so many steps.
 fn begins(steps: u8) -> f64 {

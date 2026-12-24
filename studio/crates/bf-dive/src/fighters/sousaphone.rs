@@ -28,19 +28,17 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(above_the_drill, drill_set),
-        Act::Foe(next_to_it, screw_loose),
-        Act::All(on_the_slope, sinkhole),
-        Act::All(anybody, cut_time),
-    ])
-    .walk(Slot::Ability, Walk::far(3))
-    .ways(Slot::Ability, only_as_far_as_needed)
-    .walk(Slot::Lv2, Walk::far(1))
-    .walk(Slot::Low, Walk::STILL)
-    .lead(lead),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(above_the_drill, drill_set),
+    Act::Foe(next_to_it, screw_loose),
+    Act::All(on_the_slope, sinkhole),
+    Act::All(anybody, cut_time),
+])
+.walk(Slot::Ability, Walk::far(3))
+.ways(Slot::Ability, only_as_far_as_needed)
+.walk(Slot::Lv2, Walk::far(1))
+.walk(Slot::Low, Walk::STILL)
+.lead(lead);
 
 /// Under the floor from as early as it can, the first turn of the screw two beats before the last one, and a beat to sink in.
 fn lead(slot: Slot, steps: u8) -> f64 {

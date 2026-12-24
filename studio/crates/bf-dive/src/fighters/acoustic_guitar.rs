@@ -33,21 +33,19 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_two, smash_hit),
-        Act::Foe(with_its_own, not_mine),
-        Act::Square(rows, press_f),
-        Act::Foe(within_two, lost_pick),
-    ])
-    // (he needs both hands and some time for each of them)
-    .lead(|slot, _| match slot {
-        Slot::Ability => 1.25,
-        Slot::Lv2 => 2.25,
-        Slot::Lv3 => 0.0,
-        Slot::Low => 2.5,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_two, smash_hit),
+    Act::Foe(with_its_own, not_mine),
+    Act::Square(rows, press_f),
+    Act::Foe(within_two, lost_pick),
+])
+// (he needs both hands and some time for each of them)
+.lead(|slot, _| match slot {
+    Slot::Ability => 1.25,
+    Slot::Lv2 => 2.25,
+    Slot::Lv3 => 0.0,
+    Slot::Low => 2.5,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

@@ -29,18 +29,16 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(in_its_light, abduction),
-        Act::Foe(within_four, holy_cow),
-        Act::Foe(within_four, crop_circle),
-        Act::Own(pieces, mothership),
-    ])
-    // (it doesn't walk, it flies: over gaps, and over everybody's head)
-    .walk(Slot::Ability, Walk::far(3).through().over())
-    .walk(Slot::Lv2, Walk::STILL)
-    .walk(Slot::Lv3, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(in_its_light, abduction),
+    Act::Foe(within_four, holy_cow),
+    Act::Foe(within_four, crop_circle),
+    Act::Own(pieces, mothership),
+])
+// (it doesn't walk, it flies: over gaps, and over everybody's head)
+.walk(Slot::Ability, Walk::far(3).through().over())
+.walk(Slot::Lv2, Walk::STILL)
+.walk(Slot::Lv3, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

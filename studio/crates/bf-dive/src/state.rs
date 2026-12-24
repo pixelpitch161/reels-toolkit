@@ -8,11 +8,11 @@ use std::cmp::Reverse;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::fighters::{self, Moves};
-use crate::kit::{Kit, Slot};
+use crate::fighters;
+use crate::kit::Kit;
 use crate::lasting::{Stay, Stood};
 use crate::list::{List, Squares, best_of};
-use crate::moves::{self, Act};
+use crate::moves::Moves;
 use crate::record::{Guard, Lay};
 use crate::setup::Setup;
 use crate::stage::{At, Dir, LARGEST, Sq, Stage};
@@ -56,16 +56,12 @@ pub(crate) struct Field {
     pub side: [u8; HEADS],
     /// Everyone's kit.
     pub kit: [&'static Kit; HEADS],
-    /// Everyone's four moves, in the order of [`Slot::ALL`].
-    pub acts: [[Act; 4]; HEADS],
-    /// The same for those who have their new moves: with how they walk before each, and more.
-    pub moves: [Option<&'static Moves>; HEADS],
+    /// Everyone's moves.
+    pub moves: [&'static Moves; HEADS],
     /// How hard everyone hits, 1 the plain strength.
     pub strength: [f64; HEADS],
     /// The health an average hit takes: the numbers in the moves are shares of it.
     pub average: f64,
-    /// Always `false` (the old moves still ask for it).
-    pub slips: bool,
     /// The squares within 0 to 4 squares of every square.
     within: Vec<[Squares; 5]>,
 }
@@ -86,14 +82,9 @@ impl Field {
             heads: kits.len(),
             side: std::array::from_fn(|i| sides[everyone(i)]),
             kit: std::array::from_fn(|i| kits[everyone(i)]),
-            acts: std::array::from_fn(|i| {
-                let key = kits[everyone(i)].key;
-                fighters::moves(key).map_or_else(|| moves::acts(key), |m| m.acts)
-            }),
             moves: std::array::from_fn(|i| fighters::moves(kits[everyone(i)].key)),
             strength: std::array::from_fn(|i| strengths[everyone(i)]),
             average: 100.0 * setup.pace,
-            slips: false,
         }
     }
 
@@ -466,8 +457,6 @@ pub(crate) struct Now {
     pub wish: Option<u8>,
     /// How it was one round ago.
     pub before: Snapshot,
-    /// The last special the other sides fired that somebody can play after them: whose, and which.
-    pub heard: Option<(usize, Slot)>,
     /// Every side's last hit, as a share of an average one (0: none yet).
     pub last_hit: [f64; HEADS],
     /// What the last hit of all took.
@@ -594,7 +583,6 @@ impl Fight {
                     at: [0; HEADS],
                     hp: [0; HEADS],
                 },
-                heard: None,
                 last_hit: [0.0; HEADS],
                 number: None,
             },

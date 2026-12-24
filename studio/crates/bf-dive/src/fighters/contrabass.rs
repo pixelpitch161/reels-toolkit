@@ -28,18 +28,16 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(behind_it, backing_track),
-        Act::Own(seesaws, slap_bass),
-        Act::Foe(within_three, never_forgets),
-        Act::All(can_run, the_elephant),
-    ])
-    // (it goes backwards: the last step of its way has to lead towards somebody)
-    .walk(Slot::Ability, Walk::far(3))
-    .ways(Slot::Ability, backwards)
-    .walk(Slot::Low, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(behind_it, backing_track),
+    Act::Own(seesaws, slap_bass),
+    Act::Foe(within_three, never_forgets),
+    Act::All(can_run, the_elephant),
+])
+// (it goes backwards: the last step of its way has to lead towards somebody)
+.walk(Slot::Ability, Walk::far(3))
+.ways(Slot::Ability, backwards)
+.walk(Slot::Low, Walk::STILL);
 
 /// How many knots fit into its trunk: they all come undone in the first half of its next turn.
 const KNOTS: usize = 5;

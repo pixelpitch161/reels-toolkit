@@ -11,7 +11,6 @@ mod fighters;
 mod floor;
 pub mod judge;
 pub mod kit;
-mod kits;
 mod lasting;
 mod lights;
 pub mod lineup;

@@ -28,17 +28,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(in_reach, pad_bumpers),
-        Act::Way(rolls_off, multiball),
-        Act::Own(ways_round, tilt),
-        Act::All(anybody, extra_ball),
-    ])
-    // (it has a whole stage to tip, and jumps to its first edge before beat 2)
-    .walk(Slot::Lv3, Walk::STILL)
-    .lead(|slot, _| if slot == Slot::Lv3 { 2.0 + STAMPS } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(in_reach, pad_bumpers),
+    Act::Way(rolls_off, multiball),
+    Act::Own(ways_round, tilt),
+    Act::All(anybody, extra_ball),
+])
+// (it has a whole stage to tip, and jumps to its first edge before beat 2)
+.walk(Slot::Lv3, Walk::STILL)
+.lead(|slot, _| if slot == Slot::Lv3 { 2.0 + STAMPS } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

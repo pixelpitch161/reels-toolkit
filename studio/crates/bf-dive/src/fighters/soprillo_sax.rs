@@ -31,18 +31,16 @@ pub(crate) const KIT: Kit = Kit {
 /// How many squares it can run round somebody (twice as fast as it walks).
 const RUN: u8 = 5;
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::All(|fight, me| !wire(fight, me).2.is_empty(), run_rings),
-        Act::Foe(|fight, me| fight.near(me, 3), your_own_size),
-        Act::All(|fight, me| !out_there(fight, me).is_empty(), small_world),
-        Act::Foe(|fight, me| fight.near(me, 3), thirty_three_centimetres),
-    ])
-    .walk(Slot::Ability, Walk::far(RUN))
-    .ways(Slot::Ability, round_them)
-    // (the wire has to get round it first)
-    .lead(|slot, _| if slot == Slot::Lv3 { 1.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::All(|fight, me| !wire(fight, me).2.is_empty(), run_rings),
+    Act::Foe(|fight, me| fight.near(me, 3), your_own_size),
+    Act::All(|fight, me| !out_there(fight, me).is_empty(), small_world),
+    Act::Foe(|fight, me| fight.near(me, 3), thirty_three_centimetres),
+])
+.walk(Slot::Ability, Walk::far(RUN))
+.ways(Slot::Ability, round_them)
+// (the wire has to get round it first)
+.lead(|slot, _| if slot == Slot::Lv3 { 1.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

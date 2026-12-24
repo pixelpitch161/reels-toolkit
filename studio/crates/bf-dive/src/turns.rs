@@ -1,8 +1,7 @@
 //! The start and the end of a turn: what was only up until then, what goes off, and what hurts.
 
-use crate::fighters::Along;
 use crate::list::best_of;
-use crate::moves::Aim;
+use crate::moves::{Aim, Along};
 use crate::record::{Cause, Guard, How, Lay, Sign, What};
 use crate::stage::{At, Dir};
 use crate::state::{Fight, Kept, Row, Thing, ThingKind};

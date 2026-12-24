@@ -28,17 +28,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Own(flights, hot_air),
-        Act::Foe(within_four, counting_sheep),
-        Act::Own(rows_to_fall_on, highland_fling),
-        Act::All(always, bag_burst),
-    ])
-    .walk(Slot::Lv3, Walk::far(1))
-    .walk(Slot::Low, Walk::STILL)
-    .lead(|slot, _| if slot == Slot::Lv3 { HEAVES } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Own(flights, hot_air),
+    Act::Foe(within_four, counting_sheep),
+    Act::Own(rows_to_fall_on, highland_fling),
+    Act::All(always, bag_burst),
+])
+.walk(Slot::Lv3, Walk::far(1))
+.walk(Slot::Low, Walk::STILL)
+.lead(|slot, _| if slot == Slot::Lv3 { HEAVES } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

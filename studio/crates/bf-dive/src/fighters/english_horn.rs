@@ -29,16 +29,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(near_the_swan, still_water),
-        Act::Foe(within_four, swan_boat),
-        Act::Foe(whose_row_can_open, mind_the_gap),
-        Act::All(somebody_is_there, neither_english_nor_a_horn),
-    ])
-    // (it is across before the stage opens)
-    .lead(|slot, _| if matches!(slot, Slot::Lv3) { 1.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(near_the_swan, still_water),
+    Act::Foe(within_four, swan_boat),
+    Act::Foe(whose_row_can_open, mind_the_gap),
+    Act::All(somebody_is_there, neither_english_nor_a_horn),
+])
+// (it is across before the stage opens)
+.lead(|slot, _| if matches!(slot, Slot::Lv3) { 1.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

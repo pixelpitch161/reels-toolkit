@@ -1,10 +1,10 @@
 //! What a fighter brings: its size, how far it walks and reaches, and its ability and three specials by name.
 //!
-//! The 49 rows are in [`crate::kits`]; the rules behind the names are in `moves`.
+//! Everybody's kit stands in its own file with what its moves do ([`crate::fighters`]).
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::fighters::{KITS, has_new_moves};
+pub use crate::fighters::KITS;
 
 /// How big the real instrument is; it changes how far a push sends it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -59,28 +59,11 @@ pub struct Move {
     pub name: &'static str,
     /// What it does, in the words of the Moves table.
     pub say: &'static str,
-    /// Whether its hits lead up to the big beat, so the fighter doesn't walk first.
-    pub still: bool,
-    /// Whether it protects or helps its own side along with the fighter's ability, so it needs nobody in reach.
-    pub guard: bool,
 }
 
 impl Move {
     pub(crate) const fn new(name: &'static str, say: &'static str) -> Move {
-        Move {
-            name,
-            say,
-            still: false,
-            guard: false,
-        }
-    }
-
-    pub(crate) const fn still(self) -> Move {
-        Move { still: true, ..self }
-    }
-
-    pub(crate) const fn guard(self) -> Move {
-        Move { guard: true, ..self }
+        Move { name, say }
     }
 }
 
@@ -116,6 +99,12 @@ pub fn kit_at(key: &str) -> Option<usize> {
 /// The kit of a roster key, if that fighter has Stage Dive moves.
 pub fn kit(key: &str) -> Option<&'static Kit> {
     kit_at(key).map(|i| &KITS[i])
+}
+
+// (gone with the pictures of the old moves)
+/// Whether a fighter tells the picture itself of all that its moves do: everybody here does.
+pub fn has_new_moves(key: &str) -> bool {
+    kit_at(key).is_some()
 }
 
 /// The refusal for a fighter without moves here, by its shown name.
@@ -158,7 +147,7 @@ mod tests {
         all
     }
 
-    /// Everybody's new moves are those Aedan approved, word for word (`docs/studio/stage-dive/moves.csv`).
+    /// Everybody's moves are those Aedan approved, word for word (`docs/studio/stage-dive/moves.csv`).
     #[test]
     fn the_moves_are_the_approved_ones() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/studio/stage-dive/moves.csv");
@@ -168,8 +157,7 @@ mod tests {
         for (k, four) in KITS.iter().zip(rows.chunks(4)) {
             for (slot, row) in Slot::ALL.into_iter().zip(four) {
                 let m = k.mv(slot);
-                let approved = (m.name, m.say) == (row[4].as_str(), row[5].as_str());
-                assert!(approved || crate::fighters::moves(k.key).is_none(), "{}: {m:?}", k.key);
+                assert_eq!((m.name, m.say), (row[4].as_str(), row[5].as_str()), "{}", k.key);
                 let (size, walk) = (format!("{:?}", k.size).to_lowercase(), k.walk.to_string());
                 assert_eq!((&size, &walk), (&row[1], &row[2]), "{}", k.key);
             }
@@ -189,8 +177,5 @@ mod tests {
             .map(|k| (k.key, k.walk, k.ghost))
             .collect();
         assert_eq!(odd, [("BASSOON", 5, true), ("OCTOBASS", 2, false)]);
-        // (who has its new moves says that with them)
-        let mut still = KITS.iter().flat_map(|k| k.moves.iter().filter(|m| m.still));
-        assert!(still.all(|m| ["MELODY AT LAST", "TAPPING", "1812 OVERTURE"].contains(&m.name)));
     }
 }

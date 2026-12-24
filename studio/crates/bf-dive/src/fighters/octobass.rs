@@ -28,22 +28,20 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(within_its_arm, lever_punch),
-        Act::Own(places_to_stand, metronome),
-        Act::Foe(with_a_way, seven_levers),
-        Act::Own(slots, youre_toast),
-    ])
-    .walk(Slot::Lv3, Walk::STILL)
-    // (first the steps, a beat each, and then the joints; the toaster needs two beats and a bit)
-    .lead(|slot, steps| match (slot, steps) {
-        (Slot::Ability, _) => 3.0 - f64::from(steps.min(3)),
-        (Slot::Low, 0) => 3.0,
-        (Slot::Low, _) => 2.0,
-        _ => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(within_its_arm, lever_punch),
+    Act::Own(places_to_stand, metronome),
+    Act::Foe(with_a_way, seven_levers),
+    Act::Own(slots, youre_toast),
+])
+.walk(Slot::Lv3, Walk::STILL)
+// (first the steps, a beat each, and then the joints; the toaster needs two beats and a bit)
+.lead(|slot, steps| match (slot, steps) {
+    (Slot::Ability, _) => 3.0 - f64::from(steps.min(3)),
+    (Slot::Low, 0) => 3.0,
+    (Slot::Low, _) => 2.0,
+    _ => 0.0,
+});
 
 /// How often the metronome swings, and how hard it hits the first time and later.
 const SWINGS: u8 = 6;

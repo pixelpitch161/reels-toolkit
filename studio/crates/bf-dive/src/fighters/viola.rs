@@ -28,21 +28,19 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Foe(beside_it, shoulder_tap),
-        Act::Foe(within_three, behind_you),
-        Act::All(can_play, melody_at_last),
-        Act::Own(doors, viola_joke),
-    ])
-    .walk(Slot::Lv3, Walk::far(2))
-    // (it taps on beat 3, and the tune begins on beat 2)
-    .lead(|slot, _| match slot {
-        Slot::Ability => 1.0,
-        Slot::Lv3 => PLAYS,
-        _ => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Foe(beside_it, shoulder_tap),
+    Act::Foe(within_three, behind_you),
+    Act::All(can_play, melody_at_last),
+    Act::Own(doors, viola_joke),
+])
+.walk(Slot::Lv3, Walk::far(2))
+// (it taps on beat 3, and the tune begins on beat 2)
+.lead(|slot, _| match slot {
+    Slot::Ability => 1.0,
+    Slot::Lv3 => PLAYS,
+    _ => 0.0,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]
@@ -458,7 +456,12 @@ mod tests {
 
     #[test]
     fn whoever_it_hides_behind_goes_out() {
-        let who = [("VIOLA", (1, 3)), ("PIANO", (3, 4)), ("TUBA", (3, 3)), ("FLUTE", (6, 0))];
+        let who = [
+            ("VIOLA", (1, 3)),
+            ("PIANO", (3, 4)),
+            ("TUBA", (3, 3)),
+            ("FLUTE", (6, 0)),
+        ];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
         fight.of_mut(2).hp = 1;

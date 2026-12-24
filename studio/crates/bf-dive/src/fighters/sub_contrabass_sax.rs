@@ -28,17 +28,15 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Way(over_somebody, topple),
-        Act::Foe(anybody, assembly_required),
-        Act::Foe(within_four, snail_mail),
-        Act::All(always, a_hundred_and_sixty_four_years),
-    ])
-    .walk(Slot::Ability, Walk::far(1))
-    // (one heavy step, and then the horn needs two beats to grow and fall)
-    .lead(|slot, _| if slot == Slot::Ability { 2.0 } else { 0.0 }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Way(over_somebody, topple),
+    Act::Foe(anybody, assembly_required),
+    Act::Foe(within_four, snail_mail),
+    Act::All(always, a_hundred_and_sixty_four_years),
+])
+.walk(Slot::Ability, Walk::far(1))
+// (one heavy step, and then the horn needs two beats to grow and fall)
+.lead(|slot, _| if slot == Slot::Ability { 2.0 } else { 0.0 });
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]
@@ -319,11 +317,8 @@ fn snail_mail(fight: &mut Fight, me: usize, foe: usize) {
 }
 
 /// The hit that a move of `who` would be: the square of the enemy it is aimed at, or else of the one it hurts most, and how
-/// hard it is there. None if it hurts nobody, or first of all helps its own side.
+/// hard it is there. None if it hurts nobody.
 fn hit_of(fight: &Fight, who: usize, slot: Slot, aim: Aim) -> Option<(At, f32)> {
-    if matches!(fight.act(who, slot), Act::Guard(_)) {
-        return None;
-    }
     let mut then = fight.imagined();
     then.play(who, slot, aim);
     let took = |v: usize| f64::from(fight.hp(v).saturating_sub(then.hp(v)));
@@ -554,18 +549,13 @@ mod tests {
     }
 
     #[test]
-    fn help_does_not_go_by_snail() {
-        let guards = |fight: &Fight, slot: &Slot| matches!(fight.act(1, *slot), Act::Guard(_));
-        for key in ["TUBA", "BASS SAX", "BARI SAX"] {
-            let mut fight = on_stage(&[(SAX, (0, 3)), (key, (3, 3))]);
-            let Some(slot) = Slot::ALL.into_iter().find(|slot| guards(&fight, slot)) else {
-                continue;
-            };
-            turn(&mut fight, 0, &[], Some((Slot::Lv3, Aim::Foe(1))));
-            let aim = fight.act(1, slot).aims(&fight, 1)[0];
-            assert_eq!(turn(&mut fight, 1, &[], Some((slot, aim))), Play::Move(slot), "{key}");
-            assert_eq!(stays(&fight), 1, "it still waits");
-        }
+    fn what_hurts_nobody_does_not_go_by_snail() {
+        // (the Bagpipes only swell up)
+        let mut fight = on_stage(&[(SAX, (0, 3)), ("BAGPIPES", (3, 3))]);
+        turn(&mut fight, 0, &[], Some((Slot::Lv3, Aim::Foe(1))));
+        let play = turn(&mut fight, 1, &[], Some((Slot::Low, Aim::All)));
+        assert_eq!((play, losses(&fight, 0).len()), (Play::Move(Slot::Low), 0));
+        assert_eq!(stays(&fight), 1, "it still waits");
     }
 
     #[test]

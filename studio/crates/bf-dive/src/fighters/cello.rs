@@ -28,12 +28,12 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(Moves::new([
+pub(crate) const MOVES: Moves = Moves::new([
     Act::Foe(who_wears_it, hold_still),
     Act::Own(places_for_the_cactus, love_hurts),
     Act::All(anybody, take_a_bow),
     Act::Foe(anyone, last_try_honest),
-]));
+]);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

@@ -29,20 +29,18 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Own(waves, surfs_up),
-        Act::Foe(within_four, crab_walk),
-        Act::All(anybody, floor_is_lava),
-        Act::Own(rides, hang_ten),
-    ])
-    .lead(|slot, _| match slot {
-        // (it has to be in the water, or on somebody, by then)
-        Slot::Ability => 1.5,
-        Slot::Low => 2.25,
-        _ => 0.0,
-    }),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Own(waves, surfs_up),
+    Act::Foe(within_four, crab_walk),
+    Act::All(anybody, floor_is_lava),
+    Act::Own(rides, hang_ten),
+])
+.lead(|slot, _| match slot {
+    // (it has to be in the water, or on somebody, by then)
+    Slot::Ability => 1.5,
+    Slot::Low => 2.25,
+    _ => 0.0,
+});
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]

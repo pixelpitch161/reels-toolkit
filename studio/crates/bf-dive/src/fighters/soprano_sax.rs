@@ -30,12 +30,12 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(Moves::new([
+pub(crate) const MOVES: Moves = Moves::new([
     Act::Foe(within_four, hive_mind),
     Act::Foe(within_four, swell),
     Act::All(anybody, buzz_off),
     Act::All(anybody, take_five),
-]));
+]);
 
 /// How many hornets TAKE FIVE makes of it.
 const FIVE: usize = 5;

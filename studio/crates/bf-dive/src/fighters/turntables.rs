@@ -32,16 +32,14 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(
-    Moves::new([
-        Act::Own(needles, scratch),
-        Act::Foe(within_four, silent_disco),
-        Act::Foe(who_just_played, rewind),
-        Act::Foe(within_five, bass_drop),
-    ])
-    // (the tape runs back from the first beat)
-    .walk(Slot::Lv3, Walk::STILL),
-);
+pub(crate) const MOVES: Moves = Moves::new([
+    Act::Own(needles, scratch),
+    Act::Foe(within_four, silent_disco),
+    Act::Foe(who_just_played, rewind),
+    Act::Foe(within_five, bass_drop),
+])
+// (the tape runs back from the first beat)
+.walk(Slot::Lv3, Walk::STILL);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]
