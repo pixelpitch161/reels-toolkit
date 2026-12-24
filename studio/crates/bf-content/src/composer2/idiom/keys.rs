@@ -67,10 +67,19 @@ static PIANO: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["key"],
         lights: &["roll"],
-        // SUSTAIN rings under the part; the glissando is a beat long; 88 KEYS is the cluster and the run down
-        moves: &[("SUSTAIN", 0.0), ("GLISSANDO", 0.5), ("88 KEYS", 1.6)],
+        // SUSTAIN rings under the part; the glissando is a beat long; 88 KEYS is the cluster and the run down. The second
+        // form brings a tune of its own and plays nothing else (`fighters/piano/sound/form2.rs`): from the moment its teeth
+        // unfold it is written nothing, for as long as a fight can be
+        moves: &[
+            ("SUSTAIN", 0.0),
+            ("GLISSANDO", 0.5),
+            ("88 KEYS", 1.6),
+            ("CHOPSTICKS", 8.0),
+            ("INSIDE JOB", 6.0),
+            ("RIGHT NOTE", 8.0),
+        ],
         sounds: &[],
-        beats: &[],
+        beats: &[("pn_open", 400.0)],
     },
     aside: &[
         (
@@ -170,13 +179,32 @@ static ACCORDION: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Technique::Tremolo), Way::Reg(Register::Master)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["bite"],
+        // form 1's bites; form 2's claps and what it plays on him
+        plain_hits: &["bite", "fold", "spring", "tune", "snap"],
         lights: &["bite"],
-        moves: &[("POLKA", 0.0), ("SQUEEZEBOX", 0.5), ("FULL BELLOWS", 0.0)],
+        // (form 2's specials make the rest of their room as they come, below)
+        moves: &[
+            ("POLKA", 0.0),
+            ("SQUEEZEBOX", 0.5),
+            ("FULL BELLOWS", 0.0),
+            ("PAPER DOLLS", 1.0),
+            ("DOWNSTAIRS", 1.0),
+            ("THE BIG SQUEEZE", 1.0),
+        ],
         // FULL BELLOWS: the blast of every reed
         sounds: &[("clamp_snap", 0.8)],
-        // and the beat-long inhale before it
-        beats: &[("clamp", 1.0)],
+        // and the beat-long inhale before it; form 2 plays the lines of a song of its own: a squeeze and the rest of its line,
+        // a miss, the tune to the rope that is its last note; the row of dolls, the stairs, the squeeze of the whole video
+        beats: &[
+            ("clamp", 1.0),
+            ("acc_open", 2.0),
+            ("acc_clap", 2.0),
+            ("acc_miss", 1.5),
+            ("acc_play", 5.0),
+            ("accb_start", 8.4),
+            ("accc_start", 8.4),
+            ("accd_start", 13.0),
+        ],
     },
     aside: &[(
         "AirTone",

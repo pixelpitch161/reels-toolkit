@@ -36,7 +36,7 @@ use crate::model::autopilot::{
     self as ap, AutopilotBook, FindLimits, MakeAs, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair, SelfStart,
     Stage, Trust, When,
 };
-use crate::model::draft::{Draft, ShowChoices};
+use crate::model::draft::{Draft, ShowChoices, mood_in};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
@@ -130,7 +130,7 @@ impl PlanView {
 pub enum Cell {
     /// A `picture.venue` word.
     Arena(String),
-    /// A Main Event mood word.
+    /// A mood word.
     Mood(String),
     /// A theme's id.
     Theme(String),
@@ -844,11 +844,13 @@ impl AppState {
             let (mut venue, mut mood, mut theme) = match (rematch, game) {
                 (true, _) => (d.venue.clone(), d.venue_mood.clone(), d.theme.clone()),
                 (false, Game::BarFight) => (d.venue.clone(), d.venue_mood.clone(), picked_theme()),
-                (false, Game::Boxing) => (
-                    ap::pick_venue(&rules.arena, &venues),
-                    ap::pick_mood(&rules.mood, &moods),
-                    picked_theme(),
-                ),
+                (false, Game::Boxing) => {
+                    // the mood is one of the arena the pair is really shown in, chosen by hand or by the rule
+                    let hand = self.autopilot.cells.get(fighters).and_then(|c| c.venue.clone());
+                    let venue = hand.unwrap_or_else(|| ap::pick_venue(&rules.arena, &venues));
+                    let mood = ap::pick_mood(&rules.mood, &venue, &moods);
+                    (venue, mood, picked_theme())
+                }
             };
             if let Some(cells) = self.autopilot.cells.get(fighters) {
                 if !bar_fight {
@@ -868,8 +870,9 @@ impl AppState {
             };
             if !bar_fight {
                 venues.insert(0, venue.clone());
-                if venue == VENUES[1] {
-                    moods.insert(0, mood.clone());
+                if let Some(own) = mood_in(&venue, &mood) {
+                    moods.insert(0, own.clone());
+                    mood = own;
                 }
             }
             themes.insert(0, theme.clone());
@@ -1323,7 +1326,7 @@ impl AppState {
             game: draft.game,
             page: (draft.game == Game::BarFight).then_some(draft.bar),
             venue: draft.venue.clone(),
-            mood: (draft.venue == VENUES[1]).then(|| draft.venue_mood.clone()),
+            mood: mood_in(&draft.venue, &draft.venue_mood),
             folder: None,
             winner_hp: Some(story.winner_hp),
             t_ko: story.t_ko,

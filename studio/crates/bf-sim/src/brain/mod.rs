@@ -13,10 +13,12 @@
 //!
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
+pub mod accordion;
 pub mod acoustic;
 pub mod alto;
 pub mod alto_clarinet;
 pub mod baritone;
+pub mod bclar;
 pub mod bdrum;
 pub mod bflute;
 pub mod blocks;
@@ -37,7 +39,10 @@ pub mod glockenspiel;
 pub mod harp;
 pub mod horn;
 pub mod lab;
+pub mod marimba;
+pub mod ophi;
 pub mod pacing;
+pub mod piano;
 pub mod piccolo;
 pub mod recorder;
 pub mod sarrus;
@@ -215,6 +220,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What a UKULELE in its second form remembers, per fighter, with its specials.
     pub ukulele: [ukulele::State; 2],
+    /// What a BASS CLARINET in its second form remembers, per fighter, with its specials.
+    pub bclar: [bclar::State; 2],
     /// What a CELLO in its second form remembers, per fighter, with its specials.
     pub cello: [cello::State; 2],
     /// What each BARITONE HORN of the second form remembers ([`baritone`]).
@@ -233,18 +240,26 @@ pub struct State {
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// What an OPHICLEIDE in its second form remembers, per fighter, with its specials.
+    pub ophi: [ophi::State; 2],
     /// What a CONTRABASS CLARINET in its second form remembers, per fighter, with its specials.
     pub cbclar: [cbclar::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
+    /// What a PIANO in its second form remembers, per fighter, with its specials.
+    pub piano: [piano::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What an ACCORDION in its second form remembers ([`accordion`]).
+    pub accordion: [accordion::State; 2],
     /// What an ELECTRIC in its second form remembers, per fighter, with its specials.
     pub electric: [electric::State; 2],
     /// What a TRUMPET in its second form remembers, per fighter, with its specials.
     pub trumpet: [trumpet::State; 2],
     /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
     pub flugel: [flugel::State; 2],
+    /// The state of a MARIMBA in its second form.
+    pub marimba: [marimba::State; 2],
 }
 
 impl State {
@@ -280,6 +295,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             ukulele: [ukulele::State::default(), ukulele::State::default()],
+            bclar: [bclar::State::default(), bclar::State::default()],
             cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
@@ -289,12 +305,16 @@ impl State {
             drumkit: [drumkit::State::default(), drumkit::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            ophi: [ophi::State::default(), ophi::State::default()],
             cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
+            piano: [piano::State::default(), piano::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            accordion: [accordion::State::default(), accordion::State::default()],
             electric: [electric::State::default(), electric::State::default()],
             trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
+            marimba: [marimba::State::default(), marimba::State::default()],
         }
     }
 }

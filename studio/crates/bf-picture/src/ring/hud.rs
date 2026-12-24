@@ -17,7 +17,7 @@ use crate::img::Rgb8;
 use crate::look::DrawnBall;
 use crate::np;
 use crate::np::index::resample_index;
-use crate::ui::{self, AbilityRow, CaptionStyle, DrawLog, Fighter, HudOptions, Kind, round_i32};
+use crate::ui::{self, AbilityRow, CaptionStyle, DrawLog, Fighter, HudOptions, HudPlan, Kind, round_i32};
 
 /// `SLOTS`: the HUD's ability list: the slot and its tag.
 pub const SLOTS: [(&str, &str); 3] = [("unlock1", "LV2"), ("unlock2", "LV3"), ("low", "LOW")];
@@ -325,7 +325,8 @@ impl PictureCtx {
     /// With [`PictureCtx::counts_inside`] every count is kept inside the safe zone ([`inside_safe`]). A letter that a
     /// look has taken ([`crate::look::Look::word_gap`]) is missing.
     pub(super) fn countdown(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, cs: (f64, f64)) {
-        if let Some(c) = self.count_at(t, cs) {
+        // (the ones of an arena with its own hall stand in the ring: `Entrance::big`, `Remaster::words`)
+        if let Some(c) = self.count_at(t, cs).filter(|_| !self.own_hall()) {
             let gap = self.word_gap(c.text, t);
             big_text_without(img, log, c.text, gap, c.at.0, c.at.1, c.size, c.col, c.alpha);
         }
@@ -339,6 +340,12 @@ impl PictureCtx {
     /// Where letter `i` of the count that is up at `t` stands (3, 2, 1, FIGHT!), with that moment's camera: its middle, and
     /// how many pixels a font pixel of it has.
     pub fn count_letter(&self, cam: &Cam, t: f64, i: usize) -> Option<((f64, f64), f64)> {
+        if let Some(e) = &self.entrance {
+            return e.count_letter(&self.show.grid, t, i);
+        }
+        if let Some(r) = &self.remaster {
+            return r.count_letter(&self.show.grid, t, i);
+        }
         let c = self.count_at(t, cam.wp(&[COUNT_AT])[0])?;
         let n = c.text.chars().count();
         let k = c.size / 7.0;
@@ -425,54 +432,24 @@ impl PictureCtx {
             .collect()
     }
 
+    /// Where the names and the health bars of this arena's HUD stand.
+    pub fn hud_plan(&self) -> HudPlan {
+        match &self.venue {
+            Some(v) if v.kind == super::venue::Kind::Main => super::entrance::plan(),
+            Some(v) if v.kind == super::venue::Kind::Remaster => super::remaster::plan(),
+            _ => HudPlan::default(),
+        }
+    }
+
     /// `under_something(k, t)`: is fighter `k` covered right now (no HP number on it)?
     pub fn under_something(&self, k: usize, t: f64) -> bool {
         self.looks.iter().any(|l| l.hides_hp(self, k, t))
     }
 
-    /// The HP numbers in the balls, the fight HUD with the ability list, and the six caption calls, in
-    /// `render`'s order. `card_closed`: the title card covers the frame, so the numbers and the HUD are left out.
-    pub(super) fn draw_ui(
-        &self,
-        img: &mut Rgb8,
-        log: &mut DrawLog,
-        t: f64,
-        fs: &[BallState; 2],
-        drawn: &[DrawnBall],
-        card_closed: bool,
-    ) {
+    /// What the fight HUD says about the two fighters at `t`.
+    fn hud_fighters(&self, t: f64, fs: &[BallState; 2]) -> [Fighter; 2] {
         let g = &self.show.grid;
-        if !card_closed {
-            for d in drawn {
-                let st = &fs[d.k];
-                // hidden while FIGHT! covers the balls
-                if st.scale < 0.95 || (g.t_fight - 0.05 <= t && t < g.t_fight + 0.85) {
-                    continue;
-                }
-                if self.under_something(d.k, t) {
-                    continue;
-                }
-                let hp = self.hp_at(d.k, t);
-                // txt = str(int(math.ceil(hp - 1e-6)))
-                let txt = format!("{}", np::f64_to_i64((hp * self.hp_x - 1e-6).ceil()));
-                let w_ = txt.chars().count() as i32 * ADV - 1;
-                let x = round_i32(d.s.0 - f64::from(w_) / 2.0);
-                let y = round_i32(d.s.1 + d.rp - 10.0);
-                let right = if y.saturating_add(7) > 290 { 300 } else { SAFE.2 };
-                if SAFE.0 <= x && x + w_ <= right && SAFE.1 <= y && y + 7 <= SAFE.3 {
-                    // img[y - 1:y + 8, x - 2:x + w_ + 2] = (that * 0.35 + np.array(INK) * 0.65).astype(np.uint8)
-                    for yy in (y - 1)..(y + 8) {
-                        for xx in (x - 2)..(x + w_ + 2) {
-                            for (p, &ink) in img.px_mut(xx as usize, yy as usize).iter_mut().zip(&ui::INK) {
-                                *p = np::f64_to_u8(f64::from(*p) * 0.35 + f64::from(ink) * 0.65);
-                            }
-                        }
-                    }
-                    ui::label(img, log, &txt, x, y, [255, 244, 224], 1, Some(font::OUTLINE));
-                }
-            }
-        }
-        let hud: [Fighter; 2] = std::array::from_fn(|k| {
+        std::array::from_fn(|k| {
             let hp_lag = self.hp_at(k, py_max(0.0, t - 0.45));
             let (status, status_k) = self.status(k, t);
             let mut fl = 0.0;
@@ -507,8 +484,90 @@ impl PictureCtx {
                 win: k == self.win && self.t_ko + 1.3 <= t && t < g.t_glide,
                 t,
             }
-        });
+        })
+    }
+
+    /// (the Main Event) The signs with what they say, in the hall itself: where something stands before the finished ones,
+    /// what shows through it is this.
+    pub(super) fn signs_behind(&self, img: &mut Rgb8, t: f64, fs: &[BallState; 2]) {
+        if let Some(e) = &self.entrance {
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            e.signs(
+                self,
+                img,
+                &mut DrawLog::new(),
+                t,
+                &self.hud_fighters(t, fs),
+                [&rows[0], &rows[1]],
+            );
+        }
+    }
+
+    /// The HP numbers in the balls, the fight HUD with the ability list, and the six caption calls, in
+    /// `render`'s order. `card_closed`: the title card covers the frame, so the numbers and the HUD are left out.
+    /// `front`: what stands before the Main Event's signs.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_ui(
+        &self,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        t: f64,
+        fs: &[BallState; 2],
+        drawn: &[DrawnBall],
+        card_closed: bool,
+        front: Option<&super::entrance::front::Front>,
+    ) {
+        let g = &self.show.grid;
+        if let Some(e) = &self.entrance {
+            e.weather(img, t);
+        }
+        if let Some(r) = &self.remaster {
+            r.fall(self, img, t);
+        }
         if !card_closed {
+            for d in drawn {
+                let st = &fs[d.k];
+                // hidden while FIGHT! covers the balls
+                if st.scale < 0.95 || (g.t_fight - 0.05 <= t && t < g.t_fight + 0.85) {
+                    continue;
+                }
+                if self.under_something(d.k, t) {
+                    continue;
+                }
+                let hp = self.hp_at(d.k, t);
+                // txt = str(int(math.ceil(hp - 1e-6)))
+                let txt = format!("{}", np::f64_to_i64((hp * self.hp_x - 1e-6).ceil()));
+                let w_ = txt.chars().count() as i32 * ADV - 1;
+                let x = round_i32(d.s.0 - f64::from(w_) / 2.0);
+                let y = round_i32(d.s.1 + d.rp - 10.0);
+                let right = if y.saturating_add(7) > 290 { 300 } else { SAFE.2 };
+                if SAFE.0 <= x && x + w_ <= right && SAFE.1 <= y && y + 7 <= SAFE.3 {
+                    // img[y - 1:y + 8, x - 2:x + w_ + 2] = (that * 0.35 + np.array(INK) * 0.65).astype(np.uint8)
+                    for yy in (y - 1)..(y + 8) {
+                        for xx in (x - 2)..(x + w_ + 2) {
+                            for (p, &ink) in img.px_mut(xx as usize, yy as usize).iter_mut().zip(&ui::INK) {
+                                *p = np::f64_to_u8(f64::from(*p) * 0.35 + f64::from(ink) * 0.65);
+                            }
+                        }
+                    }
+                    ui::label(img, log, &txt, x, y, [255, 244, 224], 1, Some(font::OUTLINE));
+                }
+            }
+        }
+        let hud = self.hud_fighters(t, fs);
+        if let Some(e) = self.entrance.as_deref().filter(|_| !card_closed) {
+            // the Main Event's health stands on the signs over the entrances
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            let before = front.map_or_else(Vec::new, |f| f.take(img));
+            let drawn = e.signs(self, img, log, t, &hud, [&rows[0], &rows[1]]);
+            self.hud_marks(img, &drawn, t);
+            super::entrance::front::lay(img, &before);
+        } else if let Some(r) = self.remaster.as_deref().filter(|_| !card_closed) {
+            // the remaster's stands on the scoreboard under the ring
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            let drawn = r.score(self, img, log, t, &hud, [&rows[0], &rows[1]]);
+            self.hud_marks(img, &drawn, t);
+        } else if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
             let drawn = ui::fight_hud_with(
                 img,
@@ -545,6 +604,16 @@ impl PictureCtx {
             ..CaptionStyle::default()
         };
         ui::draw_captions(img, log, t, &[], &style);
+        if let Some(e) = &self.entrance {
+            // each fighter's special on a cloth from its own sign
+            e.cloths(self, img, log, t);
+            e.big(self, img, log, t, &|word| self.word_gap(word, t));
+            return;
+        }
+        if let Some(r) = &self.remaster {
+            r.words(self, img, log, t, &|word| self.word_gap(word, t));
+            return;
+        }
         if self.bold {
             // (bold effects, N4) each fighter's special on a ribbon from its own side, so two can show at once
             self.bold_banners(img, log, t);

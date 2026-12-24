@@ -88,6 +88,11 @@ fn depth(cam: &Cam, q: W2) -> f64 {
     cam.depth(&[to_world(q[0], q[1], R)])[0]
 }
 
+/// Whether the second form's ACCORDION has folded its ball up: it draws all of it itself then, and there is no boat.
+fn folded(st: &BallState) -> bool {
+    st.scale < 0.05
+}
+
 fn mix(a: P2, b: P2, u: f64) -> P2 {
     (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
 }
@@ -292,7 +297,7 @@ impl Second {
         let at = st.p;
         st.extra.insert(AT[0].into(), at[0]);
         st.extra.insert(AT[1].into(), at[1]);
-        if st.shattered {
+        if st.shattered || folded(st) {
             return;
         }
         let Some(boat) = self.boat(p, &cam, t, at) else { return };

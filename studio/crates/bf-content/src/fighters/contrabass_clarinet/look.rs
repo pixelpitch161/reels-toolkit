@@ -297,6 +297,10 @@ impl Look for ContraLook {
         }
     }
 
+    fn before_signs(&self, _p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        self.second.as_ref().map(|s| s.before_signs(f))
+    }
+
     fn bold_banners_more(&self, _p: &PictureCtx) -> Vec<(f64, f64, String)> {
         self.second.as_ref().map_or_else(Vec::new, Second::banner)
     }

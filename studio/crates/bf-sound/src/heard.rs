@@ -133,6 +133,21 @@ pub fn over_band(fighter: &[[f64; 2]], band: &[[f64; 2]], from: f64, to: f64) ->
     Some(mean(&la) - mean(&lb))
 }
 
+/// [`over_band`] for a fight in which the band falls silent and leaves a fighter alone: only over the moments the band
+/// sounds in (within 30 dB of its loudest block), because over nothing at all everybody stands a hundred dB.
+pub fn over_a_band_that_rests(fighter: &[[f64; 2]], band: &[[f64; 2]], from: f64, to: f64) -> Option<f64> {
+    let (la, lb) = (heard(span(fighter, from, to)), heard(span(band, from, to)));
+    let top = |l: &[f64]| l.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (floor, rests) = ((top(&la) - 20.0).max(-65.0), top(&lb) - 30.0);
+    let on: Vec<f64> = la
+        .iter()
+        .zip(&lb)
+        .filter(|(a, b)| **a > floor && **b > rests)
+        .map(|(a, b)| a - b)
+        .collect();
+    (!on.is_empty()).then(|| on.iter().sum::<f64>() / on.len() as f64)
+}
+
 /// How much louder `x` is over full-range speakers than over small ones between `from` and `to` seconds, in dB:
 /// the mean of its [`blocks`] less the mean of its [`heard`] levels, over the blocks where it sounds (as
 /// [`over_band`] picks them). About 0 for a trumpet, 2 to 3 for a tuba. `None` when it never sounds there.

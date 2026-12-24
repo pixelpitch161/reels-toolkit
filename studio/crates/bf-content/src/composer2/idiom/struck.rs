@@ -64,12 +64,42 @@ static MARIMBA: Idiom = Idiom {
     heavy_hit: &[Way::Octave, Way::Roll],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["mallet"],
+        // (the second form's mallet is one, and whatever it finds with it is its ordinary attack)
+        plain_hits: &[
+            "mallet",
+            "whack",
+            "burst",
+            "clip",
+            "backswing",
+            "backhand",
+            "pat",
+            "four",
+            "twang",
+            "off_rope",
+            "slider",
+            "rope_slam",
+        ],
         lights: &["mallet", "mallet_bounce"],
-        // FIVE OCTAVES' mallets keep their own run; TREMOLO is its roll, DEAD STROKE its thud
-        moves: &[("FIVE OCTAVES", 0.5), ("TREMOLO", 1.0), ("DEAD STROKE", 0.3)],
+        // FIVE OCTAVES' mallets keep their own run; TREMOLO is its roll, DEAD STROKE its thud. The second form plays a line
+        // of a tune of its own into every whack, and its moves are scenes with their own music: it rests through them
+        moves: &[
+            ("FIVE OCTAVES", 0.5),
+            ("TREMOLO", 1.0),
+            ("DEAD STROKE", 0.3),
+            ("NO PEEKING", 0.0),
+            ("YOUR TURN", 0.0),
+            ("GRANDMA'S TURN", 0.0),
+            ("EVERYBODY'S TURN", 0.0),
+        ],
         sounds: &[],
-        beats: &[],
+        beats: &[
+            ("mb_bar", 3.9),
+            ("mba_start", 6.0),
+            // (what is left of the long one)
+            ("mba_post", 4.9),
+            ("mbb_start", 11.0),
+            ("mbc_start", 14.0),
+        ],
     },
     aside: &[
         (

@@ -511,6 +511,9 @@ impl Schedule {
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
+                if crate::brain::bclar::on(fight, k) {
+                    crate::brain::bclar::beat(fight, k, self.kb);
+                }
                 if crate::brain::bdrum::on(fight, k) {
                     crate::brain::bdrum::beat(fight, k, self.kb);
                 }
@@ -520,17 +523,29 @@ impl Schedule {
                 if crate::brain::harp::on(fight, k) {
                     crate::brain::harp::beat(fight, k, self.kb);
                 }
+                if crate::brain::piano::on(fight, k) {
+                    crate::brain::piano::beat(fight, k, self.kb);
+                }
+                if crate::brain::ophi::on(fight, k) {
+                    crate::brain::ophi::beat(fight, k, self.kb);
+                }
                 if crate::brain::cbclar::on(fight, k) {
                     crate::brain::cbclar::beat(fight, k, self.kb);
                 }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::accordion::on(fight, k) {
+                    crate::brain::accordion::beat(fight, k, self.kb);
+                }
                 if crate::brain::electric::on(fight, k) {
                     crate::brain::electric::beat(fight, k, self.kb);
                 }
                 if crate::brain::trumpet::on(fight, k) {
                     crate::brain::trumpet::beat(fight, k, self.kb);
+                }
+                if crate::brain::marimba::on(fight, k) {
+                    crate::brain::marimba::beat(fight, k, self.kb);
                 }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
@@ -632,7 +647,8 @@ impl Schedule {
                 }
                 if inflate::is(fight, k) {
                     inflate::grid16_fire(fight, k, k16b);
-                } else {
+                } else if !crate::brain::accordion::on(fight, k) {
+                    // (the second form's ACCORDION does not bite)
                     bite::grid16_fire(fight, k, k16b);
                 }
             }
@@ -724,7 +740,12 @@ impl Schedule {
         );
         // 6030 to 6034: anchor
         fight.socket("tick.anchor");
-        self.counter(fight, anchor::is, |s| &mut s.n16a, anchor::tick);
+        self.counter(
+            fight,
+            |f, k| anchor::is(f, k) && !crate::brain::bclar::on(f, k),
+            |s| &mut s.n16a,
+            anchor::tick,
+        );
         //   6035 to 6039  rattle (`n16r`, a frozen kind)
         // 6040 to 6044: wrecking (`n16w`, BARI SAX, milestone 4)
         fight.socket("tick.wrecking");
@@ -762,7 +783,8 @@ impl Schedule {
         self.counter(fight, walk::is, |s| &mut s.n16k, walk::tick);
         // 6070 to 6075: roll, a stunned fighter skipped; the roll gets the counter itself (`n16a_ = n16o`)
         fight.socket("tick.roll");
-        let rollers = [0, 1].map(|k| roll::is(fight, k));
+        // (the second form's PIANO dances on its keys: `brain::piano`)
+        let rollers = [0, 1].map(|k| roll::is(fight, k) && !crate::brain::piano::on(fight, k));
         if rollers.contains(&true) && fight.t + 1e-9 >= self.n16o as f64 * self.s16 {
             let n16 = self.n16o;
             self.n16o += 1;
@@ -795,7 +817,13 @@ impl Schedule {
         self.counter(fight, plunger::is, |s| &mut s.n16p, plunger::tick);
         // MARIMBA's mallets (a Studio kind, after every kit kind)
         fight.socket("tick.mallets");
-        self.counter(fight, mallets::is, |s| &mut s.n16x, mallets::tick);
+        self.counter(
+            fight,
+            // (the second form has one mallet, and swings it itself: `brain::marimba`)
+            |f, k| mallets::is(f, k) && !crate::brain::marimba::on(f, k),
+            |s| &mut s.n16x,
+            mallets::tick,
+        );
         // PICCOLO's needles (a Studio kind, after every kit kind)
         fight.socket("tick.needle");
         self.counter(fight, needle::is, |s| &mut s.n16n, needle::tick);
@@ -889,6 +917,10 @@ impl Schedule {
             {
                 blade::step(fight, k, dt);
             }
+            // the second form's MARIMBA (`brain::marimba`), blindfolded, with one enormous mallet
+            if mallets::is(fight, k) {
+                crate::brain::marimba::step(fight, k, dt);
+            }
             // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
             if needle::is(fight, k) {
                 crate::brain::piccolo::step(fight, k, dt);
@@ -969,6 +1001,9 @@ impl Schedule {
             if crate::brain::cfagott::on(fight, k) {
                 crate::brain::cfagott::step(fight, k, dt);
             }
+            if crate::brain::accordion::on(fight, k) {
+                crate::brain::accordion::step(fight, k, dt);
+            }
             if crate::brain::tenor::on(fight, k) {
                 crate::brain::tenor::step(fight, k, dt);
             }
@@ -984,6 +1019,9 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::ophi::on(fight, k) {
+                crate::brain::ophi::step(fight, k, dt);
+            }
             if crate::brain::cbclar::on(fight, k) {
                 crate::brain::cbclar::step(fight, k, dt);
             }
@@ -992,6 +1030,9 @@ impl Schedule {
             }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
+            }
+            if crate::brain::piano::on(fight, k) {
+                crate::brain::piano::step(fight, k, dt);
             }
             if crate::brain::electric::on(fight, k) {
                 crate::brain::electric::step(fight, k, dt);
@@ -1088,6 +1129,9 @@ impl Schedule {
             for k in which(fight, |f, k| f.balls[k].anc.is_some()) {
                 anchor::step(fight, k, dt);
             }
+        }
+        for k in which(fight, crate::brain::bclar::on) {
+            crate::brain::bclar::step(fight, k);
         }
         // 6163 to 6164
         fight.socket("later.hook");
@@ -1264,6 +1308,8 @@ impl Schedule {
         crate::brain::ukulele::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
+        // and whoever a second form's BASS CLARINET has on its sole, in its arms, in the jaw or on the ribbon
+        crate::brain::bclar::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
         // and whoever the second form's DRUMS has between its cymbals
@@ -1274,12 +1320,18 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's PIANO has thrown, or in its sticks, under its lid or on its last key
+        crate::brain::piano::hold(fight);
+        // and whoever a second form's ACCORDION holds
+        crate::brain::accordion::hold(fight);
         // and whoever an ELECTRIC of the second form has in its box, between its feet or over the gap
         crate::brain::electric::hold(fight);
         // and whoever a second form's TRUMPET has on its carpet, in its avenue or under its crown
         crate::brain::trumpet::hold(fight);
         // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
         crate::brain::flugel::hold(fight);
+        // and whoever a MARIMBA of the second form has in hand
+        crate::brain::marimba::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);
@@ -1291,6 +1343,8 @@ impl Schedule {
         crate::brain::cfagott::keep(fight);
         // the same for a HARP's (form 2), and for the seal itself in a special of its own
         crate::brain::harp::keep(fight);
+        // and whoever a second form's OPHICLEIDE has in its jaws, throws or walls in, and its own ball in a special
+        crate::brain::ophi::keep(fight);
         // and for whoever is on the tyre of a second form's CONTRABASS CLARINET, or in what comes out of its fog
         crate::brain::cbclar::keep(fight);
 

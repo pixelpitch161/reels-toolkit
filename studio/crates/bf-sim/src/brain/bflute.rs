@@ -271,7 +271,7 @@ pub(crate) fn driven(f: &Fight, o: usize) -> bool {
 
 /// Whether nothing drives or holds fighter `o` now: the J can take it.
 pub(crate) fn free(f: &Fight, o: usize) -> bool {
-    !f.balls[o].held && !driven(f, o)
+    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o) && !super::piano::special(f, o)
 }
 
 /// Whether one of fighter `k`'s specials is under way.

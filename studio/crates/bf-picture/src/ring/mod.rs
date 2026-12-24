@@ -21,16 +21,18 @@ pub mod arena;
 pub mod ball;
 pub mod canvas;
 pub mod effects;
+mod entrance;
 pub mod floor_fx;
 pub mod frame;
 pub mod hud;
 pub mod post_fx;
+mod remaster;
 pub mod ropes;
 pub mod shards;
 pub mod state;
+mod still;
 pub mod venue;
 pub mod venue_draw;
-pub mod venue_main;
 
 #[cfg(test)]
 mod tests;
@@ -60,7 +62,11 @@ use crate::title::layout::Layout;
 use crate::title::{CardLook, TitleCard, TitleError};
 use crate::ui::DrawLog;
 
+pub use self::entrance::sign_holds;
+pub(crate) use self::entrance::{NUMBER_ROOM, name_letter, name_letter_w, name_step, sign_lean};
 pub use self::frame::{FrameReport, Stage, StageBuffers, StagePic};
+pub use self::remaster::score_holds;
+pub(crate) use self::remaster::{BLOCK_H, block_face, block_letter, block_size};
 
 /// Why a [`Picture`] cannot be made: in plain words.
 #[derive(Clone, Debug, PartialEq)]
@@ -223,6 +229,10 @@ pub struct PictureCtx {
     pub number_size: f64,
     /// The fight file's arena (`picture.venue`), or `None` for the original arena.
     pub venue: Option<venue::Venue>,
+    /// The Main Event's hall.
+    entrance: Option<Box<entrance::Entrance>>,
+    /// The hall of the remaster.
+    remaster: Option<Box<remaster::Remaster>>,
     /// The fighters whose own effects are left out of the frame ([`Picture::mute_effects`]): the every-arena
     /// check draws a moment with and without them to measure how well they show. False in every video.
     pub fx_muted: [bool; 2],
@@ -571,7 +581,7 @@ impl Picture {
             shard_seed: ff.picture.shard_seed,
             fx_seed,
             ev_t: rec.events.iter().map(|e| e.t).collect(),
-            keys: state::camera_keys(t_ko),
+            keys: state::camera_keys(t_ko, venue.as_ref()),
             shk: Shake::new(2.5, 0.09, 0.45),
             rope_ev: ropes::rope_events(&rec.events),
             wave_ev: Vec::new(),
@@ -597,6 +607,8 @@ impl Picture {
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             number_size: ff.picture.number_size,
             venue,
+            entrance: None,
+            remaster: None,
             fx_muted: [false; 2],
             counts_inside: false,
             cfg,
@@ -669,6 +681,8 @@ impl Picture {
             p.rope_ev.extend(more);
             p.rope_ev.sort_by(ropes::tuple_order);
         }
+        let own = p.venue.as_ref().is_some_and(venue::Venue::own_hall);
+        let plain = p.title.clone();
         let card = TitleCard::with_layout(
             &p.show,
             p.col,
@@ -676,11 +690,15 @@ impl Picture {
             [0, 1].map(|k| CardLook {
                 look: &*p.looks[k],
                 mesh: &p.meshes[k],
-                yaw: p.view[k].0,
+                yaw: p.looks[k].card_yaw(p.view[k].0),
                 roll: p.view[k].2,
             }),
             ff.series_tag.as_deref(),
-            p.title.clone(),
+            if own {
+                crate::title::walk::big_balls(plain)
+            } else {
+                plain
+            },
         )
         .map_err(PictureError::Title)?;
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
@@ -691,7 +709,13 @@ impl Picture {
             Some(fx) => card.with_opening(fx.clone()),
             None => card,
         };
-        let card = if p.bold {
+        p.entrance = entrance::Entrance::new(&p, &card).map(Box::new);
+        p.remaster = remaster::Remaster::new(&p, &card).map(Box::new);
+        let card = if p.entrance.is_some() {
+            card.into_walk()
+        } else if p.remaster.is_some() {
+            card.into_burst()
+        } else if p.bold {
             let g = &p.show.grid;
             let fps = f64::from(g.fps);
             let t = (g.bar * fps).ceil() / fps;
@@ -774,6 +798,20 @@ impl Picture {
     /// The colour buffer of frame `f` after `stage`, as `float64` (for [`Stage::Coc`]: the map, one channel).
     pub fn stage(&self, f: usize, stage: Stage) -> RgbF {
         self.stage_buffers(f, stage).rgb.to_f64()
+    }
+}
+
+/// The title card of a fight in an arena that draws its own card, on its cover frame, before any fight exists, as the picture
+/// of that fight draws it. `venue`: the word of the fight file's `picture.venue`; `None` for any other arena.
+/// `card`: the fighters' card with the layout of [`crate::title::walk::big_balls`] and the file's opening; `mood`: the word of
+/// the fight file's `picture.venue_mood`.
+pub fn own_cover(venue: &str, mood: &str, card: TitleCard, names: &[String; 2], col: [V3; 2]) -> Option<Rgb8> {
+    let kind = venue::Kind::from_word(venue)?;
+    let mood = venue::Mood::from_word(mood).at(kind);
+    match kind {
+        venue::Kind::Main => Some(entrance::cover(mood, card, names, col)),
+        venue::Kind::Remaster => Some(remaster::cover(mood, card, names, col)),
+        _ => None,
     }
 }
 

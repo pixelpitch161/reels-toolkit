@@ -357,6 +357,8 @@ pub fn latest_form(name: &str) -> i64 {
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
         "TROMBONE" => super::trombone::FORM,
+        "PIANO" => super::piano::FORM,
+        super::accordion::NAME => super::accordion::FORM,
         "ELECTRIC" => super::electric::FORM,
         super::trumpet::NAME => super::trumpet::FORM,
         "FLUGELHORN" => super::flugel::FORM,
@@ -366,13 +368,16 @@ pub fn latest_form(name: &str) -> i64 {
         "CONTRABASSOON" => super::cfagott::FORM,
         "TENOR SAX" => super::tenor::FORM,
         "CELLO" => super::cello::FORM,
+        super::bclar::NAME => super::bclar::FORM,
         super::bdrum::NAME => super::bdrum::FORM,
         super::drumkit::NAME => super::drumkit::FORM,
         "BARITONE HORN" => super::baritone::FORM,
         "TIMPANI" => super::timpani::FORM,
         "HARP" => super::harp::FORM,
+        "OPHICLEIDE" => super::ophi::FORM,
         "ACOUSTIC" => super::acoustic::FORM,
         super::cbclar::NAME => super::cbclar::FORM,
+        "MARIMBA" => super::marimba::FORM,
         _ => 1,
     }
 }
@@ -513,6 +518,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::cello::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::bclar::want(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::bdrum::want(f, k, &v) {
         return w;
     }
@@ -531,6 +539,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::trombone::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::accordion::want(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::electric::want(f, k, &v) {
         return w;
     }
@@ -538,6 +549,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::flugel::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::marimba::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

@@ -57,11 +57,6 @@ impl OpeningFx {
     pub(crate) fn pinned(&self) -> bool {
         self.together() && !self.comment.is_empty()
     }
-
-    /// The requester's comment as it is drawn (empty without one).
-    pub(crate) fn comment(&self) -> &str {
-        &self.comment
-    }
 }
 
 /// How far up the opening's plates are at `t` (negative: up): they hop on every beat and settle; still from FIGHT!.

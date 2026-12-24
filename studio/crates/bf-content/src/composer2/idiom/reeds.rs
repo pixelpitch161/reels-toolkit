@@ -576,11 +576,32 @@ static BASS_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-220.0), Way::Fall(-450.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["anchor"],
+        // (from "toe" on: THE PRIMA BALLERINA, its second form)
+        plain_hits: &[
+            "anchor", "toe", "twirl", "frill", "bcrope", "tock", "leap", "bow", "pratfall",
+        ],
         lights: &["pull"],
-        moves: &[("SLAP TONGUE", 0.0), ("MULTIPHONICS", 0.7), ("LIGHTS OUT", 0.0)],
+        moves: &[
+            ("SLAP TONGUE", 0.0),
+            ("MULTIPHONICS", 0.7),
+            ("LIGHTS OUT", 0.0),
+            ("CATCH ME", 0.0),
+            ("TOUGH NUT", 0.0),
+            ("TIMBER", 0.0),
+        ],
         sounds: &[("snip", 0.3), ("erupt", 0.5)],
-        beats: &[("lights_out", 4.0)],
+        // the second form has a tune of its own: from its toe to the enemy's note on its sole; its specials are music
+        // from their first beat to their last
+        beats: &[
+            ("lights_out", 4.0),
+            ("bc_tok", 3.0),
+            ("bc_hit", 2.25),
+            ("bc_tock", 0.5),
+            ("bc_miss", 1.5),
+            ("bcc_start", 9.0),
+            ("bcn_start", 8.5),
+            ("bct_start", 18.0),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

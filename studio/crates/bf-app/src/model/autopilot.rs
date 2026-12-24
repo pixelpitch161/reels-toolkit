@@ -9,12 +9,12 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{BarSettings, Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{BarSettings, Game, VENUES, venue_moods};
 use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::{Draft, game_name, is_default};
+use crate::model::draft::{Draft, game_name, is_default, mood_in};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
 use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, state_of};
@@ -125,7 +125,7 @@ impl Default for PostRule {
     }
 }
 
-/// The house rules that fill each pair of a run: arena, Main Event mood, theme and posting days.
+/// The house rules that fill each pair of a run: arena, mood, theme and posting days.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HouseRules {
@@ -263,14 +263,14 @@ pub struct PairShow {
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
-/// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
+/// (in its mood when it has moods) and REMATCH when it is one; theme and tempo don't show, so
 /// changing them keeps the picture. A Bar Fight's card has no arena: its game and its balls a side stand in for it.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
     match show.game {
         Game::Boxing => {
-            let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
+            let mood = mood_in(&show.venue, &show.mood);
             (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
         }
         Game::BarFight => (fighters, show.game.word(), show.bar.balls, show.rematch).hash(&mut hasher),
@@ -538,7 +538,7 @@ pub fn first_ticked(rows: &[PlanRow], count: usize) -> Vec<String> {
 
 /// Videos the arena rule looks back over.
 const ARENA_LOOKBACK: usize = 5;
-/// Main Event videos the mood rule looks back over.
+/// Videos in an arena with moods that the mood rule looks back over.
 const MOOD_LOOKBACK: usize = 3;
 
 /// The arena by `rule`: a fixed arena this version knows, else one not used in the last 5 videos (`recent`, newest
@@ -555,17 +555,20 @@ pub fn pick_venue(rule: &Rule, recent: &[String]) -> String {
         .to_string()
 }
 
-/// The Main Event's mood by `rule`: a fixed mood this version knows, else one not used in the last 3 Main Event
-/// videos (`recent`, newest first), the one used longest ago as for arenas.
-pub fn pick_mood(rule: &Rule, recent: &[String]) -> String {
+/// The mood of the arena `venue` by `rule`: a fixed mood that arena has, else one of its own not used in the last 3
+/// videos with a mood (`recent`, newest first), the one used longest ago as for arenas. An arena without moods gets
+/// one of the Main Event's, which nothing draws.
+pub fn pick_mood(rule: &Rule, venue: &str, recent: &[String]) -> String {
+    let own = match venue_moods(venue) {
+        [] => venue_moods(VENUES[1]),
+        own => own,
+    };
     if let Rule::Fixed(word) = rule
-        && VENUE_MOODS.contains(&word.as_str())
+        && own.contains(&word.as_str())
     {
         return word.clone();
     }
-    least_recent(&VENUE_MOODS, recent, MOOD_LOOKBACK)
-        .unwrap_or(VENUE_MOODS[0])
-        .to_string()
+    least_recent(own, recent, MOOD_LOOKBACK).unwrap_or(own[0]).to_string()
 }
 
 /// Of `choices`, those not among the first `skip` of `recent` (newest first), the one used longest ago: one never
@@ -608,14 +611,14 @@ pub fn recent_venues(history: &History) -> Vec<String> {
         .collect()
 }
 
-/// The moods of the Main Event boxing videos made, newest first (a Bar Fight's video has no mood: see
+/// The moods of the boxing videos made in an arena that has moods, newest first (a Bar Fight's video has no mood: see
 /// [`recent_venues`]).
 pub fn recent_moods(history: &History) -> Vec<String> {
     history
         .newest_first()
         .into_iter()
         .filter_map(|f| f.video.as_ref())
-        .filter(|v| v.game == Game::Boxing && v.venue == VENUES[1])
+        .filter(|v| v.game == Game::Boxing && !venue_moods(&v.venue).is_empty())
         .filter_map(|v| v.mood.clone())
         .collect()
 }
@@ -894,8 +897,9 @@ mod tests {
     fn the_arena_is_one_not_used_in_the_last_five() {
         assert_eq!(pick_venue(&Rule::Auto, &[]), VENUES[1]);
         assert_eq!(pick_venue(&Rule::Auto, &venues(1..6)), VENUES[6]);
-        assert_eq!(pick_venue(&Rule::Auto, &venues(1..13)), VENUES[12]);
-        for recent in [venues(0..0), venues(1..6), venues(1..13), venues(0..13), venues(2..13)] {
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..13)), VENUES[13]);
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..14)), VENUES[13]);
+        for recent in [venues(0..0), venues(1..6), venues(1..13), venues(0..14), venues(2..14)] {
             assert_ne!(pick_venue(&Rule::Auto, &recent), VENUES[0], "{recent:?}");
         }
         assert_eq!(pick_venue(&Rule::Fixed(s(VENUES[3])), &venues(1..6)), VENUES[3]);
@@ -904,12 +908,25 @@ mod tests {
     }
 
     #[test]
-    fn the_mood_skips_the_last_three_main_event_moods() {
-        assert_eq!(pick_mood(&Rule::Auto, &moods(&[0, 1, 2])), VENUE_MOODS[3]);
-        assert_eq!(pick_mood(&Rule::Auto, &moods(&[3, 0, 1, 2])), VENUE_MOODS[4]);
-        assert_eq!(pick_mood(&Rule::Auto, &[]), VENUE_MOODS[0]);
-        assert_eq!(pick_mood(&Rule::Fixed(s(VENUE_MOODS[1])), &moods(&[1])), VENUE_MOODS[1]);
-        assert_eq!(pick_mood(&Rule::Fixed(s("disco")), &moods(&[0, 1, 2])), VENUE_MOODS[3]);
+    fn the_mood_skips_the_last_three_moods() {
+        for main in ["main_event", "remaster"] {
+            let pick = |rule: &Rule, at: &[usize]| pick_mood(rule, main, &moods(at));
+            assert_eq!(pick(&Rule::Auto, &[0, 1, 2]), VENUE_MOODS[3]);
+            assert_eq!(pick(&Rule::Auto, &[3, 0, 1, 2]), VENUE_MOODS[4]);
+            assert_eq!(pick(&Rule::Auto, &[]), VENUE_MOODS[0]);
+            assert_eq!(pick(&Rule::Fixed(s(VENUE_MOODS[1])), &[1]), VENUE_MOODS[1]);
+            assert_eq!(pick(&Rule::Fixed(s("disco")), &[0, 1, 2]), VENUE_MOODS[3]);
+        }
+    }
+
+    #[test]
+    fn an_arena_gets_only_a_mood_of_its_own() {
+        let five = moods(&[0, 1, 2, 3, 4]);
+        assert_eq!(pick_mood(&Rule::Auto, "main_event", &five), "winter_gala");
+        assert_eq!(pick_mood(&Rule::Auto, "remaster", &five), "emerald");
+        assert_eq!(pick_mood(&Rule::Fixed(s("emerald")), "remaster", &five), "emerald");
+        assert_eq!(pick_mood(&Rule::Fixed(s("emerald")), "main_event", &[]), "purple");
+        assert_eq!(pick_mood(&Rule::Auto, "ice_rink", &[]), "purple");
     }
 
     #[test]

@@ -641,6 +641,8 @@ struct Stand {
     /// The ball it belongs to, on the screen, and the side of it the number stands on and goes to ([`side_at`]).
     ball: (f64, f64),
     side: (f64, f64),
+    /// The rows the arena has for numbers.
+    room: (f64, f64),
     /// How far above that ball's centre its box ends: a fixed gap, and how far it has risen.
     gap: f64,
     rise: f64,
@@ -676,14 +678,11 @@ impl Stand {
         let cx = self.ball.0 + side * (SIDE_GAP + self.bw / 2.0);
         self.kept_in((cx, self.ball.1 - self.gap - self.bh - self.rise))
     }
-    /// `(cx, top)` inside the safe zone and above the HUD.
+    /// `(cx, top)` inside the safe zone and clear of the HUD.
     fn kept_in(&self, (cx, top): (f64, f64)) -> (f64, f64) {
         let half = self.bw / 2.0;
         let (lo, hi) = (f64::from(SAFE.0) + 2.0 + half, f64::from(SAFE.2) - 2.0 - half);
-        (
-            cx.clamp(lo, hi.max(lo)),
-            top.clamp(f64::from(SAFE.1) + 2.0, HUD_TOP - self.bh - 2.0),
-        )
+        (cx.clamp(lo, hi.max(lo)), top.clamp(self.room.0, self.room.1 - self.bh))
     }
     /// Its box (left, top, right, bottom) with its centre and top at `(cx, top)`.
     fn box_at(&self, (cx, top): (f64, f64)) -> (f64, f64, f64, f64) {
@@ -906,8 +905,19 @@ impl PictureCtx {
         cam.wp(&[scene::to_world(st.p[0], st.p[1], R + st.lift)])[0]
     }
 
+    /// The rows a number may stand in: between the top of the safe zone and the HUD, or under the Main Event's signs.
+    fn number_room(&self) -> (f64, f64) {
+        if self.hud_plan().tall.is_some() {
+            return crate::ring::NUMBER_ROOM;
+        }
+        (f64::from(SAFE.1) + 2.0, HUD_TOP - 2.0)
+    }
+
     /// The side banners' boxes at `t` (N4), which a number keeps clear of.
     fn banner_boxes(&self, t: f64) -> Vec<(f64, f64, f64, f64)> {
+        if let Some(boxes) = self.own_banners(t) {
+            return boxes;
+        }
         let mut out = Vec::new();
         for b in &self.bold_fx.banners {
             let u = t - b.t_in;
@@ -915,12 +925,8 @@ impl PictureCtx {
             if !(0.0..hold).contains(&u) {
                 continue;
             }
-            let scale: u32 = if b.low && b.name.chars().count() <= 14 { 3 } else { 2 };
-            let m = font::text_mask(&b.name, scale);
-            let tw = m.w as f64;
-            let hgt = m.h as f64 + 14.0;
-            let wd = (tw + 68.0).max(150.0);
-            let y = if b.who == 0 { 100.0 } else { 140.0 };
+            let super::shared::BannerShape { scale, y, wd, .. } = self.banner_shape(b);
+            let hgt = font::text_mask(&b.name, scale).h as f64 + 14.0;
             let (x0, x1) = if b.who == 0 {
                 (0.0, wd)
             } else {
@@ -1205,6 +1211,7 @@ impl PictureCtx {
     /// The numbers that show at `t` (with the camera of that moment), in the order they came up, each on its side of
     /// its ball (`ways`: [`PictureCtx::number_ways`]) as if nothing were in its way.
     fn showing(&self, cam: &Cam, t: f64, ways: &[Way]) -> Vec<Stand> {
+        let room = self.number_room();
         use HitSize::{Heavy, Solid, Tap};
         let hx = &self.hit_fx;
         let mut out: Vec<Stand> = Vec::new();
@@ -1437,6 +1444,7 @@ impl PictureCtx {
                 a,
                 ball: self.ball_at(cam, n.vic, now),
                 side,
+                room,
                 gap,
                 rise,
                 low,
@@ -1456,10 +1464,9 @@ impl PictureCtx {
     fn stands(&self, cam: &Cam, t: f64, ways: &[Way]) -> Vec<Placed> {
         let nums = &self.hit_fx.nums;
         let banners = self.banner_boxes(t);
-        let word: Vec<(f64, f64, f64, f64)> = (self.show.cap_ko.iter().filter(|c| c.t1 > c.t0))
-            .filter_map(|c| crate::ui::settled_box(&c.lines))
-            .map(|(x0, y0, x1, y1)| (f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1) + 1.0))
-            .collect();
+        // (the Main Event's K.O. stands in the ring, and the number over it)
+        let in_ring = self.entrance_ko();
+        let word: Vec<(f64, f64, f64, f64)> = self.ko_over_ring().into_iter().collect();
         let showing = self.showing(cam, t, ways);
         let mut out: Vec<Placed> = Vec::with_capacity(showing.len());
         for mut s in showing {
@@ -1478,8 +1485,10 @@ impl PictureCtx {
                 cx = s.kept_in((cleared, free.1)).0;
             }
             let above = if n.kind == NumKind::Ko { &word } else { &banners };
-            let room = (f64::from(SAFE.1) + 2.0, HUD_TOP - s.bh - 2.0);
-            let (top, below) = clear_of(s.box_at((cx, free.1)), above, &there(false), room, ways[s.j].below);
+            let room = (s.room.0, s.room.1 - s.bh);
+            let mut placed = there(false);
+            placed.extend(in_ring.filter(|_| n.kind == NumKind::Ko));
+            let (top, below) = clear_of(s.box_at((cx, free.1)), above, &placed, room, ways[s.j].below);
             s.at = s.kept_in((cx, top));
             out.push(Placed {
                 aside: (s.at.0 - free.0, s.at.1 - free.1),
@@ -1626,6 +1635,23 @@ impl PictureCtx {
     /// B2 and K2's bar, on the finished bytes after the HUD: a heavy hit's crack on the bar, the loser's bar
     /// breaking apart at the K.O., and the hit fighter's half of the HUD jolting.
     pub(crate) fn bold_hits_hud(&self, img: &mut Rgb8, hud: &Hud, t: f64) {
+        self.hud_marks(img, hud, t);
+        let mid = (hud.bars[0].1 + hud.bars[1].0) / 2;
+        for (k, (dx, dy)) in self.hud_jolts(t).into_iter().enumerate() {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let (x0, x1) = if k == 0 {
+                (hud.bars[0].0 - 4, mid)
+            } else {
+                (mid, hud.bars[1].1 + 4)
+            };
+            shift(img, (x0, hud.top, x1, SAFE.3), dx, dy);
+        }
+    }
+
+    /// The marks on the bars: a heavy hit's crack, and the loser's bar breaking apart.
+    pub(crate) fn hud_marks(&self, img: &mut Rgb8, hud: &Hud, t: f64) {
         let hx = &self.hit_fx;
         if !hx.on || t < self.show.grid.t_fight {
             return;
@@ -1679,7 +1705,15 @@ impl PictureCtx {
                 px::ink_poly(img, &piece, if u < 3.0 * F { WHITE } else { col }, a);
             }
         }
-        // B2: the hit fighter's half of the HUD jolts down and back, a heavy hit sideways too
+    }
+
+    /// B2: how far the hit fighter's half of the HUD jolts down and back, a heavy hit sideways too, in pixels.
+    pub(crate) fn hud_jolts(&self, t: f64) -> [(i32, i32); 2] {
+        let hx = &self.hit_fx;
+        if !hx.on || t < self.show.grid.t_fight {
+            return [(0, 0); 2];
+        }
+        let tc = self.fx_clock(t);
         let mut amp = [(0.0f64, 0.0f64); 2];
         for &(th, _, vic, size) in &hx.pops {
             let u = tc - th;
@@ -1702,19 +1736,7 @@ impl PictureCtx {
                 amp[vic] = (dx, dy);
             }
         }
-        let mid = (hud.bars[0].1 + hud.bars[1].0) / 2;
-        for (k, &(dx, dy)) in amp.iter().enumerate() {
-            let (dx, dy) = (dx.round() as i32, dy.round() as i32);
-            if dx == 0 && dy == 0 {
-                continue;
-            }
-            let (x0, x1) = if k == 0 {
-                (hud.bars[0].0 - 4, mid)
-            } else {
-                (mid, hud.bars[1].1 + 4)
-            };
-            shift(img, (x0, hud.top, x1, SAFE.3), dx, dy);
-        }
+        amp.map(|(dx, dy)| (dx.round() as i32, dy.round() as i32))
     }
 }
 

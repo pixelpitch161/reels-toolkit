@@ -342,6 +342,29 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: how many pictures there are of what its ball wears ([`Look::title_worn`]): they play once, 15 a second, and
+    /// the last one stays. PIANO: the grand piano's candles and mouth are a face.
+    fn title_worn_frames(&self) -> usize {
+        1
+    }
+
+    /// Opt-in: picture `i` of them; the only one is [`Look::title_worn`].
+    fn title_worn_frame(&self, side: usize, r: f64, i: usize) -> Option<[Img<u8>; 2]> {
+        self.title_worn(side, r)
+    }
+
+    /// Opt-in: its panel does not drift along the divider: a moving panel moves what shall move itself. PIANO: its keys
+    /// lie on the divider, and a foot comes down on one of them.
+    fn title_panel_stays(&self) -> bool {
+        false
+    }
+
+    /// Opt-in: once the card is broken, its ball falls into the ring without what it wears ([`Look::title_worn`]), and its
+    /// stickers ([`Look::title_sticker`]) are gone. BASS CLARINET: it gets dressed again on the count.
+    fn title_bare_fall(&self) -> bool {
+        false
+    }
+
     /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
     /// keeps the still panel ([`Look::title_pattern_with`]). SOPRILLO SAX: its rings as live wires.
     fn title_pattern_frames(&self) -> usize {
@@ -434,6 +457,11 @@ pub trait Look: Send + Sync {
         yaw: f64,
     ) -> Option<BallSprite<'a>> {
         None
+    }
+
+    /// The way its instrument is turned on the VS card (opt-in), in degrees; `yaw` is the roster's.
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        yaw
     }
 
     /// `extra_sprites()`: `[(side, yaw centre, yaw swing, roll)]`, more views for Python's sprite precompute.
@@ -687,6 +715,12 @@ pub trait Look: Send + Sync {
         0.0
     }
 
+    /// Opt-in: the words of its own side banner (N4) for the move `name` stand either side of something in the picture: `None` (the
+    /// default) is one run of words. PIANO: its red key is in the middle of RIGHT NOTE.
+    fn bold_banner_parted(&self, p: &PictureCtx, name: &str) -> Option<crate::bold::BannerParted> {
+        None
+    }
+
     /// Opt-in: side banners (N4) for a move that is no special, `(from, to, name)`: none by default. BASS DRUM: KICK DRUM, its standard
     /// attack, is named once, at the first kick.
     fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
@@ -702,6 +736,12 @@ pub trait Look: Send + Sync {
     /// Opt-in: drawn over its own name on the fight HUD, whose first letter's corner is `at`. BASS RECORDER: the REC in its name
     /// is red while it records.
     fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
+
+    /// Opt-in: letters of its own name that are lit in a colour of their own on the Main Event's sign, whose letters are not
+    /// the HUD's: from, to, and the colour. What [`Look::hud_name`] draws on every other HUD.
+    fn hud_name_lit(&self, p: &PictureCtx, t: f64) -> Option<(usize, usize, [u8; 3])> {
+        None
+    }
 
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
@@ -855,6 +895,9 @@ pub trait Look: Send + Sync {
     /// goose's neck, over the words and the score board.
     fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
 
+    /// Opt-in: the finished frame with the VS card on it. ACCORDION: it folds the other fighter's half of the card.
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {}
+
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default
     // changes nothing.
@@ -888,6 +931,26 @@ pub trait Look: Send + Sync {
     /// reworked UKULELE: the ring is a surfboard.
     fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
         None
+    }
+
+    /// (the Main Event) What the look's farthest items (those at the depth `f64::MAX`) paint hangs behind the health signs,
+    /// but for what is within this circle: its middle and its radius, in pixels. `None` (the default): all of it is before
+    /// them. For what hangs there the whole fight long: it would hide the fighters' health.
+    fn before_signs(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        None
+    }
+
+    /// (the Main Event and its remaster) From when on its ending is played where the cloth with the question hangs, in seconds
+    /// of the video: the cloth is rolled up then, not only when the fighters go back, if the question has hung there for three seconds. The reworked
+    /// PIANO, whose last key stands there.
+    fn needs_the_back(&self) -> Option<f64> {
+        None
+    }
+
+    /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
+    /// behind the Main Event's health signs, not before them.
+    fn paints_hall(&self) -> bool {
+        false
     }
 
     /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`

@@ -384,7 +384,7 @@ impl PictureCtx {
             let pts = self.rope_points(s, y, t, 15);
             let side = self.col[if s == 0 || s == 3 { 0 } else { 1 }];
             // MR1: the Main Event's ropes in each fighter's colour on their half, the middle one lighter
-            let base = if v.main() {
+            let base = if v.own_hall() {
                 if j == 1 {
                     mix(side, [255.0; 3], 0.3)
                 } else {
@@ -613,10 +613,6 @@ impl PictureCtx {
             .map(|m| m.2 * (1.0 - (t - m.0) / 1.2))
             .fold(0.0, f64::max);
         let in_show = g.t_fight - 2.0 <= t;
-        // the board's scrolling text (AR1)
-        let led_text = self.main_led_text(t);
-        let scroll = (t * 9.0).floor() as i64;
-        let mut flashes: Vec<(f64, f64)> = Vec::new();
         // (the opening's hooks) the requesters' signs, drawn once the whole crowd is down
         let mut signs: Vec<HeldSign<'_>> = Vec::new();
         let sign_on = self.sign_from() <= t && t < g.t_glide;
@@ -648,7 +644,7 @@ impl PictureCtx {
                     );
                     pil::point(&mut fr.pil, &[(s.0, s.1 - 3.0)], &[255, 220, 140]);
                 }
-                Item::Board(j) => self.venue_board(fr, cam, j, t, &led_text, scroll),
+                Item::Board(j) => self.venue_board(fr, cam, j, t),
                 Item::Person(j) => {
                     let q = &crowd[j];
                     let (x, mut y) = sp[j];
@@ -708,15 +704,6 @@ impl PictureCtx {
                                 _ => [230.0, 230.0, 234.0],
                             }
                         }
-                        // MK1: each side of the Main Event's stands in its fighter's colour, the middle mixed
-                        Kind::Main if q.p[0].abs() > 1.0 => {
-                            let fc = self.col[side_k];
-                            match q.ci % 4 {
-                                0 | 1 => sc(fc, 0.9),
-                                2 => mix(fc, [255.0; 3], 0.3),
-                                _ => v.pal.crowd[q.ci],
-                            }
-                        }
                         _ => v.pal.crowd[q.ci],
                     };
                     let body: V3 = std::array::from_fn(|c| {
@@ -725,18 +712,6 @@ impl PictureCtx {
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
                         np::clip(shirt[c] * tn * spill * lit * (1.0 + 0.25 * lk), 0.0, 255.0)
                     });
-                    if v.main() {
-                        // MK2: a storm of camera flashes on the big moments
-                        for (mi, m) in moments.iter().enumerate() {
-                            let dt = t - m.0;
-                            if dt < 0.3 && h2(j as i64, (m.0 * 97.0) as i64 + mi as i64) < 0.3 * m.2 {
-                                let st = h2(j as i64, 5) * 0.12;
-                                if dt >= st && dt < st + 0.1 {
-                                    flashes.push((x, y - 1.6 * rh));
-                                }
-                            }
-                        }
-                    }
                     let pic = &mut fr.pil;
                     pil::ellipse(
                         pic,
@@ -900,23 +875,14 @@ impl PictureCtx {
                             );
                             pil::point(pic, &[(s.0, s.1 - 3.0)], &[255, 210, 130]);
                         }
-                        Kind::Main | Kind::Fiesta | Kind::Colosseum | Kind::Cage
-                            if duck <= 0.3
-                                && ph
-                                    < 0.07
-                                        + 0.45 * py_max(wk, 0.5 * fin)
-                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 } =>
+                        Kind::Fiesta | Kind::Colosseum | Kind::Cage
+                            if duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin) =>
                         {
                             if v.kind == Kind::Colosseum {
                                 continue;
                             }
                             let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / (61.0 / 137.0) + ph * 11.0));
-                            let pc = if v.main() && q.p[0].abs() > 1.0 {
-                                mix(self.col[side_k], [255.0; 3], 0.45)
-                            } else {
-                                [255.0, 248.0, 226.0]
-                            };
-                            let c2 = ink(sc(pc, tw));
+                            let c2 = ink(sc([255.0, 248.0, 226.0], tw));
                             let py_ = y - 2.2 * rh;
                             pil::rectangle(
                                 pic,
@@ -934,10 +900,6 @@ impl PictureCtx {
                     }
                 }
             }
-        }
-        for (x, y) in flashes {
-            fr.glow(x, y, 14.0, [255.0, 255.0, 255.0], 1.7);
-            pil::point(&mut fr.pil, &[(x, y)], &[255, 255, 255]);
         }
         // far to near, as the crowd was drawn
         for (name, at, rh, body, light, look) in signs {
@@ -964,7 +926,7 @@ impl PictureCtx {
         };
         let k = |c: [f64; 3], k: f64| (c, k);
         match v.kind {
-            Kind::Main => SignLook::CARD,
+            Kind::Main | Kind::Remaster => SignLook::CARD,
             // a concert programme placard: cream card, gold rule, black type
             Kind::Hall => SignLook {
                 paper: k([246.0, 238.0, 220.0], 2.0),
@@ -1068,71 +1030,14 @@ impl PictureCtx {
     }
 
     /// One face of the barrier in a trial arena.
-    fn venue_board(&self, fr: &mut Frame, cam: &Cam, j: usize, t: f64, led: &[char], scroll: i64) {
+    fn venue_board(&self, fr: &mut Frame, cam: &Cam, j: usize, t: f64) {
         let v = self.ven();
         let b = &self.scene.barrier[j];
         let k = (b.am / (2.0 * dmath::PI) * 64.0).floor() as i64;
         let g = &self.show.grid;
         match v.kind {
-            Kind::Main => {
-                // an LED board: dark face, the fighters' names scrolling round in lit cells
-                // MB1: the boards flash the hitter's colour, and turn the winner's at the K.O.
-                let flash = self.main_flash(t);
-                let mut face = v.rc([14.0, 10.0, 24.0]);
-                if let Some((who, f)) = flash {
-                    face = mix(face, sc(self.col[who], 0.7), 0.75 * f);
-                }
-                fr.poly(cam, &b.q, face, true);
-                let sp = cam.wp(&b.q);
-                // the two low corners and the two high ones, each pair left to right on screen
-                let mut lo: Vec<usize> = (0..4).filter(|&i| b.q[i][1] < FLOOR_Y + 0.1).collect();
-                let mut hi: Vec<usize> = (0..4).filter(|&i| b.q[i][1] >= FLOOR_Y + 0.1).collect();
-                lo.sort_by(|&a, &c| sp[a].0.total_cmp(&sp[c].0));
-                hi.sort_by(|&a, &c| sp[a].0.total_cmp(&sp[c].0));
-                let (bl, br, tr, tl) = (sp[lo[0]], sp[lo[1]], sp[hi[1]], sp[hi[0]]);
-                let far = dmath::cos(b.am) > 0.0;
-                let idx = if far { k } else { -k };
-                let ch = led[(idx + scroll).rem_euclid(led.len() as i64) as usize];
-                let gl = crate::font::glyph(ch.to_ascii_uppercase());
-                let at = |u: f64, w: f64| {
-                    let bx = bl.0 + (br.0 - bl.0) * u;
-                    let by = bl.1 + (br.1 - bl.1) * u;
-                    let tx = tl.0 + (tr.0 - tl.0) * u;
-                    let ty = tl.1 + (tr.1 - tl.1) * u;
-                    (bx + (tx - bx) * w, by + (ty - by) * w)
-                };
-                let side = if dmath::sin(b.am) < 0.0 {
-                    self.col[0]
-                } else {
-                    self.col[1]
-                };
-                let mut lit = mix(side, [255.0; 3], 0.35);
-                let mut side = side;
-                if let Some((_, f)) = flash {
-                    lit = mix(lit, [255.0; 3], f);
-                    side = mix(side, [255.0; 3], 0.4 * f);
-                }
-                if t >= self.t_ko {
-                    side = self.col[self.win];
-                    lit = mix(side, [255.0; 3], 0.35);
-                }
-                let pulse = 0.8 + 0.2 * g.beat_pulse(t, 0.18, 0.12);
-                for cx in 0..6 {
-                    for cy in 0..7 {
-                        let on = gl.is_some_and(|gg| cx < 5 && gg[cy][cx]);
-                        let (u0, u1) = (cx as f64 / 6.0, (cx as f64 + 0.8) / 6.0);
-                        let (w0, w1) = (
-                            0.12 + 0.76 * (6 - cy) as f64 / 7.0,
-                            0.12 + 0.76 * (6.8 - cy as f64) / 7.0,
-                        );
-                        let q = [at(u0, w0), at(u1, w0), at(u1, w1), at(u0, w1)];
-                        let c = if on { sc(lit, pulse) } else { sc(side, 0.12) };
-                        pil::polygon(&mut fr.pil, &q, &ink(c));
-                    }
-                }
-                let top = cam.wp(&b.q[2..4]);
-                pil::line(&mut fr.pil, &[top[0], top[1]], &ink(sc(side, 0.7)), 1);
-            }
+            // (painted with their halls)
+            Kind::Main | Kind::Remaster => {}
             Kind::Hall => {
                 let wood = sc([70.0, 40.0, 26.0], 0.9 + 0.2 * h2(k, 1));
                 fr.poly(cam, &b.q, wood, true);
@@ -1329,35 +1234,14 @@ impl PictureCtx {
         let bar = g.bar;
         match v.kind {
             Kind::Main => {
-                // two follow spots sweeping the stands, and a little haze
-                for (k, (y0, amp, sp, ph)) in [(70.0, 140.0, 0.17, 0.0), (585.0, 150.0, 0.13, 2.0)].iter().enumerate() {
-                    let cx = 180.0 + amp * dmath::sin(2.0 * dmath::PI * sp * t + ph);
-                    let cy = *y0 + 18.0 * dmath::sin(2.0 * dmath::PI * sp * 1.7 * t + ph);
-                    let col = if k == 0 { self.col[0] } else { self.col[1] };
-                    let lc = mix(col, [255.0, 250.0, 240.0], 0.55);
-                    for py_ in (cy - 46.0).max(0.0) as usize..((cy + 46.0).min(H as f64 - 1.0)) as usize {
-                        for px in (cx - 70.0).max(0.0) as usize..((cx + 70.0).min(W as f64 - 1.0)) as usize {
-                            let d =
-                                dmath::pow((px as f64 - cx) / 64.0, 2.0) + dmath::pow((py_ as f64 - cy) / 40.0, 2.0);
-                            if d < 1.0 {
-                                let w = 0.30 * smooth(1.0, 0.6, d);
-                                let p = img.px_mut(px, py_);
-                                for c in 0..3 {
-                                    p[c] += p[c] * w * lc[c] / 255.0 * 2.2 + lc[c] * w * 0.08;
-                                }
-                            }
-                        }
-                    }
-                    // its beam from above the frame
-                    let src = (
-                        180.0 - amp * 0.4 * dmath::sin(2.0 * dmath::PI * sp * t + ph),
-                        if k == 0 { -40.0 } else { 700.0 },
-                    );
-                    let beam = [src, (cx - 55.0, cy), (cx + 55.0, cy)];
-                    add_poly(img, &beam, lc, 0.035, &|_, _| 1.0);
+                if let Some(e) = &self.entrance {
+                    e.beams(self, img, cam, t);
                 }
-                // MM1: cold sparks from the four posts
-                self.cold_sparks(img, cam, t);
+            }
+            Kind::Remaster => {
+                if let Some(r) = &self.remaster {
+                    r.beams(self, img, cam, t);
+                }
             }
             Kind::Hall => {
                 self.motes(img, cam, t, [255.0, 230.0, 190.0], 50);
@@ -1532,7 +1416,7 @@ impl PictureCtx {
                     true,
                 );
             }
-            Kind::Main => self.main_front(img, t),
+            Kind::Main | Kind::Remaster => {}
             Kind::Hall => {
                 self.confetti(
                     img,

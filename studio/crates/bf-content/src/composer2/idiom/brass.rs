@@ -932,9 +932,19 @@ static OPHICLEIDE: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["clap", "husk"],
+        // (the bite, the crack and the rest are its second form's WHIPLASH)
+        plain_hits: &["clap", "husk", "bite", "crack", "rip", "spin", "double", "back"],
         lights: &["clap"],
-        moves: &[("SHED SKIN", 0.4), ("CONSTRICT", 0.0), ("THE SERPENT", 0.0)],
+        // the reworked Ophicleide's (its second form, the most famous snake in the world) show as FORBIDDEN FRUIT,
+        // SNAKE and BAD HAIR DAY; how long they sound is below, in beats
+        moves: &[
+            ("SHED SKIN", 0.4),
+            ("CONSTRICT", 0.0),
+            ("THE SERPENT", 0.0),
+            ("FORBIDDEN FRUIT", 1.0),
+            ("SNAKE", 1.0),
+            ("BAD HAIR DAY", 1.0),
+        ],
         sounds: &[
             ("coil", 0.8),
             ("squeeze", 0.4),
@@ -942,7 +952,16 @@ static OPHICLEIDE: Idiom = Idiom {
             ("serpent_rise", 1.0),
             ("serpent_go", 3.4),
         ],
-        beats: &[],
+        // from the rattle to the slam, the horn's whole run and the crack; when it plays dead; the specials, silences
+        // and all (an apple begins, and from where the snake points at the enemy it goes on), Medusa's crumbling too
+        beats: &[
+            ("op_lock", 2.5),
+            ("op_dead", 2.0),
+            ("opa_start", 6.0),
+            ("opa_point", 4.0),
+            ("opb_start", 14.0),
+            ("opc_start", 16.0),
+        ],
     },
     aside: &[
         NATURAL,

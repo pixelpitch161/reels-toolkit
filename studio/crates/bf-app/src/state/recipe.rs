@@ -8,7 +8,7 @@ use bf_core::fightfile::{BarSettings, Game};
 
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::desk::RightPanel;
-use crate::model::draft::{Draft, ShowChoices, venue_name};
+use crate::model::draft::{Draft, ShowChoices, mood_in, venue_name};
 use crate::model::health::{self, Health, HealthRow};
 use crate::model::history::FightRecord;
 
@@ -177,12 +177,8 @@ impl AppState {
             && bf_core::fightfile::VENUES.contains(&video.venue.as_str())
         {
             d.venue = video.venue.clone();
-            if let Some(mood) = video
-                .mood
-                .as_ref()
-                .filter(|m| bf_core::fightfile::VENUE_MOODS.contains(&m.as_str()))
-            {
-                d.venue_mood = mood.clone();
+            if let Some(mood) = video.mood.as_ref().and_then(|m| mood_in(&video.venue, m)) {
+                d.venue_mood = mood;
             }
         }
         let theme = row

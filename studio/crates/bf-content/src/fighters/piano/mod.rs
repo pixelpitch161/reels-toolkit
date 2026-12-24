@@ -12,7 +12,16 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+/// When what happens after the K.O. in its second form.
+mod ending;
+/// Its second form in the picture.
+mod form2;
+/// What there is to hear while its second form does not dare.
+mod holes;
+/// Its second form's rows of keys, as its fight has them.
+mod keys;
 pub mod look;
+mod looks;
 pub mod sound;
 pub mod state;
 pub mod voice;
@@ -24,7 +33,7 @@ pub use voice::PianoVoice;
 
 /// `fighters.look('PIANO', P, k)`.
 pub fn look() -> Option<Box<dyn Look>> {
-    Some(Box::new(PianoLook::new()))
+    Some(Box::<looks::PianoLooks>::default())
 }
 
 /// Its instrument voice (`pp_bridge`'s entry: the modern grand of `piano_lowpoly`).

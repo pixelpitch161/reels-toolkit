@@ -244,7 +244,7 @@ fn the_run_plan_cells_are_menus() {
             .get_by_role_and_label(Role::ComboBox, "Mood for Alto sax vs French horn")
             .accesskit_node()
             .is_disabled(),
-        "only the Main Event has moods"
+        "only two arenas have moods"
     );
     assert!(has(&harness, "REMATCH"), "a rematch's intro");
     assert!(has_text(&harness, "bpm"), "the tempo");
@@ -361,15 +361,7 @@ fn the_rules_editor_sets_rules() {
     let mut vm = autopilot::plan();
     vm.autopilot.plan.editing_rules = true;
     let mut harness = view(TALL, vm);
-    for row in [
-        "Arena",
-        "Main Event mood",
-        "Theme",
-        "Tempo",
-        "Intro",
-        "Captions",
-        "Posting day",
-    ] {
+    for row in ["Arena", "Mood", "Theme", "Tempo", "Intro", "Captions", "Posting day"] {
         assert!(has(&harness, row), "{row}");
     }
     harness.get_by_role_and_label(Role::ComboBox, "Arena rule").click();
@@ -413,14 +405,14 @@ fn the_rules_editor_sets_rules() {
     vm.autopilot.plan.editing_rules = true;
     vm.autopilot.book.rules.mood = Rule::Fixed("red_hot".to_string());
     let mut harness = view(TALL, vm);
-    let mood = harness.get_by_role_and_label(Role::ComboBox, "Main Event mood rule");
+    let mood = harness.get_by_role_and_label(Role::ComboBox, "Mood rule");
     assert_eq!(mood.accesskit_node().value().as_deref(), Some("Red hot"));
     mood.click();
     harness.run();
     harness
         .get_by_role_and_label(
             Role::ListBoxOption,
-            "Auto: one not used in your last 3 Main Event videos",
+            "Auto: one the arena has, not used in your last 3 videos with a mood",
         )
         .click();
     harness.run();

@@ -185,7 +185,7 @@ pub fn new_venue() -> String {
 }
 
 /// The arenas' shown names, in [`bf_core::fightfile::VENUES`]' order.
-pub const VENUE_NAMES: [&str; 13] = [
+pub const VENUE_NAMES: [&str; 14] = [
     "Original",
     "Main Event",
     "Concert Hall",
@@ -199,10 +199,22 @@ pub const VENUE_NAMES: [&str; 13] = [
     "Warehouse Cage",
     "Cathedral",
     "Ice Rink",
+    "Main Event Remaster",
 ];
 
-/// The Main Event's moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
-pub const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+/// The order the app shows the arenas in, as places in [`VENUE_NAMES`]: the remaster beside the Main Event it is made of.
+pub const VENUES_SHOWN: [usize; 14] = [0, 1, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+/// The moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
+pub const MOOD_NAMES: [&str; 7] = [
+    "Purple",
+    "Red hot",
+    "Ice blue",
+    "Black and gold",
+    "Classic boxing",
+    "Winter gala",
+    "Emerald",
+];
 
 /// An arena's shown name ("Main Event"); the word itself for one this version does not know.
 pub fn venue_name(word: &str) -> String {
@@ -212,12 +224,20 @@ pub fn venue_name(word: &str) -> String {
         .map_or_else(|| word.to_string(), |i| VENUE_NAMES[i].to_string())
 }
 
-/// A Main Event mood's shown name ("Purple"); the word itself for one this version does not know.
+/// A mood's shown name ("Purple"); the word itself for one this version does not know.
 pub fn mood_name(word: &str) -> String {
     bf_core::fightfile::VENUE_MOODS
         .iter()
         .position(|v| *v == word)
         .map_or_else(|| word.to_string(), |i| MOOD_NAMES[i].to_string())
+}
+
+/// The mood the arena `venue` is drawn in when `mood` is asked for: its usual one for a mood of another arena, none
+/// when it has no moods.
+pub fn mood_in(venue: &str, mood: &str) -> Option<String> {
+    let own = bf_core::fightfile::venue_moods(venue);
+    let usual = own.first()?;
+    Some(own.iter().find(|m| **m == mood).unwrap_or(usual).to_string())
 }
 
 /// The Main Event's usual mood.

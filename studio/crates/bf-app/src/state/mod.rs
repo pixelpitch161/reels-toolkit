@@ -945,13 +945,18 @@ impl AppState {
             // the player is used, as for the card
             Action::SetVenue(word) => {
                 if bf_core::fightfile::VENUES.contains(&word.as_str()) && word != self.vm.draft.venue {
+                    // (a mood of another arena's becomes this one's usual one)
+                    if let Some(mood) = crate::model::draft::mood_in(&word, &self.vm.draft.venue_mood) {
+                        self.vm.draft.venue_mood = mood;
+                    }
                     self.vm.draft.venue = word;
                     self.retake |= self.wanted.is_some();
                     self.new_look(&mut fx);
                 }
             }
             Action::SetVenueMood(word) => {
-                if bf_core::fightfile::VENUE_MOODS.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
+                let own = bf_core::fightfile::venue_moods(&self.vm.draft.venue);
+                if own.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
                     self.vm.draft.venue_mood = word;
                     self.retake |= self.wanted.is_some();
                     self.new_look(&mut fx);

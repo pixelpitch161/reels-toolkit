@@ -202,19 +202,22 @@ pub struct State {
     pub great: [Option<Great>; 2],
 }
 
-/// Fighter `k`'s weapon is this kind.
+/// Fighter `k`'s weapon is this kind. (The second form's OPHICLEIDE is another snake: `brain::ophi`.)
 pub fn is(f: &Fight, k: usize) -> bool {
-    matches!(f.balls[k].cfg.weapon, WeaponCfg::Serpent(_))
+    matches!(f.balls[k].cfg.weapon, WeaponCfg::Serpent(_)) && !crate::brain::ophi::on(f, k)
 }
 
 /// A body, a husk, a coil or the great serpent can be in the ring: a fighter is a serpent or has one of its
 /// abilities.
 pub fn live(f: &Fight) -> bool {
+    // (the second form's OPHICLEIDE never fires them itself; an enemy that copies does)
+    let fires = |k| !crate::brain::ophi::on(f, k) || crate::abilities::has(f, 1 - k, &AbilityKind::Copy);
     (0..2).any(|k| {
         is(f, k)
-            || crate::abilities::has(f, k, &AbilityKind::ShedSkin)
-            || crate::abilities::has(f, k, &AbilityKind::Constrict)
-            || crate::abilities::has(f, k, &AbilityKind::GreatSerpent)
+            || fires(k)
+                && (crate::abilities::has(f, k, &AbilityKind::ShedSkin)
+                    || crate::abilities::has(f, k, &AbilityKind::Constrict)
+                    || crate::abilities::has(f, k, &AbilityKind::GreatSerpent))
     })
 }
 

@@ -43,8 +43,10 @@ pub mod label;
 pub use self::captions::{
     Caption, CaptionStyle, Landing, caption_letter, caption_scale, draw_captions, impact_landings, settled_box,
 };
+pub(crate) use self::hud::words;
 pub use self::hud::{
-    AbilityRow, Fighter, Hud, HudOptions, HudPart, HudSide, PxBox, fight_bars, fight_hud, fight_hud_with,
+    AbilityRow, Fighter, Hud, HudOptions, HudPart, HudPlan, HudSide, NameFace, PxBox, fight_bars, fight_hud,
+    fight_hud_with,
 };
 pub use self::label::{label, panel};
 
