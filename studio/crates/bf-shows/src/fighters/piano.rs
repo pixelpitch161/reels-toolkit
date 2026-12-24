@@ -1,7 +1,7 @@
 //! PIANO's show ([`Show`]): its four attacks as Bar Fight's page draws them. The concert grand in evening dress, whose
 //! keys are its teeth, its fan and its dominoes. All four are new: in Boxing it throws single keys.
 //!
-//! - Ordinary, Piano roll (steps, plain hit): a pair of joke-shop chattering teeth, their teeth piano keys, is wound up
+//! - Ordinary, The ivories (steps, plain hit): a pair of joke-shop chattering teeth, their teeth piano keys, is wound up
 //!   and hops along the steps, clack, clack, clack, bites, chatters on the enemy till its spring has run down, grins,
 //!   and falls over. The second time they are tired: they yawn and go to bed in the enemy's glass, as teeth do at night,
 //!   a bubble or two. The third time the bite costs them a tooth, and they get a gold one for it, far too big, ting.
@@ -53,7 +53,7 @@ const LACQUER: Col = hex(0x2b2b38);
 const BRASS: Col = hex(0xe8b84a);
 const FELT: Col = hex(0x3f7fe8);
 
-// ---- Piano roll: a pair of chattering teeth
+// ---- The ivories: a pair of chattering teeth
 
 /// How big the teeth are, and how far from their hinge what they bite lies.
 const TEETH: f64 = 0.96;

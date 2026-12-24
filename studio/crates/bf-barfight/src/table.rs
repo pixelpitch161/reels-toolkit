@@ -219,11 +219,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Mellophone (Brass): Slapback, a snack from the stand, thrown back off the page edge
+    // Mellophone (Brass): Stadium snacks, a snack from the stand, thrown back off the page edge
     Kit {
         fighter: "MELLOPHONE",
         attack: Attack {
-            name: "Slapback",
+            name: "Stadium snacks",
             flight: Flight::Bank,
             landing: Landing::Plain,
             beats: &[(0, 1.0)],
@@ -431,11 +431,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Euphonium (Low brass): Bell mortar, the comic cannonball
+    // Euphonium (Low brass): Human cannonball, a note in a crash helmet and a cape, shot out of the bell
     Kit {
         fighter: "EUPHONIUM",
         attack: Attack {
-            name: "Bell mortar",
+            name: "Human cannonball",
             flight: Flight::Curve,
             landing: Landing::Area { r: 100.0 },
             beats: &[(0, 1.0)],
@@ -802,11 +802,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Clarinet (Woodwinds): Endpin anchor, the anchor holds, then pulls
+    // Bass Clarinet (Woodwinds): Moving in, a hermit crab moves into the ball, and next turn it runs home
     Kit {
         fighter: "BASS CLARINET",
         attack: Attack {
-            name: "Endpin anchor",
+            name: "Moving in",
             flight: Flight::Straight,
             landing: Landing::Sticky,
             beats: &[(0, 1.0)],
@@ -1409,7 +1409,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MULTIBALL: five pinballs bank off the edges at several balls
+            // MULTIBALL: the enemy balls are the triangle at pool, and this is the break
             Special {
                 level: Level::Lv3,
                 name: "MULTIBALL",
@@ -1422,7 +1422,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TILT: the page shakes like a tilted table: every enemy ball is hit
+            // TILT: the table tips, and what lies on it knocks every enemy ball over
             Special {
                 level: Level::Low,
                 name: "TILT",
@@ -1438,11 +1438,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Soprillo Sax (Saxes): Run rings (live wire)
+    // Soprillo Sax (Saxes): Live wire, a live wire makes light bulbs of the enemy balls
     Kit {
         fighter: "SOPRILLO SAX",
         attack: Attack {
-            name: "Run rings (live wire)",
+            name: "Live wire",
             flight: Flight::Straight,
             landing: Landing::Chain,
             beats: &[(0, 1.0)],
@@ -1491,11 +1491,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Sub-contrabass Sax (Saxes): 26 Hertz (lacquer), liquid lacquer sets
+    // Sub-contrabass Sax (Saxes): 26 Hertz, a vacuum cleaner has the ball in its mouth, and coughs next turn
     Kit {
         fighter: "SUB-CONTRABASS SAX",
         attack: Attack {
-            name: "26 Hertz (lacquer)",
+            name: "26 Hertz",
             flight: Flight::Wave,
             landing: Landing::Sticky,
             beats: &[(0, 1.0)],
@@ -2286,11 +2286,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Marimba (Percussion): Mallet run, mallets bounce
+    // Marimba (Percussion): Marble run, a marble rolls over its bars and plays every one
     Kit {
         fighter: "MARIMBA",
         attack: Attack {
-            name: "Mallet run",
+            name: "Marble run",
             flight: Flight::Bank,
             landing: Landing::Plain,
             beats: &[(0, 1.0)],
@@ -2339,11 +2339,11 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Piano (Keys and electronic): Piano roll
+    // Piano (Keys and electronic): The ivories, wind-up false teeth hop up the steps and bite
     Kit {
         fighter: "PIANO",
         attack: Attack {
-            name: "Piano roll",
+            name: "The ivories",
             flight: Flight::Steps,
             landing: Landing::Plain,
             beats: &[(0, 1.0)],

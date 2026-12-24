@@ -1,7 +1,7 @@
 //! MELLOPHONE's show ([`Show`]): the horn of the stadium, on game day. In Boxing it throws little arcs and arrows, and there
 //! is not much to see; everything here is new, and nobody in it has a hand.
 //!
-//! - Ordinary, Slapback (plain, off the page's edge): it sells snacks in the stand. It throws one over the edge, the front
+//! - Ordinary, Stadium snacks (plain, off the page's edge): it sells snacks in the stand. It throws one over the edge, the front
 //!   row heads it back, one, two, and the enemy is part of it: the sausage in a hot dog, whose mustard squirts across to its
 //!   neighbour; the scoop in an ice cream cone, whose pink one slides off onto the neighbour's head; and a whole bucket of
 //!   popcorn comes down over it, still popping, and a big one bonks the neighbour. By turns ([`Strike::nth`]).
@@ -362,7 +362,7 @@ fn popping(fx: &mut Fx, at: P, age: f64, n: u64, far: (f64, f64), left: f64, see
     }
 }
 
-// ---- Slapback: a snack from the stand
+// ---- Stadium snacks: a snack from the stand
 
 /// When the crowd heads the snack back, one and two, in beats; when it is open round the enemy, and claps shut.
 const HEADS: [f64; 2] = [-1.5, -1.0];

@@ -2,7 +2,7 @@
 //! all; here its wood is toys and games, and its slowest attack is the national animal of the country whose national
 //! instrument it is.
 //!
-//! - Ordinary, Mallet run (bank, plain hit): a marble run. Its bars roll out over the page like a mat, round the bend at
+//! - Ordinary, Marble run (bank, plain hit): a marble run. Its bars roll out over the page like a mat, round the bend at
 //!   the page's edge; a mallet knocks a wooden ball off, which plays every bar, leaps off the last and bonks the enemy.
 //! - LV2, TREMOLO (3 shots): whack-a-mole. The enemy ducks into a hole in the page and looks out of the next; the first
 //!   mallet falls for it, the second does not.
@@ -121,7 +121,7 @@ fn keyed(b: f64, keys: &[(f64, P, f64, f64)]) -> (P, f64, f64) {
     }
 }
 
-// ---- Mallet run: a marble run
+// ---- Marble run: a marble run
 
 /// The beats the ball is knocked off on, and leaps off the last bar.
 const OFF: f64 = -2.5;

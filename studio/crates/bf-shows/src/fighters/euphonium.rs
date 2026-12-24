@@ -1,6 +1,6 @@
 //! EUPHONIUM's show ([`Show`]): its four attacks as Bar Fight's page draws them.
 //!
-//! - Ordinary, Bell mortar (curve, area): the comic cannonball.
+//! - Ordinary, Human cannonball (curve, area): the comic cannonball.
 //! - LV2, MARCHING ORDERS (3 shots): three shells, one a beat.
 //! - LV3, IDENTITY CRISIS (trick): copies the enemy's last special and fires it back.
 //! - LOW, NOT A TUBA (fan): a barrage over the enemy side.
@@ -171,7 +171,7 @@ fn room(s: &Strike, c: P, r: f64, first: f64, above: f64) -> P {
     best.1
 }
 
-// ---- Bell mortar: the human cannonball
+// ---- Human cannonball: the human cannonball
 
 /// When the cannon is loaded and when it goes off, beats from the one; and how long after its last bounce the note that flew
 /// sticks in the page.

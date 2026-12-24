@@ -1,7 +1,7 @@
 //! SOPRILLO SAX's show ([`Show`]): its four attacks as Bar Fight's page draws them. It is thirty-three centimetres long,
 //! afraid of nobody, and fights with a loose cable and what is in a school bag.
 //!
-//! - Ordinary, Run rings (straight, chain): a striped live wire that nobody holds thrashes about, winds itself round you,
+//! - Ordinary, Live wire (straight, chain): a striped live wire that nobody holds thrashes about, winds itself round you,
 //!   and you light up like a light bulb, screw base and all. Then the next one, then the next: a string of coloured fairy
 //!   lights, until the fuse goes. (Boxing's live wire, and what it does to a glass ball.)
 //! - LV2, YOUR OWN SIZE (weaker): a washing machine comes down over the enemy, whose glass door is just as big as that is.
@@ -88,7 +88,7 @@ fn bare(fx: &mut Fx, s: &Strike, p: P, way: f64, k: f64) {
     fx.lit(up(p, 2.6), SPARK, 0.8, 2.2);
 }
 
-// ---- Run rings: a string of fairy lights
+// ---- Live wire: a string of fairy lights
 
 /// When the fuse goes: beats after the last ball came on.
 const FUSE: f64 = 1.3;
