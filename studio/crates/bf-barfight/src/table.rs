@@ -7,23 +7,23 @@
 use crate::kit::{Attack, Flight, Form, Kit, Landing, Level, Manner, Special, Trick};
 
 pub(crate) const TABLE: [Kit; 50] = [
-    // Trumpet (Brass): Valve combo, three quick blasts
+    // Trumpet (Brass): Red carpet, rolled out right over the enemy, and then pulled from under it
     Kit {
         fighter: "TRUMPET",
         attack: Attack {
-            name: "Valve combo",
+            name: "Red carpet",
             flight: Flight::Straight,
             landing: Landing::Plain,
-            beats: &[(0, 0.3833), (1, 0.3833), (2, 0.3833)],
+            beats: &[(0, 0.65), (3, 0.5)],
             lobs: false,
         },
         specials: [
-            // FANFARE: a ring of gold banners bursts where it lands
+            // KNIGHTY KNIGHT: a tap on the left shoulder, one on the right, and then the sword is too heavy: the ball it hits sleeps through its next turn
             Special {
                 level: Level::Lv2,
-                name: "FANFARE",
-                form: Form::BigRing,
-                beats: &[(0, 1.7)],
+                name: "KNIGHTY KNIGHT",
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -31,12 +31,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DOUBLE TONGUE: ta-ka: two blasts, on the one and on two
+            // GUARD OF HONOR: two pairs of guards bat it on, the third lets it by, and at the end waits the big glove
             Special {
                 level: Level::Lv3,
-                name: "DOUBLE TONGUE",
-                form: Form::TwoShots,
-                beats: &[(0, 0.9), (2, 0.9)],
+                name: "GUARD OF HONOR",
+                form: Form::ThreeShots,
+                beats: &[(0, 0.5), (1, 0.5), (4, 1.1)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -44,18 +44,18 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HIGH C: charges through the aim bar, then a gold beam across the page
+            // IF THE CROWN FITS: a crown four times too big comes down round one ball and is hammered till it fits
             Special {
                 level: Level::Low,
-                name: "HIGH C",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "IF THE CROWN FITS",
+                form: Form::Crash,
+                beats: &[(0, 1.0), (2, 0.3), (3, 0.3), (6, 0.4)],
                 power: 1.25,
                 ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: Some(Manner::SwingsOn),
+                how: None,
             },
         ],
         power: 1.0,

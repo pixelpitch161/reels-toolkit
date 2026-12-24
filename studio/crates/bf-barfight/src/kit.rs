@@ -476,17 +476,17 @@ mod tests {
     #[test]
     fn form_counts() {
         let want = [
-            (Form::TwoShots, 25),
+            (Form::TwoShots, 24),
             (Form::Wave, 16),
             (Form::Fan, 10),
-            (Form::ThreeShots, 14),
-            (Form::Crash, 11),
-            (Form::BigRing, 11),
+            (Form::ThreeShots, 15),
+            (Form::Crash, 12),
+            (Form::BigRing, 10),
             (Form::Trap, 10),
             (Form::Shield, 8),
             (Form::Giant, 7),
-            (Form::Beam, 5),
-            (Form::Freeze, 8),
+            (Form::Beam, 4),
+            (Form::Freeze, 9),
             (Form::EveryBall, 8),
             (Form::Swarm, 5),
             (Form::Trick, 5),
@@ -590,7 +590,6 @@ mod tests {
     /// hit; only Euphonium's mortar and Timpani's saucer go over everything.
     #[test]
     fn the_few_that_do_otherwise() {
-        assert_eq!(special("TRUMPET", Level::Low).how, Some(Manner::SwingsOn));
         assert_eq!(special("BASS DRUM", Level::Low).how, Some(Manner::Walks));
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
         assert_eq!(weaker, ["SAD TROMBONE", "ILL WIND", "YOUR OWN SIZE"]);
