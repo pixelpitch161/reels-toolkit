@@ -757,7 +757,7 @@ fn the_winners_still_standing_play_the_victory() {
                 "{what}: the {name}'s victory"
             );
         }
-        let by = m.ko().and_then(|o| o.by).filter(|&f| m.side(f) == side && m.hp[f] > 0);
+        let by = m.ko().map(|o| o.by).filter(|&f| m.side(f) == side && m.hp[f] > 0);
         if let (Some(f), Some(first)) = (by, score.winners.first()) {
             assert_eq!(score.voices[usize::from(first.0)], m.fighters[f].name, "{what}");
         }

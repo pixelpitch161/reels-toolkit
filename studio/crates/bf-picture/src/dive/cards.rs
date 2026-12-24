@@ -166,13 +166,7 @@ pub(super) fn stats(m: &Match, side: u8) -> Stats {
     let mut hits: Vec<(u32, usize, f64, u32)> = Vec::new();
     for e in &m.log {
         match e.what {
-            What::Hurt {
-                who,
-                by: Some(by),
-                dmg,
-                from,
-                ..
-            } if ours(by) && !ours(who) => {
+            What::Hurt { who, by, dmg, from, .. } if ours(by) && !ours(who) => {
                 dealt[by] += u32::from(dmg);
                 let turn = m.turns.iter().find(|t| t.sn == e.sn);
                 if turn.is_none_or(|t| t.who != by) || from != Cause::Hit {
@@ -183,7 +177,7 @@ pub(super) fn stats(m: &Match, side: u8) -> Stats {
                     _ => hits.push((e.sn, who, e.beat, dmg.into())),
                 }
             }
-            What::Out { who, by: Some(by) } if ours(by) && !ours(who) => knock_outs += 1,
+            What::Out { who, by } if ours(by) && !ours(who) => knock_outs += 1,
             _ => {}
         }
     }
@@ -2788,14 +2782,14 @@ mod tests {
             let ours = |f: usize| m.fighters[f].side == w;
             let hurt = |f: usize| -> u32 {
                 let by_it = m.log.iter().filter_map(|e| match e.what {
-                    What::Hurt { who, by, dmg, .. } if by == Some(f) && !ours(who) => Some(u32::from(dmg)),
+                    What::Hurt { who, by, dmg, .. } if by == f && !ours(who) => Some(u32::from(dmg)),
                     _ => None,
                 });
                 by_it.sum()
             };
             let all: Vec<usize> = (0..m.fighters.len()).filter(|&f| ours(f)).collect();
             assert_eq!(s.damage, all.iter().map(|&f| hurt(f)).sum::<u32>());
-            let out = |o: &&bf_dive::record::Out| !ours(o.who) && o.by.is_some_and(ours);
+            let out = |o: &&bf_dive::record::Out| !ours(o.who) && ours(o.by);
             assert_eq!(s.knock_outs as usize, m.outs.iter().filter(out).count());
             let stands = |f: usize| m.outs.iter().all(|o| o.who != f);
             assert_eq!(
@@ -2811,7 +2805,7 @@ mod tests {
             let single = m.log.iter().filter_map(|e| match e.what {
                 What::Hurt {
                     who,
-                    by: Some(by),
+                    by,
                     dmg,
                     from: Cause::Hit,
                     ..

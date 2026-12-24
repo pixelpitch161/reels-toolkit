@@ -158,8 +158,6 @@ fn who(what: &What) -> (Option<usize>, Option<usize>) {
         What::Comes { by, .. } | What::Does { id: None, by, .. } => (None, Some(by)),
         // (what somebody left behind)
         What::Out { .. } | What::Does { .. } | What::Goes { .. } => (None, None),
-        // (gone with the pictures of the old moves)
-        ref old => panic!("{old:?} is never written"),
     }
 }
 

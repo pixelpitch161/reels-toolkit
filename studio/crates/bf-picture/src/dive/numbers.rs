@@ -353,11 +353,11 @@ impl Numbers {
         let until = ko.filter(|_| m.winner.is_some()).map_or(last, |ko| ko.min(last));
         let mut pops: Vec<Pop> = Vec::new();
         // the number each attack on each fighter is counted in now: which turn's, whose, and the number
-        let mut open: Vec<(u32, Option<usize>, usize)> = Vec::new();
+        let mut open: Vec<(u32, usize, usize)> = Vec::new();
         for e in &m.log {
             let (who, by, n, of) = match e.what {
                 What::Hurt { who, by, dmg, .. } => (who, by, dmg, Of::Hit),
-                What::Heal { who, by, amount, .. } => (who, Some(by), amount, Of::Heal),
+                What::Heal { who, by, amount, .. } => (who, by, amount, Of::Heal),
                 _ => continue,
             };
             if n == 0 {

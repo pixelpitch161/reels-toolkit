@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::clock::Clock;
 use crate::kit::{Size, Slot, kit};
 use crate::lineup::Kind;
-use crate::stage::{Dir, Sq, StageMap};
+use crate::stage::{Sq, StageMap};
 
 /// A whole fight.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -165,8 +165,7 @@ pub struct Out {
     /// Who went out.
     pub who: usize,
     /// Who did it.
-    // (always somebody: the `Option` is gone with the pictures of the old moves, and so are those in `What`)
-    pub by: Option<usize>,
+    pub by: usize,
 }
 
 /// One thing that happened.
@@ -202,7 +201,7 @@ pub enum What {
     /// Somebody loses health, `hp` left once it is played.
     Hurt {
         who: usize,
-        by: Option<usize>,
+        by: usize,
         dmg: u16,
         hp: u16,
         from: Cause,
@@ -215,7 +214,7 @@ pub enum What {
         hp: u16,
     },
     /// Somebody is knocked out.
-    Out { who: usize, by: Option<usize> },
+    Out { who: usize, by: usize },
     /// Something of a move of `by` comes onto the stage and stays there for a while: a marcher, a cobra, a knot in a
     /// trunk. `id` is its number in this fight. The rest is for its drawing: what it is called, on which squares it is,
     /// whom it is about, and a number.
@@ -239,71 +238,6 @@ pub enum What {
     },
     /// What stayed on the stage with number `id` is gone.
     Goes { id: u32, by: usize },
-    // (gone with the pictures of the old moves)
-    /// A sign comes up on somebody; `n` how many turns or hits it is good for (0 when that says nothing).
-    On {
-        who: usize,
-        sign: Sign,
-        n: u8,
-        by: Option<usize>,
-    },
-    /// A sign goes. Nothing is said when its fighter goes out: all of its signs end with that.
-    Off { who: usize, sign: Sign },
-    /// A hit is stopped, or halved (`first` false: a later hit of the same attack).
-    Block {
-        who: usize,
-        by: usize,
-        how: Stop,
-        first: bool,
-    },
-    /// Walls stand on these squares until turn `until` starts.
-    Wall { by: usize, sq: Vec<Sq>, until: u32 },
-    /// The floor breaks here and closes again when turn `until` starts.
-    Hole { by: usize, sq: Sq, until: u32 },
-    /// Something lies on these squares until turn `until` starts.
-    Lay {
-        by: usize,
-        what: Lay,
-        sq: Vec<Sq>,
-        until: u32,
-    },
-    /// What lay on these squares is gone before its time, and nothing comes in its place.
-    Clear { sq: Vec<Sq> },
-    /// Something is set up that goes off later.
-    Plant { by: usize, what: Plant },
-    /// What was set up goes off, and is gone with that; `what` as it was set up.
-    Boom { by: usize, what: Plant },
-    /// What was set up is gone without going off, or ends; `what` as it was set up. That goes for everything of a fighter
-    /// who goes out.
-    Gone { by: usize, what: Plant },
-    /// A move runs along these squares, in order; from `bend` on it goes on after bouncing off the edge.
-    Row {
-        who: usize,
-        dir: Dir,
-        sq: Vec<Sq>,
-        bend: Option<usize>,
-    },
-    /// Something lands on a square and reaches `r` squares round it.
-    Land { who: usize, sq: Sq, r: u8 },
-    /// A move jumps from square to square, starting at its own.
-    Chain { who: usize, sq: Vec<Sq> },
-    /// How many notes, taps or pipes this turn has.
-    Taps { who: usize, n: u8 },
-    /// The stage tips towards `dir`.
-    Tilt { who: usize, dir: Dir },
-    /// Two fighters trade places.
-    Swap { who: usize, with: usize },
-    /// The waterspout of `by` moves to a square.
-    Spout { by: usize, sq: Sq },
-    /// A cable between two fighters, whom what hurts one hurts the other. With it [`Sign::Link`] is up on both, without
-    /// an `On` of its own.
-    Link { a: usize, b: usize, by: usize },
-    /// Its ghost steps out beside fighter `at` and hits too.
-    Ghost { who: usize, at: usize },
-    /// Somebody is stopped by the edge, a wall or somebody else on the way.
-    Crash { who: usize },
-    /// It plays the last special of `of`, the one in its `slot`.
-    Copy { who: usize, of: usize, slot: Slot },
 }
 
 /// What a move calls something, for its own drawing.
@@ -384,31 +318,6 @@ pub enum How {
     Push,
     /// As a move has it ([`Way`]).
     Own,
-    // (gone with the pictures of the old moves)
-    /// Its own ways: straight through the air, over the floor, or in no time.
-    Jump,
-    Fly,
-    Dive,
-    Dash,
-    Run,
-    Ram,
-    Strut,
-    Dark,
-    /// Sent by somebody.
-    Pull,
-    Throw,
-    Pipe,
-    Spin,
-    March,
-    River,
-    Slide,
-    Bounce,
-    Squeeze,
-    Glitch,
-    /// Hand in hand.
-    Dance,
-    /// Back in time.
-    Rewind,
 }
 
 /// What a loss of health comes from.
@@ -419,188 +328,9 @@ pub enum Cause {
     Hit,
     /// Something that stays on the stage ([`What::Comes`]).
     Own,
-    // (gone with the pictures of the old moves)
-    /// Fire on it, poison in it, the satellite over it, the queen on it.
-    Burn,
-    Poison,
-    Sat,
-    Queen,
-    /// What it stepped on or started its turn in.
-    Fire,
-    Glass,
-    Wire,
-    String,
-    Bar,
-    Bumper,
-    Hive,
-    Shiver,
-    /// What was set up earlier and goes off now.
-    Pop,
-    Chord,
-    Pool,
-    Years,
-    Kettle,
-    Spring,
-    Coil,
-    Echo,
-    Beam,
-    Buzz,
-    Spout,
-    Sustain,
-    Flam,
-    /// What comes back from the other side.
-    Skank,
-    Back,
-    Crash,
-    Sting,
-    /// Its share of somebody else's.
-    Hug,
-    Link,
 }
 
 /// The name of fighter `f`'s move in `slot`.
 pub fn move_name(m: &Match, f: usize, slot: Slot) -> &'static str {
     kit(&m.fighters[f].name).map_or("", |k| k.mv(slot).name)
-}
-
-// (gone with the pictures of the old moves)
-/// What a fighter is under, or has.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Sign {
-    /// Burning: it loses health on its next `n` turns.
-    Burn,
-    /// Poisoned for good.
-    Poison,
-    /// It misses its next turn.
-    Freeze,
-    /// It can't walk for `n` turns.
-    Stuck,
-    /// One step at most on its next turn.
-    Slow,
-    /// It stands so firmly that nothing moves it.
-    Dug,
-    /// The next attack on it is stopped or halved.
-    Shield(Guard),
-    /// Every hit on it does half.
-    Arch,
-    /// Nobody hits it from further than one square away.
-    Fog,
-    /// Nothing hurts it.
-    Shut,
-    /// This turn's hits are stronger.
-    Strong,
-    /// Its next hits will be stronger: those of its next turn, or some of them wait until it really hits somebody.
-    Next,
-    /// Its next `n` attacks are weaker (most of these wait until it really hits somebody).
-    Weak,
-    /// No special for it.
-    Mute,
-    /// It runs on its next turn.
-    Scared,
-    /// Every step hurts.
-    Shiver,
-    /// It can walk but not hit.
-    Hat,
-    /// Shrunk for `n` turns.
-    Small,
-    /// Its hits are stronger for `n` turns, and who comes close burns.
-    Hot,
-    /// Its reach and hits are larger for `n` turns.
-    Record,
-    /// In the spotlight: everybody hits it harder.
-    Mark,
-    /// A satellite fires at it for `n` turns.
-    Sat,
-    /// The queen stings it every turn.
-    Queen,
-    /// Who comes close gets hit on the off-beat.
-    Skank,
-    /// It holds somebody in its arms.
-    Hug,
-    /// On one end of a cable.
-    Link,
-    /// Every hit of its side lands twice.
-    Flam,
-    /// Every hit of its side rings on until its next turn.
-    Sustain,
-}
-
-/// What a shield does with the attack it stops.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Guard {
-    /// Halves it.
-    Block,
-    /// Halves it, for a team-mate.
-    Half,
-    /// Swallows it and plays half of it back.
-    Bank,
-    /// Bats it back.
-    Back,
-    /// Only the old skin gets it.
-    Skin,
-    /// Blocks it with a crash all round.
-    Crash,
-    /// Halves it, and who did it from close by burns.
-    Fire,
-    /// Halves it and stings back.
-    Sting,
-}
-
-/// What stopped or halved a hit.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Stop {
-    /// A shield.
-    Shield(Guard),
-    /// Fog: it came from too far away.
-    Fog,
-    /// It was folded shut.
-    Shut,
-}
-
-/// What lies on the floor.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Lay {
-    Fire,
-    Glass,
-    Bumper,
-    Wire,
-    String,
-    Wet,
-    Bar,
-}
-
-/// Something set up that goes off once later ([`What::Boom`]) or goes on for a while ([`What::Gone`] ends it): the
-/// plunger, the chord, the echo, the pool, the rows, the kettle and the spring go off; the snake, the beam, the buzz, the
-/// hive and the spout go on.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Plant {
-    /// A plunger on somebody.
-    Pop { on: usize },
-    /// A held chord round somebody.
-    Chord { on: usize },
-    /// A snake wound round somebody.
-    Coil { on: usize },
-    /// A row that sounds again next turn (`None`: the whole stage).
-    Echo { sq: Option<Vec<Sq>> },
-    /// A row that hurts whoever is in it until its fighter's next turn.
-    Beam { sq: Vec<Sq> },
-    /// A buzzing ring round its fighter, two squares wide, until its next turn.
-    Buzz,
-    /// A black pool, three by three, that bursts on its fighter's next turn.
-    Pool { at: Sq },
-    /// Rows that get the hardest hit on its fighter's next turn.
-    Years { sq: Vec<Sq> },
-    /// A kettle that booms once more on its fighter's next turn (`slid`: it ran there).
-    Kettle { at: Sq, slid: bool },
-    /// Hornets that sting whoever starts a turn within two squares, until turn `until` starts.
-    Hive { at: Sq, until: u32 },
-    /// A waterspout that wanders until the end of turn `until`; `at` is where it starts ([`What::Spout`]).
-    Spout { at: Sq, until: u32 },
-    /// Folded shut, it springs open on its next turn.
-    Spring,
 }

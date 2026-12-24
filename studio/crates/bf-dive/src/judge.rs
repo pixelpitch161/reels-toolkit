@@ -35,7 +35,7 @@ pub fn judge(m: &Match) -> Verdict {
 fn everyone_hit(m: &Match) -> bool {
     let mut has_hit = vec![false; m.fighters.len()];
     m.log.iter().all(|e| match e.what {
-        What::Hurt { who, by: Some(by), .. } if m.side(by) != m.side(who) => {
+        What::Hurt { who, by, .. } if m.side(by) != m.side(who) => {
             has_hit[by] = true;
             true
         }
@@ -92,8 +92,7 @@ mod tests {
         // Who goes out has only been hurt.
         let mut m = good.clone();
         let out = m.outs[0].who;
-        m.log
-            .retain(|e| !matches!(e.what, What::Hurt { by: Some(by), .. } if by == out));
+        m.log.retain(|e| !matches!(e.what, What::Hurt { by, .. } if by == out));
         assert_eq!((judge(&m).everyone_hit, judge(&m).fits()), (false, false));
     }
 }

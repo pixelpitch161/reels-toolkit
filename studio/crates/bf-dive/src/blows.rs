@@ -101,7 +101,7 @@ impl Fight {
         self.later(self.still_hit(v), |fight| {
             fight.note(|_| What::Hurt {
                 who: v,
-                by: Some(by),
+                by,
                 dmg: d,
                 hp,
                 from,

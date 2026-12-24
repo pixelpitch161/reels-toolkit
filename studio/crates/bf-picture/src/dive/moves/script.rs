@@ -254,12 +254,9 @@ impl Script {
                 _ => None,
             });
             let blows = log().filter_map(|e| match e.what {
-                What::Hurt {
-                    who,
-                    by: Some(by),
-                    from,
-                    ..
-                } if by == me && from != Cause::Own => Some(Blow { b: e.beat - one, who }),
+                What::Hurt { who, by, from, .. } if by == me && from != Cause::Own => {
+                    Some(Blow { b: e.beat - one, who })
+                }
                 _ => None,
             });
             let act = cues.acts.iter().find(|a| a.sn == turn.sn);

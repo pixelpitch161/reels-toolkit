@@ -119,7 +119,7 @@ pub struct Exit {
     /// Who.
     pub who: usize,
     /// Who did it.
-    pub by: Option<usize>,
+    pub by: usize,
     /// When the hit lands that does it.
     pub t: f64,
     /// When it flies off the stage.

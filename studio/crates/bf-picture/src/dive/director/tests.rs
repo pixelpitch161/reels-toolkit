@@ -93,7 +93,7 @@ fn every_strike_lands_on_its_beat() {
             for e in log() {
                 let What::Hurt {
                     who,
-                    by: Some(by),
+                    by,
                     from: Cause::Hit,
                     ..
                 } = e.what

@@ -57,7 +57,6 @@ const STARS: (f64, f64, f64) = (1.3, 0.12, 0.25);
 /// The colours of the moments: the stars', and that of who is healed.
 const GOLD: V3 = [255.0, 214.0, 60.0];
 const GREEN: V3 = [96.0, 230.0, 120.0];
-const WHITE: V3 = [255.0, 255.0, 255.0];
 
 /// A way somebody goes: from when until when, and from where to where.
 #[derive(Clone, Copy, Debug)]
@@ -196,7 +195,7 @@ enum Item {
     /// Somebody makes room for another on its square.
     MakesRoom(usize, Sq),
     /// Somebody is knocked out.
-    Out(usize, Option<usize>),
+    Out(usize, usize),
 }
 
 /// The show as it is worked out, in beats.
@@ -285,7 +284,7 @@ impl<'m> Show<'m> {
                     from: Cause::Own,
                     ..
                 } => {
-                    let col = by.map_or(WHITE, |b| self.colour(b));
+                    let col = self.colour(by);
                     self.moment(Flare::Burst, who, e.beat, col, (0.8, 0.6));
                 }
                 What::Heal { who, .. } => {
@@ -376,7 +375,7 @@ impl<'m> Show<'m> {
         for e in log {
             let What::Hurt {
                 who,
-                by: Some(by),
+                by,
                 from: Cause::Hit,
                 ..
             } = e.what
@@ -531,11 +530,11 @@ impl<'m> Show<'m> {
     }
 
     /// Fighter `who` is knocked out by a hit at `t`: it flies into the crowd, away from who did it, and stays there.
-    fn out(&mut self, who: usize, by: Option<usize>, t: f64) {
+    fn out(&mut self, who: usize, by: usize, t: f64) {
         // (all that still hits it comes first)
         let t = t.max(self.tracks[who].hit(f64::INFINITY));
         let from = self.tracks[who].here();
-        let hit_from = by.filter(|&b| b != who).map(|b| self.tracks[b].here());
+        let hit_from = (by != who).then(|| self.tracks[by].here());
         let gap = self.gap_for(from, hit_from.unwrap_or((from.0 - 0.5, from.1 - 1.0)));
         let right = if gap.0 > from.0 { 1.0 } else { -1.0 };
         // (it slides to the end of its way first, faster than others do)

@@ -167,9 +167,7 @@ fn read(m: &Match, t: &Turn) -> Read {
                 who, how: How::Step, ..
             } if *who == t.who => once(&mut r.steps, at),
             What::Hurt {
-                by: Some(by),
-                from: Cause::Hit,
-                ..
+                by, from: Cause::Hit, ..
             } if *by == t.who => once(&mut r.hits, at),
             What::Out { who, .. } if *who == t.who && r.out.is_none() => r.out = Some(at),
             _ => {}
@@ -234,9 +232,7 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
     for e in &m.log {
         // (what stays on the stage sounds like its fighter whenever it hits somebody)
         if let What::Hurt {
-            by: Some(by),
-            from: Cause::Own,
-            ..
+            by, from: Cause::Own, ..
         } = e.what
         {
             let boom = (m.clock.at(e.beat), voice(by));
@@ -260,7 +256,7 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
         .of_side(winner)
         .filter(|&f| m.hp.get(f).is_some_and(|&hp| hp > 0) && m.outs.iter().all(|o| o.who != f))
         .collect();
-    let last = m.ko().and_then(|o| o.by);
+    let last = m.ko().map(|o| o.by);
     standing.sort_by_key(|&f| Some(f) != last);
     let mut winners: Vec<(u8, u8)> = Vec::new();
     for f in standing {

@@ -73,7 +73,7 @@ fn made(kind: Kind, sides: &[usize], turns: &[(usize, &[(usize, u16)])]) -> Matc
         for &(v, dmg) in hits {
             m.hp[v] -= dmg;
             let (hp, from) = (m.hp[v], Cause::Hit);
-            let by = Some(who);
+            let by = who;
             m.log.push(Event {
                 beat,
                 sn: n,

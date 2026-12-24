@@ -289,9 +289,7 @@ impl Fighters {
         });
         self.life = Life::new(self.beat, shown, still, busy);
         for o in &cues.outs {
-            let Some(side) = o.by.map(|by| cues.fighters[by].side) else {
-                continue;
-            };
+            let side = cues.fighters[o.by].side;
             if cues.fighters[o.who].side == side || over.is_some_and(|k| o.lands > k - 2.0 * self.beat) {
                 continue;
             }

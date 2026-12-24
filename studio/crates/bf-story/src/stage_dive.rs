@@ -283,7 +283,7 @@ fn one_against_many(m: &Match, winner: u8) -> bool {
 /// Whether the last attack knocked out two or more.
 fn double_knock_out(m: &Match) -> bool {
     m.turns.last().is_some_and(|t| {
-        let its = |o: &&Out| o.sn == t.sn && o.by == Some(t.who) && m.side(o.who) != t.side;
+        let its = |o: &&Out| o.sn == t.sn && o.by == t.who && m.side(o.who) != t.side;
         m.outs.iter().filter(its).count() >= 2
     })
 }
@@ -365,14 +365,14 @@ pub fn facts(m: &Match) -> Facts {
         match e.what {
             What::Hurt { who, by, dmg, .. } => {
                 fighters[who].lost += u32::from(dmg);
-                if let Some(by) = by.filter(|&by| m.side(by) != m.side(who)) {
+                if m.side(by) != m.side(who) {
                     fighters[by].dealt += u32::from(dmg);
                 }
             }
             What::Heal { who, amount, .. } => fighters[who].healed += u32::from(amount),
             What::Out { who, by } => {
                 fighters[who].out = Some(m.clock.at(e.beat));
-                if let Some(by) = by.filter(|&by| m.side(by) != m.side(who)) {
+                if m.side(by) != m.side(who) {
                     fighters[by].knock_outs += 1;
                 }
             }
@@ -408,7 +408,7 @@ fn hits(m: &Match) -> Vec<Hit> {
     for e in &m.log {
         let What::Hurt {
             who,
-            by: Some(by),
+            by,
             dmg,
             from: Cause::Hit,
             ..
@@ -530,9 +530,7 @@ pub fn marks(m: &Match) -> Vec<Mark> {
             continue;
         };
         match e.what {
-            What::Hurt {
-                who, by: Some(by), dmg, ..
-            } => {
+            What::Hurt { who, by, dmg, .. } => {
                 let dmg = u32::from(dmg);
                 if by == mark.who && m.side(who) != mark.side {
                     mark.dealt += dmg;
@@ -614,7 +612,7 @@ fn story_of(m: &Match, course: &Course) -> Story {
         }
     }
     let hurts = m.log.iter().filter_map(|e| match e.what {
-        What::Hurt { who, by: Some(by), .. } if m.side(by) != m.side(who) => Some(m.clock.at(e.beat)),
+        What::Hurt { who, by, .. } if m.side(by) != m.side(who) => Some(m.clock.at(e.beat)),
         _ => None,
     });
     let (mut last, mut max_gap) = (m.clock.t_start(1), None);
@@ -743,7 +741,7 @@ fn never_hit(m: &Match) -> Vec<String> {
     let mut misses = Vec::new();
     for e in &m.log {
         match e.what {
-            What::Hurt { who, by: Some(by), .. } if m.side(by) != m.side(who) => has_hit[by] = true,
+            What::Hurt { who, by, .. } if m.side(by) != m.side(who) => has_hit[by] = true,
             What::Out { who, .. } if !has_hit[who] => {
                 let name = a_or_an(shown_name(&m.fighters[who].name));
                 misses.push(format!("{name} went out before it hit anybody"));

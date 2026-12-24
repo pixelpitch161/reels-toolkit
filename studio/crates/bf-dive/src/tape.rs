@@ -203,7 +203,7 @@ impl Fight {
     /// Writes down that `who` is out: all of its lights go dark with that.
     pub fn show_out(&mut self, who: usize, by: usize) {
         if let Some(tape) = &mut self.tape {
-            let beat = tape.write(What::Out { who, by: Some(by) });
+            let beat = tape.write(What::Out { who, by });
             tape.lights.out(beat, who);
         }
     }

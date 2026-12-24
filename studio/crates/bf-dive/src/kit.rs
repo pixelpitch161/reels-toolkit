@@ -98,12 +98,6 @@ pub fn kit(key: &str) -> Option<&'static Kit> {
     kit_at(key).map(|i| &KITS[i])
 }
 
-// (gone with the pictures of the old moves)
-/// Whether a fighter tells the picture itself of all that its moves do: everybody here does.
-pub fn has_new_moves(key: &str) -> bool {
-    kit_at(key).is_some()
-}
-
 /// The refusal for a fighter without moves here, by its shown name.
 pub fn no_moves(key: &str) -> String {
     format!("{} has no Stage Dive moves yet", bf_core::roster::shown_name(key))
