@@ -8,7 +8,8 @@
 //! - LV2, SCRATCH (2 shots): the enemy is on the platter: a record slides in under it, a tone arm as long as the page
 //!   swings over and sets its needle down, and it is jerked back and forth. Wicka, wacka.
 //! - LV3, REWIND (trick): its own ball is a reel of a giant music cassette. A pencil in the other reel winds the loose
-//!   tape in from all over the page, and what the last turn broke off flies home with it.
+//!   tape in from all over the page, and what the last turn broke off flies home with it. The tape round the enemy is torn
+//!   off, winds itself up on its head and is a bun; the pencil flies over and is the hairpin.
 //! - LOW, BASS DROP (crash): the light goes down, the beat climbs, everything stops ... and a little fish plops down on
 //!   the page, a bass. Then the record drops, as big as a room, the enemy stuck up through its hole.
 //!
@@ -1323,6 +1324,9 @@ fn rewind(fx: &mut Fx, s: &Strike) {
     for b in &s.blows {
         lashed(fx, s, b, mid);
     }
+    if let Some(b) = combed(s) {
+        hairdo(fx, s, b, other);
+    }
     // on the one it is wound in to the end: click, and the loose end flaps
     if s.age >= 0.0 {
         fx.shock(mid, 4.2, seg(s.age, 0.0, 0.4), ACID);
@@ -1493,11 +1497,14 @@ fn cassette(fx: &mut Fx, at: P3, side: f64, k: f64, turns: f64, wound: f64) {
     fx.tool(t);
 }
 
-/// The pencil: it drops into the free reel, and winds; at the end it is flicked away.
+/// The pencil: it drops into the free reel, and winds; at the end it is flicked away ([`hairdo`] has it then, if there is
+/// anybody to wear it).
 fn pencil(fx: &mut Fx, s: &Strike, reel: P, turns: f64) {
     let come = seg(s.b, -3.5, -3.0);
     let fly = seg(s.age, 0.35 * s.beat, 0.35 * s.beat + 0.8);
-    if come <= 0.0 || fly >= 1.0 {
+    // (it is off to be a hairpin)
+    let wanted = fly > 0.0 && combed(s).is_some();
+    if come <= 0.0 || fly >= 1.0 || wanted {
         return;
     }
     // it stands in the reel and is twirled: from above it leans out and its end runs round
@@ -1512,6 +1519,25 @@ fn pencil(fx: &mut Fx, s: &Strike, reel: P, turns: f64) {
     } else {
         (tip, polar(reel, a, 3.1 * lean), MID + 1.0 + high)
     };
+    stick(fx, p, q, h);
+    // round it goes: a mark behind its end
+    if s.b > -3.0 && s.age < 0.0 {
+        let speed = seg(s.b, -3.0, -0.4);
+        let dir = s.dir();
+        fx.arc3(
+            up(reel, MID + 0.9),
+            3.2,
+            a + dir * 0.25,
+            a + dir * (0.5 + 1.1 * speed),
+            0.3,
+            WHITE,
+            0.4 + 0.5 * speed,
+        );
+    }
+}
+
+/// The pencil itself, from its point at `p` to its rubber at `q`.
+fn stick(fx: &mut Fx, p: P, q: P, h: f64) {
     let l = dist(p, q);
     let mut t = Tool::new(Place::along(up(p, h), angle(p, q)));
     let r = 0.24;
@@ -1528,20 +1554,124 @@ fn pencil(fx: &mut Fx, s: &Strike, reel: P, turns: f64) {
         .metal()
         .bar(l - 0.32, -r, l, r, hex(0xff8fa8));
     fx.tool(t);
-    // round it goes: a mark behind its end
-    if s.b > -3.0 && s.age < 0.0 {
-        let speed = seg(s.b, -3.0, -0.4);
-        let dir = s.dir();
-        fx.arc3(
-            up(reel, MID + 0.9),
-            3.2,
-            a + dir * 0.25,
-            a + dir * (0.5 + 1.1 * speed),
-            0.3,
-            WHITE,
-            0.4 + 0.5 * speed,
-        );
+}
+
+/// The one who gets its hair done: the first that is hit, still stands and has no dome over it.
+fn combed(s: &Strike) -> Option<&Blow> {
+    s.blows.iter().find(|b| b.landed() && !b.shielded && !b.popped)
+}
+
+/// When the tape has wound itself up on the enemy's head, when the pencil sticks in it, and when it comes undone, in beats
+/// after the hit.
+const BUN: f64 = 0.75;
+const PINNED: f64 = 1.3;
+const UNDONE: f64 = 3.1;
+
+/// Where the bun sits on the head of the one at `c`.
+fn bun_at(c: P) -> P {
+    (c.0 - 0.42, c.1 - 1.36)
+}
+
+/// The tape on its head: a bun, two curls before its ears; and the pencil that came flying from the reel at `reel`, right
+/// through it.
+fn hairdo(fx: &mut Fx, s: &Strike, b: &Blow, reel: P) {
+    let n = b.age / s.beat;
+    if !(0.0..UNDONE + 0.5).contains(&n) {
+        return;
     }
+    let off_ = ei(seg(n, UNDONE, UNDONE + 0.4));
+    let k = pop(seg(n, BUN - 0.35, BUN)) * (1.0 - off_);
+    let jolt = ring((n - PINNED) * s.beat, 3.2, 0.45);
+    // it turns its head to one side and to the other, as before a glass
+    let shows = f64::from(u8::from(n > PINNED + 0.25)) * (1.0 - seg(n, UNDONE - 0.3, UNDONE));
+    let turn_ = 13.0 * shows * sin(PI * (n - PINNED - 0.25));
+    fx.pose(
+        b.ball,
+        Pose {
+            roll: 1080.0 * eo(seg(n, 0.0, 1.0)) + turn_,
+            off: (0.1 * jolt, -0.1 * jolt.abs()),
+            squash: -0.12 * fade((n - PINNED) * s.beat, 0.16),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+    let nod = turn_.to_radians();
+    let c = (b.at.0 + 0.1 * jolt, b.at.1 - 0.1 * jolt.abs());
+    let bun = bun_at(c);
+    let bun = (bun.0 + 1.3 * sin(nod), bun.1 + 0.12 * jolt);
+    // the pencil, end over end over the page, and then under the bun's loops
+    let fly = seg(n, 0.35, PINNED);
+    let pin = 0.42;
+    let (mid, an, h) = if fly < 1.0 {
+        let u = lerp(fly, eo(fly), 0.3);
+        let p = along(reel, bun, u);
+        (
+            (p.0, p.1 - 3.4 * bump(u)),
+            PI - pin + s.dir() * 2.5 * TAU * (1.0 - u),
+            MID + 2.0 + 3.5 * bump(u),
+        )
+    } else {
+        let falls = seg(n, UNDONE, UNDONE + 0.45);
+        let at = (
+            bun.0 - 1.4 * falls,
+            bun.1 - 1.1 * bump(0.6 * falls) + 2.4 * falls * falls,
+        );
+        (at, PI - pin + nod + 0.06 * jolt - 5.0 * falls, MID + 0.45)
+    };
+    let half = 1.55 * (1.0 - ei(seg(n, UNDONE + 0.15, UNDONE + 0.45)));
+    if half > 0.2 && n > 0.35 {
+        stick(fx, polar(mid, an, half), polar(mid, an, -half), h);
+    }
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(MID + 0.5));
+    // hair over its head, from the one ear to the other, and a corkscrew curl before each
+    let over = |from: f64, to: f64, r: f64| -> Vec<P> {
+        (0..=14)
+            .map(|i| polar(c, -PI / 2.0 + nod + lerp(from, to, f64::from(i) / 14.0), r))
+            .collect()
+    };
+    for v in [-1.0, 1.0] {
+        let ear = polar(c, -PI / 2.0 + nod + 1.18 * v, 1.06);
+        let curl: Vec<P> = (0..=24)
+            .map(|i| {
+                let u = f64::from(i) / 24.0;
+                (
+                    ear.0 + v * 0.1 + 0.17 * sin(19.0 * u + 2.0 * jolt) * seg(u, 0.0, 0.2),
+                    ear.1 + (0.95 + 0.12 * jolt) * u * k,
+                )
+            })
+            .collect();
+        t.taper(&curl, 0.12 * k, 0.09 * k, TAPE);
+    }
+    t.taper(&over(-1.22, 1.22, 0.93), 0.36 * k, 0.36 * k, TAPE);
+    for r in [0.78, 1.0] {
+        t.taper(&over(-1.12, 1.12, r), 0.035 * k, 0.035 * k, hex(0xb27a50))
+            .flat();
+    }
+    // the bun: it is wound, one sees the spiral
+    t.dot(bun, 0.7 * k, TAPE);
+    let wound: Vec<P> = (0..=44)
+        .map(|i| {
+            let u = f64::from(i) / 44.0;
+            polar(bun, 0.6 + nod + 2.6 * TAU * u, (0.06 + 0.5 * u) * k)
+        })
+        .collect();
+    t.taper(&wound, 0.05 * k, 0.06 * k, hex(0xd8a878)).flat();
+    fx.tool(t);
+    if n > PINNED && n < PINNED + 0.6 {
+        fx.dust(bun, 1.0, seg(n, PINNED, PINNED + 0.5), s.seed + 21);
+    }
+    fx.scraps(
+        up(bun, MID + 1.0),
+        (n - UNDONE) * s.beat,
+        0.6,
+        9,
+        5.5,
+        TAPE,
+        s.seed + 22,
+    );
 }
 
 /// A ball whose last wound is wound back: its splinters lie round it, get up and fly home into it, and it is whole.
@@ -1610,6 +1740,25 @@ fn lashed(fx: &mut Fx, s: &Strike, b: &Blow, mid: P) {
             from + 0.4 + TAU * 1.6 * u,
             r + 0.12 * sin(9.0 * u) * (1.0 - tight),
         ));
+    }
+    let done = combed(s).is_some_and(|c| c.ball == b.ball && c.slot == b.slot);
+    if done && b.age >= 0.0 {
+        // it is torn off, and what is on the enemy winds itself up on its head
+        let n = b.age / s.beat;
+        let u = eio(seg(n, 0.15, BUN));
+        if u < 1.0 {
+            let to = bun_at(b.at);
+            let c = along(b.at, to, u);
+            let pts: Vec<(P, f64)> = line[(12.0 * seg(n, 0.0, 0.2)) as usize..]
+                .iter()
+                .map(|&p| {
+                    let (a, r) = (angle(b.at, p), dist(b.at, p));
+                    (polar(c, a + 14.0 * n, r * lerp(1.0, 0.42, u)), 0.13)
+                })
+                .collect();
+            fx.band(MID + 0.3, pts, hue, 0.0, true, 1.0);
+        }
+        return;
     }
     let n = ((line.len() as f64 * laid * (1.0 - ei(gone))) as usize).max(2);
     let pts: Vec<(P, f64)> = line[..n.min(line.len())].iter().map(|&p| (p, 0.13)).collect();
