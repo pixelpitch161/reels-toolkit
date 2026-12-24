@@ -408,7 +408,7 @@ fn rhapsody(fight: &mut Fight, me: usize, aim: Aim) {
         .at(end.unwrap_or(mid))
         .on(foe);
     fight.tell(me, friend.into_iter().fold(falls, |falls, v| falls.on(v)));
-    for (at, share) in [(-0.7, 0.6), (-0.35, 0.7)] {
+    for (at, share) in [(-2.0 / 3.0, 0.6), (-1.0 / 3.0, 0.7)] {
         fight.later(at, |fight| {
             fight.hit(me, foe, share);
         });

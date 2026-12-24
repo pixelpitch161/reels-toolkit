@@ -13,6 +13,20 @@ use crate::state::{Field, Fight};
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
 pub(crate) const CARD: f64 = 4.0;
 
+/// The moment nearest to `beat` that music is played on: a thirty-second note, or a note of a triplet or a sextuplet.
+/// Whoever is hit is so on one of them, however long something flew or rolled until it got there, and so is every step:
+/// they are played by the instruments, in time with the band.
+fn in_time(beat: f64) -> f64 {
+    let near = |parts: f64| (beat * parts).round() / parts;
+    let (straight, swung) = (near(8.0), near(6.0));
+    // (the straight one where both are as near)
+    if (swung - beat).abs() + 1e-9 < (straight - beat).abs() {
+        swung
+    } else {
+        straight
+    }
+}
+
 /// Luck, time and the log of a fight.
 pub(crate) struct Tape {
     /// Its random numbers.
@@ -46,12 +60,18 @@ impl Tape {
         (self.t + self.later) + CARD
     }
 
+    /// When a hit that lands now is heard and seen: at the nearest moment that is [`in_time`].
+    pub fn beat_heard(&self) -> f64 {
+        in_time(self.beat())
+    }
+
     /// Writes `what` down, and says at which beat.
     fn write(&mut self, what: What) -> f64 {
         /// How many beats before now it looks for something that is still to come: whatever was written before that is over.
         /// (Turns can't be counted instead: one that is missed takes no time, and several can be missed in a row.)
         const LATELY: f64 = 8.0;
-        let (sn, now) = (self.sn, self.beat());
+        let sn = self.sn;
+        let now = if what.is_heard() { self.beat_heard() } else { self.beat() };
         let lately = self.log.iter().rev().take_while(|e| e.beat > now - LATELY);
         // (a later hit may have been played before this)
         let beat = lately
@@ -76,6 +96,15 @@ impl Tape {
 }
 
 impl What {
+    /// Whether this is played by an instrument, or shown with a note that is: all but the ways somebody is taken or takes by
+    /// itself, and what is only told to the drawings, which has its own time.
+    fn is_heard(&self) -> bool {
+        !matches!(
+            self,
+            What::Move { how: How::Own, .. } | What::Comes { .. } | What::Does { .. } | What::Goes { .. }
+        )
+    }
+
     /// Whether this can't come before `other`, that is written down already, in the time of the fight either: nobody goes
     /// back to where it was, and nothing goes away before the last thing it did.
     fn follows(&self, other: &What) -> bool {
@@ -83,8 +112,11 @@ impl What {
             (What::Move { who, .. }, What::Move { who: it, .. }) => who == it,
             (What::Goes { id, .. }, What::Does { id: Some(it), .. } | What::Comes { id: it, .. }) => id == it,
             (What::Does { id: Some(id), .. }, What::Comes { id: it, .. }) => id == it,
-            // (the hit that knocks somebody out is its last one)
-            (What::Hurt { who, hp: 0, .. } | What::Out { who, .. }, What::Hurt { who: it, .. }) => who == it,
+            // (the hit that knocks somebody out is its last one, and it doesn't play its own move after that)
+            (
+                What::Hurt { who, hp: 0, .. } | What::Out { who, .. },
+                What::Hurt { who: it, .. } | What::Strike { who: it, .. },
+            ) => who == it,
             _ => false,
         }
     }
@@ -213,7 +245,7 @@ impl Fight {
         let living = self.living();
         if let Some(tape) = &mut self.tape {
             for who in living {
-                tape.lights.open(tape.beat(), who, slot);
+                tape.lights.open(tape.beat_heard(), who, slot);
             }
         }
     }
@@ -232,7 +264,7 @@ impl Fight {
         if let Some(tape) = &mut self.tape
             && slot.special()
         {
-            tape.lights.played(tape.beat(), who, slot);
+            tape.lights.played(tape.beat_heard(), who, slot);
         }
     }
 
@@ -241,7 +273,7 @@ impl Fight {
         let hp = self.hp(who);
         // (all lights of one that goes out do so with the word of it)
         if let Some(tape) = self.tape.as_mut().filter(|_| hp > 0) {
-            tape.lights.health(tape.beat(), who, hp);
+            tape.lights.health(tape.beat_heard(), who, hp);
         }
     }
 }

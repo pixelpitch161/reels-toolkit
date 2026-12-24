@@ -997,8 +997,8 @@ fn yellow_card(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 const CHIPS: f64 = -1.0;
 const BONKS: f64 = -0.3;
 const SLIDES: f64 = 0.36;
-const LETS_GO: f64 = 0.95;
-const DOWN: f64 = 1.3;
+const LETS_GO: f64 = 0.9;
+const DOWN: f64 = 1.25;
 
 /// Where the middle of its ball is as it heads.
 fn head_at(s: &Scene, p: &Played) -> P3 {

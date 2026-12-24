@@ -531,8 +531,8 @@ fn swept(it: &Stay, b: f64, who: usize) -> Body {
 
 /// The first roof he comes down on, the second one, and when he tips off the highest.
 const TIPS: f64 = -1.05;
-const FIRST: f64 = -0.7;
-const SECOND: f64 = -0.35;
+const FIRST: f64 = -2.0 / 3.0;
+const SECOND: f64 = -1.0 / 3.0;
 /// The city sinks.
 const SINKS: f64 = 0.55;
 

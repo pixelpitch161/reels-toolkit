@@ -1019,7 +1019,7 @@ const HANDLE: f64 = -0.6;
 const OPENS: f64 = -0.2;
 const OVER: f64 = 1.12;
 /// As in the rules: how long the violas take from one square to the next, in beats.
-const PACE: f64 = 0.14;
+const PACE: f64 = 0.125;
 /// How many there are, and when the last but one comes out. (The last one is late, as always.)
 const SECTION: u32 = 12;
 const ALL_OUT: f64 = 0.42;

@@ -15,7 +15,7 @@ use bf_content::dive_soundtrack::dive_buses;
 use bf_content::{ContentError, DiveLevels, DiveSound};
 use bf_core::fightfile::FightFile;
 use bf_dive::clock::{KO_WINDOW, hit_beat};
-use bf_dive::record::{Cause, Match, Play, Turn, What};
+use bf_dive::record::{Cause, How, Match, Play, Turn, What};
 use bf_picture::dive::cue::Cues;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
@@ -30,8 +30,22 @@ pub const GRID_TOLERANCE: f64 = 0.001;
 /// How far a step may be seen to land from the grid, in seconds: less than a frame.
 const SEEN: f64 = 0.01;
 
-/// The finest part of a beat that something in a turn falls on: a thirty-second note.
-const FINEST: f64 = 0.125;
+/// How far `beats` are from the nearest note that a step or a hit may fall on: a thirty-second note, or one of a triplet or
+/// a sextuplet.
+fn off_the_notes(beats: f64) -> f64 {
+    let near = |parts: f64| ((beats * parts).round() / parts - beats).abs();
+    near(8.0).min(near(6.0))
+}
+
+/// Whether an instrument plays `what`, or something is shown just as one plays: every step, blow and knock-out. The ways
+/// somebody is taken and what is told to the drawings have times of their own.
+fn is_heard(what: &What) -> bool {
+    match what {
+        What::Move { how, .. } => *how != How::Own,
+        What::Comes { .. } | What::Does { .. } | What::Goes { .. } => false,
+        _ => true,
+    }
+}
 
 /// How far an instrument may stand from its place over the band, in dB (as boxing's master holds it).
 pub const LEVEL_WITHIN: f64 = 1.5;
@@ -68,8 +82,7 @@ fn off_beat(m: &Match, turn: &Turn, tune: &DiveTurn, cues: &Cues) -> Option<Stri
     // (somebody who is still being hit sets off a little later than the fight has it, and its notes with it)
     for (i, step) in act.steps.iter().enumerate() {
         let t = step.t.1;
-        let off = (m.clock.beat_of(t) - hit_beat(turn.n)) / FINEST;
-        let late = m.clock.at((off - off.round()) * FINEST).abs();
+        let late = m.clock.at(off_the_notes(m.clock.beat_of(t) - hit_beat(turn.n)));
         if late > SEEN || !tune.steps.get(i).is_some_and(|&heard| same(heard, t)) {
             return Some(format!(
                 "a step of turn {n} at {} isn't on the beat and played there",
@@ -78,8 +91,8 @@ fn off_beat(m: &Match, turn: &Turn, tune: &DiveTurn, cues: &Cues) -> Option<Stri
         }
     }
     for e in m.log.iter().filter(|e| e.sn == turn.sn) {
-        let (t, off) = (m.clock.at(e.beat), (e.beat - hit_beat(turn.n)) / FINEST);
-        if !same(m.clock.at(off * FINEST), m.clock.at(off.round() * FINEST)) {
+        let t = m.clock.at(e.beat);
+        if is_heard(&e.what) && m.clock.at(off_the_notes(e.beat - hit_beat(turn.n))) > GRID_TOLERANCE {
             return Some(format!("something in turn {n} happens at {}, off the beat grid", at(t)));
         }
         match e.what {
@@ -102,8 +115,8 @@ fn off_beat(m: &Match, turn: &Turn, tune: &DiveTurn, cues: &Cues) -> Option<Stri
 }
 
 /// Everything of `m` on the beat, from its own times within [`GRID_TOLERANCE`]: every turn's hit on its big beat, and all
-/// that happens in it on a thirty-second note of its bar; every step drawn by `cues` on such a note too and played by
-/// `score` just then; and every hit drawn and played at the time the fight has it.
+/// steps and blows in it on a thirty-second note of its bar or on one of a triplet; every step drawn by `cues` on such a note
+/// too and played by `score` just then; and every hit drawn and played at the time the fight has it.
 ///
 /// Numbers: `turns` (those that have a bar), `steps`, `hits`, and `off` (the turns with something off).
 pub fn hits_on_beat(m: &Match, cues: &Cues, score: &DiveScore) -> CheckResult {

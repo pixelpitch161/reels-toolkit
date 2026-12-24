@@ -497,7 +497,7 @@ fn shed_skin(fight: &mut Fight, me: usize, foe: usize) {
         .filter_map(|v| Some((first(v)?, v)))
         .collect();
     for (i, v) in beside {
-        fight.later(0.2 + 0.12 * i as f64, |fight| {
+        fight.later(0.25 + 0.125 * i as f64, |fight| {
             if fight.stays_on(its) {
                 skin = skin.claps(fight, its, v);
                 fight.hit(me, v, 0.4);

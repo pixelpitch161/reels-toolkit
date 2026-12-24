@@ -178,7 +178,7 @@ fn within_six(fight: &Fight, me: usize) -> Heads {
 }
 
 /// How long its splinters fly to the next one, in beats.
-const FLIES: f64 = 0.2;
+const FLIES: f64 = 0.25;
 
 /// Tells on whose head the disco `ball` drops, and whom its splinters hit.
 fn crack_shot(fight: &mut Fight, me: usize, foe: usize) {

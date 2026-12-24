@@ -345,7 +345,7 @@ fn runs_through(fight: &mut Fight, it: It, ends: [u8; 2], blow: &Blow, took: u16
 
 /// How many beats after they have gone down the last one lands, and how much sooner every one before that.
 const LANDS: f64 = 1.0;
-const SOONER: f64 = 0.2;
+const SOONER: f64 = 0.25;
 /// How they come back. (The picture lets them fall out of the sky.)
 const FALLS: Way = Way::flies(0.4, 0.02).landing();
 

@@ -376,7 +376,7 @@ fn buzz_off(fight: &mut Fight, me: usize) {
 // ---- TAKE FIVE
 
 /// How many beats lie between the stings of two hornets.
-const RATTLE: f64 = 0.12;
+const RATTLE: f64 = 0.125;
 
 /// How many of the hornets are left.
 fn left(at: &[u8; FIVE]) -> usize {

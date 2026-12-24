@@ -71,7 +71,7 @@ fn wall(at: (f64, f64), (r0, h0): (f64, f64), (r1, h1): (f64, f64)) -> [P3; 4] {
 
 /// In the beats of the move: when they pop up, how far apart its blows are, and when the enemy is out.
 const POPS: f64 = -1.0;
-const DING: f64 = 0.2;
+const DING: f64 = 0.25;
 /// How far off the middle of its square a bumper stands, away from whom it has between it and the other one, how big it is, and
 /// how far somebody has to go to touch it from the middle of the square beside it.
 const ASIDE: f64 = 8.0;

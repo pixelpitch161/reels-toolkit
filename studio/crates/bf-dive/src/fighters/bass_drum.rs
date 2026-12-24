@@ -212,8 +212,8 @@ fn drum_head(fight: &mut Fight, me: usize, aim: Aim) {
         return;
     }
     let under = falls_on(fight, me, foe, q);
-    fight.later(0.95, |fight| fight.send(foe, q, Way::flies(0.35, 0.0)));
-    fight.later(1.3, |fight| {
+    fight.later(0.9, |fight| fight.send(foe, q, Way::flies(0.35, 0.0)));
+    fight.later(1.25, |fight| {
         let drop = say("drop").on(foe).at(fight.at(foe)).at(q);
         fight.tell(me, under.map_or(drop, |v| drop.on(v)));
         if let Some(v) = under {

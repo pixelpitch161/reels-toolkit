@@ -16,7 +16,7 @@ name = ""
 map = []
 start = "line"
 squares = []
-pace = 0.8841021719645252
+pace = 0.8809744748887871
 home = [1.0, 1.0]
 
 [pair_rules]

@@ -241,7 +241,7 @@ fn crack_shot(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // the ones that fly over to those beside it
     let hits = p.told("ball").map_or(&[][..], |t| &t.who[1..]);
     for (i, &v) in hits.iter().enumerate() {
-        const FLIES: f64 = 0.2;
+        const FLIES: f64 = 0.25;
         let to = s.mid(v);
         if (0.0..FLIES).contains(&b) {
             let fly = Throw::new(top, to, 30.0);

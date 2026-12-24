@@ -931,7 +931,7 @@ fn herded(p: &Played, b: f64, who: usize) -> Body {
 
 /// When it bursts, and how many beats lie between two stings.
 const POP: f64 = -0.45;
-const RATTLE: f64 = 0.12;
+const RATTLE: f64 = 0.125;
 /// How big one of the five is.
 const FAT: f64 = 1.32;
 /// From when on [`five`] draws them.

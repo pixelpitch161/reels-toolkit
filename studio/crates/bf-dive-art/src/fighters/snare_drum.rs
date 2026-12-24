@@ -262,7 +262,7 @@ fn marches(s: &Scene, p: &Played, b: f64) -> Body {
 
 /// When it jumps up to the hat, comes down on it three times, and the drum steps aside: the rules' own times.
 const JUMPS_ON: f64 = -1.45;
-const BOUNCES: [f64; 3] = [-1.0, -0.72, -0.48];
+const BOUNCES: [f64; 3] = [-1.0, -0.75, -0.5];
 const ASIDE: (f64, f64) = (-0.3, -0.08);
 /// How high the middle of a ball on the hat is over where it usually is, floor units.
 const ON_THE_HAT: f64 = 168.0;
@@ -636,7 +636,7 @@ fn drop(fx: &mut Fx, at: P3, r: f64) {
 // ---- FALL IN
 
 /// How long the stick needs from one to the next: the rules' own.
-const RATTLES: f64 = 0.2;
+const RATTLES: f64 = 0.25;
 
 /// The line in front of it.
 struct Line {

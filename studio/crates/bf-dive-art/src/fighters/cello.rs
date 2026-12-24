@@ -950,8 +950,8 @@ fn big_bow(fx: &mut Fx, at: P3, half: f64, tilt: f64) {
 /// How big the apple is after every jump, and how flat whoever is under it.
 const SWELLS: [(f64, f64); 4] = [(APPLE, 0.0), (48.0, 0.35), (76.0, 0.7), (104.0, 1.0)];
 /// How long a half takes for a square, in beats, and when it sets off: as in the rules.
-const HALF_ROLLS: f64 = 0.22;
-const HALF_GOES: f64 = 0.15;
+const HALF_ROLLS: f64 = 0.25;
+const HALF_GOES: f64 = 0.125;
 
 /// How big the apple is at beat `b`, and how flat the one under it.
 fn swollen(b: f64) -> (f64, f64) {

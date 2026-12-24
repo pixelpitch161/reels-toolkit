@@ -310,7 +310,7 @@ fn melody_at_last(fight: &mut Fight, me: usize) {
 // ---- VIOLA JOKE
 
 /// How long the violas take from one square to the next, in beats.
-const PACE: f64 = 0.14;
+const PACE: f64 = 0.125;
 
 /// How they run down a row: to the end of the floor.
 const HERD: Line = Line::runs(FAR);

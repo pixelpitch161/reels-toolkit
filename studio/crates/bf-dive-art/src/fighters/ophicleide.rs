@@ -298,8 +298,8 @@ fn bitten(it: &Stay, b: f64, who: usize) -> Body {
 
 /// When its keys clap shut from its front end to its tail, one after the other: so many beats after it came, and from square
 /// to square.
-const FIRST: f64 = 1.2;
-const NEXT: f64 = 0.12;
+const FIRST: f64 = 1.25;
+const NEXT: f64 = 0.125;
 
 /// The old skin: pale, thin and empty, with holes for eyes and an open mouth. Its keys clap shut like a row of dominoes as the
 /// new one strikes, and later on whoever steps next to it. In the end it is dust.

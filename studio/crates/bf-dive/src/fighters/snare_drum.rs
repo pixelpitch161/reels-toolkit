@@ -114,7 +114,7 @@ fn is(own: &All, which: fn(&Own) -> bool) -> bool {
 // ---- Bounce roll
 
 /// When it comes down on the skin, and when the drum isn't there any more.
-const BOUNCES: [f64; 3] = [-1.0, -0.72, -0.48];
+const BOUNCES: [f64; 3] = [-1.0, -0.75, -0.5];
 const ASIDE: f64 = -0.3;
 
 fn next_to_it(fight: &Fight, me: usize) -> Heads {
@@ -239,7 +239,7 @@ fn fall_in(fight: &mut Fight, me: usize) {
 }
 
 /// How long the stick needs from one to the next.
-const RATTLES: f64 = 0.2;
+const RATTLES: f64 = 0.25;
 
 /// All of them one square on towards their places in the line, round the gaps, with `left` more times to come. The last time
 /// they are there, however far it is.

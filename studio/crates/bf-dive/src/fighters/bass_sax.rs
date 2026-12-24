@@ -205,7 +205,7 @@ const STRAIGHT: [Dir; 4] = [Dir(0), Dir(2), Dir(4), Dir(6)];
 const BUMP: f64 = 0.3;
 /// How long before the big beat they pop up, and how far apart the four blows between them are, in beats.
 const POPS: f64 = 1.0;
-const DING: f64 = 0.2;
+const DING: f64 = 0.25;
 
 fn in_reach(fight: &Fight, me: usize) -> Heads {
     fight.near(me, 3)

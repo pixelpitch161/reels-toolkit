@@ -31,7 +31,7 @@ impl Fight {
     fn turn_over(&mut self, me: usize) {
         self.of_mut(me).hit = false;
         if let Some(tape) = &mut self.tape {
-            tape.lights.turn_over(tape.beat(), me);
+            tape.lights.turn_over(tape.beat_heard(), me);
         }
     }
 
@@ -60,6 +60,8 @@ impl Fight {
         };
         let (mut last, mut space) = (t - 1.0, space);
         if lead > 0.0 {
+            // (whatever comes before its hit, its steps are on the beat)
+            let lead = (lead * 8.0).ceil() / 8.0;
             let fits = |space: &f64| space * n as f64 <= 3.0 - lead;
             space = [1.0, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
             last = t - lead - space;

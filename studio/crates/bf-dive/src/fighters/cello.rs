@@ -315,7 +315,7 @@ fn take_a_bow(fight: &mut Fight, me: usize) {
 // ---- LAST TRY, HONEST
 
 /// How many beats a half takes for a square.
-const ROLLS: f64 = 0.22;
+const ROLLS: f64 = 0.25;
 
 /// Tells of the big `apple` (on whose head it is, and from whose it came there; n is 0 when it is a new one), of how it
 /// `splits` (the squares the halves roll over, to the left and then to the right; n is how many of them are to the left), and
@@ -340,7 +340,7 @@ fn last_try_honest(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 2.4);
     for v in others.into_iter().flatten().filter(|&v| v != foe) {
         let far = f64::from(fight.far(on, v));
-        fight.later(0.15 + ROLLS * far, |fight| {
+        fight.later(0.125 + ROLLS * far, |fight| {
             fight.tell(me, say("over").on(v));
             fight.hit(me, v, 0.8);
         });
