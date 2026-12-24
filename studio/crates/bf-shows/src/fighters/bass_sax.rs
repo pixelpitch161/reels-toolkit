@@ -12,9 +12,9 @@
 //! - LV3, MULTIBALL (swarm): the break. A pool table is rolled out under the enemies, the triangle has one of them at its
 //!   front; crack, and five balls come back off the cushions and drop into the pockets. The white one totters on a pocket's
 //!   lip and falls in: foul.
-//! - LOW, TILT (every ball): it shoves the table, and shoves it again; the table tips, and what is on it comes sliding down:
-//!   a die, a slice of lime, a bottle cap knock the enemies over, and their own drink runs out of them right across the
-//!   page. It is let go, bam; and the lonely steel ball goes ding.
+//! - LOW, TILT (every ball): it shoves the table, and shoves it again; the table tips, the lamp over it swings along, and
+//!   what is on it comes sliding down: a giant die, a slice of lime, a bottle cap knock the enemies over, and their own drink
+//!   runs out of them right across the page. It is let go, bam; and the lonely steel ball goes ding.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
@@ -46,7 +46,6 @@ pub const SHOW: Show = Show {
 /// The table's own colours.
 const NAVY: Col = hex(0x2f3f78);
 const NAVY_LO: Col = hex(0x1a2450);
-const LEATHER: Col = hex(0xecdebe);
 const PEARL: Col = hex(0xf8f5ec);
 /// The light in its lamps.
 const LAMP: Col = hex(0xfff0a0);
@@ -135,10 +134,9 @@ fn bumper(fx: &mut Fx, at: P, h: f64, r: f64, cap: Col, lit: f64) {
         return;
     }
     let mut t = Tool::new(Place::facing(up(at, h), 0.0));
-    t.slab(&scallops(r, 14), LEATHER)
-        .oval((0.0, 0.0), 0.8 * r, 0.8 * r, BRASS)
-        .metal()
-        .oval((0.0, 0.0), 0.62 * r, 0.62 * r, mix(cap, WHITE, 0.55 * lit));
+    t.slab(&scallops(r, 14), mix(cap, LAMP, 0.4 * lit))
+        .oval((0.0, 0.0), 0.82 * r, 0.82 * r, PEARL)
+        .oval((0.0, 0.0), 0.58 * r, 0.58 * r, mix(cap, WHITE, 0.55 * lit));
     if lit > 0.5 {
         t.hot();
     }
@@ -148,9 +146,9 @@ fn bumper(fx: &mut Fx, at: P, h: f64, r: f64, cap: Col, lit: f64) {
         let on = lit > 0.1 && (f64::from(i) + 20.0 * lit) as i64 % 2 == 0;
         t.oval(
             polar((0.0, 0.0), a, 0.71 * r),
-            0.055 * r,
-            0.055 * r,
-            if on { WHITE } else { NAVY_LO },
+            0.085 * r,
+            0.085 * r,
+            if on { LAMP } else { mix(cap, INK, 0.45) },
         )
         .flat();
     }
@@ -309,7 +307,7 @@ fn pad_bumpers(fx: &mut Fx, s: &Strike) {
 }
 
 /// How big the two bumpers are, and how far a ball between them runs to each side.
-const TWIN: f64 = 1.35;
+const TWIN: f64 = 1.7;
 const GAP: f64 = 0.95;
 /// The beats on which the enemy is thrown against one of them, first the one, then the other: faster and faster.
 const DINGS: [f64; 7] = [0.32, 0.68, 0.98, 1.22, 1.42, 1.58, 1.72];
