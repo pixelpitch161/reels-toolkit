@@ -941,12 +941,13 @@ fn driven(x: f64, gain: f64) -> f64 {
     (gain * sin(TAU * x)).clamp(-1.0, 1.0)
 }
 
-/// The pedal round `c`, `h` over the page, `k` of its size: how strongly it distorts (1 hardly, 12 all it can), and how
-/// brightly its lamp shines.
-fn pedal(fx: &mut Fx, c: P, h: f64, k: f64, gain: f64, lamp: f64, d: f64, t: f64) {
+/// The pedal round the enemy at `at`, `k` of its size, its jack to the side `-d`: how strongly it distorts (1 hardly, 12
+/// all it can), and how brightly its lamp shines.
+fn pedal(fx: &mut Fx, at: P3, k: f64, d: f64, gain: f64, lamp: f64, t: f64) {
     let (w, lo, hi) = PEDAL;
+    let c = (at.0, at.1);
     let v = upright(c);
-    let mut p = Tool::new(Place::facing(up(c, h), 0.0).scaled(k, k * v));
+    let mut p = Tool::new(Place::facing(at, 0.0).scaled(k, k * v));
     let plate = |i: f64| {
         let (x, y0, y1, r) = (w - i, i - lo, hi - i, 0.42);
         [
@@ -1052,7 +1053,7 @@ fn distortion(fx: &mut Fx, s: &Strike) {
         if falls < 1.0 {
             fx.paper().ring(c, 2.6, 0.2, INK, 0.6 * s.on(-3.75, -3.2));
         }
-        pedal(fx, c, h, 1.0 + knock, gain, f64::from(plugged), d, s.t);
+        pedal(fx, up(c, h), 1.0 + knock, d, gain, f64::from(plugged), s.t);
         if falls >= 1.0 {
             fx.dust(c, 3.4, seg(s.since(-3.0), 0.0, 0.6), s.seed + 2);
             fx.shock(c, 4.4, seg(s.since(-3.0), 0.0, 0.4), WHITE);
@@ -1292,7 +1293,7 @@ fn cube(fx: &mut Fx, w: &Worn) {
 
 /// How high over its feet its ball is on its legs, and how near the page's upper edge it goes.
 const STILTS: f64 = 5.2;
-const CEILING: f64 = 2.0;
+const CEILING: f64 = 2.7;
 /// How big it is up there.
 const TALL: f64 = 1.34;
 /// Where it stands while it taps: this far on its own side of the enemy, and this far below it.

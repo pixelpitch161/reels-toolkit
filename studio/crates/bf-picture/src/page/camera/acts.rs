@@ -49,7 +49,7 @@ pub(super) const ACTS: [Act; 6] = [
     // RHAPSODY: the cat with its chin on the page's edge pulls the yarn tight
     act("CLARINET", Some(Low), Wants::Foot(10.0), 2.0, 3.0),
     // GLASSES OFF: it comes toward us step by step, takes its glasses off, looks at everybody, and then at us
-    act("ELECTRIC", Some(Low), Wants::Shooter((4.5, 0.6), 3.1), -4.0, 3.0),
+    act("ELECTRIC", Some(Low), Wants::Shooter((3.9, 0.6), 3.3), -4.0, 3.0),
 ];
 
 /// A row of the table.
