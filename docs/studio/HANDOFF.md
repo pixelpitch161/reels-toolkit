@@ -2253,8 +2253,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   - **The frame budget:** in release and on one thread, a Bar Fight frame costs at most 2.0 times Boxing's mean frame on
     average and 3.0 times at its slowest, on the sample and on the same fight at cover 1.0 with 4 a side. Check it
     after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
-    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 22 the sample
-    cost 1.51 times Boxing's mean on average and 1.77 at its slowest, cover 1.0 with 4 a side 1.52 and 1.87.
+    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 24 the sample
+    cost 1.41 times Boxing's mean on average and 2.58 at its slowest, cover 1.0 with 4 a side 1.36 and 2.61.
   - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored` draws the
     sample at five moments. Any other frame: `film` above, or `ballfight frame <fight file> --t <seconds> --up --out <file>`.
   - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next (the last pop may have 18). The quick tests draw the closest

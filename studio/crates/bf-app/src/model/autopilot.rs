@@ -184,7 +184,8 @@ pub struct UsualRun {
     pub when: When,
     /// How many requests the plan ticks.
     pub count: usize,
-    /// The game it makes them in ("Make them as").
+    /// The game it makes them in ("Make them as"); written only when it is not Boxing, as a draft's game is.
+    #[serde(skip_serializing_if = "is_default")]
     pub make_as: MakeAs,
     pub self_start: SelfStart,
 }
