@@ -1631,11 +1631,12 @@ byte for byte.
 - **The sound** is `form2_sound.rs` and `form2_sound/`: *Korobeiniki* (Russian folk song, 1861, public domain), a line a clap, the fourth line on the enemy
   in his own voice; a tune stops one note short and the rope is the last note.
 - **It never speaks**, and nothing is written but the move names.
-- **Balance (ground rule 9).** `ballfight pairs --only ACCORDION --dmg 0.45 --seeds 12`: **64% wins, 4% without a K.O., median K.O. 36.9 s**,
-  with the new Trumpet, Flugelhorn and Drums in. At even settings it never beats the Bass Oboe, Clarinet, Oboe, Snare Drum and Ukulele, and always beats
-  17 others; no fight with the Viola and only half of those with the Cornet end in a K.O. Auto-balance evens 15 of the 16 one-sided pairs tried (Bass Oboe,
-  Clarinet, Cornet, Drums, Flugelhorn, Flute, Harp, Oboe, Organ, Piano, Snare Drum, Trumpet, Tuba, Ukulele, Viola): 43 to 59% wins, K.O. at 50 s. Not the
-  Bass Flute, which stays at 36%. It holds its enemy for 32% of a fight in the middle, 43% in one of ten.
+- **Balance (ground rule 9).** `ballfight pairs --only ACCORDION --dmg 0.45 --seeds 12`: **64% wins, 4% without a K.O., median K.O. 36.5 s**, with the new
+  Trumpet, Flugelhorn, Drums, Contrabass Clarinet and Electric Guitar in. At even settings it never beats the Bass Oboe, Clarinet, Oboe, Snare Drum and
+  Ukulele, and always beats 17 others; no fight with the Viola and only half of those with the Cornet end in a K.O. Auto-balance evens 17 of the 18 pairs
+  tried (Bass Oboe, Clarinet, Contrabass Clarinet, Cornet, Drums, Electric Guitar, Flugelhorn, Flute, Harp, Oboe, Organ, Piano, Snare Drum, Trumpet, Tuba,
+  Ukulele, Viola): 43 to 59% wins, K.O. at 50 s. Not the Bass Flute, which stays at 36%. It holds its enemy for 32% of a fight in the middle, 43% in one of
+  ten.
 - **Checked.** `ballfight arenas` in all 17 arenas, `specials --only ACCORDION`, the lib tests of the four crates, all of bf-sim's and bf-content's other tests, clippy.
   Red in the cloud (Linux), all in code this rework does not touch: the comparisons with Python that differ in the last bit (rake, sprite, title, organ,
   `libm_kinds`, `dmath_bits`), and the known `replay::hashes_are_stable`, drill's `the_footfalls_...` and `golden_frames`. Form 1's hashes and frames were compared with the build branch's program: the
