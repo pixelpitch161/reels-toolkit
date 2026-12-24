@@ -4,8 +4,8 @@
 //!
 //! - Ordinary, Frog in the throat (steps, area (small)): it clears its throat, and out pops a fat green frog, sees a fly on
 //!   the enemy's glass, and out goes its tongue, right across the page. Three endings: it gets the fly and its throat swells
-//!   as big as itself; the tongue sticks fast and the frog is pulled over, belly first; it brings home a note of the page,
-//!   chews, and spits it out.
+//!   as big as itself; the tongue sticks fast and the frog is pulled over, belly first; it is the enemy that comes
+//!   home on the tongue, and with its cheeks full the frog spits it at its neighbour.
 //! - LV2, DOO-WOP (3 shots): three microphones in dinner jackets and quiffs sway in a row, glide over and butt the enemy with
 //!   their heads: one, two, all three. That has flattened their quiffs. Out come the combs; and the enemy gets a quiff too.
 //! - LV3, YODEL (trap): three mountains stand up round the enemy, and off them come three snowballs, one a beat, and pile up
@@ -19,8 +19,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, Kept, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool, WHITE, Wants,
-    Wear, Worn, hex, jagged, mix, thud, up,
+    Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool,
+    WHITE, Wants, Wear, Worn, hex, jagged, mix, thud, up,
 };
 
 /// The show.
@@ -363,7 +363,11 @@ fn frog_in_throat(fx: &mut Fx, s: &Strike) {
     match s.nth % 3 {
         0 => catches(fx, s, &all),
         1 => goes_along(fx, s, &all),
-        _ => wrong_note(fx, s, &all),
+        // (a ball that burst or sat under a dome is no mouthful)
+        _ => match s.blows.iter().find(|b| b.slot == 0) {
+            Some(b) if !b.popped && !b.shielded && !b.friendly => mouthful(fx, s, &all, b),
+            _ => wrong_note(fx, s, &all),
+        },
     }
 }
 
@@ -821,7 +825,245 @@ fn goes_along(fx: &mut Fx, s: &Strike, all: &[Lick]) {
     );
 }
 
-/// The third time: a note of the page is in the way of its tongue, and that is what it brings home. It does not taste.
+/// When its mouth shuts on the ball, when it spits it out, and when the fly sits down on its tongue and is had.
+const SHUTS: f64 = 0.3;
+const SPITS: f64 = 0.8;
+const SITS: f64 = 1.95;
+const SLURP: f64 = 2.5;
+
+/// The third time: the tongue comes home, and it is not the fly that hangs on it but the whole ball `b`. Its cheeks are as
+/// big as itself; it spits it out, at whoever sits next to that; and as it lets its tongue hang out, for that did not taste
+/// nice, the fly sits down there all by itself.
+fn mouthful(fx: &mut Fx, s: &Strike, all: &[Lick], b: &Blow) {
+    let height = MID + 1.6;
+    let (seat, k) = throat(fx, s, 3.15);
+    let first = all[0];
+    let inside = (SHUTS..SPITS).contains(&s.b);
+    // it hits its neighbour on the way home, if it is not itself struck there once more by then
+    let knocks = all
+        .iter()
+        .find(|l| l.b > 0.9 && l.r > 0.0)
+        .filter(|l| !(s.blows.iter()).any(|o| o.ball == b.ball && o.slot > 0 && 0.5 * o.slot as f64 <= l.b + 0.6));
+    let lands = if knocks.is_some() { 1.5 } else { 1.0 };
+    let mut frog = Frog::at(up(seat, height), k);
+    let (chokes, pfft) = (
+        pop(s.on(SHUTS, SHUTS + 0.16)) * f64::from(inside),
+        fade(s.since(SPITS), 0.3),
+    );
+    let hangs = eo(s.on(SPITS + 0.2, SPITS + 0.45)) * f64::from(s.b < SLURP);
+    let shakes = hangs * (1.0 - s.on(1.6, 1.9)) * sin(TAU * 2.0 * s.b);
+    frog.k *= 1.0 + 0.24 * chokes;
+    frog.flat = 0.16 * eio(s.on(-1.0, -0.5)) * (1.0 - s.on(FLICK, 0.0)) - 0.1 * chokes
+        + 0.2 * pfft
+        + 0.16 * fade(s.since(SLURP), 0.3) * f64::from(s.b >= SLURP);
+    // (back it leans to spit, and forward)
+    let leans = s.on(SPITS - 0.22, SPITS - 0.04) * f64::from(inside);
+    frog.roll = s.dir() * (-0.24 * leans + 0.2 * pfft * f64::from(s.b >= SPITS)) + 0.12 * shakes;
+    frog.at.0 += 0.05 * chokes * sin(90.0 * s.t);
+    let root = frog.mouth();
+    // the fly: from glass to glass as always; and then down on the tongue that hangs there
+    let tip_hangs = (root.0 + 0.34 * s.dir() + 0.3 * shakes, root.1 + 1.55 * hangs);
+    let from = all[all.len() - 1].b - 0.14;
+    let had = s.b >= SLURP;
+    let (at, flies) = if s.b < from {
+        fly_at(s, all, s.b)
+    } else {
+        let p = fly_at(s, all, from).0;
+        let q = (root.0 + 0.34 * s.dir(), root.1 + 1.2);
+        let u = s.on(from, SITS);
+        let line = curve(p, (lerp(p.0, q.0, 0.6), p.1.min(q.1) - 2.6), q, 16);
+        (along_path(&line, eio(u)).0, u < 1.0)
+    };
+    frog.look = if s.b < SHUTS {
+        glances(s.b, looks(root, at))
+    } else if inside {
+        (0.0, 0.95)
+    } else if had {
+        (0.0, 0.0)
+    } else if s.b < 1.45 {
+        (0.8 * s.dir(), -0.2)
+    } else {
+        looks((root.0, root.1 - 0.7), at)
+    };
+    frog.blush = (1.0 - s.on(-2.6, -2.2))
+        .max(chokes)
+        .max(s.on(SLURP + 0.1, SLURP + 0.3) * 0.7);
+    frog.full = if inside {
+        1.15 * chokes
+    } else {
+        bump(s.on(SLURP, SLURP + 0.3))
+    };
+    frog.open = f64::from((FLICK..SLURP).contains(&s.b)) * if hangs > 0.0 { 0.75 } else { 1.0 };
+    frog.shut = f64::from(had && s.b < SLURP + 0.75).max(f64::from((SPITS - 0.05..SPITS + 0.12).contains(&s.b)));
+    frog.draw(fx);
+    // the ball: on the tongue, in the mouth, through the air, and on its own mat
+    let mouth = frog.place().point((0.0, 0.16));
+    let home = first.c;
+    let drags = ei(s.on(0.08, SHUTS));
+    let (touch, way) = first.touch(root);
+    if s.b < SHUTS {
+        let (tip, stuck) = if s.b < 0.0 {
+            let u = s.on(FLICK, 0.0);
+            (along(root, touch, u * (0.4 + 0.6 * u)), 0.0)
+        } else {
+            (along(touch, root, drags), 1.0)
+        };
+        if s.b >= FLICK {
+            tongue(fx, height + 0.4, root, tip, 0.0, stuck, way);
+        }
+        if s.b > 0.08 {
+            let p = along(home, mouth, drags);
+            fx.streaks(up(p, height - 0.2), way + PI, 3.0 * drags, 0.8, WHITE, 0.9);
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (p.0 - home.0, p.1 - home.1),
+                    size: 1.0 - 0.2 * drags,
+                    squash: 0.22 * bump(drags),
+                    way,
+                    ..Pose::REST
+                },
+            );
+        }
+    } else if inside {
+        // (it is in there: what one sees between the lips is its double)
+        let low = frog.place().point((0.0, -0.35));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (low.0 - home.0, low.1 - home.1),
+                size: 0.4,
+                ..Pose::REST
+            },
+        );
+        let r = frog.k * lerp(0.6, 0.86, chokes.min(1.0));
+        let mut glass = Tool::new(Place::page(height + 0.25));
+        glass
+            .dot(mouth, 0.92 * r, mix(b.glass, INK, 0.3))
+            .flat()
+            .dot((mouth.0, mouth.1 - 0.1 * r), 0.8 * r, mix(b.glass, WHITE, 0.12))
+            .flat();
+        fx.tool(glass);
+        fx.ghost(1 - s.side, up(mouth, height + 0.3), 0.88 * r, 0.5);
+        let mut shine = Tool::new(Place::page(height + 0.35));
+        shine
+            .oval((mouth.0 - 0.36 * r, mouth.1 - 0.42 * r), 0.22 * r, 0.14 * r, WHITE)
+            .flat();
+        fx.tool(shine);
+        let lips: Vec<(P, f64)> = (0..=28)
+            .map(|i| {
+                let a = TAU * f64::from(i) / 28.0;
+                (
+                    (mouth.0 + 0.98 * r * cos(a), mouth.1 + 0.86 * r * sin(a)),
+                    0.15 * frog.k,
+                )
+            })
+            .collect();
+        fx.band(height + 0.5, lips, SKIN, 0.0, true, 1.0);
+    } else {
+        // out it comes; CLONK; and over it goes, home
+        let (at, lift, turns, hits) = match knocks {
+            Some(l) if s.b < l.b => {
+                let to = polar(l.c, angle(l.c, mouth), 1.95);
+                let u = s.on(SPITS, l.b);
+                (along(mouth, to, u), 0.6 * bump(u), u, false)
+            }
+            Some(l) => {
+                let to = polar(l.c, angle(l.c, mouth), 1.95);
+                let u = s.on(l.b, lands);
+                (along(to, home, u), 2.6 * bump(u), 1.0 + u, s.b >= lands)
+            }
+            None => {
+                let u = s.on(SPITS, lands);
+                (along(mouth, home, u), 0.6 * bump(u), 2.0 * u, s.b >= lands)
+            }
+        };
+        let since = s.since(lands);
+        let still = f64::from(hits);
+        if s.b < lands {
+            let on = angle(mouth, at);
+            fx.streaks(
+                up(off(at, on, -1.0, 0.0), height - 0.4),
+                on,
+                2.6 * f64::from(lift < 0.61),
+                0.8,
+                WHITE,
+                0.9,
+            );
+        }
+        // (wet, it lands, and shakes itself)
+        let shivers = still * bump(s.on(lands + 0.7, lands + 1.3));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (
+                    at.0 - home.0 + 0.14 * shivers * sin(TAU * 7.0 * s.b),
+                    at.1 - home.1 - 0.4 * lift,
+                ),
+                lift,
+                roll: 360.0 * turns * s.dir() + 26.0 * shivers * sin(TAU * 7.0 * s.b),
+                squash: -0.24 * fade(since, 0.2) * still,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        fx.splash(up(home, MID + 1.0), None, since, 0.6, 16, 8.5, SPIT, s.seed + 80);
+        fx.dust(home, 1.6, seg(since, 0.0, 0.4), s.seed + 81);
+        fx.splash(
+            up(home, MID + 1.0),
+            None,
+            s.since(lands + 0.85),
+            0.5,
+            14,
+            9.0,
+            SPIT,
+            s.seed + 82,
+        );
+    }
+    // the spit: as the tongue sticks, as it all comes out
+    fx.splash(
+        up(touch, height),
+        Some(way + PI),
+        s.since(0.0),
+        0.6,
+        11,
+        7.5,
+        SPIT,
+        s.seed + 20,
+    );
+    fx.splash(
+        up(mouth, height + 0.6),
+        Some(way),
+        s.since(SPITS),
+        0.6,
+        20,
+        11.0,
+        SPIT,
+        s.seed + 83,
+    );
+    fx.blast(
+        up(polar(mouth, way, 1.5), height + 0.5),
+        way,
+        3.4,
+        0.6,
+        WHITE,
+        seg(s.since(SPITS), 0.0, 0.17),
+        3,
+    );
+    // its tongue hangs out; the fly sits down on it; and that was that
+    if hangs > 0.05 {
+        tongue(fx, height + 0.4, root, tip_hangs, 0.12 * s.dir(), 0.0, PI / 2.0);
+    }
+    if !had {
+        if flies && s.b < 0.0 {
+            buzz(fx, |b| fly_at(s, all, b).0, s.b, -4.0);
+        }
+        fly(fx, up(at, height + 0.9), 0.95, 0.3 * s.dir(), s.t, flies);
+    }
+}
+
+/// And if there was nothing to have: a note of the page is in the way of its tongue, and that is what it brings home. It
+/// does not taste.
 fn wrong_note(fx: &mut Fx, s: &Strike, all: &[Lick]) {
     const SPITS: f64 = 2.85;
     let (seat, k) = throat(fx, s, 3.35);
