@@ -69,7 +69,9 @@ impl Lasts for Own {
             return;
         };
         if who == usize::from(on) {
-            fight.does(it, say("sneaks").on(who));
+            // (n is 1 when that one has nobody else to hit, and looks for it)
+            let n = f64::from(u8::from(alone(fight, it.by, who)));
+            fight.does(it, say("sneaks").on(who).n(n));
         } else if who == it.by {
             // (its own turn comes first: it can't wait any longer)
             let out = true;
@@ -171,9 +173,10 @@ fn alone(fight: &Fight, me: usize, foe: usize) -> bool {
     fight.foes(foe).only(|v| v != me).is_empty()
 }
 
-/// It is gone, and stays right `behind` somebody. Its squares: where it stood, and where that one does.
+/// It `slips` away, and stays right `behind` somebody. Their squares: where it stood, and where that one does.
 fn behind_you(fight: &mut Fight, me: usize, foe: usize) {
     let (from, at) = (fight.at(me), fight.at(foe));
+    fight.tell(me, say("slips").at(from).at(at).on(foe));
     fight.leave(me);
     let own = Own::Behind {
         on: foe as u8,
