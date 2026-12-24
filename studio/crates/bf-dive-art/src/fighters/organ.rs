@@ -88,6 +88,18 @@ fn out(b: f64) -> f64 {
     spring(seg(b, 0.0, 0.7))
 }
 
+/// How high the pipe at floor point `at` stands at beat `b`, against its full height: it hides nobody right behind it as the
+/// ghost comes, and shoots up to swallow it.
+fn low(s: &Scene, at: (f64, f64), b: f64) -> f64 {
+    let hides = s.nearest((at.0, at.1 - Geo::SQ), 45.0, |_| false).is_some();
+    let tall = pipes::tall(s, at);
+    if hides {
+        lerp(0.5, tall, spring(seg(b, 0.06, 0.32)))
+    } else {
+        tall
+    }
+}
+
 fn flown_through(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let Some(f) = Flight::of(s, p) else { return Body::SAME };
     let Some(i) = f.through.iter().position(|&v| v == who) else {
@@ -107,12 +119,12 @@ fn haunted_pipes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let seed = p.sn * 53;
     // the Organ plays its chord
     let k = seg(b, -3.9, -3.0) * (1.0 - seg(b, 0.9, 1.5));
-    front(fx, s.foot(p.who), k, there(b, -0.7, 0.5, 0.2), b);
+    front(fx, s.foot(p.who), f.high, k, there(b, -0.7, 0.5, 0.2), b);
     if b < 0.0 {
         haunted(
             fx,
             f.to,
-            out(b - RISES),
+            out(b - RISES) * low(s, f.to, b),
             0.0,
             Peeps {
                 open: -1.0,
@@ -154,7 +166,7 @@ fn haunted_pipes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
     // a hollow plop, and mist out of its top
     if let Some(u) = after(b, 0.46, 0.8) {
-        let top = up(f.to, pipes::HIGH * std::f64::consts::SQRT_2);
+        let top = up(f.to, pipes::tall(s, f.to) * pipes::HIGH * std::f64::consts::SQRT_2);
         cloud(fx, top, 52.0, 5, mix(SLIME, WHITE, 0.6), u, seed + 3);
         fx.ring3(top, 30.0 + 46.0 * eo(u), 12.0 * (1.0 - u), SLIME, 1.0 - u);
     }
@@ -168,7 +180,7 @@ fn the_pipe(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let gone = leaves.unwrap_or(it.goes);
     // (it wobbles as the ghost dives in, ducks while it waits, so that it hides nobody, and comes up again to let it out)
     let ducks = soft(seg(b, 1.0, 1.5)) * (1.0 - spring(seg(b, gone - 0.55, gone)));
-    let k = (1.0 - 0.32 * ducks) * (1.0 - ei(seg(b, it.goes + 0.1, it.goes + 0.6)));
+    let k = low(s, at, b).min(1.0 - 0.32 * ducks) * (1.0 - ei(seg(b, it.goes + 0.1, it.goes + 0.6)));
     let lean = 0.1 * wave(1.6 * (b - 0.45)) * there(b, 0.45, 1.6, 0.05).min(1.0 - seg(b, 0.5, 1.6));
     let swells = leaves.map_or(0.0, |t| 0.08 * hop(b, t - 0.3, t + 0.15));
     let blinks = |t: f64| hop(b, t - 0.09, t + 0.09);
@@ -225,7 +237,7 @@ fn rest_in_peace(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(foe) = p.foe() else { return };
     let seed = p.sn * 59;
     let k = seg(b, -3.95, -3.3) * (1.0 - seg(b, 0.6, 1.2));
-    front(fx, s.foot(p.who), k, there(b, -3.6, -2.6, 0.2), b);
+    front(fx, s.foot(p.who), 1.0, k, there(b, -3.6, -2.6, 0.2), b);
     let at = s.foot(foe);
     // its shadow
     let near = 0.4 * seg(b, SLIPS, HOVERS) + 0.6 * ei(seg(b, DROPS, 0.0));
@@ -483,7 +495,7 @@ fn organ_donor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(foe) = p.foe() else { return };
     let seed = p.sn * 67;
     let k = seg(b, -3.95, -3.3) * (1.0 - seg(b, 1.0, 1.5));
-    front(fx, s.foot(p.who), k, there(b, -3.4, -2.2, 0.2), b);
+    front(fx, s.foot(p.who), 1.0, k, there(b, -3.4, -2.2, 0.2), b);
     let (at, mid) = (s.foot(foe), s.mid(foe));
     let side = if at.0 < s.geo.whole().0 { 1.0 } else { -1.0 };
     let foot = (at.0, at.1 - 46.0);
@@ -821,7 +833,7 @@ fn toccata(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // the famous first notes
     let k = seg(b, -3.95, -3.35) * (1.0 - seg(b, 1.1, 1.7));
     let loud = [(-3.5, -3.05), (-2.85, -2.45), (-0.5, 1.0)].map(|(a, z)| there(b, a, z, 0.06));
-    front(fx, s.foot(p.who), k, loud[0].max(loud[1]).max(loud[2]), b);
+    front(fx, s.foot(p.who), 1.0, k, loud[0].max(loud[1]).max(loud[2]), b);
     let Some(row) = p.told("choir").and_then(|t| Row::of(s, t)) else {
         return;
     };

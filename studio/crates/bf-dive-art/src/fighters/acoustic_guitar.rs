@@ -89,38 +89,45 @@ fn his_pick(fx: &mut Fx, s: &Scene, who: usize, shakes: Option<f64>) {
     let Some((mid, r)) = s.ball(who) else { return };
     let k = r / MID;
     // (beside his health bar, so all of it is seen)
-    let page = Place::facing(mid, 0.68);
-    let place = page.moved(page.point((0.0, r + 13.0 * k)));
-    a_pick(fx, place, 1.12 * k, RED_PICK);
+    let page = Place::facing(mid, 0.85);
+    let place = page.moved(page.point((0.0, r + 21.0 * k)));
+    a_pick(fx, place, 1.4 * k, RED_PICK);
     if let Some(u) = shakes {
         gleam(fx, place.point((4.0 * k, 16.0 * k)), 28.0 * bump(u) * k, 0.6 * u);
     }
 }
 
-/// A pick on `place`, its point down, about 33 wide.
+/// A pick on `place`, its point down, 34 wide: flat, and with a note printed on it.
 fn a_pick(fx: &mut Fx, place: Place, size: f64, col: V3) {
-    const LINE: [(f64, f64); 14] = [
-        (-9.0, 17.0),
+    const LINE: [(f64, f64); 15] = [
+        (-8.0, 17.6),
         (0.0, 18.5),
-        (9.0, 17.0),
-        (15.0, 13.0),
-        (16.5, 7.0),
-        (14.0, -1.0),
-        (9.0, -10.0),
-        (4.0, -17.0),
-        (0.0, -19.0),
-        (-4.0, -17.0),
-        (-9.0, -10.0),
-        (-14.0, -1.0),
-        (-16.5, 7.0),
-        (-15.0, 13.0),
+        (8.0, 17.6),
+        (14.6, 14.6),
+        (17.0, 9.0),
+        (15.0, 1.0),
+        (10.4, -8.0),
+        (5.0, -15.6),
+        (1.6, -18.6),
+        (-1.6, -18.6),
+        (-5.0, -15.6),
+        (-10.4, -8.0),
+        (-15.0, 1.0),
+        (-17.0, 9.0),
+        (-14.6, 14.6),
     ];
-    let inner = LINE.map(|(x, y)| (0.8 * x, 0.8 * y + 0.6));
+    let inner = LINE.map(|(x, y)| (0.78 * x, 0.78 * y + 0.8));
     let mut t = Tool::sized(place, size);
-    t.slab(&LINE, CREAM).slab(&inner, col).slab(
-        &[(-9.5, 11.0), (1.0, 13.0), (-3.0, 6.0), (-10.5, 5.0)],
-        mix(col, WHITE, 0.42),
-    );
+    t.slab(&LINE, mix(col, INK, 0.3))
+        .flat()
+        .slab(&inner, col)
+        .flat()
+        .dot((-3.0, 1.0), 3.6, CREAM)
+        .flat()
+        .rod((-0.2, 1.0), (-0.2, 11.0), 1.3, CREAM)
+        .flat()
+        .rod((-0.2, 11.0), (6.0, 8.0), 1.6, CREAM)
+        .flat();
     fx.tool(t);
 }
 
@@ -625,10 +632,18 @@ fn not_mine(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if (OPENS..SHUTS).contains(&b) {
         jar(fx, s, b, foe, dmath::cos(way));
     }
-    let toward = |far: f64, h: f64| up(polar((me.0, me.1), way, far), me.2 + h);
-    let (high, back, hit) = (toward(44.0, 74.0), toward(-30.0, 104.0), bonk(on));
+    // (he holds it over both of them, where all of it is seen: `h` higher than his middle on the screen, if the ribbon with
+    // the name leaves room for it)
+    let held = |far: f64, h: f64| {
+        let q = polar((me.0, me.1), way, far);
+        let room = headroom(s, up(q, 0.0)) - me.2 - 92.0;
+        up(q, me.2 + (h + q.1 - me.1).min(room).max(62.0))
+    };
+    let (high, back) = (held(40.0, 112.0), held(-30.0, 100.0));
+    let side = stands_left(way);
+    let (hit, struck) = bonk(on, side);
     if (LIFTS..0.0).contains(&b) {
-        // out of the glass, upside down over his head, back, and down on it
+        // out of the glass, upside down over his head, back over his shoulder, and down on its owner like a hammer
         let (out, up_back, down) = (
             eo(seg(b, LIFTS, SHUTS)),
             eo(seg(b, -0.5, -0.25)),
@@ -640,56 +655,60 @@ fn not_mine(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             at,
             (7.0 * wave(3.0 * b) * shakes, 0.0, 9.0 * wave(3.0 * b + 0.25) * shakes),
         );
-        let roll = 180.0 * eo(seg(b, LIFTS + 0.2, SHUTS + 0.1)) + 20.0 * wave(3.0 * b) * shakes
-            - 60.0 * up_back * (1.0 - down);
+        // (its bell goes from below over his shoulder and then over his head)
+        let wound = 180.0 - 135.0 * side;
+        let roll = 180.0 * eo(seg(b, LIFTS + 0.2, SHUTS + 0.1)) + 20.0 * wave(3.0 * b) * shakes;
+        let roll = lerp(lerp(roll, wound, up_back), struck, down);
         let size = lerp(1.0, TAKEN, eo(seg(b, LIFTS, SHUTS)));
         // (in its glass it is behind the front of it)
-        let deep = if b < SHUTS - 0.1 { 2.0 } else { -20.0 };
+        let deep = if b < SHUTS - 0.1 { 2.0 } else { -50.0 };
         let page = Place::facing(behind(at, deep), 0.0);
         fx.card(Card::instrument(foe, page).size(size).roll(roll));
         if b > SHUTS - 0.25 {
+            // he holds it on both sides, and then by its far end
+            let turn = roll * dmath::PI / 180.0;
+            let (c, z) = (dmath::cos(turn), dmath::sin(turn));
             for x in [-1.0, 1.0] {
-                let turn = roll * dmath::PI / 180.0;
-                let (c, z) = (dmath::cos(turn), dmath::sin(turn));
-                fist(fx, moved(at, (30.0 * x * c, 14.0, -30.0 * x * z)), 0.0);
+                let (across, down) = (x * lerp(30.0, 13.0, up_back), 30.0 * up_back);
+                let grip = (across * c + down * z, 0.0, across * z - down * c);
+                fist(fx, behind(moved(at, grip), -46.0), 0.0);
             }
         }
     }
     // what falls out of it: nothing that he is looking for
     for i in 0..4_u32 {
         let d = |k: u64| dice(p.sn, 50 + 10 * u64::from(i) + k);
-        let from = SHUTS + 0.12 + 0.13 * f64::from(i);
-        let Some(u) = after(b, from, 1.5) else { continue };
-        let start = moved(high, (30.0 * (d(0) - 0.5), 0.0, -26.0));
-        let to = (high.0 + 100.0 * (d(1) - 0.5), high.1 + 30.0 + 40.0 * d(2), 8.0);
-        let (fall, left) = (seg(u, 0.0, 0.45), 1.0 - ei(seg(u, 0.7, 1.0)));
-        let at = Throw::new(start, to, 26.0).at(fall);
-        let at = moved(at, (0.0, 0.0, 16.0 * hop(u, 0.45, 0.65)));
-        if i % 2 == 0 {
-            fx.note(at, 34.0 * left, mix(s.color(foe), WHITE, 0.35), 1.5 * fall);
-        } else {
-            let mut t = Tool::sized(Place::facing(at, 5.0 * fall), left);
-            t.dot((0.0, 0.0), 10.0, BRASS)
-                .metal()
-                .dot((-3.2, 0.0), 1.8, INK)
-                .dot((3.2, 0.0), 1.8, INK);
-            fx.tool(t);
-        }
+        let from = SHUTS + 0.1 + 0.13 * f64::from(i);
+        let Some(u) = after(b, from, 1.1) else { continue };
+        let start = moved(high, (16.0 * (d(0) - 0.5), 0.0, -54.0));
+        let aside = [-0.35, 0.8, -0.95, 0.3][i as usize];
+        let to = (high.0 + 72.0 * aside, high.1 + 56.0 + 18.0 * d(2), 16.0);
+        let (fall, left) = (seg(u, 0.0, 0.5), 1.0 - ei(seg(u, 0.75, 1.0)));
+        let at = Throw::new(start, to, 12.0).at(fall);
+        let at = moved(at, (0.0, 0.0, 22.0 * hop(u, 0.5, 0.75)));
+        let col = mix(s.color(foe), WHITE, 0.35);
+        fx.note(at, 36.0 * left, col, aside * (0.5 + fall));
     }
-    let age = b * s.beat;
+    // (the star is behind what he hits with, so that one sees what that is)
     fx.blow(
-        moved(hit, (0.0, 0.0, -16.0)),
+        behind(moved(on, (-26.0 * side, 0.0, 34.0)), -30.0),
         None,
         mix(s.color(foe), GOLD, 0.4),
         1.4,
-        age,
+        b * s.beat,
         p.sn.into(),
     );
 }
 
-/// Where it lands on the empty glass of its owner, whose middle is `on`.
-fn bonk(on: P3) -> P3 {
-    moved(on, (0.0, 0.0, 78.0))
+/// On which side of somebody he stands who is `way` from him: 1 to the left of that one, -1 to the right.
+fn stands_left(way: f64) -> f64 {
+    if dmath::cos(way) < -0.3 { -1.0 } else { 1.0 }
+}
+
+/// Where its middle is when it hits the empty glass of its owner, whose middle is `on`, from the left (`side` 1) or the right
+/// (-1), and how it is turned: its bell on that one's head.
+fn bonk(on: P3, side: f64) -> (P3, f64) {
+    (moved(on, (-62.0 * side, 0.0, 70.0)), 180.0 - 315.0 * side)
 }
 
 /// A glass being opened like a jar: the lid is screwed off, held aside, and put back on. He stands to the left of it (`side` 1)
@@ -766,19 +785,24 @@ fn thrown(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let (at, gone) = (s.at(q), b - it.goes);
-    let from = bonk(s.mid_at(on, it.from));
+    let him = it.came.sq.first().map_or(at, |&q| s.at(q));
+    let owner = s.mid_at(on, it.from);
+    let side = stands_left(angle(him, (owner.0, owner.1)));
+    let (from, struck) = bonk(owner, side);
     let way = angle((from.0, from.1), at);
     // it comes down before its square and skids onto it
     let down = polar(at, way, -46.0);
-    let fly = Throw::new(from, up(down, 20.0), 150.0).in_view(s, 60.0);
+    let fly = Throw::new(from, up(down, 20.0), 150.0).in_view(s, 84.0);
     if b < LANDS {
-        let u = seg(b, 0.06, LANDS);
+        // (it stays on that head for a moment)
+        let u = seg(b, 0.14, LANDS);
         let hit = hop(b, 0.0, 0.2);
-        let card = Card::instrument(on, Place::facing(behind(fly.at(u), -10.0), 0.0));
+        let card = Card::instrument(on, Place::facing(behind(fly.at(u), lerp(-50.0, -10.0, u)), 0.0));
+        let lies = 100.0 + 360.0 * side;
         fx.card(
             card.size(TAKEN)
-                .roll(180.0 + 620.0 * u)
-                .squash(1.0 + 0.4 * hit, 1.0 - 0.4 * hit),
+                .roll(lerp(struck, lies, u))
+                .squash(1.0 + 0.2 * hit, 1.0 - 0.2 * hit),
         );
         if u > 0.05 {
             fx.trail(&fly.trail(u, 0.25), 34.0, mix(s.color(on), WHITE, 0.4), 0.5);

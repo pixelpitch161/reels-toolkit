@@ -1,79 +1,103 @@
 //! The orca, cut like a crystal: what is seen of it out of the floor, its fin alone, and its tail as it says goodbye. Every
-//! point of it is `(ahead, right, up)` from its middle, at size 1: from there to its nose it is 146 long, and 72 wide on each
+//! point of it is `(ahead, right, up)` from its middle, at size 1: from there to its nose it is 153 long, and 45 wide on each
 //! side.
 
 use crate::fighters::prelude::*;
 use crate::fighters::sousaphone::facets::{Cut, Pose, Stone};
 
-const BLACK: Stone = Stone([92.0, 104.0, 142.0], [46.0, 52.0, 80.0], [24.0, 27.0, 46.0]);
+const BLACK: Stone = Stone([72.0, 82.0, 116.0], [34.0, 38.0, 60.0], [18.0, 20.0, 36.0]);
 const WHITE: Stone = Stone([255.0, 255.0, 255.0], [228.0, 237.0, 250.0], [164.0, 182.0, 214.0]);
-const SADDLE: Stone = Stone([168.0, 180.0, 210.0], [122.0, 134.0, 168.0], [84.0, 94.0, 128.0]);
+/// The light and the dark half of its side fins.
+const LIT: Stone = Stone::plain([70.0, 80.0, 114.0]);
+const SHADE: Stone = Stone::plain([34.0, 38.0, 60.0]);
 const EYE: V3 = [14.0, 12.0, 22.0];
 const SHINE: V3 = [255.0, 255.0, 255.0];
 const MOUTH: V3 = [112.0, 26.0, 46.0];
 const TONGUE: V3 = [232.0, 112.0, 122.0];
 
-const BODY: [(P3, f64, f64); 10] = [
-    ((-190.0, 0.0, 0.0), 12.0, 16.0),
-    ((-150.0, 0.0, 0.0), 26.0, 32.0),
-    ((-105.0, 0.0, 0.0), 44.0, 48.0),
-    ((-55.0, 0.0, 0.0), 58.0, 60.0),
-    ((-5.0, 0.0, 0.0), 64.0, 64.0),
-    ((42.0, 0.0, 0.0), 62.0, 60.0),
-    ((82.0, 0.0, 0.0), 53.0, 50.0),
-    ((114.0, 0.0, 0.0), 40.0, 37.0),
-    ((138.0, 0.0, 0.0), 25.0, 23.0),
-    ((150.0, 0.0, 0.0), 12.0, 11.0),
+/// Its middle line from its tail to its nose, bent like a bow, and half its width and height there.
+const BODY: [(P3, f64, f64); 12] = [
+    ((-196.0, 0.0, -26.0), 12.0, 14.0),
+    ((-160.0, 0.0, -12.0), 22.0, 25.0),
+    ((-116.0, 0.0, 1.0), 33.0, 37.0),
+    ((-70.0, 0.0, 9.0), 41.0, 46.0),
+    ((-22.0, 0.0, 13.0), 45.0, 50.0),
+    ((22.0, 0.0, 12.0), 44.0, 48.0),
+    ((58.0, 0.0, 9.0), 40.0, 42.0),
+    ((88.0, 0.0, 4.0), 33.0, 34.0),
+    ((114.0, 0.0, -2.0), 25.0, 25.0),
+    ((134.0, 0.0, -8.0), 17.0, 16.0),
+    ((147.0, 0.0, -12.0), 10.0, 9.0),
+    ((153.0, 0.0, -14.0), 4.0, 4.0),
 ];
+/// The tip of its nose.
+pub const NOSE: P3 = (153.0, 0.0, -14.0);
+/// Where its jaws meet.
+const HINGE: P3 = (84.0, 0.0, -14.0);
 
-/// The orca at `at`, that looks ahead; its mouth is open `jaw` of the way, its side fins are `flap` lifted.
+/// The orca at `at`, that looks ahead; its mouth is open `jaw` of the way, and its side fins are `flap` lifted (radians).
 pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Option<f64>) {
     let mut cut = Cut::new();
     // the fin on its back
-    let fin = at.from((-8.0, 0.0, 60.0));
-    blade(&mut cut, &fin, 0.86, 5.0);
-    // its side fins: big round paddles
-    for side in [-1.0, 1.0] {
-        let root = at.from((44.0, 62.0 * side, -22.0));
-        let to = |x: f64, y: f64| (x, y * side, -0.55 * y + 1.1 * flap * y);
-        let paddle = [
-            to(12.0, -6.0),
-            to(14.0, 24.0),
-            to(-2.0, 54.0),
-            to(-26.0, 66.0),
-            to(-44.0, 56.0),
-            to(-40.0, 26.0),
-            to(-22.0, -6.0),
-        ];
-        cut.part(6.0).sheet(&root, &paddle, BLACK);
+    let fin = at.from((4.0, 0.0, 52.0));
+    blade(&mut cut, &fin, 0.8, 4.8);
+    cut.nearer(-70.0);
+    // the side fin it shows: a big paddle, held out before its white belly
+    let side = if Cut::seen(at, (0.0, 1.0, 0.0)) { 1.0 } else { -1.0 };
+    {
+        let (c, s) = (dmath::cos(flap), dmath::sin(flap));
+        // (along the paddle, and across it toward its nose)
+        let to = |long: f64, wide: f64| {
+            (
+                36.0 - long * s + wide * c,
+                side * (36.0 + 0.1 * long),
+                2.0 - long * c - wide * s,
+            )
+        };
+        let root = [to(-4.0, 11.0), to(-6.0, -10.0)];
+        let (front, back) = ([to(30.0, 20.0), to(62.0, 20.0)], [to(26.0, -18.0), to(60.0, -22.0)]);
+        let tip = [to(84.0, 9.0), to(82.0, -10.0)];
+        let mid = [to(28.0, 4.0), to(62.0, 1.0)];
+        cut.part(4.8)
+            .sheet(at, &[root[0], front[0], mid[0], root[1]], LIT)
+            .sheet(at, &[front[0], front[1], mid[1], mid[0]], LIT)
+            .sheet(at, &[front[1], tip[0], mid[1]], LIT)
+            .sheet(at, &[root[1], mid[0], back[0]], SHADE)
+            .sheet(at, &[mid[0], mid[1], back[1], back[0]], SHADE)
+            .sheet(at, &[mid[1], tip[0], tip[1], back[1]], SHADE)
+            .nearer(90.0);
     }
-    // its lower jaw
+    // its lower jaw, white, with its teeth and its tongue
     if jaw > 0.04 {
-        let low = at.from((74.0, 0.0, -24.0)).nosed(-0.7 * jaw);
+        let low = at.from(HINGE).nosed(-0.72 * jaw);
         let ring = [
-            ((-6.0, 0.0, -10.0), 40.0, 16.0),
-            ((26.0, 0.0, -6.0), 34.0, 13.0),
-            ((50.0, 0.0, -1.0), 21.0, 9.0),
-            ((62.0, 0.0, 1.0), 9.0, 5.0),
+            ((-8.0, 0.0, -17.0), 27.0, 9.0),
+            ((22.0, 0.0, -15.0), 21.0, 9.0),
+            ((44.0, 0.0, -11.0), 13.0, 7.0),
+            ((60.0, 0.0, -8.0), 5.0, 4.0),
         ];
-        cut.part(6.0).loft(&low, &ring, 8, |_, up, _| match up {
-            u if u > 0.2 => Stone::plain(TONGUE),
-            _ => WHITE,
-        });
+        cut.part(4.4)
+            .loft(&low, &ring, 8, |_, up, _| match up {
+                u if u > 0.2 => Stone::plain(TONGUE),
+                _ => WHITE,
+            })
+            .nearer(45.0);
         for i in 0..4 {
-            let x = 14.0 + 12.0 * f64::from(i);
+            let x = 12.0 + 12.5 * f64::from(i);
             for side in [-1.0, 1.0] {
-                let y = side * (33.0 - 5.6 * f64::from(i));
-                let tooth = [(x - 5.0, y, 2.0), (x + 1.0, y, 16.0), (x + 6.0, y, 2.0)];
+                let y = side * (22.0 - 4.6 * f64::from(i));
+                let z = -8.0 + 1.2 * f64::from(i);
+                let tooth = [(x - 5.5, y, z), (x + 1.0, y, z + 12.0), (x + 6.5, y, z)];
                 cut.sheet(&low, &tooth, Stone::plain(SHINE));
             }
         }
     }
-    // its body: black, a white belly and chin
-    cut.part(7.0).loft(at, &BODY, 14, |i, up, _| match i {
-        0..=1 if up < -0.8 => WHITE,
-        2..=5 if up < -0.45 => WHITE,
-        6.. if up < -0.12 => WHITE,
+    // its body: black, with a white chin, throat and belly, and a white flame up its side low down
+    let gapes = jaw > 0.04;
+    cut.part(5.2).loft(at, &BODY, 14, |i, up, _| match i {
+        7.. if gapes && up < -0.2 => Stone::plain(MOUTH),
+        7.. if up < -0.2 => WHITE,
+        _ if up < -0.6 => WHITE,
         _ => BLACK,
     });
     for side in [-1.0, 1.0] {
@@ -82,7 +106,7 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
             let ((p, w0, h0), (q, w1, h1)) = (BODY[i], BODY[i + 1]);
             let k = (x - p.0) / (q.0 - p.0);
             let (w, h) = (lerp(w0, w1, k), lerp(h0, h1, k));
-            (x, side * w * dmath::cos(u), h * dmath::sin(u))
+            (x, side * w * dmath::cos(u), lerp(p.2, q.2, k) + h * dmath::sin(u))
         };
         // (from the other side its corners go round the other way)
         let turned = |mut pts: Vec<P3>| {
@@ -99,33 +123,42 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
             };
             turned((0..10).map(go).collect())
         };
-        // the white patch behind its eye, the eye, and the grey saddle behind the fin
-        cut.patch(at, &round((74.0, 0.42), (27.0, 0.27), 0.004), WHITE.0);
-        let eye = on(108.0, 0.14);
-        cut.dot(at, eye, (0.2, side, 0.1), 7.5, EYE);
-        cut.dot(at, moved(eye, (2.0, 0.0, 2.6)), (0.2, side, 0.1), 2.8, SHINE);
-        cut.patch(at, &round((-62.0, 1.12), (22.0, 0.34), 0.0), SADDLE.1);
-        if jaw > 0.04 {
-            let lip = [
-                (84.0, -0.24),
-                (112.0, -0.2),
-                (138.0, -0.26),
-                (138.0, -0.9),
-                (112.0, -0.9),
-                (84.0, -0.6),
-            ];
-            cut.patch(at, &turned(lip.iter().map(|&(x, u)| on(x, u)).collect()), MOUTH);
+        // the white of its belly goes up its side in a flame
+        let edge = [
+            (88.0, -0.5),
+            (52.0, -0.62),
+            (18.0, -0.5),
+            (-16.0, -0.16),
+            (-52.0, 0.24),
+            (-88.0, 0.42),
+            (-120.0, 0.3),
+            (-160.0, 0.0),
+        ];
+        let flank = |low: f64| {
+            let back = edge.iter().rev().map(|&(x, _)| on(x, low));
+            turned(edge.iter().map(|&(x, u)| on(x, u)).chain(back).collect())
+        };
+        cut.patch(at, &flank(-1.5), WHITE.1);
+        cut.patch(at, &flank(-0.95), WHITE.0);
+        // the big white patch over and behind its eye, and the eye
+        cut.patch(at, &round((74.0, 0.56), (27.0, 0.33), -0.006), WHITE.0);
+        let eye = on(108.0, 0.32);
+        cut.dot(at, eye, (0.0, side, 0.0), 9.0, BLACK.0);
+        cut.dot(at, eye, (0.0, side, 0.0), 6.8, EYE);
+        cut.dot(at, moved(eye, (1.8, 0.0, 2.4)), (0.0, side, 0.0), 2.8, SHINE);
+        if gapes {
             for i in 0..4 {
-                let x = 92.0 + 12.0 * f64::from(i);
+                let x = 98.0 + 13.0 * f64::from(i);
                 let tooth = vec![
-                    on(x + 6.0, -0.23),
-                    on(x - 5.0, -0.23),
-                    moved(on(x, -0.26), (0.0, 0.0, -14.0)),
+                    on(x + 6.5, -0.2),
+                    on(x - 5.5, -0.2),
+                    moved(on(x, -0.24), (0.0, 0.0, -13.0)),
                 ];
                 cut.patch(at, &turned(tooth), SHINE);
             }
         } else if Cut::seen(at, (0.0, side, 0.0)) {
-            cut.rod(at, &[on(80.0, -0.2), on(112.0, -0.16), on(140.0, -0.2)], 2.4, 2.4, EYE);
+            let mouth = [on(88.0, -0.02), on(100.0, -0.3), on(124.0, -0.26), on(148.0, -0.2)];
+            cut.rod(at, &mouth, 2.6, 2.6, EYE);
         }
     }
     cut.draw(fx, sorted, floor);
@@ -165,7 +198,7 @@ fn blade(cut: &mut Cut, at: &Pose, size: f64, line: f64) {
 /// Its fin alone, looking ahead, standing in the floor.
 pub fn fin(fx: &mut Fx, at: &Pose, sorted: P3, floor: Option<f64>) {
     let mut cut = Cut::new();
-    blade(&mut cut, at, 1.0, 5.5);
+    blade(&mut cut, at, 1.0, 4.6);
     cut.draw(fx, sorted, floor);
 }
 
@@ -178,7 +211,7 @@ pub fn tail(fx: &mut Fx, at: &Pose, waves: f64, sorted: P3, floor: Option<f64>) 
         ((0.0, 0.0, 30.0), 15.0, 20.0),
         ((0.0, 0.0, 66.0), 11.0, 12.0),
     ];
-    cut.part(6.0).loft(at, &stem, 10, |_, _, _| BLACK);
+    cut.part(4.6).loft(at, &stem, 10, |_, _, _| BLACK);
     let end = at.from((0.0, 0.0, 60.0)).nosed(0.7 * waves);
     for side in [-1.0, 1.0] {
         let p = |y: f64, z: f64, x: f64| (x, y * side, z);
@@ -191,10 +224,29 @@ pub fn tail(fx: &mut Fx, at: &Pose, waves: f64, sorted: P3, floor: Option<f64>) 
             p(20.0, 44.0, 6.0),
             p(0.0, 32.0, 0.0),
         ];
-        cut.part(6.0).sheet(&end, &fluke, BLACK);
+        cut.part(4.6).sheet(&end, &fluke, BLACK);
         cut.nearer(12.0);
     }
     cut.draw(fx, sorted, floor);
+}
+
+/// White water, `k` of it, on the near side of what stands in the hole round `at`, `r` in half its width.
+pub fn foam(fx: &mut Fx, at: (f64, f64), r: f64, k: f64, b: f64, seed: u32) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing((at.0, at.1 + 0.8 * r, 0.0), 0.0));
+    let boils = |i: u32| 1.0 + 0.25 * wave(1.7 * b + dice(seed, i.into()));
+    let mut heap = |n: u32, high: f64, size: f64, col: V3| {
+        for i in 0..n {
+            let a = dmath::PI * (f64::from(i) + 0.5) / f64::from(n);
+            let (x, y) = (r * dmath::cos(a), 0.5 * r * (0.8 - dmath::sin(a)));
+            t.dot((x, y + high * k), size * k * boils(i), col).flat();
+        }
+    };
+    heap(7, 0.0, 17.0, ICE.1);
+    heap(6, 7.0, 13.0, ICE.0);
+    fx.tool(t);
 }
 
 const ICE: Stone = Stone([255.0, 255.0, 255.0], [196.0, 228.0, 250.0], [112.0, 164.0, 214.0]);

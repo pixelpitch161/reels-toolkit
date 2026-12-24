@@ -1578,18 +1578,17 @@ fn knight_school(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
     }
     let many = row.len().max(1) as f64;
-    // (in a row from left to right the two of a pair stand a little apart along it, so that their swords are seen to cross)
-    let apart = dmath::cos(way).abs();
-    for (i, &q) in row.iter().enumerate() {
+    // (nobody stands in the air)
+    let boards = row.iter().enumerate().filter(|(_, q)| s.geo.holds(s.at(**q)));
+    for (i, &q) in boards {
         let (at, late) = (s.at(q), i as f64 / many);
         let comes = lerp(RISE.0, RISE.1 - 0.35, late);
-        // a pair with nothing more to do sinks away at once
-        let last = p
-            .all("step")
-            .filter(|t| t.sq.contains(&q))
-            .map(|t| t.b)
-            .fold(-9.0, f64::max);
-        let goes = if last > -9.0 { (last + 0.32).min(SINK.0) } else { SINK.0 };
+        // a pair with nothing more to do sinks away at once; one that nobody passed goes with the last of the others
+        let last = |here: bool| {
+            let steps = p.all("step").filter(|t| !here || t.sq.contains(&q));
+            steps.map(|t| t.b).reduce(f64::max)
+        };
+        let goes = last(true).or(last(false)).map_or(SINK.0, |t| (t + 0.32).min(SINK.0));
         let k = spring(seg(b, comes, comes + 0.35)) * (1.0 - ei(seg(b, goes, goes + 0.5)));
         // when somebody steps onto this square both swords come down
         let struck = p.all("step").filter(|t| t.sq.get(1) == Some(&q));
@@ -1597,11 +1596,23 @@ fn knight_school(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             .map(|t| ei(seg(b, t.b - 0.16, t.b)) * (1.0 - eo(seg(b, t.b + 0.14, t.b + 0.42))))
             .fold(0.0, f64::max);
         for side in [-1.0, 1.0] {
-            let foot = polar(polar(at, way + dmath::PI / 2.0, 66.0 * side), way, -21.0 * side * apart);
+            // (who stands nearer to us than the row stands between its squares and a little off it, or he would hide whoever
+            // marches there; behind the last one there is no room for him where the stage ends)
+            let across = way + side * dmath::PI / 2.0;
+            let near = dmath::sin(across).max(0.0);
+            let stands = |wide: f64| polar(polar(at, across, wide), way, 48.0 * near);
+            if near > 0.5 && i + 1 == row.len() && !s.geo.holds(polar(stands(40.0), way, 24.0)) {
+                continue;
+            }
+            let wide = 66.0 + 10.0 * near;
+            let foot = if s.geo.holds(stands(wide)) {
+                stands(wide)
+            } else {
+                stands(50.0)
+            };
             fx.dust(foot, 34.0, seg(b, comes, comes + 0.75), u64::from(p.sn) + i as u64);
             if k > 0.05 {
-                let meets = polar(at, way, 30.0 * side * apart * (1.0 - down));
-                knight(fx, foot, at, meets, k, down, b + 0.5 * late);
+                knight(fx, foot, at, way, k, down, b + 0.5 * late);
             }
         }
     }
@@ -1620,12 +1631,16 @@ fn knight_school(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     kings_blow(fx, s, p, b, way);
 }
 
-/// One silver knight at floor point `foot`, `k` of his height, looking at the row at `mid`, the point of his sword over
-/// `meets`: up like a roof, or `down` on somebody's head.
-fn knight(fx: &mut Fx, foot: (f64, f64), mid: (f64, f64), meets: (f64, f64), k: f64, down: f64, b: f64) {
+/// One silver knight at floor point `foot`, `k` of his height, looking at the square `mid` of the row that goes `row` from the
+/// king. The swords of a pair are a roof over a row that goes up the stage; along one from left to right they are held
+/// upright. They come `down` on the head of whoever stands at `mid`.
+fn knight(fx: &mut Fx, foot: (f64, f64), mid: (f64, f64), row: f64, k: f64, down: f64, b: f64) {
     let way = angle(foot, mid);
     let (side, near) = (dmath::cos(way), dmath::sin(way));
     let from_behind = near < -0.4;
+    // (along a row from left to right they are smaller, so that they hide less)
+    let level = dmath::cos(row).abs();
+    let k = k * lerp(1.0, 0.88, level);
     let mut t = Tool::sized(Place::facing(up(foot, 0.0), 0.0), k);
     let dark = mix(STEEL, INK, 0.45);
     for x in [-8.0, 8.0] {
@@ -1692,11 +1707,36 @@ fn knight(fx: &mut Fx, foot: (f64, f64), mid: (f64, f64), meets: (f64, f64), k: 
             .rod((5.0 * side, 63.0), (5.0 * side, 55.0), 1.4, dark);
     }
     fx.tool(t);
-    // the sword: from his hand to where it meets the other one
-    let hand = up(polar(foot, way, 15.0), 54.0 * k);
-    let to = up(polar(meets, way, 8.0), lerp(146.0, 88.0, down) * k);
-    let dir = (to.0 - hand.0, to.1 - hand.1, to.2 - hand.2);
-    let long = (dir.0 * dir.0 + dir.1 * dir.1 + dir.2 * dir.2).sqrt() + 14.0;
+    // the sword: in his hand at his side toward the king, or before him under the roof (who looks at us brings it down from his
+    // other side, so that the two cross over a head)
+    let other = if from_behind { 1.0 } else { 1.0 - 2.0 * down };
+    let beside = (-17.0 * leans(row) * level * other, 0.0);
+    let before = polar(beside, way, lerp(15.0, 10.0, level));
+    let hand = (
+        foot.0 + before.0 * k,
+        foot.1 + before.1 * k,
+        (54.0 + 44.0 * down * level) * k,
+    );
+    let to = |high: f64| {
+        let p = polar(mid, way, 8.0);
+        let d = (p.0 - hand.0, p.1 - hand.1, high * k - hand.2);
+        let l = (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).sqrt().max(1.0);
+        ((d.0 / l, d.1 / l, d.2 / l), l)
+    };
+    let ((roof, roof_far), (head, head_far)) = (to(146.0), to(88.0));
+    let strikes = if from_behind {
+        (-0.55 * leans(row), -0.8, 0.25)
+    } else {
+        (-0.45 * leans(row), 0.9, 0.0)
+    };
+    let dir = between(
+        between(roof, (0.0, -0.42, 0.9), level),
+        between(head, strikes, level),
+        down,
+    );
+    let long = lerp(lerp(roof_far, head_far, down) + 14.0, 112.0, level);
+    // (what strikes a head isn't behind it)
+    let hand = behind(hand, -80.0 * down * level * near.max(0.0));
     let mut blade = Tool::sized(Place::axis(moved(hand, (0.0, 4.0, 4.0)), dir), k);
     blade
         .slab(

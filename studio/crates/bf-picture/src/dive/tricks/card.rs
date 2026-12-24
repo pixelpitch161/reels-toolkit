@@ -488,7 +488,7 @@ fn paper(pics: &Pictures, art: usize, yaw: f64, roll: f64, at: (f64, f64), r: f6
 fn crayon(pics: &Pictures, who: usize, yaw: f64, roll: f64, at: (f64, f64), r: f64, seed: u32) -> Option<Face> {
     let (mut img, c) = blank(at, r);
     // (a child leaves the small things out: its instrument is taken from a smaller picture)
-    let small = (0.6 * r).max(8.0);
+    let small = (0.8 * r).max(8.0);
     let tilt = roll + 14.0 * (rnd(u64::from(seed), 5) - 0.5);
     let spr = pics.kit.instrument(pics.art(who), small, yaw, tilt)?;
     let sd = |k: u64| rnd(u64::from(seed) * 31 + 11, k) * dmath::TAU;
@@ -516,14 +516,14 @@ fn crayon(pics: &Pictures, who: usize, yaw: f64, roll: f64, at: (f64, f64), r: f
             if d < 0.95 {
                 // the glass: scribbled to and fro over white
                 s.mix(x, y, PAPER, 0.9);
-                let hatch = (2.6 * (a + 0.8 * b) + 0.16 * stray(a - b, 7)).rem_euclid(0.74);
-                if hatch < 0.36 && !thin {
-                    s.mix(x, y, mix(wax, PAPER, 0.55), 1.0);
+                let hatch = (2.6 * (a + 0.8 * b) + 0.2 * stray(a - b, 7)).rem_euclid(1.0);
+                if hatch < 0.3 && !thin {
+                    s.mix(x, y, mix(wax, PAPER, 0.66), 1.0);
                 }
             }
             let (a, b) = (
-                0.84 * u + 0.055 * stray(1.7 * v, 9),
-                0.84 * v + 0.055 * stray(1.7 * u, 11),
+                0.84 * u + 0.035 * stray(1.7 * v, 9),
+                0.84 * v + 0.035 * stray(1.7 * u, 11),
             );
             if let Some(p) = inside(a, b) {
                 let own = [p[0], p[1], p[2]].map(f64::from);

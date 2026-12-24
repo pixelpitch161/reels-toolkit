@@ -1,7 +1,10 @@
 //! Trombone, the artist: A dead serious painter in a red beret: what it paints is real, and what it rubs out is gone.
 
+mod things;
+
 use super::prelude::*;
 use bf_picture::dive::tricks::*;
+use things::{Canyon, Head, child_draws, crumbs, dashes, slide};
 
 pub static ART: Art = Art { play, stay, body, held };
 
@@ -88,99 +91,6 @@ fn beret(fx: &mut Fx, mid: P3, k: f64, size: f64) {
     fx.tool(t);
 }
 
-/// What sits on the end of its slide.
-#[derive(Clone, Copy)]
-enum Head {
-    Brush(V3),
-    Eraser,
-}
-
-/// The slide of `who`, shot out as long as it takes: its tip is at `tip`.
-fn slide(fx: &mut Fx, s: &Scene, who: usize, tip: P3, head: Head) {
-    let mid = s.mid(who);
-    let way = (tip.0 - mid.0, tip.1 - mid.1, tip.2 - mid.2);
-    let far = (way.0 * way.0 + way.1 * way.1 + way.2 * way.2).sqrt();
-    let l = far - 0.8 * MID;
-    if l < 34.0 {
-        return;
-    }
-    // (its page is at the tip, so it is seen before whoever stands there)
-    let mut t = Tool::new(Place::axis(tip, way));
-    let end = -40.0;
-    for y in [8.5, -8.5] {
-        t.rod((-l, y), (end, y), 3.8, BRASS).metal();
-    }
-    for x in [0.35, 0.8] {
-        let x = lerp(-l, end, x);
-        t.rod((x, -8.5), (x, 8.5), 2.8, BRASS).metal();
-    }
-    t.taper(
-        &[
-            (end, 8.5),
-            (end + 7.0, 6.5),
-            (end + 10.0, 0.0),
-            (end + 7.0, -6.5),
-            (end, -8.5),
-        ],
-        3.8,
-        3.8,
-        BRASS,
-    )
-    .metal();
-    match head {
-        Head::Brush(col) => {
-            t.rod((end + 6.0, 0.0), (end + 18.0, 0.0), 9.0, STEEL).metal();
-            t.slab(
-                &[
-                    (end + 17.0, 11.0),
-                    (end + 28.0, 14.5),
-                    (0.0, 3.0),
-                    (4.0, 0.0),
-                    (-2.0, -5.0),
-                    (end + 28.0, -14.5),
-                    (end + 17.0, -11.0),
-                ],
-                col,
-            );
-            t.slab(
-                &[
-                    (end + 19.0, 4.0),
-                    (end + 30.0, 7.0),
-                    (end + 31.0, 1.0),
-                    (end + 19.0, 0.0),
-                ],
-                mix(col, WHITE, 0.5),
-            )
-            .flat();
-        }
-        Head::Eraser => {
-            let block = |x0: f64, x1: f64, w: f64| [(x0, -w), (x1, 5.0 - w), (x1, w - 5.0), (x0, w)];
-            t.slab(&block(end + 34.0, end + 44.0, 27.0), RUBBER);
-            t.slab(&block(end + 16.0, end + 35.0, 32.0), RUBBER);
-            t.slab(
-                &[
-                    (end + 2.0, -25.0),
-                    (end + 20.0, -29.0),
-                    (end + 20.0, 29.0),
-                    (end + 2.0, 25.0),
-                ],
-                BLUE,
-            );
-            t.slab(
-                &[
-                    (end + 9.0, -26.5),
-                    (end + 14.0, -27.5),
-                    (end + 14.0, 27.5),
-                    (end + 9.0, 26.5),
-                ],
-                WHITE,
-            )
-            .flat();
-        }
-    }
-    fx.tool(t);
-}
-
 /// Its middle's height at the edge of the ball of `who`, on the side of `to`: where its slide comes out.
 fn mouth(s: &Scene, who: usize, to: (f64, f64)) -> P3 {
     let (mid, foot) = (s.mid(who), s.foot(who));
@@ -211,6 +121,14 @@ fn on_floor(c: (f64, f64), ang: f64, p: (f64, f64)) -> (f64, f64) {
     polar(polar(c, ang, p.0), ang + dmath::PI / 2.0, p.1)
 }
 
+/// When it paints the shaft of its arrow and when the point, and where their strokes go: so far ahead of the square's middle, and
+/// so far to the right.
+const SHAFT: (f64, f64) = (-2.45, -2.0);
+const HEAD: (f64, f64) = (-1.58, -1.0);
+const TAIL: (f64, f64) = (-64.0, 0.0);
+const POINT: (f64, f64) = (62.0, 0.0);
+const WINGS: [(f64, f64); 2] = [(6.0, -54.0), (6.0, 54.0)];
+
 fn one_way(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(t) = p.told("paints") else { return };
     let (Some(&q), Some(&foe)) = (t.sq.last(), t.who.first()) else {
@@ -218,38 +136,33 @@ fn one_way(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     };
     let (c, ang) = (s.at(q), way_of(t.n));
     let on = |u: f64, v: f64, h: f64| up(on_floor(c, ang, (u, v)), h);
-    // two strokes, and the brush is swung back for the third
+    // two strokes, a shaft and a point, and the brush is swung back for the third
     if b < 0.02 {
-        let mut pen = fx.floor();
-        let shaft = seg(b, -2.4, -2.0);
-        if shaft > 0.0 {
-            let (a, z) = (
-                on_floor(c, ang, (-60.0, 0.0)),
-                on_floor(c, ang, (lerp(-60.0, 14.0, shaft), 0.0)),
-            );
-            pen.line(a, z, 30.0, PINK, 0.95);
-            pen.disc(z, 15.0, PINK, 0.95);
-        }
-        let half = seg(b, -1.35, -1.0);
-        if half > 0.0 {
-            let (a, z) = (
-                on_floor(c, ang, (58.0, 0.0)),
-                on_floor(c, ang, (lerp(58.0, 8.0, half), -42.0 * half)),
-            );
-            pen.line(a, z, 26.0, PINK, 0.95);
-            pen.disc(z, 13.0, PINK, 0.95);
-        }
+        let stroke = |fx: &mut Fx, a: (f64, f64), z: (f64, f64), k: f64| {
+            if k > 0.0 {
+                let (a, z) = (on_floor(c, ang, a), on_floor(c, ang, along(a, z, k)));
+                let mut pen = fx.floor();
+                pen.disc(a, 10.0, PINK, 1.0);
+                pen.line(a, z, 20.0, PINK, 1.0);
+                pen.disc(z, 10.0, PINK, 1.0);
+            }
+        };
+        stroke(fx, TAIL, POINT, seg(b, SHAFT.0, SHAFT.1));
+        let half = lerp(HEAD.0, HEAD.1, 0.5);
+        stroke(fx, WINGS[0], POINT, seg(b, HEAD.0, half));
+        stroke(fx, POINT, WINGS[1], seg(b, half, HEAD.1));
     }
     let home = mouth(s, p.who, c);
     let tip = poses(
         b,
         &[
             (-2.95, home),
-            (-2.4, on(-60.0, 0.0, 6.0)),
-            (-2.0, on(14.0, 0.0, 6.0)),
-            (-1.7, on(46.0, 0.0, 44.0)),
-            (-1.35, on(58.0, 0.0, 6.0)),
-            (-1.0, on(8.0, -42.0, 6.0)),
+            (SHAFT.0, on(TAIL.0, TAIL.1, 6.0)),
+            (SHAFT.1, on(POINT.0, POINT.1, 6.0)),
+            (-1.78, on(20.0, -30.0, 40.0)),
+            (HEAD.0, on(WINGS[0].0, WINGS[0].1, 6.0)),
+            (lerp(HEAD.0, HEAD.1, 0.5), on(POINT.0, POINT.1, 6.0)),
+            (HEAD.1, on(WINGS[1].0, WINGS[1].1, 6.0)),
             (-0.42, on(-10.0, 0.0, 118.0)),
             (0.0, on(20.0, 12.0, 4.0)),
             (0.3, on(20.0, 12.0, 4.0)),
@@ -322,9 +235,11 @@ fn on_an_arrow(color: V3, ang: f64, beats: f64) -> Body {
 fn painted_at(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let Some(t) = p.told("paints") else { return Body::SAME };
     if t.who.first() == Some(&who) {
-        // (it wonders what is going on under it)
+        // (it hops over the brush, and wonders what is going on under it)
         let tickled = there(b, -2.4, -0.2, 0.2);
+        let hops = hop(b, SHAFT.0 - 0.1, SHAFT.1 + 0.15) + hop(b, HEAD.0 - 0.1, HEAD.1 + 0.15);
         return on_an_arrow(s.color(who), way_of(t.n), b).and(Body {
+            by: (0.0, 0.0, 40.0 * hops),
             roll: 4.0 * wave(1.5 * b) * tickled,
             ..Body::SAME
         });
@@ -388,90 +303,126 @@ fn sent(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 // ---- SAD TROMBONE
 
-/// In which order it rubs out the quarters of a ball, and where on its page they are.
-const QUARTERS: [(usize, (f64, f64)); 4] = [
-    (1, (19.0, 19.0)),
-    (0, (-19.0, 19.0)),
-    (2, (-19.0, -19.0)),
-    (3, (19.0, -19.0)),
-];
+/// When the eraser is on somebody.
+const RUBS: f64 = -2.45;
+
+/// How the eraser goes over somebody: to and fro, and on and on along `way` over the page, a quarter by each of the beats in
+/// `gone`.
+struct Rub {
+    foe: usize,
+    way: (f64, f64),
+    gone: Vec<f64>,
+}
+
+impl Rub {
+    fn of(s: &Scene, p: &Played) -> Option<Rub> {
+        let foe = *p.told("eraser")?.who.first()?;
+        let (from, to) = (s.foot(p.who), s.foot(foe));
+        let (x, y) = (to.0 - from.0, (from.1 - to.1) * std::f64::consts::FRAC_1_SQRT_2);
+        let l = dmath::hypot(x, y).max(1.0);
+        Some(Rub {
+            foe,
+            way: (x / l, y / l),
+            gone: p.all("gone").map(|t| t.b).collect(),
+        })
+    }
+
+    /// How far it has come at beat `b`: from -1, one side of the ball, to 1, the other one.
+    fn far(&self, b: f64) -> f64 {
+        let (mut from, mut much) = (RUBS, 0.0);
+        for &g in &self.gone {
+            much += seg(b, from, g);
+            from = g;
+        }
+        2.0 * much / self.gone.len().max(1) as f64 - 1.0
+    }
+
+    /// The point `x` along its way and `y` across it.
+    fn on(&self, x: f64, y: f64) -> (f64, f64) {
+        let (c, d) = self.way;
+        (c * x - d * y, d * x + c * y)
+    }
+
+    /// Where the tip of the eraser is then, on the page round the middle of the ball.
+    fn tip(&self, b: f64) -> (f64, f64) {
+        let x = self.far(b);
+        let wide = (1.0 - x * x).max(0.15).sqrt();
+        self.on(MID * (x + 0.12), 0.8 * MID * wide * wave(2.5 * (b - RUBS)))
+    }
+
+    /// The line round what is left of the ball, in its radii.
+    fn left(&self, b: f64) -> Vec<(f64, f64)> {
+        let x = self.far(b);
+        let mut line: Vec<(f64, f64)> = (0..=8)
+            .map(|i| self.on(x + if i % 2 == 0 { -0.08 } else { 0.08 }, 0.35 * f64::from(i) - 1.4))
+            .collect();
+        line.extend([self.on(1.6, 1.4), self.on(1.6, -1.4)]);
+        line
+    }
+}
 
 fn sad_trombone(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(&foe) = p.told("eraser").and_then(|t| t.who.first()) else {
-        return;
-    };
-    let gone: Vec<f64> = p.all("gone").map(|t| t.b).collect();
-    let page = Place::facing(its_place(s, foe), 0.0);
-    let left = gone.iter().filter(|&&g| b < g).count();
-    // what is left of it
-    if left < gone.len() && left > 0 {
-        let card = Card::new(foe, page);
-        let card = QUARTERS[..gone.len() - left]
-            .iter()
-            .fold(card, |card, q| card.without(q.0));
-        fx.card(card);
-    }
-    // the eraser goes to and fro
-    let from = |i: usize| {
-        if i == 0 {
-            -2.45
-        } else {
-            gone[i - 1] + if i == 3 { 0.25 } else { 0.05 }
+    let Some(rub) = Rub::of(s, p) else { return };
+    let (foe, mid) = (rub.foe, its_place(s, rub.foe));
+    let seed = p.sn * 7;
+    let shakes = 0.05 * wave(2.5 * (b - RUBS) + 0.25);
+    let page = Place::facing(mid, shakes);
+    let much = 0.5 * (rub.far(b) + 1.0);
+    if (RUBS..0.0).contains(&b) && !rub.gone.is_empty() {
+        // what is left of it, a line where the rest was, and crumbs
+        crumbs(fx, s.foot(foe), much, 1.0, CRUMBS);
+        dashes(fx, mid, 1.0, |q| q.0 * rub.way.0 + q.1 * rub.way.1 < rub.far(b) - 0.1);
+        if much < 1.0 {
+            fx.card(Card::new(foe, page).only(&rub.left(b)));
         }
-    };
-    let rubs = |i: usize| -> P3 {
-        let u = seg(b, from(i), gone[i]);
-        let (far, times) = if i == 3 { (34.0, 2.5) } else { (20.0, 1.5) };
-        let (x, y) = QUARTERS[i].1;
-        let to = far * dmath::sin(dmath::TAU * times * u);
-        page.point((x + to, y + 0.35 * to))
-    };
-    let home = mouth(s, p.who, s.foot(foe));
-    let i = gone.iter().position(|&g| b < g).unwrap_or(3);
-    if !gone.is_empty() && (-3.0..0.8).contains(&b) {
-        let here = rubs(i.min(gone.len() - 1));
-        let tip = if b < -2.45 {
-            between(home, here, eo(seg(b, -3.0, -2.45)))
-        } else if b >= 0.0 {
-            between(rubs(3.min(gone.len() - 1)), home, ei(seg(b, 0.15, 0.8)))
-        } else {
-            here
-        };
-        slide(fx, s, p.who, nearer(tip, 46.0), Head::Eraser);
     }
-    for (i, &g) in gone.iter().enumerate() {
+    let home = mouth(s, p.who, s.foot(foe));
+    let at = |b: f64| behind(page.point(rub.tip(b)), -46.0);
+    if !rub.gone.is_empty() && (-3.0..0.8).contains(&b) {
+        let tip = if b < RUBS {
+            between(home, at(RUBS), eo(seg(b, -3.0, RUBS)))
+        } else {
+            between(at(b.min(0.0)), home, ei(seg(b, 0.15, 0.8)))
+        };
+        slide(fx, s, p.who, tip, Head::Eraser);
+    }
+    // on the side where it does not rub
+    let me = s.mid(p.who);
+    let side = if s.foot(foe).0 < me.0 { 1.0 } else { -1.0 };
+    for (i, &g) in rub.gone.iter().enumerate() {
         let age = (b - g) * s.beat;
-        let seed = u64::from(p.sn) * 7 + i as u64;
-        let (x, y) = QUARTERS[i.min(3)].1;
-        let at = nearer(page.point((x, y)), 30.0);
+        let seed = u64::from(seed) + i as u64;
         if age >= 0.0 {
+            let at = at(g);
             fx.chips(at, None, age, 0.9, 7, 210.0, RUBBER, seed);
             fx.chips(at, None, age, 0.8, 3, 180.0, WHITE, seed + 50);
             fx.star(at, 34.0, RUBBER, age, seed);
         }
-        // a sad note sinks out of its bell
-        let (u, side) = (seg(b, g - 0.1, g + 1.3), i as f64);
+        // a sad note sinks out of its bell, each one lower than the last
+        let (u, i) = (seg(b, g - 0.1, g + if i == 3 { 1.6 } else { 0.95 }), i as f64);
         if u > 0.0 && u < 1.0 {
-            let me = s.mid(p.who);
             let at = (
-                me.0 - 48.0 - 13.0 * side,
+                me.0 + side * (46.0 + 17.0 * i),
                 me.1 + 20.0,
-                me.2 + 62.0 - 58.0 * u * u + 10.0 * side,
+                me.2 + 86.0 - 18.0 * i - 50.0 * u * u,
             );
             fx.note(
                 at,
-                38.0 * there(u, 0.0, 1.0, 0.15),
+                52.0 * there(u, 0.0, 1.0, 0.12),
                 [96.0, 150.0, 255.0],
-                0.35 + 0.5 * u,
+                side * (0.2 + 0.7 * u),
             );
         }
     }
     if b >= 0.0 {
-        let at = nearer(its_place(s, foe), 30.0);
+        let at = behind(mid, -30.0);
         fx.blow(at, None, RUBBER, 1.15, b * s.beat, u64::from(p.sn));
         fx.shock(s.foot(foe), 110.0, seg(b, 0.0, 0.7), RUBBER);
     }
 }
+
+/// How the crumbs lie, whoever they are of.
+const CRUMBS: u32 = 77;
 
 /// Nothing is left to be seen of somebody but its ring and, `h` high, its bar and what it loses.
 fn gone(h: f64, ring: f64) -> Body {
@@ -489,28 +440,50 @@ fn its_place(s: &Scene, who: usize) -> P3 {
 }
 
 fn rubbed(p: &Played, b: f64, who: usize) -> Body {
-    if p.told("eraser").and_then(|t| t.who.first()) != Some(&who) {
+    if who == p.who {
+        // (its head sinks on every note)
+        let sinks = p
+            .all("gone")
+            .map(|t| there(b, t.b - 0.05, t.b + 0.42, 0.1))
+            .fold(0.0, f64::max);
+        return Body {
+            squash: (1.0 + 0.09 * sinks, 1.0 - 0.13 * sinks),
+            ..Body::SAME
+        };
+    }
+    if p.told("eraser").and_then(|t| t.who.first()) != Some(&who) || p.told("gone").is_none() {
         return Body::SAME;
     }
-    match p.told("gone") {
-        Some(t) if b >= t.b && b < 0.0 => gone(2.0 * MID, 1.0),
-        Some(t) if b < t.b => Body {
-            roll: 7.0 * wave(3.0 * b) * seg(b, -2.45, -2.3),
-            ..Body::SAME
-        },
-        _ => Body::SAME,
+    if (RUBS..0.0).contains(&b) {
+        gone(2.0 * MID, 1.0)
+    } else {
+        Body::SAME
     }
 }
 
-/// How many beats it takes to draw itself again.
+/// How many beats it takes to draw itself again, and then to get its arms and legs.
 const DRAWS: f64 = 0.8;
+const LIMBS: f64 = 0.3;
+
+/// When it draws itself again.
+fn draws(it: &Stay) -> f64 {
+    it.all("draws").next().map_or(f64::INFINITY, |t| t.b)
+}
 
 fn scribbled(it: &Stay, b: f64, who: usize) -> Body {
     if it.came.who.first() != Some(&who) || b < 0.0 {
         return Body::SAME;
     }
     if b < it.goes + 0.3 {
-        return gone(2.0 * MID, 1.0);
+        return if b < draws(it) {
+            gone(2.0 * MID, 1.0)
+        } else {
+            // (it is where it is, so that what it plays then is at its place; only its picture is another one)
+            Body {
+                hidden: true,
+                ..Body::SAME
+            }
+        };
     }
     let u = it.out(b - 0.3, 0.5);
     let k = 0.75 + 0.25 * spring(u);
@@ -523,68 +496,31 @@ fn scribbled(it: &Stay, b: f64, who: usize) -> Body {
 /// Crumbs on its square and a line where it was; on its turn it draws itself again, like a child would, and waddles about so.
 fn scribble(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&foe) = it.came.who.first() else { return };
-    let draws = it.all("draws").next().map_or(f64::INFINITY, |t| t.b);
-    let ends = it.goes + 0.3;
-    let (mid, foot) = (its_place(s, foe), s.foot(foe));
+    let (draws, ends) = (draws(it), it.goes + 0.3);
+    let foot = s.foot(foe);
     let seed = it.id * 13;
     let left = 1.0 - seg(b, ends, ends + 1.0);
     if b < 0.0 || left <= 0.0 {
         return;
     }
-    for i in 0..13u32 {
-        let d = |k: u64| dice(seed, 3 * u64::from(i) + k);
-        let at = polar(foot, d(0) * dmath::TAU, 12.0 + 34.0 * d(1));
-        let col = if i % 4 == 0 { WHITE } else { RUBBER };
-        fx.floor().disc(at, (3.5 + 3.5 * d(2)) * left, col, 1.0);
-    }
+    let was = it.came.sq.first().map_or(foot, |&q| s.at(q));
+    crumbs(fx, was, 1.0, left, CRUMBS);
     if b < draws && b < ends {
         // where it was
-        let a = 0.75 + 0.2 * wave(0.5 * b);
-        let mut t = Tool::new(Place::facing(mid, 0.0));
-        for i in 0..11 {
-            let (a0, a1) = (
-                f64::from(i) * dmath::TAU / 11.0,
-                (f64::from(i) + 0.5) * dmath::TAU / 11.0,
-            );
-            let p = |a: f64| polar((0.0, 0.0), a, MID - 3.0);
-            t.taper(
-                &[p(a0), p(0.5 * (a0 + a1)), p(a1)],
-                2.3,
-                2.3,
-                [214.0 * a, 206.0 * a, 226.0 * a],
-            )
-            .flat();
-        }
-        fx.tool(t);
+        dashes(fx, its_place(s, foe), 0.86 + 0.14 * wave(0.5 * b), |_| true);
         return;
     }
-    let u = seg(b, draws, draws + DRAWS);
     if b < ends {
-        let walks = seg(b, draws + DRAWS, draws + DRAWS + 0.3);
-        let waddle = 0.16 * wave(b) * walks;
-        let hops = 7.0 * wave(b).abs() * walks;
-        let page = Place::facing(up((mid.0, mid.1), mid.2 + hops), waddle);
-        let mut card = Card::crayon(foe, page, seed + (b * 3.0).floor().max(0.0) as u32);
-        if u < 1.0 {
-            // round and round, as a child draws
-            let to = dmath::PI / 2.0 - dmath::TAU * u;
-            let mut slice = vec![(0.0, 0.0)];
-            slice.extend((0..=20).map(|i| polar((0.0, 0.0), lerp(dmath::PI / 2.0, to, f64::from(i) / 20.0), 1.7)));
-            card = card.only(&slice);
-            fx.card(card);
-            let at = nearer(page.point(polar((0.0, 0.0), to, MID)), 20.0);
-            let mut t = Tool::new(Place::facing(at, 0.5 + 0.25 * wave(4.0 * b)));
-            let col = [RED, BLUE, SUN][(3.0 * u) as usize % 3];
-            t.rod((4.0, 6.0), (0.0, 0.0), 2.6, col);
-            t.rod((22.0, 33.0), (6.0, 9.0), 7.0, col);
-            t.rod((17.0, 25.5), (13.0, 19.5), 7.4, CREAM).flat();
-            fx.tool(t);
-        } else {
-            fx.card(card);
-        }
+        let (x, y, h) = s.mid(foe);
+        let limbs = spring(seg(b, draws + DRAWS, draws + DRAWS + LIMBS));
+        let u = seg(b, draws, draws + DRAWS);
+        let mid = child_draws(fx, s, foe, (x, y, h - MID), u, limbs, b, seed);
+        let y = mid.2 + 1.9 * MID;
+        fx.bar(Bar::of(s, foe, (mid.0 - 30.0, mid.1, y), (mid.0 + 30.0, mid.1, y)));
         return;
     }
     // and there it is again
+    let mid = its_place(s, foe);
     let age = (b - ends) * s.beat;
     for (i, col) in [RED, BLUE, SUN].into_iter().enumerate() {
         fx.chips(
@@ -610,27 +546,8 @@ const UNDER: f64 = -2.2;
 const SEES: f64 = -1.0;
 const FALLS: f64 = -0.62;
 
-/// The painted hole: a black one with a cream rim, and a tiny river far below.
-fn painted_hole(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64, b: f64) {
-    if k <= 0.03 {
-        return;
-    }
-    fx.floor().ellipse(at, 57.0 * k, 57.0 * k, INK, 0.8);
-    Hole::round(s, at, 50.0).rim(CREAM).deep(64.0).open(k).draw(fx);
-    let mut t = Tool::sized(Place::level((at.0, at.1 - 1.0, 1.5), 0.0), k);
-    // (up its page is toward the wall)
-    let mid = -8.0;
-    t.oval((0.0, mid), 33.0, 21.0, [44.0, 84.0, 62.0]).flat();
-    t.oval((-3.0, mid + 1.5), 27.0, 16.0, [84.0, 150.0, 76.0]).flat();
-    let bend = |x: f64| (x, mid + 8.0 * wave(0.021 * x));
-    let river: Vec<(f64, f64)> = (0..=8).map(|i| bend(lerp(-29.0, 27.0, f64::from(i) / 8.0))).collect();
-    t.taper(&river, 5.2, 6.4, [64.0, 160.0, 255.0]).flat();
-    for i in 0..2 {
-        let u = (0.4 * b + 0.5 * f64::from(i)).rem_euclid(1.0);
-        t.dot(bend(lerp(-24.0, 22.0, u)), 2.6, WHITE).flat();
-    }
-    fx.tool(t);
-}
+/// How high whoever has no floor under it hangs in the air.
+const HANGS: f64 = 30.0;
 
 fn look_down(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(t) = p.told("hole") else { return };
@@ -643,16 +560,23 @@ fn look_down(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let start = polar(from, ang, (0.5 * dist(from, to)).min(92.0));
     let goes = seg(b, PULLED, UNDER);
     let at = along(start, to, goes * goes * (3.0 - 2.0 * goes));
-    if (-3.6..0.0).contains(&b) {
-        painted_hole(fx, s, at, spring(seg(b, -3.55, PAINTED)), b);
+    if b < 0.0 {
+        Canyon {
+            at,
+            swept: seg(b, -3.55, PAINTED),
+            open: eo(seg(b, PAINTED, PAINTED + 0.3)),
+            size: 1.0,
+            flaps: bump(goes),
+        }
+        .draw(fx, b);
     }
     let home = mouth(s, p.who, to);
     let round = |u: f64| up(polar(start, dmath::TAU * u, 38.0), 8.0);
     let edge = up(polar(at, ang + dmath::PI, 46.0), 8.0);
     let tip = match b {
         _ if b < -3.55 => between(home, round(0.0), seg(b, -3.8, -3.55)),
-        _ if b < PAINTED => round(1.5 * seg(b, -3.55, PAINTED)),
-        _ if b < PULLED => between(round(1.5), edge, seg(b, PAINTED, PULLED)),
+        _ if b < PAINTED => round(seg(b, -3.55, PAINTED)),
+        _ if b < PULLED => between(round(1.0), edge, seg(b, PAINTED, PULLED)),
         _ => between(edge, home, ei(seg(b, UNDER + 0.05, UNDER + 0.65))),
     };
     if (-3.8..UNDER + 0.65).contains(&b) {
@@ -712,7 +636,7 @@ fn over_nothing(p: &Played, b: f64, who: usize) -> Body {
     let hangs = seg(b, UNDER - 0.25, UNDER);
     if b < SEES {
         return Body {
-            by: (0.0, 0.0, (9.0 + 2.5 * wave(0.7 * b)) * hangs),
+            by: (0.0, 0.0, (HANGS + 5.0 * wave(0.8 * b)) * hangs),
             ring: 1.0 - hangs,
             ..Body::SAME
         };
@@ -723,7 +647,7 @@ fn over_nothing(p: &Played, b: f64, who: usize) -> Body {
         let looks = seg(u, 0.0, 0.35);
         let shivers = if u > 0.35 { wave(9.0 * u) } else { 0.0 };
         return Body {
-            by: (3.0 * shivers, 0.0, 9.0 + 12.0 * bump(seg(u, 0.3, 0.75))),
+            by: (3.0 * shivers, 0.0, HANGS + 12.0 * bump(seg(u, 0.3, 0.75))),
             roll: 16.0 * looks * (1.0 - seg(u, 0.35, 0.5)),
             squash: (1.0 - 0.14 * seg(u, 0.35, 0.5), 1.0 + 0.18 * seg(u, 0.35, 0.5)),
             ring: 0.0,
@@ -736,7 +660,7 @@ fn over_nothing(p: &Played, b: f64, who: usize) -> Body {
     }
     Body {
         ring: 0.0,
-        ..falls(u).and(Body::up(9.0 * (1.0 - seg(b, FALLS, FALLS + 0.15))))
+        ..falls(u).and(Body::up(HANGS * (1.0 - seg(b, FALLS, FALLS + 0.2))))
     }
 }
 
@@ -744,14 +668,14 @@ fn over_nothing(p: &Played, b: f64, who: usize) -> Body {
 fn down_there(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&q) = it.came.sq.first() else { return };
     let at = s.at(q);
-    painted_hole(fx, s, at, 1.0 - ei(it.out(b - 0.35, 0.5)), b);
+    Canyon::there(at, 1.0 - ei(it.out(b - 0.35, 0.5))).draw(fx, b);
     let climbs = it.all("climbs").next().map_or(f64::INFINITY, |t| t.b);
     if b > 0.9 && b < climbs.min(it.goes) {
         // little stars: somebody is down there
         let k = seg(b, 0.9, 1.3) * (1.0 - seg(b, climbs - 0.3, climbs));
         for i in 0..3 {
             let u = 0.35 * b + f64::from(i) / 3.0;
-            let p = (at.0 + 24.0 * wave(u + 0.25), at.1 + 6.0 + 13.0 * wave(u), 10.0);
+            let p = (at.0 + 27.0 * wave(u + 0.25), at.1 + 18.0 + 15.0 * wave(u), 6.0);
             little_star(fx, p, 9.0 * k, 0.4 * wave(2.0 * u), GOLD);
         }
     }

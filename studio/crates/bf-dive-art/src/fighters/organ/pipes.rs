@@ -35,9 +35,9 @@ pub fn one(tool: &mut Tool, (x, y): P2, r: f64, high: f64) -> P2 {
     (x, foot + 0.72 * r)
 }
 
-/// The front of an organ: five pipes behind the ball of the one at floor point `foot`, `k` of them out, the middle one first.
-/// `loud` (0 to 1) shakes them.
-pub fn front(fx: &mut Fx, foot: P2, k: f64, loud: f64, b: f64) {
+/// The front of an organ: five pipes behind the ball of the one at floor point `foot`, `size` as high as usual, `k` of them
+/// out, the middle one first. `loud` (0 to 1) shakes them.
+pub fn front(fx: &mut Fx, foot: P2, size: f64, k: f64, loud: f64, b: f64) {
     if k <= 0.02 {
         return;
     }
@@ -49,7 +49,7 @@ pub fn front(fx: &mut Fx, foot: P2, k: f64, loud: f64, b: f64) {
         (1.0, 37.0, 15.0, 124.0),
         (0.0, 0.0, 19.0, 148.0),
     ] {
-        let out = spring(seg(k, 0.16 * i, 0.68 + 0.16 * i));
+        let out = size * spring(seg(k, 0.16 * i, 0.68 + 0.16 * i));
         if out <= 0.05 {
             continue;
         }
@@ -74,6 +74,13 @@ pub struct Peeps {
 
 /// How high the haunted pipe is, on its page.
 pub const HIGH: f64 = 142.0;
+
+/// How high the haunted pipe on floor point `at` is at most, against its full height: at the back of the stage it is shorter,
+/// so that one sees the ghost over it before it dives in.
+pub fn tall(s: &Scene, at: P2) -> f64 {
+    let room = headroom(s, up(at, 0.0)) - 64.0;
+    (room / (HIGH * std::f64::consts::SQRT_2)).clamp(0.68, 1.0)
+}
 
 /// The haunted pipe on floor point `at`, `k` of it out of the boards. It leans by `lean`, and `peeps` look out of its mouth.
 pub fn haunted(fx: &mut Fx, at: P2, k: f64, lean: f64, peeps: Peeps) {
