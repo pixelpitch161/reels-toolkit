@@ -45,7 +45,7 @@ pub use self::fx::{
 };
 pub use self::hit::{Hit, charge, colour, jolt, land, thud};
 pub use self::pen::Pen;
-pub use self::scene::{Blow, Given, On, Shot, Size, Spot, Stand, Strike, Wall, Wear, Worn};
+pub use self::scene::{Blow, Given, Kept, On, Shot, Size, Spot, Stand, Strike, Wall, Wear, Worn};
 pub use self::show::{Act, Show, Shows};
 pub use self::tool::{Place, Tool};
 pub use crate::camera::V3 as Col;

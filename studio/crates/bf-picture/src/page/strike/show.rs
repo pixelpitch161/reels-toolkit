@@ -2,11 +2,11 @@
 
 use bf_barfight::kit::Level;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play};
+use bf_barfight::{HitKind, Match, Play};
 
 use super::fx::{Fx, Pose};
 use super::hit::{self, Hit};
-use super::scene::{self, Strike, Worn};
+use super::scene::{self, Kept, Strike, Worn};
 use super::{Eye, LAST, signs};
 use crate::page::{Draw, camera, hops};
 
@@ -24,6 +24,8 @@ pub struct Act {
     hit: Hit,
     /// Whether what it bites out of the page is burnt: the paper scorched round it, embers along its rim.
     burns: bool,
+    /// Draws what the balls it hit keep of it to the end of the match.
+    keeps: Option<fn(&mut Fx, &Kept)>,
 }
 
 impl Act {
@@ -33,6 +35,7 @@ impl Act {
         marks: None,
         hit: Hit::FULL,
         burns: true,
+        keeps: None,
     };
 
     /// An attack drawn by `draw`, its hits the shared ones, its mark (a special's) today's.
@@ -42,6 +45,7 @@ impl Act {
             marks: None,
             hit: Hit::FULL,
             burns: true,
+            keeps: None,
         }
     }
 
@@ -62,6 +66,13 @@ impl Act {
     /// a blade, water).
     pub const fn cold(mut self) -> Act {
         self.burns = false;
+        self
+    }
+
+    /// Every ball it hits keeps something of it, drawn by `keeps` ([`Kept`]): a medal, a hat, small and at the ball's rim, for
+    /// it is there to the end of the match. Of all the acts of a show the one that hit a ball last draws all it has.
+    pub const fn keeps(mut self, keeps: fn(&mut Fx, &Kept)) -> Act {
+        self.keeps = Some(keeps);
         self
     }
 
@@ -170,6 +181,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
     let eye = Eye { rp: u * d.z(), ox, oy };
     let mut fx = Fx::new(eye, (lamp.0 / u, lamp.1 / u));
     let beat = d.bar() / 4.0;
+    keepsakes(&mut fx, d, now, u, false);
     // the turns whose show draws what they left on balls, each with how much was in the air once its act was drawn
     let mut leaves = Vec::new();
     for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
@@ -256,6 +268,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         }
     }
     wear(&mut fx, d, now, u, &leaves);
+    keepsakes(&mut fx, d, now, u, true);
     fx.done(u)
 }
 
@@ -290,6 +303,39 @@ fn wear(fx: &mut Fx, d: &Draw, now: f64, u: f64, leaves: &[Leaves]) {
     }
     air.extend(acts);
     fx.out.air = air;
+}
+
+/// What the balls keep of the shows' hits ([`Act::keeps`]), each on its ball as that stands in this frame. Those the turn
+/// that is on hits or moves (`struck`) come last of all, when its show has moved them; the others first, under all that
+/// flies over them.
+fn keepsakes(fx: &mut Fx, d: &Draw, now: f64, u: f64, struck: bool) {
+    let m = d.m();
+    let shows = d.pic.art.shows;
+    let on = m.turns.iter().rev().find(|turn| turn.t_aim <= d.p);
+    let moved =
+        |ball: usize| on.is_some_and(|turn| turn.ball == Some(ball) || turn.hits.iter().any(|h| h.ball == ball));
+    for ball in (0..m.balls.len()).filter(|&ball| moved(ball) == struck) {
+        let mut had = Vec::new();
+        let mut draws = None;
+        for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_one <= d.p) {
+            let Some((level, keeps)) =
+                show_of(shows, m, k).and_then(|(show, level)| Some((level, show.act(level).keeps?)))
+            else {
+                continue;
+            };
+            let hit = (turn.hits.iter()).find(|h| h.ball == ball && h.from_turn == turn.n && !h.shielded && h.t <= d.p);
+            if let Some(hit) = hit.filter(|h| h.kind == HitKind::Own) {
+                had.push((level, d.p - hit.t));
+                draws = Some(keeps);
+            }
+        }
+        if let Some(keeps) = draws
+            && let Some(kept) = scene::kept(d, now, &fx.out, ball, had, u)
+        {
+            fx.solid = 1.0;
+            keeps(fx, &kept);
+        }
+    }
 }
 
 #[cfg(test)]
