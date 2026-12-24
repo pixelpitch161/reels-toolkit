@@ -94,7 +94,10 @@ impl Cloth {
         let fine: Vec<f32> = if hi - lo < PLAIN {
             sewn(heart, closeup)
         } else {
-            rough.iter().map(|&v| clamp01((f64::from(v) - lo) / (hi - lo)) as f32).collect()
+            rough
+                .iter()
+                .map(|&v| clamp01((f64::from(v) - lo) / (hi - lo)) as f32)
+                .collect()
         };
         let soft = box_blur(&fine, 1)
             .iter()
@@ -105,7 +108,10 @@ impl Cloth {
 
     /// The brightness at a place of the whole cloth.
     pub(super) fn look_up(&self, x: f64, y: f64, soft: bool) -> f64 {
-        let (x, y) = (x.clamp(0.0, W as f64 - 1.0) as usize, y.clamp(0.0, H as f64 - 1.0) as usize);
+        let (x, y) = (
+            x.clamp(0.0, W as f64 - 1.0) as usize,
+            y.clamp(0.0, H as f64 - 1.0) as usize,
+        );
         f64::from(if soft { &self.soft } else { &self.fine }[y * W + x])
     }
 
@@ -200,7 +206,12 @@ pub(super) fn banner(dye: Dye<'_>, k: usize, w: i32, h: i32, scale: f64) -> Img<
     let mut a = sprite(w as usize, h as usize);
     let half = f64::from(w) / 2.0;
     // where the cloth ends at each column
-    let ragged = |x: i32| (-1..=1).map(|d| rnd([k as i64 * 5 + 11, i64::from(w), i64::from(x + d)])).sum::<f64>() / 3.0;
+    let ragged = |x: i32| {
+        (-1..=1)
+            .map(|d| rnd([k as i64 * 5 + 11, i64::from(w), i64::from(x + d)]))
+            .sum::<f64>()
+            / 3.0
+    };
     let end = |x: i32| {
         let c = (f64::from(x) - (half - 0.5)).abs() / half;
         let foot = f64::from(h - 1);
@@ -327,7 +338,13 @@ pub(super) fn flag(dye: Dye<'_>, w: i32, h: i32, pic: usize) -> Img<u8> {
             let c = if y == 0 || y == h - 1 {
                 rt[5]
             } else {
-                tone(clamp01(0.30 + 0.44 * piece.at(x, y) + 0.14 * dmath::cos(u)), rt, 0.5, x, y)
+                tone(
+                    clamp01(0.30 + 0.44 * piece.at(x, y) + 0.14 * dmath::cos(u)),
+                    rt,
+                    0.5,
+                    x,
+                    y,
+                )
             };
             put(&mut a, x + 2, y + 3 + d, c);
         }
@@ -398,13 +415,22 @@ pub(super) fn plate(dye: Dye<'_>, (light, tint): (Px, Px), k: usize, txt: &str, 
         Some(tone(f, rt, 0.5, x, y))
     });
     let mut a = outline(&a, [10, 6, 16]);
-    let (x, hang) = if k == 0 { (PLATE_WORDS, Hang::Left) } else { (w + 2 - PLATE_WORDS, Hang::Right) };
+    let (x, hang) = if k == 0 {
+        (PLATE_WORDS, Hang::Left)
+    } else {
+        (w + 2 - PLATE_WORDS, Hang::Right)
+    };
     if !bare {
         tall(&mut a, txt, (x, 9), hang, Ink::on_cloth(light, tint), &level);
     }
     if words + 46 <= PLATE_W {
         let cx = if k == 0 { PLATE_BALL } else { w + 2 - PLATE_BALL };
-        px::paste_mid(&mut a, ball, f64::from(cx), f64::from(h) / 2.0 + 1.0 - ball.h as f64 / 2.0);
+        px::paste_mid(
+            &mut a,
+            ball,
+            f64::from(cx),
+            f64::from(h) / 2.0 + 1.0 - ball.h as f64 / 2.0,
+        );
     }
     a
 }
@@ -469,7 +495,11 @@ mod tests {
             let b = banner(dye, 0, 36, 92, 1.5);
             assert!((0..36).all(|x| b.px(x, 0)[3] == 255), "{mood:?}: its top is whole");
             let foot = (0..36).filter(|&x| b.px(x, 91)[3] > 0).count();
-            assert_eq!(foot == 36, matches!(look.cut, Cut::Fringe | Cut::Flat), "{mood:?}: {foot}");
+            assert_eq!(
+                foot == 36,
+                matches!(look.cut, Cut::Fringe | Cut::Flat),
+                "{mood:?}: {foot}"
+            );
         }
     }
 }

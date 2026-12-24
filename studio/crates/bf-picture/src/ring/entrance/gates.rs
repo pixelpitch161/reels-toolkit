@@ -133,10 +133,7 @@ pub(super) fn gate(s: &Side<'_>, row: &[f64]) -> (Img<u8>, Img<u8>) {
     let (hall, rt) = (&s.look.hall, s.ramp);
     let mut a = sprite(WI as usize, HI as usize);
     let mut b = a.clone();
-    let mut e = Easel {
-        img: &mut a,
-        mid: None,
-    };
+    let mut e = Easel { img: &mut a, mid: None };
     e.dab((14.0, 160.0), (150.0, 210.0), |p| {
         let on = p.x >= 14.0 && p.x < 160.0 && p.v >= 150.0 && f64::from(p.j) < row[p.i as usize];
         let seam = (p.i - 14).rem_euclid(13);
@@ -158,10 +155,7 @@ pub(super) fn gate(s: &Side<'_>, row: &[f64]) -> (Img<u8>, Img<u8>) {
         Gate::Curtain => curtain_gate(s, &mut e),
         Gate::Gala => gala_gate(s, &mut e),
     }
-    let mut e = Easel {
-        img: &mut b,
-        mid: None,
-    };
+    let mut e = Easel { img: &mut b, mid: None };
     match s.look.gate {
         Gate::Light => light_sign(s, &mut e),
         Gate::Forge => forge_sign(s, &mut e),
@@ -280,9 +274,13 @@ fn light_gate(s: &Side<'_>, e: &mut Easel<'_>) {
         (21, 0.88),
         (22, 0.66),
     ];
-    tunnel(s, e, &lit, |u| 0.14 + 0.16 * u, |p, x0| {
-        p.tone(1.0 - p.far(x0, 182.0, 13.0, 15.0) * 0.42, rt, 0.8)
-    });
+    tunnel(
+        s,
+        e,
+        &lit,
+        |u| 0.14 + 0.16 * u,
+        |p, x0| p.tone(1.0 - p.far(x0, 182.0, 13.0, 15.0) * 0.42, rt, 0.8),
+    );
     for x in PILLARS {
         let heart = s.cloth.heart;
         let piece = s.cloth.cut(14, 50, 1.2).round(heart.0 + (x - GX) * 1.2, heart.1);
@@ -349,19 +347,31 @@ fn teeth(e: &mut Easel<'_>, metal: &Ramp, x: f64, (top, thin, end): (f64, f64, f
         }
         let less = (p.v - thin).clamp(0.0, 20.0_f64.min(end - thin)) * taper;
         let d = (p.x - x).abs();
-        [4, 2, 0].into_iter().zip([wide[2], wide[1], wide[0]]).find(|t| d < t.1 - less).map(|t| metal[t.0])
+        [4, 2, 0]
+            .into_iter()
+            .zip([wide[2], wide[1], wide[0]])
+            .find(|t| d < t.1 - less)
+            .map(|t| metal[t.0])
     });
 }
 
 fn forge_gate(s: &Side<'_>, e: &mut Easel<'_>) {
     let (m, rt) = (s.look.metal, s.ramp);
     let lit = [(0, 0.40), (1, 0.60), (13, 0.62), (14, 0.45)];
-    tunnel(s, e, &lit, |u| 0.12 + 0.3 * u, |p, x0| {
-        p.tone(1.12 - p.far(x0, 188.0, 15.0, 20.0) * 0.55, &HOT, 0.8)
-    });
+    tunnel(
+        s,
+        e,
+        &lit,
+        |u| 0.12 + 0.3 * u,
+        |p, x0| p.tone(1.12 - p.far(x0, 188.0, 15.0, 20.0) * 0.55, &HOT, 0.8),
+    );
     e.change((GX - MW, GX + MW), (160.0, GY), |p, c| {
         let g = steps(clamp01(1.1 - (p.v - 196.0).abs() / 34.0) * 0.5, 6.0, p.i, p.j);
-        hold([f64::from(c[0]) + g * 255.0, f64::from(c[1]) + g * 110.0, f64::from(c[2]) + g * 30.0])
+        hold([
+            f64::from(c[0]) + g * 255.0,
+            f64::from(c[1]) + g * 110.0,
+            f64::from(c[2]) + g * 30.0,
+        ])
     });
     for i in 0..7 {
         let x = GX - MW + 4.0 + 9.0 * f64::from(i);
@@ -388,7 +398,8 @@ fn forge_gate(s: &Side<'_>, e: &mut Easel<'_>) {
             if d >= 7.0 && (s.smoke.at(p.i, p.j) - 0.5).abs() < 0.035 {
                 return Some(HOT[3]);
             }
-            let v = 0.46 - (p.x - x) * 0.025
+            let v = 0.46
+                - (p.x - x) * 0.025
                 - if (p.v - 155.0) % 18.0 < 1.0 { 0.15 } else { 0.0 }
                 - if d > 9.0 { 0.1 } else { 0.0 };
             Some(p.tone(v, m, 0.6))
@@ -466,9 +477,13 @@ fn shard(img: &mut Img<u8>, (x, y): (f64, f64), (h, w, lean): (f64, f64, f64), r
 fn ice_gate(s: &Side<'_>, e: &mut Easel<'_>) {
     let rp = ice_ramp(s);
     let lit = [(0, 0.60), (1, 0.86), (9, 0.82), (10, 0.6), (18, 0.92)];
-    tunnel(s, e, &lit, |u| 0.22 + 0.4 * u, |p, x0| {
-        p.tone(1.1 - p.far(x0, 182.0, 13.0, 15.0) * 0.4, &rp, 0.8)
-    });
+    tunnel(
+        s,
+        e,
+        &lit,
+        |u| 0.22 + 0.4 * u,
+        |p, x0| p.tone(1.1 - p.far(x0, 182.0, 13.0, 15.0) * 0.4, &rp, 0.8),
+    );
     const GROWN: [(f64, f64, f64, f64); 6] = [
         (26.0, 34.0, 7.0, 0.30),
         (19.0, 46.0, 7.0, 0.20),
@@ -507,14 +522,22 @@ fn ice_sign(s: &Side<'_>, e: &mut Easel<'_>) {
         if p.v < 96.0 {
             let up = (96.0 - p.v) * 0.5;
             let on = p.v >= 88.0 && p.x >= (6.0 + up).max(8.0) && p.x < (166.0 - up).min(164.0);
-            let glint = if (p.x * 0.8 - p.v).rem_euclid(23.0) < 5.0 { 0.2 } else { 0.0 };
+            let glint = if (p.x * 0.8 - p.v).rem_euclid(23.0) < 5.0 {
+                0.2
+            } else {
+                0.0
+            };
             return on.then(|| p.tone(0.62 + glint - (p.v - 90.0) * 0.03, &rp, 0.6));
         }
         let d = depth(p)?;
         if (3.0..4.2).contains(&d) {
             return Some(rt[5]);
         }
-        let glint = if (p.x * 0.7 + p.v).rem_euclid(17.0) < 4.0 { 0.12 } else { 0.0 };
+        let glint = if (p.x * 0.7 + p.v).rem_euclid(17.0) < 4.0 {
+            0.12
+        } else {
+            0.0
+        };
         (d < 4.0).then(|| p.tone(0.78 - 0.1 * d + glint, &rp, 0.5))
     });
     foot_light(e, rp[6], None);
@@ -535,9 +558,13 @@ fn icicles(img: &mut Img<u8>, gap: usize, (least, more): (f64, f64), (v, w): (f6
 
 fn deco_gate(s: &Side<'_>, e: &mut Easel<'_>) {
     let (m, hall, rt) = (s.look.metal, &s.look.hall, s.ramp);
-    tunnel(s, e, &[(1, 0.62), (8, 0.60), (15, 0.62)], |u| 0.10 + 0.2 * u, |p, x0| {
-        p.tone(1.05 - p.far(x0, 184.0, 13.0, 16.0) * 0.42, rt, 0.8)
-    });
+    tunnel(
+        s,
+        e,
+        &[(1, 0.62), (8, 0.60), (15, 0.62)],
+        |u| 0.10 + 0.2 * u,
+        |p, x0| p.tone(1.05 - p.far(x0, 184.0, 13.0, 16.0) * 0.42, rt, 0.8),
+    );
     for (j, (w, t)) in [(31.0, 160.0), (27.0, 164.0), (23.0, 169.0)].into_iter().enumerate() {
         let j = j as f64;
         e.dab((GX - w - 3.0, GX + w + 3.0), (t - 2.0, GY), |p| {
@@ -550,7 +577,14 @@ fn deco_gate(s: &Side<'_>, e: &mut Easel<'_>) {
     for x in PILLARS {
         e.dab((x - 13.0, x + 13.0), (155.0, GY + 7.0), |p| {
             let d = p.off(x);
-            for (v, w) in [(GY + 4.0, 13.0), (GY + 1.0, 12.0), (GY - 2.0, 10.0), (162.0, 10.0), (159.0, 11.0), (156.0, 12.0)] {
+            for (v, w) in [
+                (GY + 4.0, 13.0),
+                (GY + 1.0, 12.0),
+                (GY - 2.0, 10.0),
+                (162.0, 10.0),
+                (159.0, 11.0),
+                (156.0, 12.0),
+            ] {
                 if d < w && p.band(v, v + 2.4) {
                     return Some(p.tone(0.85 - (p.v - v) * 0.22, m, 0.4));
                 }
@@ -571,7 +605,11 @@ fn deco_gate(s: &Side<'_>, e: &mut Easel<'_>) {
             {
                 return Some(m[if *q < 0.0 { 4 } else { 3 }]);
             }
-            let vein = if (s.smoke.at(p.i, p.j) - 0.42).abs() < 0.02 { 0.3 } else { 0.0 };
+            let vein = if (s.smoke.at(p.i, p.j) - 0.42).abs() < 0.02 {
+                0.3
+            } else {
+                0.0
+            };
             Some(p.tone(0.24 - (p.x - x) * 0.012 + vein, hall, 0.6))
         });
     }
@@ -595,7 +633,12 @@ fn deco_sign(s: &Side<'_>, e: &mut Easel<'_>) {
         let f = if ray.rem_euclid(1.0) < 0.5 { 0.62 } else { 0.22 };
         Some(p.tone(f + if r > 32.0 { 0.2 } else { 0.0 } - (r - 10.0) * 0.003, m, 0.6))
     });
-    for (x0, x1, h) in [(16.0, 40.0, 7.0), (22.0, 34.0, 13.0), (132.0, 156.0, 7.0), (138.0, 150.0, 13.0)] {
+    for (x0, x1, h) in [
+        (16.0, 40.0, 7.0),
+        (22.0, 34.0, 13.0),
+        (132.0, 156.0, 7.0),
+        (138.0, 150.0, 13.0),
+    ] {
         e.dab((x0, x1), (90.0 - h, 95.0), |p| {
             let on = p.x >= x0 && p.x < x1 && p.band(90.0 - h, 95.0);
             let top = if p.v < 91.6 - h { 0.5 } else { 0.0 };
@@ -627,7 +670,19 @@ fn deco_sign(s: &Side<'_>, e: &mut Easel<'_>) {
         if (4.0..5.0).contains(&d) {
             return Some(rt[4]);
         }
-        (d < 4.0).then(|| p.tone(if d < 1.0 { 0.95 } else if d < 3.0 { 0.68 } else { 0.2 }, m, 0.5))
+        (d < 4.0).then(|| {
+            p.tone(
+                if d < 1.0 {
+                    0.95
+                } else if d < 3.0 {
+                    0.68
+                } else {
+                    0.2
+                },
+                m,
+                0.5,
+            )
+        })
     });
     foot_light(e, m[5], None);
 }
@@ -636,9 +691,7 @@ fn deco_sign(s: &Side<'_>, e: &mut Easel<'_>) {
 
 /// The grain of a board that runs along `x`.
 fn wood(x: f64, y: f64) -> f64 {
-    clamp01(
-        0.50 + 0.07 * dmath::sin(y * 0.9 + 2.2 * dmath::sin(x * 0.05)) + 0.05 * dmath::sin(y * 2.3 + x * 0.03),
-    )
+    clamp01(0.50 + 0.07 * dmath::sin(y * 0.9 + 2.2 * dmath::sin(x * 0.05)) + 0.05 * dmath::sin(y * 2.3 + x * 0.03))
 }
 
 /// The curtain at `d` pixels from the opening's edge, or none where it is open. `u`: how far down, `w`: how wide it
@@ -667,7 +720,11 @@ fn curtain_gate(s: &Side<'_>, e: &mut Easel<'_>) {
             return Some(m[4]);
         }
         if p.v < y {
-            return Some(p.tone(0.60 + 0.22 * dmath::sin(p.x * 1.05) - (p.v - 158.0) * 0.02, &VELVET, 0.5));
+            return Some(p.tone(
+                0.60 + 0.22 * dmath::sin(p.x * 1.05) - (p.v - 158.0) * 0.02,
+                &VELVET,
+                0.5,
+            ));
         }
         let u = clamp01((p.v - 158.0) / (GY - 158.0));
         let low = if u > 0.62 { 18.0 * (u - 0.62) } else { 0.0 };
@@ -749,7 +806,10 @@ fn snowcap(img: &mut Img<u8>, (x0, x1): (i32, i32), edge: impl Fn(f64) -> f64, h
         let near = f64::from((x - x0 + 1).min(x1 - x)) / 4.0;
         let n = h * (0.45 + 1.1 * (soft(x + 6) - 0.2)) * near.min(1.0).sqrt();
         let y = edge(f64::from(x));
-        let (y0, y1) = ((y - n).round() as i32, (y + 1.0 + 2.4 * soft(x + 3) * (h / 6.0)).round() as i32);
+        let (y0, y1) = (
+            (y - n).round() as i32,
+            (y + 1.0 + 2.4 * soft(x + 3) * (h / 6.0)).round() as i32,
+        );
         for j in y0..y1 {
             let c = if j == y1 - 1 {
                 [168, 194, 240]
@@ -766,9 +826,13 @@ fn snowcap(img: &mut Img<u8>, (x0, x1): (i32, i32), edge: impl Fn(f64) -> f64, h
 fn gala_gate(s: &Side<'_>, e: &mut Easel<'_>) {
     let (hall, rt) = (&s.look.hall, s.ramp);
     let warm: [Px; 7] = std::array::from_fn(|i| mixc(rt[i], [255, 220, 160], 0.3));
-    tunnel(s, e, &[(1, 0.8), (9, 0.78), (17, 0.85)], |u| 0.28 + 0.3 * u, |p, x0| {
-        p.tone(1.05 - p.far(x0, 182.0, 13.0, 15.0) * 0.4, &warm, 0.8)
-    });
+    tunnel(
+        s,
+        e,
+        &[(1, 0.8), (9, 0.78), (17, 0.85)],
+        |u| 0.28 + 0.3 * u,
+        |p, x0| p.tone(1.05 - p.far(x0, 182.0, 13.0, 15.0) * 0.4, &warm, 0.8),
+    );
     e.dab((GX - MW - 1.0, GX + MW + 1.0), (158.0, 184.0), |p| {
         let r = hyp((p.x + 0.5 - GX) / (MW + 1.0), (p.v - 184.0) / 25.0);
         if p.off(GX) >= MW + 1.0 || !p.band(158.0, 184.0) {
@@ -831,7 +895,12 @@ pub(super) fn garlands(img: &mut Img<u8>, t: f64, (dx, dy): (i32, i32)) {
         let mut j = 0;
         for (x0, y0, x1, y1, sag) in SWAGS {
             let long = hyp(x1 - x0, y1 - y0);
-            let at = |u: f64| (lerp(x0, x1, u), lerp(y0, y1, u) + sag * 4.0 * u * (1.0 - u) + f64::from(dy));
+            let at = |u: f64| {
+                (
+                    lerp(x0, x1, u),
+                    lerp(y0, y1, u) + sag * 4.0 * u * (1.0 - u) + f64::from(dy),
+                )
+            };
             for i in 0..=long as i32 {
                 let (x, y) = at(f64::from(i) / long.floor());
                 dot(img, mx(x), y, [24, 44, 40], false);
@@ -939,7 +1008,11 @@ fn light_card(s: &Side<'_>, e: &mut Easel<'_>) {
                 continue;
             }
             if y > floor - 1.5 {
-                let strip = if x < CARD_W * q * 0.66 { 0.34 * weave.at(p.i, p.j) } else { 0.0 };
+                let strip = if x < CARD_W * q * 0.66 {
+                    0.34 * weave.at(p.i, p.j)
+                } else {
+                    0.0
+                };
                 let edge = if (x - CARD_W * q * 0.72).abs() < 1.6 { 0.5 } else { 0.0 };
                 return Some(p.tone(0.22 + 0.22 * u + strip + edge, rt, 0.6));
             }
@@ -950,7 +1023,11 @@ fn light_card(s: &Side<'_>, e: &mut Easel<'_>) {
             return Some(p.tone(0.20 + 0.42 * u + corner, if u < 0.35 { &near } else { &deep }, 0.7));
         }
         let on = x < CARD_W + 12.0 && y > -CARD_H - 12.0 && y < CARD_F + 6.0;
-        let lip = if x > CARD_W + 10.0 || y < -CARD_H - 10.0 { 0.16 } else { 0.0 };
+        let lip = if x > CARD_W + 10.0 || y < -CARD_H - 10.0 {
+            0.16
+        } else {
+            0.0
+        };
         on.then(|| p.tone(0.40 - (p.x + y) / 700.0 + lip, hall, 0.6))
     });
     // the way toward us
@@ -984,7 +1061,11 @@ fn light_card(s: &Side<'_>, e: &mut Easel<'_>) {
     e.change(ALL.0, (-700.0, CARD_F + 14.0), |p, c| {
         let g = clamp01(1.0 - (hyp(p.x, p.v) - 56.0).max(0.0) / 46.0);
         let g = steps(dmath::pow(g, 1.4) * 0.62, 8.0, p.i, p.j);
-        if g <= 0.0 { c } else { hold(std::array::from_fn(|i| f64::from(c[i]) + g * light[i])) }
+        if g <= 0.0 {
+            c
+        } else {
+            hold(std::array::from_fn(|i| f64::from(c[i]) + g * light[i]))
+        }
     });
 }
 
@@ -1007,7 +1088,14 @@ fn forge_card(s: &Side<'_>, e: &mut Easel<'_>) {
     });
     for i in 0..9 {
         let x = -78.0 + 20.0 * f64::from(i);
-        teeth(e, m, x, (-CARD_H, -CARD_H + 14.0, -CARD_H + 32.0), [5.0, 3.6, 1.2], 0.26);
+        teeth(
+            e,
+            m,
+            x,
+            (-CARD_H, -CARD_H + 14.0, -CARD_H + 32.0),
+            [5.0, 3.6, 1.2],
+            0.26,
+        );
     }
     e.dab((-CARD_W, CARD_W), (-CARD_H + 6.0, -CARD_H + 11.0), |p| {
         (p.x.abs() < CARD_W && p.v > -CARD_H + 6.0 && p.v < -CARD_H + 11.0).then_some(m[3])
@@ -1026,7 +1114,10 @@ fn deco_card(s: &Side<'_>, e: &mut Easel<'_>) {
         let f = if ray.rem_euclid(1.0) < 0.5 { 0.56 } else { 0.2 };
         Some(p.tone(f + if r > 78.0 { 0.3 } else { 0.0 }, m, 0.6))
     });
-    for (j, (w, t)) in [(12.0, -12.0), (5.0, -5.0), (-2.0, 2.0), (-9.0, 9.0)].into_iter().enumerate() {
+    for (j, (w, t)) in [(12.0, -12.0), (5.0, -5.0), (-2.0, 2.0), (-9.0, 9.0)]
+        .into_iter()
+        .enumerate()
+    {
         let (w, t, j) = (CARD_W + w, -CARD_H + t, j as f64);
         e.dab((-w, w), (t, CARD_F), |p| {
             let q = (p.x.abs() - w).max(t - p.v);
@@ -1063,13 +1154,16 @@ fn curtain_card(s: &Side<'_>, e: &mut Easel<'_>, mid: (f64, f64)) {
             return Some(m[4]);
         }
         if p.v < y {
-            return Some(p.tone(0.58 + 0.24 * dmath::sin(p.x * 0.4) - (p.v + CARD_H) * 0.006, &VELVET, 0.6));
+            return Some(p.tone(
+                0.58 + 0.24 * dmath::sin(p.x * 0.4) - (p.v + CARD_H) * 0.006,
+                &VELVET,
+                0.6,
+            ));
         }
         let u = clamp01((p.v + CARD_H) / (CARD_F + CARD_H));
         let w = 20.0 + 60.0 * dmath::pow((u - 0.66).abs(), 1.4);
-        curtain(p, CARD_W - p.x.abs(), u, w, (0.46, 3.0, 0.03), m).or_else(|| {
-            (p.v < 40.0).then(|| p.tone((0.95 - hyp(p.x, p.v) / 105.0).max(0.02), &STAGE, 0.7))
-        })
+        curtain(p, CARD_W - p.x.abs(), u, w, (0.46, 3.0, 0.03), m)
+            .or_else(|| (p.v < 40.0).then(|| p.tone((0.95 - hyp(p.x, p.v) / 105.0).max(0.02), &STAGE, 0.7)))
     });
     let (cx, cy) = (mid.0 as i32, mid.1 as i32);
     for i in (-90..=90).step_by(15) {
@@ -1110,7 +1204,14 @@ fn gala_card(s: &Side<'_>, e: &mut Easel<'_>, mid: (f64, f64)) {
         let x = f64::from(cx) + dmath::sin(a) * CARD_W * 1.02;
         let y = f64::from(cy) - 6.0 - dmath::cos(a) * 69.0;
         if x > 5.0 && x < f64::from(WI - 6) {
-            bulb(e.img, x.round() as i32, y.max(3.0).round() as i32, 4.0, LAMPS[(i + 8) as usize % 4], 1.0);
+            bulb(
+                e.img,
+                x.round() as i32,
+                y.max(3.0).round() as i32,
+                4.0,
+                LAMPS[(i + 8) as usize % 4],
+                1.0,
+            );
         }
     }
 }

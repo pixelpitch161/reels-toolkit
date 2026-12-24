@@ -39,7 +39,10 @@ pub(in crate::ring) struct Front {
 
 impl Front {
     pub(in crate::ring) fn new() -> Front {
-        Front { was: vec![[0.0; 3]; WIDE * HIGH], over: vec![false; WIDE * HIGH] }
+        Front {
+            was: vec![[0.0; 3]; WIDE * HIGH],
+            over: vec![false; WIDE * HIGH],
+        }
     }
 
     fn spots() -> impl Iterator<Item = (usize, usize)> {
@@ -94,7 +97,10 @@ fn grown(on: &[bool], rule: impl Fn(bool, usize) -> bool) -> Vec<bool> {
         .flat_map(|y| (0..w).map(move |x| (x, y)))
         .map(|(x, y)| {
             let round = (-1..2).flat_map(|j| (-1..2).map(move |i| (i, j)));
-            rule(is(x, y), round.filter(|&(i, j)| (i, j) != (0, 0) && is(x + i, y + j)).count())
+            rule(
+                is(x, y),
+                round.filter(|&(i, j)| (i, j) != (0, 0) && is(x + i, y + j)).count(),
+            )
         })
         .collect()
 }
@@ -153,9 +159,15 @@ impl Change {
         };
         let pairs = |c: usize| was.iter().zip(now).map(move |(w, n)| (w[c], n[c]));
         let lit = [0, 1, 2].map(|c| nth(was.iter().map(|w| w[c]).collect(), 0.75).unwrap_or(0.0).max(DARK));
-        let none = Change { left: [1.0; 3], added: [0.0; 3], grey: false };
+        let none = Change {
+            left: [1.0; 3],
+            added: [0.0; 3],
+            grey: false,
+        };
         let bright = || was.iter().zip(now).filter(|(w, _)| (0..3).any(|c| w[c] >= lit[c]));
-        let same = bright().filter(|(w, n)| (0..3).all(|c| (w[c] - n[c]).abs() <= SAME)).count();
+        let same = bright()
+            .filter(|(w, n)| (0..3).all(|c| (w[c] - n[c]).abs() <= SAME))
+            .count();
         if same * 5 >= bright().count() * 2 {
             return none;
         }
@@ -164,11 +176,24 @@ impl Change {
         if coloured(now) * 20 < now.len() && coloured(was) * 5 > was.len() {
             return Change { grey: true, ..none };
         }
-        let added = [0, 1, 2].map(|c| nth(pairs(c).filter(|p| p.0 <= DARK).map(|(w, n)| n - w).collect(), 0.5).unwrap_or(0.0));
+        let added =
+            [0, 1, 2].map(|c| nth(pairs(c).filter(|p| p.0 <= DARK).map(|(w, n)| n - w).collect(), 0.5).unwrap_or(0.0));
         let left = [0, 1, 2].map(|c| {
-            nth(pairs(c).filter(|p| p.0 >= lit[c]).map(|(w, n)| (n - added[c]) / w).collect(), 0.5).unwrap_or(1.0).clamp(0.0, 2.0)
+            nth(
+                pairs(c)
+                    .filter(|p| p.0 >= lit[c])
+                    .map(|(w, n)| (n - added[c]) / w)
+                    .collect(),
+                0.5,
+            )
+            .unwrap_or(1.0)
+            .clamp(0.0, 2.0)
         });
-        Change { left, added, grey: false }
+        Change {
+            left,
+            added,
+            grey: false,
+        }
     }
 
     /// Whether a pixel that was `was` and is `now` has been painted over, beside that change.
@@ -214,12 +239,17 @@ mod tests {
         // a square of 9 by 9 with a dark dot in it, a wide board with a dark line along it, and a lone spark
         let y0 = ROWS.0 + 10;
         let square = |x: i32, y: i32| (40..49).contains(&x) && (y0..y0 + 9).contains(&y) && (x, y) != (44, y0 + 4);
-        let board = |x: i32, y: i32| (100..180).contains(&x) && (y0..y0 + 12).contains(&y) && !(y0 + 4..y0 + 8).contains(&y);
+        let board =
+            |x: i32, y: i32| (100..180).contains(&x) && (y0..y0 + 12).contains(&y) && !(y0 + 4..y0 + 8).contains(&y);
         let thing = |x: i32, y: i32| square(x, y) || board(x, y);
         let spark = |x: i32, y: i32| (x, y) == (200, y0);
         f.after(|p| {
             let (x, y) = ((p % WIDE) as i32, (p / WIDE) as i32);
-            if thing(x, y) || spark(x, y) { [250.0, 40.0, 40.0] } else { [10.0; 3] }
+            if thing(x, y) || spark(x, y) {
+                [250.0, 40.0, 40.0]
+            } else {
+                [10.0; 3]
+            }
         });
         for y in y0..y0 + 12 {
             for x in 40..180 {

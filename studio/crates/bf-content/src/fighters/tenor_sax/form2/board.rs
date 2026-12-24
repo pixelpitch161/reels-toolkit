@@ -498,7 +498,8 @@ impl Board {
         for (x, y) in [(xa + 2, y0), (xb - 4, y0), (xa + 2, y1 - 2), (xb - 4, y1 - 2)] {
             for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let c = if j == 0 { [6, 4, 12] } else { [24, 18, 36] };
-                img.px_mut((x + i) as usize, (y + j + at.lean(x)) as usize).copy_from_slice(&c);
+                img.px_mut((x + i) as usize, (y + j + at.lean(x)) as usize)
+                    .copy_from_slice(&c);
             }
         }
     }
@@ -625,7 +626,11 @@ impl Board {
             let v = ((t - b.mend) / (b.whole - b.mend)).min(1.0);
             let cut = if b.half.is_some() { Cut::Inner } else { Cut::Whole };
             let grip = 19.0;
-            let x = if self.k == 0 { f64::from(xa) + grip } else { f64::from(xb) - grip };
+            let x = if self.k == 0 {
+                f64::from(xa) + grip
+            } else {
+                f64::from(xb) - grip
+            };
             let to = (x, 0.5 * f64::from(y0 + y1) + f64::from(self.plan.lean(x as i32)));
             if v < 1.0 {
                 let u = 1.0 - v;

@@ -82,7 +82,11 @@ impl Kit {
     /// `WINS!`, or `WIN!` after a name that is many.
     pub(super) fn wins(&self) -> &'static str {
         let n = &self.names[self.win];
-        if n.ends_with('S') && !n.ends_with("SS") { "WIN!" } else { "WINS!" }
+        if n.ends_with('S') && !n.ends_with("SS") {
+            "WIN!"
+        } else {
+            "WINS!"
+        }
     }
 }
 
@@ -374,7 +378,9 @@ impl Hall {
                 if g <= 0.0 {
                     return c;
                 }
-                u3(std::array::from_fn(|e| f64::from(c[e]) * (1.0 + 0.55 * g) + g * own[e] * 0.08))
+                u3(std::array::from_fn(|e| {
+                    f64::from(c[e]) * (1.0 + 0.55 * g) + g * own[e] * 0.08
+                }))
             });
         }
         let n = if (0.0..4.0).contains(&now.ko) && now.glide < 0.0 {
@@ -460,11 +466,16 @@ impl Hall {
                 }
             }
             Hold::Flag | Hold::Pennant => {
-                const AT: [[(f64, i32, f64); 2]; 2] = [[(30.0, 200, 0.0), (4.0, 224, 2.1)], [(3.0, 468, 1.0), (44.0, 566, 3.0)]];
+                const AT: [[(f64, i32, f64); 2]; 2] =
+                    [[(30.0, 200, 0.0), (4.0, 224, 2.1)], [(3.0, 468, 1.0), (44.0, 566, 3.0)]];
                 for (x, y, ph) in AT[usize::from(near)] {
                     for k in 0..2 {
                         let z = ph + 1.7 * k as f64;
-                        let own = if near && now.ko > 1.2 && now.glide < 0.0 { kit.win } else { k };
+                        let own = if near && now.ko > 1.2 && now.glide < 0.0 {
+                            kit.win
+                        } else {
+                            k
+                        };
                         let pic = (t * if near { 1.1 } else { 1.4 } + z).rem_euclid(1.0) * FLAG_PICS as f64;
                         let sp = &self.flags[usize::from(near)][own][pic as usize % FLAG_PICS];
                         let x = x + 3.0 * dmath::sin(t * dmath::PI / beat / 2.0 + z);
@@ -509,7 +520,11 @@ impl Hall {
             for (i, &(x, y, z)) in self.lamps.iter().enumerate() {
                 let n = (i / 2) as i64;
                 let on = if now.flare[k] > 0.0 {
-                    if (n - (now.t * 22.0) as i64).rem_euclid(5) < 2 { 1.0 } else { 0.3 }
+                    if (n - (now.t * 22.0) as i64).rem_euclid(5) < 2 {
+                        1.0
+                    } else {
+                        0.3
+                    }
                 } else if (n - (now.t * 5.0) as i64).rem_euclid(6) == 0 {
                     1.0
                 } else {
@@ -539,7 +554,10 @@ impl Hall {
             let c = f3(mixc(kit.tint[k], look.fog, 0.45));
             c.map(|v| v * (0.35 + 0.6 * now.power[k]).min(1.2))
         });
-        let (o1, o2) = ((now.t * 12.0) as i32 % Smoke::SPAN, (now.t * 7.0 + 200.0) as i32 % Smoke::SPAN);
+        let (o1, o2) = (
+            (now.t * 12.0) as i32 % Smoke::SPAN,
+            (now.t * 7.0 + 200.0) as i32 % Smoke::SPAN,
+        );
         for y in 0..FAR_ROWS {
             for x in 0..W {
                 let i = y * W + x;
@@ -548,9 +566,8 @@ impl Hall {
                 let hz = f64::from(self.haze[i]);
                 let gl = [f64::from(self.glow[i]), f64::from(self.glow[y * W + W - 1 - x])];
                 let p = img.px_mut(x, y);
-                let mut c: [f64; 3] = std::array::from_fn(|e| {
-                    f64::from(p[e]) * k + haze[e] * hz + gl[0] * lit[0][e] + gl[1] * lit[1][e]
-                });
+                let mut c: [f64; 3] =
+                    std::array::from_fn(|e| f64::from(p[e]) * k + haze[e] * hz + gl[0] * lit[0][e] + gl[1] * lit[1][e]);
                 if let Some(o) = own {
                     let lost = if kit.win == 0 { 1.0 - l } else { l } * 0.34;
                     for e in 0..3 {
@@ -611,7 +628,12 @@ fn bowl(kit: &Kit) -> Rgb8 {
                 round(b, rb, y + ROW_H),
                 round(a, rb, y + ROW_H),
             ];
-            let riser = [round(a, ra, y), round(b, ra, y), round(b, ra, y + ROW_H), round(a, ra, y + ROW_H)];
+            let riser = [
+                round(a, ra, y),
+                round(b, ra, y),
+                round(b, ra, y + ROW_H),
+                round(a, ra, y + ROW_H),
+            ];
             for (quad, col, k) in [
                 (top, if aisle { hall[4] } else { hall[2] }, 1.0),
                 (riser, if aisle { mul(hall[4], 0.65) } else { hall[1] }, 0.8),
@@ -673,7 +695,12 @@ fn floor(kit: &Kit) -> Img<u8> {
     });
     let at = |sx: f64, sz: f64, y: f64| cam.wp(&[to_world(sx, sz, y)])[0];
     for (k, (p, q)) in [((-AP, AP), (AP, AP)), ((AP, AP), (AP, -AP))].into_iter().enumerate() {
-        let quad = [at(p.0, p.1, 0.0), at(q.0, q.1, 0.0), at(q.0, q.1, FLOOR_Y), at(p.0, p.1, FLOOR_Y)];
+        let quad = [
+            at(p.0, p.1, 0.0),
+            at(q.0, q.1, 0.0),
+            at(q.0, q.1, FLOOR_Y),
+            at(p.0, p.1, FLOOR_Y),
+        ];
         warp_quad(&mut o, &ring_cloth(kit, k), quad);
     }
     o
@@ -693,7 +720,11 @@ fn ring_cloth(kit: &Kit, k: usize) -> Img<u8> {
     paint(&mut a, Area::new(0, 0, w, h), |x, y| {
         let fx = f64::from(x);
         if y >= h - 4 {
-            let v = if x % 3 == 0 { 0.2 } else { 0.62 - 0.1 * f64::from(y - h + 4) };
+            let v = if x % 3 == 0 {
+                0.2
+            } else {
+                0.62 - 0.1 * f64::from(y - h + 4)
+            };
             return Some(tone(v, look.metal, 0.4, x, y));
         }
         let fold = 0.10 * dmath::sin(fx * 0.55) + 0.05 * dmath::sin(fx * 0.23 + 1.0);
@@ -733,7 +764,11 @@ fn way_down(s: &Side<'_>) -> Img<u8> {
         if (d - 9.0).abs() < 1.2 && y % 12 > 3 {
             return Some(tone(0.72, rt, 0.5, x, y));
         }
-        let v = if d < 2.0 { 0.55 } else { 0.26 - d * 0.006 - if y % 12 < 1 { 0.12 } else { 0.0 } };
+        let v = if d < 2.0 {
+            0.55
+        } else {
+            0.26 - d * 0.006 - if y % 12 < 1 { 0.12 } else { 0.0 }
+        };
         Some(tone(clamp01(v), hall, 0.7, x, y))
     });
     // the carpet, flat
@@ -782,7 +817,11 @@ fn edge_lamps() -> Vec<(f64, f64, f64)> {
         let v = dmath::pow(u, 1.15);
         let w = lerp(tr.0 - tl.0, br.0 - bl.0, v);
         for (p, q, o) in [(tl, bl, 0.07), (tr, br, -0.07)] {
-            out.push((lerp(p.0, q.0, v) + o * w, lerp(p.1, q.1, v), if u < 0.45 { 1.0 } else { 2.0 }));
+            out.push((
+                lerp(p.0, q.0, v) + o * w,
+                lerp(p.1, q.1, v),
+                if u < 0.45 { 1.0 } else { 2.0 },
+            ));
         }
     }
     out
@@ -823,7 +862,12 @@ fn lamps_of(cam: &Cam, far: bool) -> Vec<Lamp> {
 fn strips(kit: &Kit) -> [Rgb8; 4] {
     let look = kit.look;
     let names = &kit.names;
-    let both = [(names[0].clone(), 0), ("VS".to_string(), 2), (names[1].clone(), 1), ("VS".to_string(), 2)];
+    let both = [
+        (names[0].clone(), 0),
+        ("VS".to_string(), 2),
+        (names[1].clone(), 1),
+        ("VS".to_string(), 2),
+    ];
     let won = vec![
         ("K.O.".to_string(), 2),
         (format!("{} {}", names[kit.win], kit.wins()), kit.win),
@@ -950,7 +994,13 @@ fn posts(kit: &Kit) -> [Layer; 4] {
                 let v = 0.62 - 0.09 * f64::from((x - 3).abs()) - if (y - 10) % 8 == 7 { 0.16 } else { 0.0 };
                 return Some(kit.ramp[k][(v * 7.0 + 0.6).clamp(0.0, 6.0) as usize]);
             }
-            (d <= 3).then(|| if y % 9 == 3 { white[1] } else { tone(clamp01(shade), white, 0.4, x, y) })
+            (d <= 3).then(|| {
+                if y % 9 == 3 {
+                    white[1]
+                } else {
+                    tone(clamp01(shade), white, 0.4, x, y)
+                }
+            })
         });
         Layer {
             x: foot.0.round() as i32 - 6,
@@ -1134,7 +1184,8 @@ impl Seats {
             let n = (2.0 * dmath::PI * rr / 0.41) as i64;
             for i in 0..n {
                 let seed = row as i64 * 1009 + i;
-                let a = 2.0 * dmath::PI * (i as f64 + 0.5 * (row % 2) as f64) / n as f64 + (rnd([seed, 7, 1]) - 0.5) * 0.07;
+                let a =
+                    2.0 * dmath::PI * (i as f64 + 0.5 * (row % 2) as f64) / n as f64 + (rnd([seed, 7, 1]) - 0.5) * 0.07;
                 let a = (a + dmath::PI).rem_euclid(2.0 * dmath::PI) - dmath::PI;
                 let u = (a / (dmath::PI / 4.0)).rem_euclid(1.0);
                 if rnd([seed, 8, 1]) < 0.05 || !(0.035..=0.965).contains(&u) || a.abs() > 1.75 {
@@ -1201,21 +1252,34 @@ impl Seats {
                 Seat::new(people, (x, y), aside[j], seed, Some((k, kit.col[k])), &light).posed(pose)
             })
             .collect();
-        const LAST: [(f64, f64); 5] = [(20.0, 604.0), (98.0, 622.0), (180.0, 628.0), (262.0, 622.0), (342.0, 604.0)];
+        const LAST: [(f64, f64); 5] = [
+            (20.0, 604.0),
+            (98.0, 622.0),
+            (180.0, 628.0),
+            (262.0, 622.0),
+            (342.0, 604.0),
+        ];
         let big = (people.pick(Group::Big, 0, None).into_iter().zip(LAST).enumerate())
             .map(|(j, (who, (x, y)))| {
                 let k = usize::from(x >= 180.0);
                 let light = lit(kit, x, [0.17, 0.14, 0.24], [0.13, 0.11, 0.16], 0.85);
                 let own = people.folk[who].fan.then_some((k, kit.col[k]));
-                Seat::new(people, (x, y), who, 900 + j as i64, own, &light).posed(Pose::Idle).sits(9, [0.0; 3])
+                Seat::new(people, (x, y), who, 900 + j as i64, own, &light)
+                    .posed(Pose::Idle)
+                    .sits(9, [0.0; 3])
             })
             .collect();
         for rows in [&mut up, &mut mid, &mut near] {
             rows.sort_by_key(|s| s.y);
         }
-        Seats { up, mid, fans, near, big }
+        Seats {
+            up,
+            mid,
+            fans,
+            near,
+            big,
+        }
     }
-
 }
 
 // ---------------------------------------------------------------- the ones who asked for the fight
@@ -1243,16 +1307,29 @@ impl Hall {
         let who = folk[n % folk.len()];
         let w = small_w(name, 1) + 8;
         let mut a = sprite(w as usize, 13);
-        paint(&mut a, Area::new(0, 0, w, 13), |_, y| Some(if y >= 11 { kit.ramp[k][3] } else { look.paper }));
+        paint(&mut a, Area::new(0, 0, w, 13), |_, y| {
+            Some(if y >= 11 { kit.ramp[k][3] } else { look.paper })
+        });
         small(&mut a, name, (4, 2), Hang::Left, 1, [34, 20, 48], None);
         let board = outline(&a, [14, 9, 24]);
         // beside the inner edge of the way down; the board never reaches over the middle of the hall
         let (x, y) = (140.0 - 24.0 * n as f64, 187.0 + 17.0 * n as f64);
         let w = board.w as i32;
         let left = (x as i32 - w / 2).min(178 - w);
-        let (x, left) = if k == 0 { (x, left) } else { (f64::from(WI) - x, WI - left - w) };
+        let (x, left) = if k == 0 {
+            (x, left)
+        } else {
+            (f64::from(WI) - x, WI - left - w)
+        };
         let light = lit(kit, x, [0.86, 0.78, 0.92], [0.50, 0.44, 0.50], 0.8);
-        let seat = Seat::new(&self.people, (x, y), who, 71 + 3 * n as i64, Some((k, kit.col[k])), &light);
+        let seat = Seat::new(
+            &self.people,
+            (x, y),
+            who,
+            71 + 3 * n as i64,
+            Some((k, kit.col[k])),
+            &light,
+        );
         Held {
             who: seat.posed(Pose::Sign),
             board,
@@ -1267,7 +1344,10 @@ impl Held {
     /// The middle of the board when it is up.
     pub(super) fn middle(&self) -> (f64, f64) {
         let (w, h) = (self.board.w as f64, self.board.h as f64);
-        (f64::from(self.left) + w / 2.0, f64::from(self.who.y + self.foot - 13) + h / 2.0)
+        (
+            f64::from(self.left) + w / 2.0,
+            f64::from(self.who.y + self.foot - 13) + h / 2.0,
+        )
     }
 
     fn draw(&self, img: &mut Rgb8, people: &People, now: &Now, up: f64) {

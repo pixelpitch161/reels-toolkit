@@ -786,7 +786,10 @@ impl TitleCard {
     ) -> Img<f64> {
         let small = turned.cloned().unwrap_or_else(|| {
             let spr = &self.sprites[side];
-            resized(spr, ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1))
+            resized(
+                spr,
+                ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1),
+            )
         });
         let mut alpha: Img<f64> = Img::new(out.w, out.h, 1);
         self.wear(side, 0, out, &mut alpha, (cx, cy, r));
@@ -813,8 +816,15 @@ impl TitleCard {
     pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64, turned: Option<&Img<u8>>) -> Img<u8> {
         // (what it wears reaches past the glass)
         let worn = self.worn[side].iter().map(|w| w[0].w);
-        let stuck = self.stickers.iter().filter(|st| st.ball == side).flat_map(|st| st.pics.iter().map(|p| p.w.max(p.h)));
-        let far = worn.chain(stuck).max().map_or(0.0, |w| w as f64 / 2.0 / self.layout.balls[side].r);
+        let stuck = self
+            .stickers
+            .iter()
+            .filter(|st| st.ball == side)
+            .flat_map(|st| st.pics.iter().map(|p| p.w.max(p.h)));
+        let far = worn
+            .chain(stuck)
+            .max()
+            .map_or(0.0, |w| w as f64 / 2.0 / self.layout.balls[side].r);
         let half = (r * far.max(1.0)).ceil() as usize + 4;
         let n = 2 * half + 1;
         let mut out: RgbF = Img::new(n, n, 3);

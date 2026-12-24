@@ -440,7 +440,9 @@ impl TitleCard {
         // that lighter tone; its panel keeps its own colour
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
         let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
-        let deco = (0..2).filter_map(|k| Some((k, looks[k].look.title_deco(k, &layout)?))).collect();
+        let deco = (0..2)
+            .filter_map(|k| Some((k, looks[k].look.title_deco(k, &layout)?)))
+            .collect();
         let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
         let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
         Ok(TitleCard {

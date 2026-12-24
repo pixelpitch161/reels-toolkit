@@ -681,10 +681,7 @@ impl Stand {
     fn kept_in(&self, (cx, top): (f64, f64)) -> (f64, f64) {
         let half = self.bw / 2.0;
         let (lo, hi) = (f64::from(SAFE.0) + 2.0 + half, f64::from(SAFE.2) - 2.0 - half);
-        (
-            cx.clamp(lo, hi.max(lo)),
-            top.clamp(self.room.0, self.room.1 - self.bh),
-        )
+        (cx.clamp(lo, hi.max(lo)), top.clamp(self.room.0, self.room.1 - self.bh))
     }
     /// Its box (left, top, right, bottom) with its centre and top at `(cx, top)`.
     fn box_at(&self, (cx, top): (f64, f64)) -> (f64, f64, f64, f64) {

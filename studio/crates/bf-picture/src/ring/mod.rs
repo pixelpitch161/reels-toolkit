@@ -60,8 +60,8 @@ use crate::title::layout::Layout;
 use crate::title::{CardLook, TitleCard, TitleError};
 use crate::ui::DrawLog;
 
-pub(crate) use self::entrance::{NUMBER_ROOM, name_letter, name_letter_w, name_step, sign_lean};
 pub use self::entrance::sign_holds;
+pub(crate) use self::entrance::{NUMBER_ROOM, name_letter, name_letter_w, name_step, sign_lean};
 pub use self::frame::{FrameReport, Stage, StageBuffers, StagePic};
 
 /// Why a [`Picture`] cannot be made: in plain words.
@@ -684,7 +684,11 @@ impl Picture {
                 roll: p.view[k].2,
             }),
             ff.series_tag.as_deref(),
-            if main { crate::title::walk::big_balls(plain) } else { plain },
+            if main {
+                crate::title::walk::big_balls(plain)
+            } else {
+                plain
+            },
         )
         .map_err(PictureError::Title)?;
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the

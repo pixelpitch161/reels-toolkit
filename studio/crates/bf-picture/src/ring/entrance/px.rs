@@ -259,7 +259,12 @@ impl Area {
     }
 
     fn cut(self, w: usize, h: usize) -> Area {
-        Area::new(self.x0.max(0), self.y0.max(0), self.x1.min(w as i32), self.y1.min(h as i32))
+        Area::new(
+            self.x0.max(0),
+            self.y0.max(0),
+            self.x1.min(w as i32),
+            self.y1.min(h as i32),
+        )
     }
 }
 
@@ -560,15 +565,15 @@ impl Smoke {
         let (w, h) = (Self::SPAN as usize, H);
         let mut sum = vec![0.0f64; w * h];
         for (j, &(sx, sy, k)) in scales.iter().enumerate() {
-            let mut n: Vec<f64> = (0..w * h)
-                .map(|i| rnd([seed, j as i64, i as i64]) - 0.5)
-                .collect();
+            let mut n: Vec<f64> = (0..w * h).map(|i| rnd([seed, j as i64, i as i64]) - 0.5).collect();
             // three box blurs make a round one
             for _ in 0..3 {
                 blur_wrap(&mut n, w, h, sx.max(1), true);
                 blur_wrap(&mut n, w, h, sy.max(1), false);
             }
-            let spread = (n.iter().map(|v| v * v).sum::<f64>() / n.len() as f64).sqrt().max(1e-12);
+            let spread = (n.iter().map(|v| v * v).sum::<f64>() / n.len() as f64)
+                .sqrt()
+                .max(1e-12);
             for (s, v) in sum.iter_mut().zip(&n) {
                 *s += k * v / spread;
             }

@@ -125,7 +125,9 @@ impl Pen {
         let n = line_w(s, narrow);
         // (the right sign's line is told from its other end)
         let of = |(a, b): (i32, i32)| if self.k == 0 { (a, b) } else { (n - b, n - a) };
-        (words(s, &|c| step(c, narrow)).into_iter()).map(|w| self.low(x, of(w))).collect()
+        (words(s, &|c| step(c, narrow)).into_iter())
+            .map(|w| self.low(x, of(w)))
+            .collect()
     }
 }
 
@@ -211,7 +213,16 @@ pub(super) fn sign(
     if !own(img, HudPart::Name, &side) {
         let ink = Ink::shaded(light, tint).out(INK);
         let x = pen.x(if k == 0 { BAR.0 } else { BAR.0 - 1 });
-        super::letters::name(img, side.face, &f.name, (x, side.y), pen.hang(), ink, &plan.lows(k, &f.name), s.lit);
+        super::letters::name(
+            img,
+            side.face,
+            &f.name,
+            (x, side.y),
+            pen.hang(),
+            ink,
+            &plan.lows(k, &f.name),
+            s.lit,
+        );
         let w = side.face.width(&f.name);
         let x0 = if k == 0 { x } else { x - w };
         file(log, (x0, side.y, x0 + w, side.y + 12), Kind::Label, &f.name);
@@ -231,7 +242,14 @@ pub(super) fn sign(
     let x = pen.x(if k == 0 { NUMBER_X } else { NUMBER_X - 1 });
     let w = super::letters::tall_w(&number, 1);
     let y = pen.y(f64::from(NUMBER_X - w / 2), NAME_Y);
-    super::letters::tall(img, &number, (x, y), back, Ink::shaded(top, foot).out(INK), &super::letters::level);
+    super::letters::tall(
+        img,
+        &number,
+        (x, y),
+        back,
+        Ink::shaded(top, foot).out(INK),
+        &super::letters::level,
+    );
     let x0 = if k == 0 { x - w } else { x };
     file(log, (x0, y, x0 + w, y + 12), Kind::Label, &number);
     // the record
@@ -329,7 +347,13 @@ fn bar(kit: &Kit, k: usize, f: &Fighter, ramp: &[Px; 7]) -> Rgb8 {
     let (w, h) = (BAR.1 - BAR.0, BAR.3 - BAR.2);
     let piece = kit.cloth[k].cut(w, h, 1.0).every_x(40.0);
     let dark = kit.look.hall[0];
-    let share = |v: f64| if f.ko { 0.0 } else { (v / f.hp_max).clamp(0.0, 1.0) * f64::from(w) };
+    let share = |v: f64| {
+        if f.ko {
+            0.0
+        } else {
+            (v / f.hp_max).clamp(0.0, 1.0) * f64::from(w)
+        }
+    };
     let hp = share(f.hp);
     let was = share(f.trail.unwrap_or(f.hp)).max(hp);
     let gold = kit.look.metal[kit.look.metal.len() - 2];
@@ -349,14 +373,26 @@ fn bar(kit: &Kit, k: usize, f: &Fighter, ramp: &[Px; 7]) -> Rgb8 {
             return Some([255, 252, 240]);
         }
         Some(if u < hp {
-            let v = if y == 1 { 0.97 } else { 0.60 + 0.26 * piece.at(x, y) - 0.035 * (f64::from(y) - 3.0).abs() };
+            let v = if y == 1 {
+                0.97
+            } else {
+                0.60 + 0.26 * piece.at(x, y) - 0.035 * (f64::from(y) - 3.0).abs()
+            };
             let c = graded(px::f3(tone(clamp01(v), ramp, 0.5, x, y)));
             mixc(c, [255, 255, 255], 0.5 * f.flash)
         } else if u < was {
-            if was - hp > 0.5 { [255, 236, 200] } else { tone(0.4, &GONE, 0.5, x, y) }
+            if was - hp > 0.5 {
+                [255, 236, 200]
+            } else {
+                tone(0.4, &GONE, 0.5, x, y)
+            }
         } else {
             let c = mul(kit.look.hall[1], 0.7);
-            if x % 12 == 0 { c.map(|v| v.saturating_add(14)) } else { c }
+            if x % 12 == 0 {
+                c.map(|v| v.saturating_add(14))
+            } else {
+                c
+            }
         })
     });
     a

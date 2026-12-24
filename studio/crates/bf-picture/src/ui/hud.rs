@@ -213,7 +213,11 @@ pub enum NameFace {
 impl NameFace {
     /// The letters for `name` on a sign with `room` pixels for it.
     pub fn of(name: &str, room: i32) -> NameFace {
-        if NameFace::Tall.width(name) <= room { NameFace::Tall } else { NameFace::Narrow }
+        if NameFace::Tall.width(name) <= room {
+            NameFace::Tall
+        } else {
+            NameFace::Narrow
+        }
     }
 
     /// How far the letter after `ch` stands from it.
@@ -302,14 +306,21 @@ impl HudPlan {
         let face = self.face(name);
         let bar = self.bars[side];
         let x0 = if side == 0 { bar.0 } else { bar.1 - face.width(name) };
-        words(name, &|c| face.step(c)).into_iter().map(|(a, b)| self.lean(x0 + (a + b) / 2)).collect()
+        words(name, &|c| face.step(c))
+            .into_iter()
+            .map(|(a, b)| self.lean(x0 + (a + b) / 2))
+            .collect()
     }
 }
 
 impl HudSide<'_> {
     /// How many pixels lower than `bar` says the bar stands at the picture's column `x`.
     pub fn lean(&self, x: i32) -> i32 {
-        if self.face == NameFace::Small { 0 } else { crate::ring::sign_lean(x) }
+        if self.face == NameFace::Small {
+            0
+        } else {
+            crate::ring::sign_lean(x)
+        }
     }
 
     /// Where a name of `n` letters starts: at the bar's outer end.

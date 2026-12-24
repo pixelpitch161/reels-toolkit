@@ -88,7 +88,11 @@ impl Words {
             None => (0.10, 0.62, 0.86),
             Some(next) => {
                 let room = next.0 - g.count[i].0;
-                let (out, until) = if room > 1.5 * g.beat { (0.5, 0.62) } else { (0.33, 0.415) };
+                let (out, until) = if room > 1.5 * g.beat {
+                    (0.5, 0.62)
+                } else {
+                    (0.33, 0.415)
+                };
                 (0.09, f64::min(out, room - 0.12), f64::min(until, room - 0.02))
             }
         };
@@ -112,7 +116,11 @@ impl Words {
         let d = ko - KO_FROM;
         if (0.0..KO_FOR).contains(&d) {
             let own = &kit.ramp[kit.win];
-            let stay = Stay { d, drop: 0.12, out: 1.18 };
+            let stay = Stay {
+                d,
+                drop: 0.12,
+                out: 1.18,
+            };
             self.ko.draw(img, log, self.ko.art(kit, [own, own], gap("K.O.")), stay);
         }
     }
@@ -125,6 +133,13 @@ impl Words {
 
     /// Where letter `i` of K.O. stands once it has landed.
     pub(super) fn ko_letter(&self, i: usize) -> Option<((f64, f64), f64)> {
-        self.ko.letter(i, Stay { d: 1.0, drop: 0.12, out: 1.18 })
+        self.ko.letter(
+            i,
+            Stay {
+                d: 1.0,
+                drop: 0.12,
+                out: 1.18,
+            },
+        )
     }
 }

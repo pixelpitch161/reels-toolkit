@@ -149,7 +149,9 @@ impl People {
                 }
             })
             .collect();
-        let mut reader = png::Decoder::new(std::io::Cursor::new(page)).read_info().expect("the crowd's page");
+        let mut reader = png::Decoder::new(std::io::Cursor::new(page))
+            .read_info()
+            .expect("the crowd's page");
         let mut stuff = vec![0; reader.output_buffer_size().expect("a page of a sane size")];
         let info = reader.next_frame(&mut stuff).expect("the crowd's page");
         let edge = stuff.split_off(info.buffer_size() / 2);
@@ -290,8 +292,8 @@ impl Seat {
         } else if heat.laugh > 0.0 {
             // heads bob ha-ha-ha, everyone in their own time; every third throws the arms up
             let u = rnd([self.seed, 41, 0]);
-            hop += (heat.laugh * (0.5 + 0.12 * r) * (0.5 + 0.5 * dmath::sin(2.0 * dmath::PI * (heat.beat * 2.0 + u)))).round()
-                as i32;
+            hop += (heat.laugh * (0.5 + 0.12 * r) * (0.5 + 0.5 * dmath::sin(2.0 * dmath::PI * (heat.beat * 2.0 + u))))
+                .round() as i32;
             if heat.laugh > 0.3 && self.seed % 3 == 0 && pose == Pose::Idle {
                 pose = Pose::Arms(1);
             }
@@ -304,16 +306,32 @@ impl Seat {
         if let Some(l) = pic.lamp {
             let at = f64::from(self.x + if self.mirror { -l.0 } else { l.0 });
             let glow = if p.group == Group::Far { 0.6 } else { 1.0 };
-            px::glow(img, at, f64::from(self.y - hop + l.1), 2.3 * r, [74, 84, 122], glow, 7.0);
+            px::glow(
+                img,
+                at,
+                f64::from(self.y - hop + l.1),
+                2.3 * r,
+                [74, 84, 122],
+                glow,
+                7.0,
+            );
         }
         // the big ones move only their heads
-        let neck = if p.r >= 8 && pose == Pose::Idle { pic.head.1 + p.r * 9 / 10 } else { 0 };
+        let neck = if p.r >= 8 && pose == Pose::Idle {
+            pic.head.1 + p.r * 9 / 10
+        } else {
+            0
+        };
         let whole = if neck == 0 { (sway + 1).div_euclid(2) } else { 0 };
         self.lay(img, people, pic, (self.x + whole, self.y - hop), (neck, sway), k);
     }
 
     fn lay(&self, img: &mut Img<u8>, people: &People, pic: Pic, at: (i32, i32), (neck, sway): (i32, i32), k: f64) {
-        let head = if self.mirror { pic.w - 1 - pic.head.0 } else { pic.head.0 };
+        let head = if self.mirror {
+            pic.w - 1 - pic.head.0
+        } else {
+            pic.head.0
+        };
         let (x0, y0) = (at.0 - head, at.1 - pic.head.1);
         let (w, h) = (img.w as i32, img.h as i32);
         for j in (-y0).max(0)..pic.h.min(h - y0) {
@@ -346,7 +364,13 @@ impl Seat {
             return (Pose::Sign, 0, 0);
         }
         if h(0) < 0.12 + 0.80 * energy {
-            let most = if p.r < 6 { 1.0 } else if p.r < 11 { 2.0 } else { 3.0 };
+            let most = if p.r < 6 {
+                1.0
+            } else if p.r < 11 {
+                2.0
+            } else {
+                3.0
+            };
             let amp = (most * (0.45 + 0.55 * energy)).round().max(1.0);
             let every = if h(1) < 0.30 + 0.6 * energy { 1.0 } else { 2.0 };
             let u = (b / every + 0.10 * h(2)).rem_euclid(1.0);
@@ -413,7 +437,11 @@ fn dyes(m: &[f64], team: Px, light: &Lit) -> [Px; 5] {
         [_, k, q, r, g, b] => {
             let far = f64::from(team[0]) - r;
             let far = far.abs() + (f64::from(team[1]) - g).abs() + (f64::from(team[2]) - b).abs();
-            if far > 150.0 { [*r, *g, *b] } else { shade_of(team, *k, *q) }
+            if far > 150.0 {
+                [*r, *g, *b]
+            } else {
+                shade_of(team, *k, *q)
+            }
         }
         _ => [0.0; 3],
     };
@@ -423,7 +451,13 @@ fn dyes(m: &[f64], team: Px, light: &Lit) -> [Px; 5] {
     if kind == 2 {
         return [u3(c); 5];
     }
-    let lit = |i: usize| if kind == 3 { c[i] * (amb[i] + 0.45 * key[i]) } else { c[i] * (amb[i] + key[i]) + [6.0, 5.0, 8.0][i] * amb[i] };
+    let lit = |i: usize| {
+        if kind == 3 {
+            c[i] * (amb[i] + 0.45 * key[i])
+        } else {
+            c[i] * (amb[i] + key[i]) + [6.0, 5.0, 8.0][i] * amb[i]
+        }
+    };
     let edge = |k: f64, q: f64| all(&|i| rim[i] * k + lit(i) * q);
     let (a, b) = if kind == 1 { (0.46, 0.72) } else { (0.40, 0.68) };
     let (dark, mid) = if kind == 3 {
@@ -510,7 +544,9 @@ mod tests {
                 let s = Seat::new(&p, (20.0 + 20.0 * j as f64, 60.0), w, j as i64, Some((0, team)), &DAY);
                 s.draw(&mut a, &p, Heat::default(), Stir::default());
             }
-            (a.data.as_chunks::<4>().0.iter()).filter(|c| c[3] > 0 && c[0] > 150 && c[1] < 90 && c[2] < 90).count()
+            (a.data.as_chunks::<4>().0.iter())
+                .filter(|c| c[3] > 0 && c[0] > 150 && c[1] < 90 && c[2] < 90)
+                .count()
         };
         assert!(reds([230, 40, 40]) > 200);
         assert_eq!(reds([40, 60, 230]), 0);
@@ -520,7 +556,11 @@ mod tests {
             for at in [(-3.0, 5.0), (39.0, 39.0), (20.0, -8.0), (200.0, 20.0)] {
                 let s = Seat::new(&p, at, w, i as i64, None, &DAY);
                 for b in 0..40 {
-                    let heat = Heat { beat: f64::from(b) * 0.7, energy: 1.0, ..Heat::default() };
+                    let heat = Heat {
+                        beat: f64::from(b) * 0.7,
+                        energy: 1.0,
+                        ..Heat::default()
+                    };
                     s.draw(&mut a, &p, heat, Stir::default());
                 }
             }
@@ -536,7 +576,11 @@ mod tests {
                 .filter(|&i| {
                     let w = far[i as usize % far.len()];
                     let s = Seat::new(&p, (100.0, 100.0), w, i, None, &DAY);
-                    let heat = Heat { beat: 9.3, energy, ..Heat::default() };
+                    let heat = Heat {
+                        beat: 9.3,
+                        energy,
+                        ..Heat::default()
+                    };
                     s.act(&p.folk[w], heat).0 != Pose::Idle
                 })
                 .count()

@@ -39,7 +39,11 @@ struct Words {
 impl Words {
     fn of(kit: &Kit, fx: &OpeningFx) -> Words {
         const ROOM: i32 = WIDE - 22;
-        let text = if fx.comment().is_empty() { "ASKED FOR THIS FIGHT" } else { fx.comment() };
+        let text = if fx.comment().is_empty() {
+            "ASKED FOR THIS FIGHT"
+        } else {
+            fx.comment()
+        };
         let (mut lines, sc) = match wrap(text, ROOM, 2) {
             Some(l) if l.len() <= 2 => (l, 2),
             _ => (wrap(text, ROOM, 1).unwrap_or_default(), 1),
@@ -52,10 +56,17 @@ impl Words {
         let last = lines.last().map_or(0, |l| small_w(l, sc));
         let fits = |tag: &String| last + tall_w(tag, 1) + 10 + 25 <= WIDE;
         // beside the last line if one of the two ways to say it has the room there
-        let tags = fx.pick().map(|p| (["MY PICK", "PICK"].map(|w| format!("{w}: {}", kit.names[p])), p));
+        let tags = fx
+            .pick()
+            .map(|p| (["MY PICK", "PICK"].map(|w| format!("{w}: {}", kit.names[p])), p));
         let beside = tags.as_ref().is_some_and(|(t, _)| t.iter().any(fits));
         let pick = tags.map(|([long, short], p)| (if beside && !fits(&long) { short } else { long }, p));
-        Words { lines, sc, pick, beside }
+        Words {
+            lines,
+            sc,
+            pick,
+            beside,
+        }
     }
 
     /// The height of a line with the room after it.
@@ -115,17 +126,42 @@ fn note(kit: &Kit, fx: &OpeningFx) -> Option<Img<u8>> {
         for (y, line) in HEART.iter().enumerate() {
             for (x, _) in line.chars().enumerate().filter(|c| c.1 == 'X') {
                 for i in 0..4 {
-                    put(&mut p, x0 + 2 * x as i32 + i % 2, 7 + 2 * y as i32 + i / 2, [242, 82, 110]);
+                    put(
+                        &mut p,
+                        x0 + 2 * x as i32 + i % 2,
+                        7 + 2 * y as i32 + i / 2,
+                        [242, 82, 110],
+                    );
                 }
             }
         }
         room = x0 - 8 - 34;
     }
     let (name, sc) = fit(handle, room, &[2, 1]);
-    small(&mut p, &name, (34, if sc == 2 { 6 } else { 9 }), Hang::Left, sc as i32, [250, 244, 255], None);
-    let ink = if fx.comment().is_empty() { [186, 174, 210] } else { [226, 216, 242] };
+    small(
+        &mut p,
+        &name,
+        (34, if sc == 2 { 6 } else { 9 }),
+        Hang::Left,
+        sc as i32,
+        [250, 244, 255],
+        None,
+    );
+    let ink = if fx.comment().is_empty() {
+        [186, 174, 210]
+    } else {
+        [226, 216, 242]
+    };
     for (i, line) in words.lines.iter().enumerate() {
-        small(&mut p, line, (11, 25 + words.step() * i as i32), Hang::Left, words.sc, ink, None);
+        small(
+            &mut p,
+            line,
+            (11, 25 + words.step() * i as i32),
+            Hang::Left,
+            words.sc,
+            ink,
+            None,
+        );
     }
     if let Some((pick, k)) = &words.pick {
         let (tw, r) = (tall_w(pick, 1) + 10, &kit.ramp[*k]);
@@ -148,7 +184,11 @@ fn plate(kit: &Kit, w: i32, h: i32) -> Img<u8> {
     let mut p = sprite(w as usize, h as usize);
     paint(&mut p, Area::new(0, 0, w, h), |x, y| {
         let e = x.min(w - 1 - x).min(y).min(h - 1 - y);
-        Some(if e < 2 { kit.light[usize::from(x >= w / 2)] } else { tone(0.13, &kit.look.hall, 0.4, x, y) })
+        Some(if e < 2 {
+            kit.light[usize::from(x >= w / 2)]
+        } else {
+            tone(0.13, &kit.look.hall, 0.4, x, y)
+        })
     });
     p
 }
@@ -175,7 +215,11 @@ fn question(kit: &Kit, fx: &OpeningFx, step: usize) -> Option<Img<u8>> {
     small(&mut p, "WHO WINS?", (WIDE / 2, 8), Hang::Mid, 3, gold, None);
     let y = 8 + row(3) + 6;
     let mut x = (WIDE - small_w(&whole(" OR "), sc)) / 2;
-    for (part, ink) in [(a, kit.light[0]), (" OR ".to_string(), [250, 244, 255]), (format!("{b}?"), kit.light[1])] {
+    for (part, ink) in [
+        (a, kit.light[0]),
+        (" OR ".to_string(), [250, 244, 255]),
+        (format!("{b}?"), kit.light[1]),
+    ] {
         small(&mut p, &part, (x, y), Hang::Left, sc, ink, None);
         x += part.chars().count() as i32 * crate::font::ADV * sc;
     }
@@ -197,9 +241,14 @@ fn answer(fx: &OpeningFx, win: usize) -> Option<(Img<u8>, String)> {
     let w = small_w(&word, 2).max(small_w(&handle, sc)) + 16;
     let h = 5 + row(2) + 4 + row(sc) + 5;
     let mut p = sprite(w as usize, h as usize);
-    let (paper, lip): (Px, Px) =
-        if won { ([255, 226, 120], [206, 160, 60]) } else { ([232, 226, 240], [164, 154, 186]) };
-    paint(&mut p, Area::new(0, 0, w, h), |_, y| Some(if y >= h - 2 { lip } else { paper }));
+    let (paper, lip): (Px, Px) = if won {
+        ([255, 226, 120], [206, 160, 60])
+    } else {
+        ([232, 226, 240], [164, 154, 186])
+    };
+    paint(&mut p, Area::new(0, 0, w, h), |_, y| {
+        Some(if y >= h - 2 { lip } else { paper })
+    });
     small(&mut p, &word, (8, 5), Hang::Left, 2, [22, 12, 30], None);
     small(&mut p, &handle, (8, 5 + row(2) + 4), Hang::Left, sc, [22, 12, 30], None);
     Some((outline(&p, EDGE), line))
@@ -302,8 +351,16 @@ impl Under {
         let v = v * v * (3.0 - 2.0 * v);
         let z = lerp(1.0, 0.2, v);
         let a = scaled(p, z, z);
-        let mid = (f64::from(LEFT) + f64::from(w) / 2.0, f64::from(FOOT) - f64::from(h) / 2.0);
+        let mid = (
+            f64::from(LEFT) + f64::from(w) / 2.0,
+            f64::from(FOOT) - f64::from(h) / 2.0,
+        );
         let (x, y) = (lerp(mid.0, now.sign.0, v), lerp(mid.1, now.sign.1, v));
-        paste(img, &a, (x - a.w as f64 / 2.0).round() as i32, (y - a.h as f64 / 2.0).round() as i32);
+        paste(
+            img,
+            &a,
+            (x - a.w as f64 / 2.0).round() as i32,
+            (y - a.h as f64 / 2.0).round() as i32,
+        );
     }
 }

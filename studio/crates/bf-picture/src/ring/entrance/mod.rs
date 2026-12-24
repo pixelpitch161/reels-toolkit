@@ -23,9 +23,9 @@ use bf_core::dmath;
 use super::PictureCtx;
 use super::state::BallState;
 use super::venue::{Kind, Mood};
+use crate::bold::shared::{BannerAt, banner_words};
 use crate::camera::{Cam, V3};
 use crate::config::{H, SAFE, W};
-use crate::bold::shared::{BannerAt, banner_words};
 use crate::img::{Img, Rgb8};
 use crate::raster::Frame;
 use crate::scene::{self, AP};
@@ -164,9 +164,18 @@ pub(super) fn cover(mood: Mood, card: TitleCard, names: &[String; 2], col: [V3; 
     let t = card.cover_frame() as f64 / f64::from(card.grid().fps);
     let (mut img, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
     // (nothing rolls on this frame)
-    let now = walk::Moment { t, spots: [((0.0, 0.0), 1.0); 2], turn: &|_, _, _| None };
+    let now = walk::Moment {
+        t,
+        spots: [((0.0, 0.0), 1.0); 2],
+        turn: &|_, _, _| None,
+    };
     own.draw((&kit, &people), &card, &mut img, &mut log, &now);
-    let when = under::When { t, grid: card.grid(), t_ko: card.grid().dur, sign: (0.0, 0.0) };
+    let when = under::When {
+        t,
+        grid: card.grid(),
+        t_ko: card.grid().dur,
+        sign: (0.0, 0.0),
+    };
     under.draw(&mut img, &mut log, &when);
     img
 }
@@ -183,9 +192,14 @@ impl Entrance {
         // the first one who asked stands on the side of the fighter they back
         let fx = p.opening.as_ref();
         let first = fx.and_then(|fx| fx.pick()).unwrap_or(0);
-        let held = (fx.map_or(&[][..], |fx| fx.handles()).iter().zip([(first, 0), (1 - first, 0), (first, 1), (1 - first, 1)]))
-            .map(|(name, (k, n))| (k, hall.holder(&kit, name, k, n)))
-            .collect();
+        let held = (fx.map_or(&[][..], |fx| fx.handles()).iter().zip([
+            (first, 0),
+            (1 - first, 0),
+            (first, 1),
+            (1 - first, 1),
+        ]))
+        .map(|(name, (k, n))| (k, hall.holder(&kit, name, k, n)))
+        .collect();
         let name = p.looks[p.win].wins_colour().map_or(kit.ramp[p.win], |c| {
             ramp_of(tinted(c.map(|v| v.clamp(0.0, 255.0) as u8)))
         });
@@ -221,7 +235,14 @@ impl Entrance {
         let show = p.opening.as_ref().filter(|_| t < p.show.grid.t_glide);
         let plan = plan();
         // (what is written on them: their frames reach further out)
-        log.note(SAFE.0, signs::FACE.0, SAFE.2, signs::FACE.1, NoteKind::Panel, "fight hud");
+        log.note(
+            SAFE.0,
+            signs::FACE.0,
+            SAFE.2,
+            signs::FACE.1,
+            NoteKind::Panel,
+            "fight hud",
+        );
         let shifts = jolts.map(|j| (shake.0 + j.0, shake.1 + j.1));
         let boxes = [0, 1].map(|k| {
             let says = Says {
@@ -257,7 +278,14 @@ impl Entrance {
 
     /// The confetti, the count, K.O. and the two great cloths, over the signs. `gap`: the letter of a word that a look has
     /// taken.
-    pub(super) fn big(&self, p: &PictureCtx, img: &mut Rgb8, log: &mut DrawLog, t: f64, gap: &dyn Fn(&str) -> Option<usize>) {
+    pub(super) fn big(
+        &self,
+        p: &PictureCtx,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        t: f64,
+        gap: &dyn Fn(&str) -> Option<usize>,
+    ) {
         let g = &p.show.grid;
         let ko = t - p.t_ko;
         if ko >= 0.0 && t < g.t_glide + 0.6 {
@@ -288,9 +316,20 @@ impl Entrance {
         if u >= 1.0 {
             let (w, h) = (art.w as i32, art.h as i32);
             let x = (WI - w) / 2;
-            let name = if i == 0 { format!("{} {}", self.kit.names[p.win], self.kit.wins()) } else { "the question".into() };
+            let name = if i == 0 {
+                format!("{} {}", self.kit.names[p.win], self.kit.wins())
+            } else {
+                "the question".into()
+            };
             let (dx, dy) = show::GREAT_HEM;
-            log.note(x + dx, show::GREAT_Y + dy, x + w - dx, show::GREAT_Y + h - dy, NoteKind::Panel, &name);
+            log.note(
+                x + dx,
+                show::GREAT_Y + dy,
+                x + w - dx,
+                show::GREAT_Y + h - dy,
+                NoteKind::Panel,
+                &name,
+            );
         }
     }
 
@@ -342,9 +381,18 @@ impl Entrance {
                         u: t - d.from,
                         hold: d.to - d.from,
                         left,
-                        body: [(edge(out), edge(y0)), (edge(inn), edge(y0)), (edge(inn), edge(y1)), (edge(out), edge(y1))],
+                        body: [
+                            (edge(out), edge(y0)),
+                            (edge(inn), edge(y0)),
+                            (edge(inn), edge(y1)),
+                            (edge(out), edge(y1)),
+                        ],
                         dot: (
-                            edge(if left { x0 + cloth::PLATE_BALL } else { x1 - cloth::PLATE_BALL }),
+                            edge(if left {
+                                x0 + cloth::PLATE_BALL
+                            } else {
+                                x1 - cloth::PLATE_BALL
+                            }),
                             edge(y0 + h / 2),
                         ),
                         dot_r: BALL_ON_CLOTH,
@@ -370,7 +418,11 @@ impl Entrance {
             } else {
                 // (the words, where they hang when nothing shakes them)
                 let words = letters::tall_w(&d.name, 1);
-                let x = if left { x + cloth::PLATE_WORDS } else { x + w - cloth::PLATE_WORDS - words };
+                let x = if left {
+                    x + cloth::PLATE_WORDS
+                } else {
+                    x + w - cloth::PLATE_WORDS - words
+                };
                 log.note(x, y0 + 8, x + words, y0 + 24, NoteKind::Caption, &d.name);
             }
         }
@@ -459,11 +511,22 @@ impl Entrance {
         }
         let lost = k != self.kit.win;
         if now.glide >= 0.0 {
-            return if lost { 0.14 + 0.91 * (now.glide / 0.8).min(1.0) } else { 1.05 };
+            return if lost {
+                0.14 + 0.91 * (now.glide / 0.8).min(1.0)
+            } else {
+                1.05
+            };
         }
         if ko >= 0.0 {
             // the loser's lamps fail one after the other, then burn again for the winner
-            const FAIL: [(f64, f64); 6] = [(0.06, 0.75), (0.14, 0.16), (0.20, 0.55), (1.3, 0.14), (1.36, 0.5), (1.42, 0.2)];
+            const FAIL: [(f64, f64); 6] = [
+                (0.06, 0.75),
+                (0.14, 0.16),
+                (0.20, 0.55),
+                (1.3, 0.14),
+                (1.36, 0.5),
+                (1.42, 0.2),
+            ];
             return if !lost {
                 1.45
             } else {
@@ -495,7 +558,9 @@ impl Entrance {
             }
         };
         let held: Vec<(&Held, f64)> = self.held.iter().map(|(k, h)| (h, self.sign_up(p, *k, t))).collect();
-        let still = self.hall.draw(&self.kit, &now, &stir, &held, &|img| self.fires(img, &now, p));
+        let still = self
+            .hall
+            .draw(&self.kit, &now, &stir, &held, &|img| self.fires(img, &now, p));
         self.seen(p, cam, t, still)
     }
 
@@ -503,7 +568,11 @@ impl Entrance {
     fn sign_up(&self, p: &PictureCtx, k: usize, t: f64) -> f64 {
         let g = &p.show.grid;
         let cloth = self.drops.iter().any(|d| d.k == k && d.at(t).is_some());
-        if cloth { 0.0 } else { px::clamp01((t - self.under.sign_from(g)) / 0.1).min(px::clamp01((g.t_glide + 0.2 - t) / 0.2)) }
+        if cloth {
+            0.0
+        } else {
+            px::clamp01((t - self.under.sign_from(g)) / 0.1).min(px::clamp01((g.t_glide + 0.2 - t) / 0.2))
+        }
     }
 
     /// The fountains over the entrances: at a special, at FIGHT!, when the fighters walk in, and for the winner.
@@ -532,8 +601,12 @@ impl Entrance {
             }
         }
         // two big ones on the entrance's shoulders, two small ones at its feet
-        const AT: [(f64, f64, f64, i64, f64); 4] =
-            [(22.0, 90.0, 80.0, 300, 17.0), (150.0, 84.0, 80.0, 300, 17.0), (36.0, 214.0, 46.0, 140, 11.0), (124.0, 212.0, 46.0, 140, 11.0)];
+        const AT: [(f64, f64, f64, i64, f64); 4] = [
+            (22.0, 90.0, 80.0, 300, 17.0),
+            (150.0, 84.0, 80.0, 300, 17.0),
+            (36.0, 214.0, 46.0, 140, 11.0),
+            (124.0, 212.0, 46.0, 140, 11.0),
+        ];
         for (k, d, dur, strong) in all {
             for (i, (x, y, high, n, spread)) in AT.into_iter().enumerate() {
                 let jet = Jet {
@@ -588,7 +661,10 @@ impl Entrance {
         let at = |c: &Cam, by: V3| c.wp(&[crate::v3::add(foot, by)])[0];
         let (to, from) = (at(cam, shift), at(&self.kit.cam, [0.0; 3]));
         let l = &self.hall.posts[corner];
-        let (x0, y0) = (l.x + (to.0 - from.0).round() as i32, l.y + (to.1 - from.1).round() as i32);
+        let (x0, y0) = (
+            l.x + (to.0 - from.0).round() as i32,
+            l.y + (to.1 - from.1).round() as i32,
+        );
         let far = cam.depth(&[foot])[0] as f32;
         for y in 0..l.art.h {
             for x in 0..l.art.w {
@@ -617,13 +693,21 @@ fn drops(p: &PictureCtx, kit: &Kit, card: &TitleCard) -> Vec<Drop> {
             .map(|b| (b.who, b.t0, b.t_in, end(b.t1), &b.name))
             .collect::<Vec<_>>()
     } else {
-        p.status.iter().map(|(t, k, name)| (*k, *t, *t, end(t + 1.75), name)).collect()
+        p.status
+            .iter()
+            .map(|(t, k, name)| (*k, *t, *t, end(t + 1.75), name))
+            .collect()
     }
     .into_iter()
     .filter(|(_, _, from, to, _)| *from >= g.t_fight && to - from > 0.3)
     .map(|(k, t0, from, to, name)| {
         // a name its look plays with is written as the look wants it
-        let bare = p.bold && (0..8).any(|i| p.looks[k].bold_banner(p, name, f64::from(i) * 0.12).is_some_and(|q| q.hide > 0 || q.more.is_some()));
+        let bare = p.bold
+            && (0..8).any(|i| {
+                p.looks[k]
+                    .bold_banner(p, name, f64::from(i) * 0.12)
+                    .is_some_and(|q| q.hide > 0 || q.more.is_some())
+            });
         let art = cloth::plate(kit.dye(k), (kit.light[k], kit.tint[k]), k, name, bare, &ball[k]);
         Drop {
             k,
@@ -660,7 +744,11 @@ impl PictureCtx {
 
     /// The line between the two halves of the VS card: its left end, and its direction to the right.
     pub fn card_divider(&self) -> ([f64; 2], [f64; 2]) {
-        if self.is_main_event() { walk::cut_line() } else { (crate::title::layout::DA, crate::title::layout::dd()) }
+        if self.is_main_event() {
+            walk::cut_line()
+        } else {
+            (crate::title::layout::DA, crate::title::layout::dd())
+        }
     }
 
     /// How much of the dark that the ring falls into for a low-HP move of fighter `who` lies on a pixel: in the Main Event
@@ -710,7 +798,11 @@ fn canvas_seen(kit: &Kit) -> Vec<[f32; 3]> {
         for x in 0..W {
             let (sx, sz) = scene::to_ring(gx[x], gz[x]);
             let on = sx.abs() <= AP && sz.abs() <= AP;
-            out.push(if on { hall::canvas(kit, sx, sz).map(|v| v as f32) } else { [-1.0; 3] });
+            out.push(if on {
+                hall::canvas(kit, sx, sz).map(|v| v as f32)
+            } else {
+                [-1.0; 3]
+            });
         }
     }
     out

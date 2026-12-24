@@ -27,7 +27,12 @@ pub(super) struct Jet {
 /// The bright stem of a fountain, from its foot at `(x, y)`: its colours from the edge in, and its width at the top.
 fn stem(kit: &Kit, img: &mut Rgb8, j: &Jet, colours: &[(f64, Px)], wide: f64, tall: f64) {
     let (x, y) = j.at;
-    let grown = (j.d / 0.10).min(1.0) * if j.d < j.dur { 1.0 } else { (1.0 - (j.d - j.dur) / 0.2).max(0.0) };
+    let grown = (j.d / 0.10).min(1.0)
+        * if j.d < j.dur {
+            1.0
+        } else {
+            (1.0 - (j.d - j.dur) / 0.2).max(0.0)
+        };
     let hh = j.high * tall * grown;
     if hh <= 4.0 {
         return;
@@ -54,13 +59,22 @@ fn flame(kit: &Kit, img: &mut Rgb8, j: &Jet) {
         (0.95, [255, 246, 190]),
     ];
     let (x, y) = j.at;
-    let out = if j.d < j.dur { 1.0 } else { (1.0 - (j.d - j.dur) / 0.25).max(0.0) };
+    let out = if j.d < j.dur {
+        1.0
+    } else {
+        (1.0 - (j.d - j.dur) / 0.25).max(0.0)
+    };
     let hh = j.high * 1.05 * (j.d / 0.10).min(1.0) * out * (0.86 + 0.14 * dmath::sin(j.d * 31.0 + j.seed as f64));
     if hh < 4.0 {
         return;
     }
     let up = (j.d * 190.0) as i32;
-    let area = Area::new(x as i32 - 22, ((y - hh - 8.0) as i32).max(0), x as i32 + 23, y as i32 + 2);
+    let area = Area::new(
+        x as i32 - 22,
+        ((y - hh - 8.0) as i32).max(0),
+        x as i32 + 23,
+        y as i32 + 2,
+    );
     paint(img, area, |px, py| {
         let u = (y - f64::from(py)) / hh;
         if u <= -0.02 {
@@ -80,7 +94,13 @@ fn flame(kit: &Kit, img: &mut Rgb8, j: &Jet) {
 fn breath(kit: &Kit, img: &mut Rgb8, j: &Jet) {
     let (x, y) = j.at;
     let own = kit.tint[j.k];
-    let ramp = [mul(own, 0.5), mul(own, 0.8), mixc(own, [235, 246, 255], 0.6), [236, 246, 255], [255, 255, 255]];
+    let ramp = [
+        mul(own, 0.5),
+        mul(own, 0.8),
+        mixc(own, [235, 246, 255], 0.6),
+        [236, 246, 255],
+        [255, 255, 255],
+    ];
     for i in 0..70 {
         let r = |n: i64| rnd([j.seed + 77, i, n]);
         let u = (j.d - r(0) * j.dur) / 0.75;
@@ -97,7 +117,15 @@ fn breath(kit: &Kit, img: &mut Rgb8, j: &Jet) {
                 .then(|| tone(clamp01(0.96 - 0.30 * u - (dx + dy) / rr * 0.10), &ramp, 0.6, px, py))
         });
     }
-    glow(img, x, y - 8.0, 34.0, mul(own, 0.4), clamp01(1.0 - (j.d - j.dur) / 0.4), 5.0);
+    glow(
+        img,
+        x,
+        y - 8.0,
+        34.0,
+        mul(own, 0.4),
+        clamp01(1.0 - (j.d - j.dur) / 0.4),
+        5.0,
+    );
 }
 
 /// Draws one fountain of the mood's kind.
@@ -124,7 +152,12 @@ pub(super) fn fountain(kit: &Kit, img: &mut Rgb8, j: &Jet) {
             kit,
             img,
             j,
-            &[(0.18, [150, 92, 30]), (0.36, [226, 156, 52]), (0.58, [255, 216, 110]), (0.82, [255, 250, 214])],
+            &[
+                (0.18, [150, 92, 30]),
+                (0.36, [226, 156, 52]),
+                (0.58, [255, 216, 110]),
+                (0.82, [255, 250, 214]),
+            ],
             10.0,
             0.80,
         ),
@@ -144,7 +177,14 @@ pub(super) fn fountain(kit: &Kit, img: &mut Rgb8, j: &Jet) {
         Fount::Paper => {
             if j.d < 0.34 {
                 let e = j.d / 0.34;
-                stem(kit, img, j, &[(0.2, ramp[2]), (0.45, ramp[4]), (0.75, [255, 246, 226])], 16.0, 0.55 * (1.0 - e));
+                stem(
+                    kit,
+                    img,
+                    j,
+                    &[(0.2, ramp[2]), (0.45, ramp[4]), (0.75, [255, 246, 226])],
+                    16.0,
+                    0.55 * (1.0 - e),
+                );
                 glow(img, x, y - 8.0, 44.0, mul(own, 0.6), 1.0 - e, 5.0);
             }
         }
@@ -163,17 +203,43 @@ pub(super) fn fountain(kit: &Kit, img: &mut Rgb8, j: &Jet) {
         ),
     }
     if kit.look.fount == Fount::Snow {
-        glow(img, x, y - 14.0, 50.0, mul(mixc(own, [170, 200, 255], 0.5), 0.42), fade(0.4), 6.0);
+        glow(
+            img,
+            x,
+            y - 14.0,
+            50.0,
+            mul(mixc(own, [170, 200, 255], 0.5), 0.42),
+            fade(0.4),
+            6.0,
+        );
     }
     let light_paper = matches!(kit.look.fount, Fount::Paper | Fount::Snow);
-    let fire = [(0.0, [255, 252, 236]), (0.35, mixc(light, [255, 236, 190], 0.5)), (0.7, own), (1.0, mul(own, 0.35))];
-    let gold = [(0.0, [255, 250, 220]), (0.4, [255, 214, 110]), (0.8, [206, 140, 46]), (1.0, [92, 56, 20])];
+    let fire = [
+        (0.0, [255, 252, 236]),
+        (0.35, mixc(light, [255, 236, 190], 0.5)),
+        (0.7, own),
+        (1.0, mul(own, 0.35)),
+    ];
+    let gold = [
+        (0.0, [255, 250, 220]),
+        (0.4, [255, 214, 110]),
+        (0.8, [206, 140, 46]),
+        (1.0, [92, 56, 20]),
+    ];
     // the tails under the sparks: two passes back, then the sparks themselves
-    let passes: &[f64] = if kit.look.fount == Fount::Sparks { &[2.0, 1.0, 0.0] } else { &[0.0] };
+    let passes: &[f64] = if kit.look.fount == Fount::Sparks {
+        &[2.0, 1.0, 0.0]
+    } else {
+        &[0.0]
+    };
     for &back in passes {
         for i in 0..n {
             let r = |q: i64| rnd([j.seed + 77, i, q]);
-            let born = if kit.look.fount == Fount::Paper { dmath::pow(r(0), 1.8) } else { r(0) } * j.dur;
+            let born = if kit.look.fount == Fount::Paper {
+                dmath::pow(r(0), 1.8)
+            } else {
+                r(0)
+            } * j.dur;
             let a = j.d - born;
             let lives = life * (0.6 + 0.6 * r(3));
             if !(0.0..lives).contains(&a) || a == 0.0 {
@@ -196,7 +262,10 @@ pub(super) fn fountain(kit: &Kit, img: &mut Rgb8, j: &Jet) {
                 }
                 Fount::Paper | Fount::Snow => {
                     let four = if kit.look.fount == Fount::Paper { &paper } else { &snow };
-                    let c = mul(four[(z * 4.0) as usize % 4], 0.72 + 0.28 * dmath::sin(a * 13.0 + z * 30.0));
+                    let c = mul(
+                        four[(z * 4.0) as usize % 4],
+                        0.72 + 0.28 * dmath::sin(a * 13.0 + z * 30.0),
+                    );
                     dot(img, px, py, c, z > 0.35);
                     if kit.look.fount == Fount::Paper {
                         dot(img, px + 2.0, py, mul(c, 0.85), z > 0.3);
@@ -253,7 +322,8 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: boo
         let near = 1 + i32::from(z > 0.3) + i32::from(z > 0.66);
         let w = (f.abs() * (1.2 + 1.6 * f64::from(near))).round() as i32;
         let w = w.max(1 + i32::from(near > 2));
-        let c = f3(five[(r(6) * 5.0) as usize % 5]).map(|v| v * (0.74 + 0.30 * f.abs()) + if f > 0.9 { 50.0 } else { 0.0 });
+        let c =
+            f3(five[(r(6) * 5.0) as usize % 5]).map(|v| v * (0.74 + 0.30 * f.abs()) + if f > 0.9 { 50.0 } else { 0.0 });
         let (x, y) = (x as i32, y as i32);
         for a in 0..w.min(6) {
             let tilt = if f > 0.0 { a / 2 } else { 0 };
@@ -262,7 +332,11 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: boo
             }
         }
     }
-    let many = if matches!(kit.look.fall, Fall::Flakes | Fall::Embers) { 9 } else { 18 };
+    let many = if matches!(kit.look.fall, Fall::Flakes | Fall::Embers) {
+        9
+    } else {
+        18
+    };
     for i in 0..many {
         let r = |q: i64| rnd([6, i, q]);
         let long = 2.9 + 1.5 * r(1);
@@ -274,7 +348,11 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: boo
         let y = a.rem_euclid(long) / long * 880.0 - 120.0;
         let x = (i as f64 * 0.618 + 0.1).rem_euclid(1.0) * 372.0 - 6.0;
         const TURN: [usize; 7] = [0, 1, 4, 1, 0, 2, 4];
-        let pick = if kit.look.fall == Fall::Paper { TURN[i as usize % 7] } else { i as usize % 5 };
+        let pick = if kit.look.fall == Fall::Paper {
+            TURN[i as usize % 7]
+        } else {
+            i as usize % 5
+        };
         for n in 0..(70.0 + 70.0 * r(3)) as i32 {
             let q = f64::from(n);
             let turn = q * 0.13 + a * 5.0 + r(5) * 6.0;
@@ -282,7 +360,12 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: boo
             let shade = 0.92 + 0.22 * dmath::cos(turn);
             for w in 0..4 {
                 let edge = if w % 3 == 0 { 0.72 } else { 1.0 };
-                put(img, (px + f64::from(w)).floor() as i32, (y - q).floor() as i32, mul(five[pick], shade * edge));
+                put(
+                    img,
+                    (px + f64::from(w)).floor() as i32,
+                    (y - q).floor() as i32,
+                    mul(five[pick], shade * edge),
+                );
             }
         }
     }
@@ -312,13 +395,23 @@ pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64) {
             }
         }
         Weather::Embers => {
-            const GLOW: [(f64, Px); 4] =
-                [(0.0, [255, 226, 130]), (0.4, [255, 150, 40]), (0.8, [214, 56, 18]), (1.0, [90, 20, 14])];
+            const GLOW: [(f64, Px); 4] = [
+                (0.0, [255, 226, 130]),
+                (0.4, [255, 150, 40]),
+                (0.8, [214, 56, 18]),
+                (1.0, [90, 20, 14]),
+            ];
             for i in 0..90 {
                 let u = (t / (3.2 + 2.5 * r(92, i, 3)) + r(92, i, 0)).rem_euclid(1.0);
                 let x = across(r(92, i, 1) * f64::from(WI) + 14.0 * dmath::sin(u * 11.0 + r(92, i, 2) * 6.0));
                 if dmath::sin(t * 9.0 + r(92, i, 4) * 30.0) > -0.5 {
-                    dot(img, x, 660.0 - u * 720.0, ramp_at(clamp01(u * 1.1), &GLOW), r(92, i, 3) > 0.6);
+                    dot(
+                        img,
+                        x,
+                        660.0 - u * 720.0,
+                        ramp_at(clamp01(u * 1.1), &GLOW),
+                        r(92, i, 3) > 0.6,
+                    );
                 }
             }
         }
@@ -334,13 +427,29 @@ pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64) {
             }
         }
         Weather::Glints => {
-            const AT: [(i32, i32); 9] =
-                [(14, 74), (24, 66), (148, 66), (158, 72), (26, 176), (12, 190), (134, 178), (36, 78), (60, 84)];
+            const AT: [(i32, i32); 9] = [
+                (14, 74),
+                (24, 66),
+                (148, 66),
+                (158, 72),
+                (26, 176),
+                (12, 190),
+                (134, 178),
+                (36, 78),
+                (60, 84),
+            ];
             for (j, (x, y)) in AT.into_iter().enumerate() {
                 let u = (t * 0.8 + rnd([j as i64, 5, 0])).rem_euclid(1.6);
                 if u < 0.3 {
                     let x = if j % 2 == 0 { x } else { WI - 1 - x };
-                    star(img, f64::from(x), f64::from(y), if u < 0.2 { 5 } else { 3 }, [236, 250, 255], 0.7);
+                    star(
+                        img,
+                        f64::from(x),
+                        f64::from(y),
+                        if u < 0.2 { 5 } else { 3 },
+                        [236, 250, 255],
+                        0.7,
+                    );
                 }
             }
         }
@@ -378,7 +487,11 @@ pub(super) fn standing((w, h): (f64, f64), (x, y): (f64, f64), s: Stay) -> ((f64
         1.0
     };
     let wide = if squash < 1.0 { 2.0 - squash } else { 1.0 / squash };
-    let (wide, squash) = if (squash - 1.0).abs() > 0.01 { (wide, squash) } else { (1.0, 1.0) };
+    let (wide, squash) = if (squash - 1.0).abs() > 0.01 {
+        (wide, squash)
+    } else {
+        (1.0, 1.0)
+    };
     ((x - w * wide / 2.0, y - h * squash + 5.0 - height(s)), wide, squash)
 }
 
@@ -400,7 +513,11 @@ pub(super) fn stand(img: &mut Rgb8, sp: &Img<u8>, (x, y): (f64, f64), s: Stay) -
         if a * a + b * b < k { mul(c, 0.42) } else { c }
     });
     let (at, wide, squash) = standing((w, sp.h as f64), (x, y), s);
-    let sq = if squash == 1.0 { sp.clone() } else { scaled(sp, wide, squash) };
+    let sq = if squash == 1.0 {
+        sp.clone()
+    } else {
+        scaled(sp, wide, squash)
+    };
     paste(img, &sq, at.0.round() as i32, at.1.round() as i32);
     if s.drop < s.d && s.d < s.drop + 0.5 {
         // dust from under the feet
@@ -445,7 +562,9 @@ pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7], ask: &[String]) -> I
     let (fw, fh) = (f64::from(w), f64::from(h));
     let k = kit.win;
     let own = look.cloth_ramp(&kit.ramp[k]).to_vec();
-    let whole = kit.cloth[k].cut(w, h, 1.0).round(180.0, if k == 0 { 200.0 } else { 440.0 });
+    let whole = kit.cloth[k]
+        .cut(w, h, 1.0)
+        .round(180.0, if k == 0 { 200.0 } else { 440.0 });
     let ends = [(190.0, 210.0), (170.0, 430.0)];
     let ends: [_; 2] = std::array::from_fn(|k| kit.cloth[k].cut(w, h, 1.2).round(ends[k].0, ends[k].1));
     let mut a = sprite(w as usize, h as usize);
@@ -461,7 +580,12 @@ pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7], ask: &[String]) -> I
         };
         if win {
             let p = whole.at(x, y);
-            let f = if look.gold_cloth { 0.16 + 0.36 * p } else { 0.37 + 0.24 * p } + fold + small;
+            let f = if look.gold_cloth {
+                0.16 + 0.36 * p
+            } else {
+                0.37 + 0.24 * p
+            } + fold
+                + small;
             let f = hem.unwrap_or(if e < 5 { 0.10 } else { f });
             return Some(tone(clamp01(f), &own, if hem.is_some() { 0.5 } else { 0.6 }, x, y));
         }
@@ -476,7 +600,13 @@ pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7], ask: &[String]) -> I
         }
         for (k, on) in [(0, x < 58), (1, x > w - 59)] {
             if on {
-                return Some(tone(clamp01(0.20 + 0.34 * ends[k].at(x, y) + fold), &kit.ramp[k], 0.6, x, y));
+                return Some(tone(
+                    clamp01(0.20 + 0.34 * ends[k].at(x, y) + fold),
+                    &kit.ramp[k],
+                    0.6,
+                    x,
+                    y,
+                ));
             }
         }
         let (dx, dy) = (fx - fw / 2.0, fy - fh * 0.5);
@@ -506,7 +636,15 @@ pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7], ask: &[String]) -> I
         word(line(0), sc, 20, &look.ask);
         let y = 84;
         small(&mut a, line(1), (w / 2 + 1, y + 2), Hang::Mid, 2, [20, 12, 30], None);
-        small(&mut a, line(1), (w / 2, y), Hang::Mid, 2, [255, 250, 236], Some([12, 7, 20]));
+        small(
+            &mut a,
+            line(1),
+            (w / 2, y),
+            Hang::Mid,
+            2,
+            [255, 250, 236],
+            Some([12, 7, 20]),
+        );
     }
     outline(&a, [10, 6, 16])
 }
@@ -520,7 +658,9 @@ pub(super) fn hang_great(kit: &Kit, img: &mut Rgb8, a: &Img<u8>, u: f64, t: f64)
     let n = ((f64::from(h) * u.min(1.0)).round() as i32).clamp(2, h);
     let x0 = (WI - w) / 2;
     // its shadow on what is behind it
-    change(img, Area::new(x0 + 4, y0, x0 + w + 4, y0 + n + 8), |_, _, c| mul(c, 0.5));
+    change(img, Area::new(x0 + 4, y0, x0 + w + 4, y0 + n + 8), |_, _, c| {
+        mul(c, 0.5)
+    });
     let shine = (t * 260.0).rem_euclid(620.0) - 60.0;
     for x in 0..w {
         let fx = f64::from(x);
@@ -537,7 +677,9 @@ pub(super) fn hang_great(kit: &Kit, img: &mut Rgb8, a: &Img<u8>, u: f64, t: f64)
                 continue;
             }
             let bright = (fx - shine + 0.45 * f64::from(y)).abs() < 16.0;
-            let c = f3([p[0], p[1], p[2]]).map(|v| v * f).map(|v| if bright { v * 1.22 + 14.0 } else { v });
+            let c = f3([p[0], p[1], p[2]])
+                .map(|v| v * f)
+                .map(|v| if bright { v * 1.22 + 14.0 } else { v });
             put(img, x0 + x, y0 + y, u3(c));
         }
     }
@@ -552,6 +694,8 @@ pub(super) fn hang_great(kit: &Kit, img: &mut Rgb8, a: &Img<u8>, u: f64, t: f64)
         })
     });
     for x in [x0 + 14, x0 + w - 15] {
-        paint(img, Area::new(x, 0, x + 2, y0 - 8), |i, _| Some(if i == x { metal[3] } else { metal[1] }));
+        paint(img, Area::new(x, 0, x + 2, y0 - 8), |i, _| {
+            Some(if i == x { metal[3] } else { metal[1] })
+        });
     }
 }

@@ -488,7 +488,14 @@ impl PictureCtx {
     pub(super) fn signs_behind(&self, img: &mut Rgb8, t: f64, fs: &[BallState; 2]) {
         if let Some(e) = &self.entrance {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
-            e.signs(self, img, &mut DrawLog::new(), t, &self.hud_fighters(t, fs), [&rows[0], &rows[1]]);
+            e.signs(
+                self,
+                img,
+                &mut DrawLog::new(),
+                t,
+                &self.hud_fighters(t, fs),
+                [&rows[0], &rows[1]],
+            );
         }
     }
 

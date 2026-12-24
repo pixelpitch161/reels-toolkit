@@ -271,9 +271,8 @@ mod tests {
         // with a requester's card, and as it is without one; in two moods
         let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the episode");
         ff.picture.venue = "main_event".into();
-        let rec = Arc::new(
-            Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392"),
-        );
+        let rec =
+            Arc::new(Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392"));
         let mut seen = Vec::new();
         for (mood, asked) in [("purple", false), ("ice_blue", true)] {
             ff.picture.venue_mood = mood.into();
@@ -315,7 +314,10 @@ mod tests {
         };
         let [last, first, next] = [pic.nf() - 1, 0, 1].map(|f| pic.frame(f));
         let (seam, step) = (changed(&last, &first), changed(&first, &next));
-        assert!(seam < 2 * step + 400, "{seam} pixels change over the seam, {step} between the first two frames");
+        assert!(
+            seam < 2 * step + 400,
+            "{seam} pixels change over the seam, {step} between the first two frames"
+        );
     }
 
     #[test]
@@ -326,7 +328,19 @@ mod tests {
         let other = build_picture(rec, &ff).expect("the picture again");
         let at = [40, 300, 1500];
         std::thread::scope(|s| {
-            let drawn: Vec<_> = at.iter().rev().map(|&f| (f, s.spawn({ let o = &other; move || o.frame(f) }))).collect();
+            let drawn: Vec<_> = at
+                .iter()
+                .rev()
+                .map(|&f| {
+                    (
+                        f,
+                        s.spawn({
+                            let o = &other;
+                            move || o.frame(f)
+                        }),
+                    )
+                })
+                .collect();
             for (f, d) in drawn {
                 assert!(d.join().expect("a frame").data == pic.frame(f).data, "frame {f}");
             }

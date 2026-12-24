@@ -90,7 +90,11 @@ fn rays(k: usize) -> &'static [(f32, f32)] {
             for x in 0..WI {
                 let (dx, dy) = (f64::from(x) - cx, f64::from(y) - cy);
                 let d = (dx * dx + dy * dy).sqrt();
-                let f = if d > 50.0 && own(k, x, y) { clamp01(1.0 - (d - 60.0).abs() / 190.0) } else { 0.0 };
+                let f = if d > 50.0 && own(k, x, y) {
+                    clamp01(1.0 - (d - 60.0).abs() / 190.0)
+                } else {
+                    0.0
+                };
                 out.push((if f > 0.0 { dmath::atan2(dy, dx) as f32 } else { 0.0 }, f as f32));
             }
         }
@@ -164,7 +168,11 @@ fn half(kit: &Kit, card: &TitleCard, k: usize, n: usize) -> Img<u8> {
     });
     if k == 0 && matches!(look.gate, Gate::Curtain | Gate::Gala) {
         for x in (6..WI).step_by(17) {
-            let c = if look.gate == Gate::Gala { gates::LAMPS[x as usize % 4] } else { gates::WARM };
+            let c = if look.gate == Gate::Gala {
+                gates::LAMPS[x as usize % 4]
+            } else {
+                gates::WARM
+            };
             bulb(&mut o, x, cut(f64::from(x)).round() as i32 - 3, 3.0, c, 1.0);
         }
     }
@@ -191,7 +199,11 @@ fn lay_across(o: &mut Img<u8>, k: usize, pic: &crate::img::RgbF, a: &Img<f64>) {
     // a thing over the left half that would reach into the name moves up if it has the room
     let rows = (0..HI).filter(|&y| a.row(y as usize).iter().any(|v| *v > 0.5));
     let (top, foot) = rows.fold((HI, 0), |(t, _), y| (t.min(y), y));
-    let up = if k == 0 && (NAME_TOP - 4..160).contains(&foot) { foot - (NAME_TOP - 5) } else { 0 };
+    let up = if k == 0 && (NAME_TOP - 4..160).contains(&foot) {
+        foot - (NAME_TOP - 5)
+    } else {
+        0
+    };
     let up = if top > up + 2 { up } else { 0 };
     for x in 0..WI {
         let low = if along {
@@ -225,7 +237,10 @@ fn lines_of(name: &str, avail: i32, most: i32) -> (Vec<String>, i32) {
         }
     }
     // two lines, as even as its spaces allow
-    let cuts = name.char_indices().filter(|c| c.1 == ' ' || c.1 == '-').map(|c| c.0 + usize::from(c.1 == '-'));
+    let cuts = name
+        .char_indices()
+        .filter(|c| c.1 == ' ' || c.1 == '-')
+        .map(|c| c.0 + usize::from(c.1 == '-'));
     let two = cuts
         .map(|i| vec![name[..i].trim().to_string(), name[i..].trim().to_string()])
         .min_by_key(|l| l.iter().map(|s| tall_w(s, 2)).max());
@@ -241,7 +256,11 @@ impl Name {
         let ramp = ramp_of(tinted(c));
         let name = &kit.names[k];
         // the left one has the frame's whole width, the right one ends where the apps' buttons begin
-        let room = if k == 0 { (SAFE.0, SAFE.2) } else { (SAFE.0, SAFE_BUTTONS.0) };
+        let room = if k == 0 {
+            (SAFE.0, SAFE.2)
+        } else {
+            (SAFE.0, SAFE_BUTTONS.0)
+        };
         let (lines, sc) = lines_of(name, room.1 - room.0 - 4, most);
         let arts: Vec<Img<u8>> = lines.iter().map(|l| slab(kit.look, l, sc, [&ramp, &ramp])).collect();
         let step = TALL_H * sc + 3;
@@ -255,7 +274,11 @@ impl Name {
             f64::from(room.0 + 2 - SLAB_PAD)
         };
         // (its letters begin at `top`; one line stands in the middle of a row four times as high as the font)
-        let gap = if lines.len() > 1 { 0 } else { (TALL_H * most.min(3) - TALL_H * sc).max(0) / 2 };
+        let gap = if lines.len() > 1 {
+            0
+        } else {
+            (TALL_H * most.min(3) - TALL_H * sc).max(0) / 2
+        };
         let y = top + gap - SLAB_PAD;
         let mut boxes = Vec::new();
         for (i, (a, l)) in arts.iter().zip(&lines).enumerate() {
@@ -269,7 +292,10 @@ impl Name {
         let half = f64::from(tw) / 2.0;
         Name {
             at: (x, f64::from(y)),
-            home: (if k == 0 { 14.0 + half } else { 346.0 - half }, f64::from(signs::NAME_Y + TALL_H / 2)),
+            home: (
+                if k == 0 { 14.0 + half } else { 346.0 - half },
+                f64::from(signs::NAME_Y + TALL_H / 2),
+            ),
             end: f64::from(tw) / f64::from(w as i32 - 2 * SLAB_PAD - (sc + 1) / 2 - 1),
             art,
             boxes,
@@ -286,7 +312,10 @@ fn plate(kit: &Kit, fx: &OpeningFx, k: usize) -> Option<Img<u8>> {
     }
     let ramp = &kit.ramp[k];
     let top = if team.is_some() { HEAD } else { 0 };
-    let (w, h) = (PLATE_W, top + if record.is_some() { 19 } else { 0 } + if team.is_none() { 2 } else { 0 });
+    let (w, h) = (
+        PLATE_W,
+        top + if record.is_some() { 19 } else { 0 } + if team.is_none() { 2 } else { 0 },
+    );
     let weave = kit.cloth[k].cut(w, h, 1.5);
     let mut p = sprite(w as usize, h as usize);
     paint(&mut p, Area::new(0, 0, w, h), |x, y| {
@@ -294,7 +323,13 @@ fn plate(kit: &Kit, fx: &OpeningFx, k: usize) -> Option<Img<u8>> {
         Some(match e {
             0 | 1 => ramp[5],
             2 => kit.look.hall[0],
-            _ if y < top - 1 => tone(clamp01(0.62 + 0.10 * weave.at(x, y) - 0.008 * f64::from(y)), ramp, 0.5, x, y),
+            _ if y < top - 1 => tone(
+                clamp01(0.62 + 0.10 * weave.at(x, y) - 0.008 * f64::from(y)),
+                ramp,
+                0.5,
+                x,
+                y,
+            ),
             _ if y == top - 1 => ramp[5],
             _ => tone(0.14, &kit.look.hall, 0.5, x, y),
         })
@@ -306,14 +341,25 @@ fn plate(kit: &Kit, fx: &OpeningFx, k: usize) -> Option<Img<u8>> {
         if small_w(&team, 2) < w - 44 {
             small(&mut p, &team, (38, 5), Hang::Left, 2, [255, 253, 246], Some(dark));
         } else {
-            tall(&mut p, &team, (38, 6), Hang::Left, Ink::plain([255, 253, 246]).out(dark), &level);
+            tall(
+                &mut p,
+                &team,
+                (38, 6),
+                Hang::Left,
+                Ink::plain([255, 253, 246]).out(dark),
+                &level,
+            );
         }
     }
     if let Some(rec) = record {
         let y = h - 17;
         small(&mut p, "RECORD", (9, y + 3), Hang::Left, 1, [176, 164, 206], None);
         let mut x = w - 9 - small_w(&rec, 2);
-        let mut col = if rec.contains('-') { [126, 240, 126] } else { [255, 226, 120] };
+        let mut col = if rec.contains('-') {
+            [126, 240, 126]
+        } else {
+            [255, 226, 120]
+        };
         for ch in rec.chars() {
             let c = if ch == '-' { [190, 180, 210] } else { col };
             small(&mut p, &ch.to_string(), (x, y), Hang::Left, 2, c, None);
@@ -439,9 +485,15 @@ impl Card {
         let tt = if end { t - g.dur } else { t };
         let ease = |u: f64| u * u * (3.0 - 2.0 * u);
         let (big, seen) = if end {
-            (ease(clamp01((t - w.back_grow) / (w.back_full - w.back_grow))), t >= w.back_grow)
+            (
+                ease(clamp01((t - w.back_grow) / (w.back_full - w.back_grow))),
+                t >= w.back_grow,
+            )
         } else {
-            (1.0 - dmath::pow(clamp01((t - w.open) / (w.small - w.open)), 1.7), t < w.small)
+            (
+                1.0 - dmath::pow(clamp01((t - w.open) / (w.small - w.open)), 1.7),
+                t < w.small,
+            )
         };
         let q = SMALL + (1.0 - SMALL) * big;
         let styled = !end && t < w.open && card.opening().is_some_and(OpeningFx::styled);
@@ -500,7 +552,11 @@ impl Card {
         let c = MID[k];
         let gone = (1.0 - q) / (1.0 - SMALL);
         let full = q > 0.999;
-        let m = if full { (c.0 + jx, c.1 + jy) } else { (lerp(c.0, MOUTH[k].0, gone), lerp(c.1, MOUTH[k].1, gone)) };
+        let m = if full {
+            (c.0 + jx, c.1 + jy)
+        } else {
+            (lerp(c.0, MOUTH[k].0, gone), lerp(c.1, MOUTH[k].1, gone))
+        };
         // what is left of the half while it shrinks: at last only the mouth in its frame
         let e = (gone * 1.12).min(1.0);
         let left = [lerp(0.0, c.0 - 98.0, e), lerp(f64::from(WI), c.0 + 98.0, e)];
@@ -512,7 +568,10 @@ impl Card {
         let sg = if k == 1 { 1.0 } else { -1.0 };
         let (tint, light) = (f3(kit.tint[k]), kit.light[k]);
         let mist = f3(mixc(kit.tint[k], kit.look.fog, 0.55));
-        let (o1, o2) = (((tt * 16.0) as i32).rem_euclid(720), ((-tt * 9.0) as i32).rem_euclid(720));
+        let (o1, o2) = (
+            ((tt * 16.0) as i32).rem_euclid(720),
+            ((-tt * 9.0) as i32).rem_euclid(720),
+        );
         let pulse = 1.0 + 0.35 * dmath::exp(-tt.rem_euclid(beat) / 0.12) + 1.2 * hit;
         let rays = rays(k);
         let area = Area::new(
@@ -521,7 +580,8 @@ impl Card {
             (m.0 + (f64::from(WI) - c.0) * q).ceil() as i32 + 1,
             (m.1 + (f64::from(HI) - c.1) * q).ceil() as i32 + 1,
         );
-        let from = |v: i32, m: f64, c: f64, top: i32| ((c + (f64::from(v) + 0.5 - m) / q).floor() as i32).clamp(0, top - 1);
+        let from =
+            |v: i32, m: f64, c: f64, top: i32| ((c + (f64::from(v) + 0.5 - m) / q).floor() as i32).clamp(0, top - 1);
         let area = if full { Area::FRAME } else { area };
         paint(img, area, |i, j| {
             let (x, y) = (from(i, m.0, c.0, WI), from(j, m.1, c.1, HI));
@@ -531,7 +591,10 @@ impl Card {
             if !full {
                 // light runs round what is left
                 let far = (2.0 / q).ceil() as i32;
-                if [(far, 0), (-far, 0), (0, far), (0, -far)].iter().any(|d| !own_at(x + d.0, y + d.1)) {
+                if [(far, 0), (-far, 0), (0, far), (0, -far)]
+                    .iter()
+                    .any(|d| !own_at(x + d.0, y + d.1))
+                {
                     return Some(light);
                 }
             }
@@ -544,8 +607,16 @@ impl Card {
             let (an, f) = rays[y as usize * W + x as usize];
             let (an, f) = (f64::from(an), f64::from(f));
             if f > 0.0 {
-                let a = if dmath::sin(an * 9.0 + tt * 0.9 * sg) > 0.35 { 0.30 } else { 0.0 };
-                let b = if dmath::sin(an * 5.0 - tt * 0.6) > 0.5 { 0.16 } else { 0.0 };
+                let a = if dmath::sin(an * 9.0 + tt * 0.9 * sg) > 0.35 {
+                    0.30
+                } else {
+                    0.0
+                };
+                let b = if dmath::sin(an * 5.0 - tt * 0.6) > 0.5 {
+                    0.16
+                } else {
+                    0.0
+                };
                 let lift = steps(clamp01((a + b) * f * pulse), 7.0, x, y);
                 v = std::array::from_fn(|n| v[n] + lift * tint[n]);
             }
@@ -580,7 +651,12 @@ impl Card {
             let z = lerp(1.0, n.end, g);
             let (x, y) = (lerp(mid.0, n.home.0, g), lerp(mid.1, n.home.1, g));
             let a = scaled(&n.art, z, z);
-            paste(img, &a, (x - a.w as f64 / 2.0).round() as i32, (y - a.h as f64 / 2.0).round() as i32);
+            paste(
+                img,
+                &a,
+                (x - a.w as f64 / 2.0).round() as i32,
+                (y - a.h as f64 / 2.0).round() as i32,
+            );
             return;
         }
         let mut art = n.art.clone();
@@ -688,7 +764,13 @@ impl Card {
                 let f = |n: i64| rnd([(t * 30.0).round() as i64 * 2 + k as i64, i, n]);
                 let sx = x + ux * f(0) * 1.6 + (f(1) - 0.5) * r * 2.5;
                 let sy = y - z + uy * f(0) * 1.6 + r * 0.55 - f(2) * 26.0;
-                dot(img, sx, sy, if f(3) > 0.5 { [255, 250, 236] } else { kit.light[k] }, f(3) > 0.6);
+                dot(
+                    img,
+                    sx,
+                    sy,
+                    if f(3) > 0.5 { [255, 250, 236] } else { kit.light[k] },
+                    f(3) > 0.6,
+                );
             }
         }
         let big = r > 44.0;
@@ -721,14 +803,25 @@ impl Card {
             glow(img, x, y - z, r * 1.55, mul(kit.tint[k], 0.45), 0.8, 6.0);
         }
         // one whole turn on the way, so it stands in the ring as it stood on the card
-        let turned = if end { part(w.back_hop, w.back_grow) } else { part(w.ramp, w.land) - 1.0 } * 360.0;
+        let turned = if end {
+            part(w.back_hop, w.back_grow)
+        } else {
+            part(w.ramp, w.land) - 1.0
+        } * 360.0;
         let on_way = if end { t < w.back_grow } else { t > w.ramp };
-        let spr = on_way.then(|| (now.turn)(k, r, if k == 0 { turned } else { -turned })).flatten();
+        let spr = on_way
+            .then(|| (now.turn)(k, r, if k == 0 { turned } else { -turned }))
+            .flatten();
         let r = r * (1.0 + 0.05 * hit);
         // (on the way back it is the first moments' ball already, with nothing on it yet)
         let b = card.ball_picture(k, if end { t - w.dur } else { t }, r, spr.as_deref());
         let half = (b.w / 2) as f64;
-        paste(img, &b, (x - half - 0.5).round() as i32, (y - z - half - 0.5).round() as i32);
+        paste(
+            img,
+            &b,
+            (x - half - 0.5).round() as i32,
+            (y - z - half - 0.5).round() as i32,
+        );
     }
 
     /// What is said about the fighters: teams and records, and `VS`. They leave as the card opens.
@@ -754,7 +847,11 @@ impl Card {
         let z = back_out(clamp01(u / 0.14), 2.2) * out;
         if u >= 0.0 && z > 0.25 {
             let (art, at) = &self.middle;
-            let a = if (z - 1.0).abs() < 1e-9 { art.clone() } else { scaled(art, z, z) };
+            let a = if (z - 1.0).abs() < 1e-9 {
+                art.clone()
+            } else {
+                scaled(art, z, z)
+            };
             let (x, y) = (at.0 + dx - a.w as f64 / 2.0, at.1 + dy - a.h as f64 / 2.0);
             paste(img, &a, x.round() as i32, y.round() as i32);
         }
@@ -772,11 +869,16 @@ fn comet(kit: &Kit, img: &mut Rgb8, k: usize, was: &dyn Fn(f64) -> (f64, f64, f6
         })
         .collect();
     let ends = |f: &dyn Fn(&(f64, f64, f64, f64)) -> f64| {
-        spots.iter().map(f).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
+        spots
+            .iter()
+            .map(f)
+            .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
     };
     let (xs, ys) = (ends(&|s| s.0), ends(&|s| s.1));
-    let fade: Vec<(f64, f64)> =
-        spots.iter().map(|s| (dmath::pow(1.0 - s.3, 0.8), dmath::pow(1.0 - s.3, 0.9))).collect();
+    let fade: Vec<(f64, f64)> = spots
+        .iter()
+        .map(|s| (dmath::pow(1.0 - s.3, 0.8), dmath::pow(1.0 - s.3, 0.9)))
+        .collect();
     let light = f3(kit.light[k]);
     let core = f3(mixc(kit.light[k], [255, 250, 240], 0.45));
     let area = Area::new(xs.0 as i32 - 34, ys.0 as i32 - 34, xs.1 as i32 + 35, ys.1 as i32 + 35);
