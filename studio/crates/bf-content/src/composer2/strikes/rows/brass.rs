@@ -93,7 +93,7 @@ const PHEW: &[Way] = &[
 ];
 const CREEPS: &[Way] = &[Way::Mute(Mute::Cup), Way::Slide(200.0), Way::Hairpin(0.3, 1.0)];
 /// A sly old snake: a jerk ("eh?"); a neck that trembles; a run over all its keys; dizzy, between two notes; a charmer's
-/// tune, played by the snake; a gulp; a pat; an ugly face; and that face going to a creak.
+/// tune, played by the snake; a pat; an ugly face; and that face going to a creak.
 const EH: &[Way] = &[Way::Fall(-250.0)];
 const TREMBLES: &[Way] = &[Way::Tech(Technique::Shake), Way::Hairpin(0.6, 0.2)];
 const RUNS_UP: &[Way] = &[
@@ -103,7 +103,6 @@ const RUNS_UP: &[Way] = &[
 ];
 const DIZZY: &[Way] = &[Way::Wobble(200.0, 3.0), Way::Hairpin(1.0, 0.4)];
 const TEMPTS: &[Way] = &[Way::Tongue(Technique::SoftTongue), Way::Wobble(60.0, 3.0)];
-const GULP: &[Way] = &[Way::Slide(-700.0), Way::Hairpin(1.0, 0.4)];
 const PAT: &[Way] = &[Way::Tongue(Technique::SoftTongue), Way::Stop];
 const UGLY: &[Way] = &[Way::Tech(Technique::Growl), Way::Stop];
 const CREAKS_OUT: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(1.0, 0.05)];
@@ -947,7 +946,7 @@ pub(super) const ROWS: [Row; 12] = [
                 n(3.25, 0.15, C(1)).by(STAC).db(-5.0),
             ]),
             // FORBIDDEN FRUIT: a tree rustles up; three soft, sweet notes: have one; chomp; a cloud; and THUNDER; a fig
-            // leaf rocks down, and down, and down; pat; and gulp
+            // leaf rocks down, and down, and down; pat; and two lazy claps of its keys: it was never there
             own(
                 &[
                     n(-4.0, 0.12, S(0)).by(STAC),
@@ -968,7 +967,8 @@ pub(super) const ROWS: [Row; 12] = [
                 n(1.5, 0.35, C(1)).by(SAGS).db(-1.0),
                 n(1.9, 0.35, C(0)).by(SAGS).db(-2.0),
                 n(2.35, 0.12, C(-1)).by(PAT).db(-3.0),
-                n(2.75, 0.4, C(0)).by(GULP),
+                n(2.8, 0.12, C(1)).by(CLICK),
+                n(3.1, 0.12, C(0)).by(CLICK),
             ]),
             // SNAKE: a telephone; beep, beep; a square, a square; faster; chomp; it runs round and round after you,
             // higher every round; and bites itself, as it always ends

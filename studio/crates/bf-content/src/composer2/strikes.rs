@@ -1376,8 +1376,8 @@ mod tests {
         }
     }
 
-    /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else; all of its attacks are heard as
-    /// themselves or say that they go by their path. What a row plays is in order, in its own part of the turn.
+    /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else. What a row plays is in order, in
+    /// its own part of the turn.
     #[test]
     fn the_table_is_whole() {
         let names = crate::offered(Game::BarFight);

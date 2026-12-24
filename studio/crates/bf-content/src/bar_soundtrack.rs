@@ -750,6 +750,33 @@ pub(crate) mod tests {
         }
     }
 
+    /// In a duel a shell breaks with the blow that breaks it, and one alone has nobody to clink glasses with; two or three
+    /// that are left clink four times in their two bars of victory, on the eighths their rims meet on.
+    #[test]
+    fn shells_break_and_winners_clink() {
+        let mut broke = 0;
+        let mut clinked = 0;
+        for balls in [1, 3] {
+            for seed in 1..30 {
+                let m = bar_match(&bar_file(balls), seed).expect("a Bar Fight");
+                let score = bar_score(&m);
+                for (t, turn) in m.turns.iter().zip(&score.turns) {
+                    let shells = t.status.iter().filter(|s| s.what == StatusKind::Shell).count();
+                    let heard: usize = turn.blows.iter().map(|b| usize::from(b.shells)).sum();
+                    assert_eq!(heard, shells, "seed {seed}, turn {}", t.n);
+                    broke += shells;
+                }
+                let at = clinks(&m, 30);
+                assert!(at.is_empty() || (balls > 1 && at.len() == 4), "seed {seed}: {at:?}");
+                let eighth = m.clock.bar / 8.0;
+                let on = |t: &f64| (t / eighth - (t / eighth).round()).abs() < 1e-6 && *t > 30.0 * m.clock.bar;
+                assert!(at.iter().all(on), "seed {seed}: {at:?}");
+                clinked += at.len();
+            }
+        }
+        assert!(broke > 0 && clinked > 0, "{broke} shells, {clinked} clinks");
+    }
+
     /// The parts read each side's level as boxing records it: 1, then 2 and 3 from the frames at which its LV2 and LV3
     /// specials are ready.
     #[test]

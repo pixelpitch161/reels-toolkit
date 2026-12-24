@@ -86,18 +86,20 @@ pub(super) const ROWS: [Row; 5] = [
     row(
         "DRUMS",
         [
-            // Clap trap: a toy pops out: tink; four stiff hops behind you; krr, krr, krr, its arms open; CLAP, and you are
-            // flat; you spin like a coin, faster and softer; pop: round again; and it hops home
+            // Clap trap: a toy pops out: tink; four stiff hops behind you, its clockwork ticking; krr, krr, krr, its arms
+            // open; CLAP, and you are flat; you spin like a coin, faster and softer; pop: round again; and it hops home
             own(
                 &[
                     n(-4.0, 0.4, SNARE).by(BUZZ_UP),
                     n(-3.5, 0.15, CUP).by(STOP),
                     n(-3.0, 0.15, STICKS).with(&[HIGH_TOM]).pan(-0.5),
-                    n(-2.6, 0.15, STICKS).with(&[HIGH_TOM]).pan(0.5),
-                    n(-2.2, 0.15, STICKS).with(&[HIGH_TOM]).pan(-0.5),
-                    n(-1.8, 0.15, STICKS).with(&[HIGH_TOM]).pan(0.5),
-                    n(-1.5, 0.1, STICKS).db(-1.0),
-                    n(-1.33, 0.1, STICKS).db(1.0),
+                    n(-2.75, 0.1, HAT).db(-8.0),
+                    n(-2.5, 0.15, STICKS).with(&[HIGH_TOM]).pan(0.5),
+                    n(-2.25, 0.1, HAT).db(-8.0),
+                    n(-2.0, 0.15, STICKS).with(&[HIGH_TOM]).pan(-0.5),
+                    n(-1.75, 0.1, HAT).db(-8.0),
+                    n(-1.5, 0.15, STICKS).with(&[HIGH_TOM]).pan(0.5),
+                    n(-1.32, 0.1, STICKS).db(1.0),
                     n(-1.16, 0.1, STICKS).db(3.0),
                     n(-1.0, 0.48, CRASH).by(ROLL_UP).db(-3.0),
                 ],
@@ -110,10 +112,9 @@ pub(super) const ROWS: [Row; 5] = [
                 n(1.17, 0.15, RIDE).db(-3.0),
                 n(1.31, 0.12, RIDE).db(-4.0),
                 n(1.5, 0.2, HIGH_TOM),
-                n(2.0, 0.15, STICKS).db(-3.0),
-                n(2.5, 0.15, STICKS).db(-4.0),
-                n(3.0, 0.15, STICKS).db(-5.0),
-                n(3.5, 0.15, STICKS).db(-6.0),
+                n(2.5, 0.15, STICKS).db(-3.0),
+                n(3.0, 0.15, STICKS).db(-4.0),
+                n(3.5, 0.15, STICKS).db(-5.0),
             ]),
             // HEAD EMPTY: a cork, its hat goes up; tink, tink: that is all there is in there; four quick steps, and it
             // jumps; plop, into your glass; and out goes what was in it: clank, clonk, brrr; and it claps in there
@@ -167,9 +168,11 @@ pub(super) const ROWS: [Row; 5] = [
             // creaks; and a clap as big as the page, that rings and rings; and the small one applauds: tink, tink
             own(
                 &[
-                    n(-4.0, 0.3, CUP),
-                    n(-3.4, 0.3, CUP).db(-2.0),
-                    n(-2.6, 0.3, CUP).db(-4.0),
+                    n(-4.0, 0.1, HAT).db(-7.0),
+                    n(-3.5, 0.3, CUP),
+                    n(-3.3, 0.1, HAT).db(-7.0),
+                    n(-3.0, 0.3, RIDE).db(-3.0),
+                    n(-2.55, 0.1, HAT).db(-7.0),
                     n(-2.0, 0.12, STICKS).db(-3.0),
                     n(-1.0, 0.2, FLOOR).by(BUZZ),
                     n(-0.77, 0.25, CRASH).by(ROLL_UP),
