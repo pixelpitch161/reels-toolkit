@@ -410,7 +410,7 @@ fn toot(fx: &mut Fx, at: P, age: f64, k: f64) {
 /// The four strokes of its engine on the way over: how far it is on each half beat.
 const CHUGS: [f64; 5] = [0.0, 0.1, 0.27, 0.54, 1.0];
 /// When the rope is out, beats after the one.
-const OUT: f64 = 1.5;
+const OUT: f64 = 1.0;
 
 /// How far it is on its way, `b` beats from the one.
 fn chugs(b: f64) -> f64 {
@@ -457,13 +457,17 @@ impl Voyage {
         });
         let (to, by) = match behind {
             Some(b) => (along(b.at, c, 2.0 / dist(b.at, c).max(2.0)), 0.5 * b.slot as f64),
-            None => (
+            None => {
+                // (a short way where something is to come down on it)
+                let far = if tow(s) == Tow::Stronger { 2.6 } else { 1.2 };
                 (
-                    (c.0 + 2.6 * d * cos(tilt)).clamp(1.4, s.page.0 - 1.4),
-                    (c.1 - 2.6 * sin(tilt)).clamp(1.4, s.page.1 - 1.4),
-                ),
-                1.0,
-            ),
+                    (
+                        (c.0 + far * d * cos(tilt)).clamp(1.4, s.page.0 - 1.4),
+                        (c.1 - far * sin(tilt)).clamp(1.4, s.page.1 - 1.4),
+                    ),
+                    1.0,
+                )
+            }
         };
         Some(Voyage {
             d,
@@ -530,43 +534,58 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
 
     // ---- TWANG: the rope is out, and it leans into it
     let end = away(s, tug.cleat());
+    let which = tow(s);
     let tight = eo(s.on(OUT - 0.3, OUT));
-    let strains = s.on(OUT, OUT + 0.1) * (1.0 - s.on(2.45, 2.5));
+    let strains = s.on(OUT, OUT + 0.1) * (1.0 - s.on(1.45, 1.5));
     let mut ahead = if s.b < -2.0 { -0.4 } else { 1.0 };
-    let mut hauled = 0.0;
     if s.b > OUT {
         tug.lid = 0.7;
         tug.tilt += 0.2 * strains;
         tug.at.0 += 0.08 * strains * sin(70.0 * s.t);
     }
-    let which = tag(s);
-    if which == 0 {
-        // whatever it is, it is stronger: home it goes, stern first
-        let goes = ei(s.on(2.0, 2.45));
-        tug.at = along(tug.at, s.me, goes);
-        tug.tilt += 0.5 * bump(goes) + 0.24 * ring(s.since(2.45), 3.0, 0.5) * if s.b > 2.45 { 1.0 } else { 0.0 };
-        if s.b > 1.75 {
-            tug.look = (-1.0, 0.1);
-            tug.lid = 0.0;
+    match which {
+        Tow::Stronger => {
+            // whatever it is, it is stronger: home it goes, stern first
+            let goes = ei(s.on(1.5, 2.0));
+            tug.at = along(tug.at, s.me, goes);
+            tug.tilt += 0.7 * bump(goes) + 0.24 * ring(s.since(2.0), 3.0, 0.5) * if s.b > 2.0 { 1.0 } else { 0.0 };
+            if s.b > 1.25 {
+                tug.look = (-1.0, 0.1);
+                tug.lid = 0.0;
+            }
+            if s.b > 1.5 {
+                ahead = -1.0;
+            }
         }
-        if s.b > 2.0 {
+        Tow::Washing if s.b > OUT => {
+            // it wants its washing back, and backs away with it, till it gets it: in the face
+            let pulls = eio(s.on(OUT, SNAPS - 0.1)) * (1.0 - ei(s.on(SNAPS - 0.05, SNAPS + 0.2)));
+            tug.at.0 -= 1.1 * d * pulls;
+            tug.tilt -= 0.16 * pulls;
+            tug.at.0 += 0.05 * pulls * sin(80.0 * s.t);
             ahead = -1.0;
+            let hit = s.since(SNAPS + 0.18);
+            if hit > 0.0 {
+                tug.tilt += 0.45 * ring(hit, 2.5, 0.5);
+                tug.at.0 -= 0.9 * d * bump(seg(hit, 0.0, 0.35));
+            }
+            let back = eio(s.on(2.7, 3.8));
+            tug.at = along(tug.at, s.me, back);
+            // (blind, it wobbles all the way)
+            tug.tilt += 0.16 * sin(9.0 * s.t) * bump(back);
         }
-    } else if s.b > OUT {
-        // two hauls, and here it comes
-        hauled = 0.5 * pop(s.on(1.75, 1.95)) + 0.5 * pop(s.on(2.2, 2.4));
-        let pulls = bump(s.on(1.7, 2.0)) + bump(s.on(2.15, 2.45));
-        tug.at.0 += 0.5 * d * pulls;
-        tug.tilt += 0.16 * pulls;
-        if s.b > 2.4 {
+        Tow::Quay if s.b > OUT => {
+            // it looks up at what has flown over it
             tug.look = (0.5, 1.0);
             tug.lid = 0.1;
-        }
-        let back = eio(s.on(3.05, 3.8));
-        tug.at = along(tug.at, s.me, back);
-        if back > 0.0 {
+            let pulls = bump(s.on(1.95, 2.2)) + bump(s.on(2.45, 2.75));
+            tug.at.0 -= 0.6 * d * pulls;
+            tug.tilt -= 0.14 * pulls;
+            let back = eio(s.on(3.0, 3.8));
+            tug.at = along(tug.at, s.me, back);
             ahead = -0.8;
         }
+        _ => {}
     }
 
     tug.lost = s.shots.iter().any(|q| q.from_hit && q.gone >= 0.0);
@@ -575,9 +594,25 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
     let slack = 0.75 * (1.0 - tight) * (1.0 - 0.8 * s.on(-3.0, -2.4) * (1.0 - s.on(-2.0, -1.6)));
     let out = s.since(OUT);
     let hum = if out > 0.0 { 0.26 * fade(out, 0.45) } else { 0.0 };
-    let pier = Quay::of(s, &tug, end, hauled, c).filter(|_| which == 2);
+    // the struck ball: along on the tyre, a little farther by itself, and home
+    let mut head = v.shoved(s.b.max(0.0));
+    let on = angle(c, v.to);
+    head = off(head, on, 0.45 * eo(s.on(OUT, 1.3)), 0.0);
+    let comes_home = if which == Tow::Stronger {
+        s.on(1.5, 2.1)
+    } else {
+        s.on(2.0, 2.6)
+    };
+    head = along(head, c, eio(comes_home));
+    let pier = Quay::of(s, &v, &tug, head).filter(|_| which == Tow::Quay);
     let line = match &pier {
-        Some(q) => hangs(tug.cleat(), q.knot(), 0.1 + 1.3 * s.on(2.3, 2.7), hum, s.t),
+        Some(q) => hangs(
+            tug.cleat(),
+            q.knot(),
+            0.1 + 0.9 * bump(s.on(0.0, 0.5)) + 0.5 * s.on(0.3, 0.5),
+            hum,
+            s.t,
+        ),
         None => hangs(tug.cleat(), end, slack, hum, s.t),
     };
     if tug.k > 0.3 {
@@ -636,8 +671,8 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
         let from = Tug { tilt, ..Tug::new(p, d) }.point(bell);
         let mut p = (from.0 - 0.1 * d, from.1 - 0.5 - 0.35 * eo(seg(u, 0.0, 1.0)));
         let mut k = 0.5 + 0.09 * f64::from(i);
-        let fetched = ei(s.on(2.45 + 0.13 * f64::from(4 - i), 2.75 + 0.13 * f64::from(4 - i)));
-        if which == 0 {
+        let fetched = ei(s.on(2.2 + 0.13 * f64::from(4 - i), 2.5 + 0.13 * f64::from(4 - i)));
+        if which == Tow::Stronger {
             p = along(p, (s.me.0 - 0.5 * d, s.me.1 - 2.6), fetched);
             k *= 1.0 - fetched;
         } else {
@@ -646,28 +681,24 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
         cloud(fx, p, k * pop(seg(u, 0.0, 0.14)), 0.3, s.seed + u64::from(i));
     }
 
-    // ---- the struck ball: along on the tyre, a little farther by itself, and home
-    let mut head = v.shoved(s.b.max(0.0));
-    let slid = eo(s.on(OUT, 1.8));
-    let on = angle(c, v.to);
-    head = off(head, on, 0.45 * slid, 0.0);
-    head = along(head, c, eio(s.on(1.85, 2.45)));
-    let mut knock = 0.0;
-    match which {
-        1 => knock = laundry(fx, s, &tug, &line, hauled, head, rest),
-        2 => {
-            if let Some(q) = &pier {
-                knock = q.draw(fx, s, head);
-            }
-        }
-        _ => {}
-    }
+    // ---- what it has in tow, and the struck ball under that
+    let knock = match which {
+        Tow::Washing => laundry(fx, s, &tug, &line, head),
+        Tow::Quay => pier.as_ref().map_or(0.0, |q| q.draw(fx, s, head)),
+        Tow::Stronger => 0.0,
+    };
     if let Some(b) = struck.filter(|_| s.b >= 0.0) {
+        // (blind, it staggers)
+        let blind = if which == Tow::Washing {
+            s.on(LANDS, LANDS + 0.2) * (1.0 - s.on(SNAPS, SNAPS + 0.1))
+        } else {
+            0.0
+        };
         fx.pose(
             b.ball,
             Pose {
-                off: (head.0 - c.0, head.1 - c.1),
-                roll: 50.0 * d * (s.on(0.0, v.by) - eio(s.on(1.85, 2.45))),
+                off: (head.0 - c.0 + 0.16 * blind * sin(TAU * s.b), head.1 - c.1),
+                roll: 50.0 * d * (s.on(0.0, v.by) - eio(comes_home)) + 14.0 * blind * sin(TAU * s.b + 1.0),
                 squash: -0.16 * (1.0 - s.on(0.0, OUT)) - knock,
                 way: if knock > 0.01 { PI / 2.0 } else { on },
                 ..Pose::REST
@@ -694,42 +725,86 @@ fn tyre(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
     fx.tool(t);
 }
 
-/// What the rope's other end is this time: something stronger, somebody's washing line, or the quay itself.
-fn tag(s: &Strike) -> u64 {
-    s.seed % 3
+/// What it has in tow this time: somebody's washing, the end of the rope and something stronger, or the quay itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Tow {
+    Washing,
+    Stronger,
+    Quay,
 }
 
-/// When what it hauled in lands on the struck ball, beats after the one.
-const LANDS: f64 = 2.9;
+fn tow(s: &Strike) -> Tow {
+    match s.nth % 3 {
+        0 => Tow::Washing,
+        1 => Tow::Stronger,
+        _ => Tow::Quay,
+    }
+}
 
-/// A pair of drawers with polka dots, its waistband at the tool's own `(0, 0)` and its legs up, `flap` how they swing.
-fn drawers(at: P3, roll: f64, k: f64, flap: f64) -> Tool {
+/// The tug stops dead on the one, and what it has in tow does not: when that is on the struck ball, beats after the one.
+const LANDS: f64 = 0.5;
+/// When the washing has had enough of being pulled at, and lets go.
+const SNAPS: f64 = 2.0;
+
+/// A pair of drawers with polka dots, its waistband at the tool's own `(0, 0)` and its legs up, `flap` how they swing; `pull` how far
+/// the one end of its waistband is pulled out, to the side it is signed for.
+fn drawers(at: P3, roll: f64, k: f64, flap: f64, pull: f64) -> Tool {
     let mut t = Tool::new(Place::facing(at, roll));
     let q = |x: f64, y: f64| ((x + flap * y * 0.35) * k, y * k);
+    let cloth = hex(0xfdfdff);
     t.slab(
         &[
-            q(-1.0, 0.0),
-            q(1.0, 0.0),
-            q(1.42, 1.75),
-            q(0.42, 1.95),
-            q(0.0, 1.0),
-            q(-0.42, 1.95),
-            q(-1.42, 1.75),
+            q(-1.04, 0.0),
+            q(1.04, 0.0),
+            q(1.36, 0.85),
+            q(1.62, 1.95),
+            q(0.34, 2.12),
+            q(0.0, 1.22),
+            q(-0.34, 2.12),
+            q(-1.62, 1.95),
+            q(-1.36, 0.85),
         ],
-        hex(0xfdfdff),
-    );
+        cloth,
+    )
+    .flat();
     for (x, y) in [
-        (-0.62, 0.62),
-        (0.0, 0.62),
-        (0.64, 0.66),
-        (-0.92, 1.24),
-        (0.94, 1.28),
-        (-0.5, 1.3),
-        (0.52, 1.36),
+        (-0.70, 0.62),
+        (0.02, 0.72),
+        (0.74, 0.62),
+        (-1.08, 1.22),
+        (-0.48, 1.24),
+        (0.52, 1.24),
+        (1.10, 1.22),
     ] {
-        t.dot(q(x, y), 0.17 * k, RED).flat();
+        t.dot(q(x, y), 0.2 * k, RED).flat();
     }
-    t.slab(&[q(-1.06, -0.16), q(1.06, -0.16), q(1.04, 0.2), q(-1.04, 0.2)], RED);
+    // its hems, and its elastic
+    for x in [-1.0, 1.0] {
+        t.slab(
+            &[
+                q(1.55 * x, 1.70),
+                q(0.26 * x, 1.86),
+                q(0.34 * x, 2.14),
+                q(1.64 * x, 1.98),
+            ],
+            RED,
+        )
+        .flat();
+    }
+    let (left, right) = (-1.12 + pull.min(0.0), 1.12 + pull.max(0.0));
+    t.slab(
+        &[
+            q(left, -0.06),
+            q(-1.1, -0.24),
+            q(1.1, -0.24),
+            q(right, -0.06),
+            q(right, 0.10),
+            q(1.1, 0.24),
+            q(-1.1, 0.24),
+            q(left, 0.10),
+        ],
+        RED,
+    );
     t
 }
 
@@ -787,57 +862,98 @@ fn hung(fx: &mut Fx, at: P3, which: usize, sway: f64, k: f64) {
     fx.tool(t);
 }
 
-/// The washing line, hauled in: the drawers on it come down on the head of the ball at `head`, the rest of it hangs from
-/// there across the tug. How hard they press the ball.
-fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], hauled: f64, head: P, last: P) -> f64 {
+/// The washing line it has got its rope mixed up with: on the way over the washing flaps behind it, and as it stops the drawers
+/// do not: they come down on the head of the ball at `head`, the rest of it hangs from there across the tug. How hard they press
+/// the ball.
+fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], head: P) -> f64 {
     let d = s.dir();
-    if s.b < OUT {
-        return 0.0;
-    }
     let long = dist(line[0], line[line.len() - 1]).max(1.0);
-    let u = s.on(2.42, LANDS);
-    // on their way in, behind the tug
-    for (i, back) in [(0, 2.6), (1, 5.2)] {
-        let l = 15.5 - 13.0 * hauled + back;
-        if l < long && u <= 0.0 && tug.k > 0.3 {
-            let (p, _) = along_path(line, l / long);
-            let sway = 0.16 * sin(9.0 * s.t + 2.0 * i as f64) + 0.5 * d * bump(s.on(1.75, 2.1));
-            hung(fx, up((p.0, p.1 + 0.12), LOW + 0.1), i, sway, 1.0);
+    let u = s.on(0.0, LANDS);
+    let big = 1.22;
+    // on the way: drawers, sock, shirt, towel, and all of it flaps the more the faster it goes
+    let runs = s.on(-4.0, -3.7) * (1.0 - s.on(0.0, 0.12));
+    let stroke = bump((2.0 * (s.b + 2.0)).clamp(0.0, 4.0).fract());
+    let blown = d * (0.25 + 0.55 * stroke);
+    if u <= 0.0 && runs > 0.0 {
+        for (i, l) in [(2usize, 6.7), (1, 5.2), (0, 3.6)] {
+            if l < long {
+                let (p, _) = along_path(line, l / long);
+                let sway = blown + 0.16 * sin(9.0 * s.t + 2.0 * i as f64);
+                hung(fx, up((p.0, p.1 + 0.1), LOW + 0.1), i, sway, runs);
+            }
         }
     }
-    let goes = ei(s.on(3.55, 3.95));
+    let hangs_at = along_path(line, (1.9 / long).min(1.0)).0;
+    if u <= 0.0 {
+        let mut t = drawers(
+            up((hangs_at.0, hangs_at.1 + 0.1), LOW + 0.2),
+            PI + blown,
+            big,
+            0.35 * sin(11.0 * s.t),
+            0.0,
+        );
+        t.shrink(runs);
+        fx.tool(t);
+        return 0.0;
+    }
     let lands = s.since(LANDS);
-    if u > 0.0 && goes < 1.0 {
-        let from = (last.0 - 3.2 * d, last.1 + 0.6);
-        let on = (head.0, head.1 - 0.12);
-        let p = along(from, on, u);
-        let p = (p.0, p.1 - 4.6 * bump(u) * (1.0 - 0.2 * u));
-        let flap = if u < 1.0 {
-            0.9 * sin(20.0 * s.t)
-        } else {
-            0.7 * ring(lands, 3.0, 0.7) + 0.12 * sin(5.0 * s.t)
-        };
-        let roll = d * (1.0 - u) * 5.5 + 0.1 * d;
-        // the line they hang on, over the tug's funnel, with a sock and a shirt
-        let tied = (p.0 - 0.9 * d, p.1 - 0.1);
-        let far = tug.mouth(0.1);
-        let sag = 0.5 + 0.9 * ring(s.since(LANDS).max(0.0), 2.0, 0.5).max(0.0);
+    // and away again: they give, and give, and let go
+    let given = eio(s.on(OUT, SNAPS)) * (1.0 - s.on(SNAPS, SNAPS + 0.04));
+    let back = ei(s.on(SNAPS, SNAPS + 0.18));
+    let gone = ei(s.on(3.55, 3.95));
+    if gone >= 1.0 {
+        return 0.0;
+    }
+    // worn as one wears them, up to the middle; and over the head, on the other one
+    let on = (head.0, head.1 + 0.10);
+    let blind = tug.point((0.0, 0.42));
+    let (p, roll) = if back > 0.0 {
+        (along(on, blind, back), PI - d * PI * back)
+    } else {
+        let p = along(hangs_at, on, u);
+        (
+            (p.0, p.1 - 4.2 * bump(u) * (1.0 - 0.2 * u)),
+            PI + d * (1.0 - u) * TAU - 0.12 * d * given,
+        )
+    };
+    let flap = if u < 1.0 {
+        0.9 * sin(20.0 * s.t)
+    } else {
+        0.7 * ring(lands, 3.0, 0.7)
+            + 0.12 * sin(5.0 * s.t)
+            + 0.9 * ring(s.since(SNAPS + 0.18).max(0.0), 3.0, 0.5) * back
+    };
+    // the line they hang on, over the tug's funnel, with a sock and a shirt
+    let far = tug.mouth(0.1);
+    let sag = 0.5 + 0.9 * ring(lands.max(0.0), 2.0, 0.5).max(0.0) - 0.4 * given;
+    let h = MID + 1.3 + 1.6 * bump(u);
+    let left = 1.0 - gone;
+    let pull = 1.5 * given;
+    if back < 1.0 {
+        let tied = (p.0 - (1.05 + pull) * d * big, p.1 - 0.25 * given);
         let down = hangs(far, tied, sag, 0.0, s.t);
-        let h = MID + 1.3 + 1.6 * bump(u);
-        let left = 1.0 - goes;
         rope(fx, h, &down, 0.12 * left);
-        for (i, v) in [(1, 0.42), (0, 0.74)] {
+        for (i, v) in [(1, 0.40), (0, 0.74)] {
             let (q, _) = along_path(&down, v);
             let sway = 0.2 * sin(8.0 * s.t + 2.0 * i as f64)
                 + 0.7 * d * (1.0 - u)
                 + 0.5 * ring(lands.max(0.0), 3.0, 0.5) * if lands > 0.0 { 1.0 } else { 0.0 };
-            hung(fx, up(q, h + 0.1), i, sway, 0.9 * left * pop(s.on(2.42, 2.6)));
+            hung(fx, up(q, h + 0.1), i, sway, 0.95 * pop(s.on(0.0, 0.25)) * (1.0 - back));
         }
-        let mut t = drawers(up(p, MID + 0.7 + 2.0 * bump(u)), roll, 1.0, flap);
-        t.shrink(1.0 - goes);
-        fx.tool(t);
     }
-    if lands >= 0.0 { 0.16 * fade(lands, 0.25) } else { 0.0 }
+    let mut t = drawers(
+        up(p, MID + 0.9 + 2.0 * bump(u) + 1.4 * bump(back)),
+        roll,
+        big * (1.0 - 0.10 * back),
+        flap,
+        d * pull,
+    );
+    t.shrink(left);
+    fx.tool(t);
+    if back >= 1.0 {
+        fx.star(up(blind, MID + 0.8), 1.5, WHITE, s.since(SNAPS + 0.18), s.seed + 14);
+    }
+    if lands >= 0.0 { 0.2 * fade(lands, 0.25) } else { 0.0 }
 }
 
 /// The piece of the quay it was tied to all along: planks on broken piles, the bollard with the rope's eye round it, and a
@@ -853,33 +969,46 @@ struct Quay {
 }
 
 impl Quay {
-    /// Where it is: hauled in on the rope from `end` to `tug`, over the tug, and down on the head of the ball at home in `c`.
-    fn of(s: &Strike, tug: &Tug, end: P, hauled: f64, c: P) -> Option<Quay> {
-        if s.b < 1.75 || hauled < 0.02 {
-            return None;
-        }
-        let d = s.dir();
-        let u = s.on(2.2, LANDS);
+    /// Where it is: dragged along behind the tug on `v`, a jerk behind every stroke of it; then the tug stops, and it goes on, over
+    /// the tug and down on the head of the ball at `head`.
+    fn of(s: &Strike, v: &Voyage, tug: &Tug, head: P) -> Option<Quay> {
+        let d = v.d;
+        let u = s.on(0.0, LANDS);
         let lands = s.since(LANDS);
-        let slips = eo(s.on(3.3, 3.7));
-        let from = along(end, tug.cleat(), 0.72 * hauled.min(1.0));
-        let p = along(from, (c.0, c.1 - 1.55), eio(u));
-        let flies = eio(s.on(3.2, 3.75));
+        let slips = eo(s.on(2.75, 3.2));
+        let climbs = v.tilt.0 * s.on(-2.5, -1.0);
+        let lag = 0.9 * bump((2.0 * (s.b + 2.0)).clamp(0.0, 4.0).fract()) - 0.4 * s.on(-4.0, -3.6);
+        let (far, sinks) = (5.4 + lag, 0.55);
+        let mid = if s.b < 0.0 { tug.at } else { v.sails(s, 0.0).0 };
+        let from = (mid.0 - far * d * cos(climbs), mid.1 + far * sin(climbs) + sinks);
+        let p = along(
+            from,
+            (head.0, head.1 - 1.32),
+            if u < 1.0 { 0.35 * u + 0.65 * ei(u) } else { 1.0 },
+        );
+        let flies = eio(s.on(2.2, 2.9));
         Some(Quay {
             at: (
                 p.0 - 2.4 * d * slips,
-                p.1 - 4.4 * bump(u) + 2.6 * slips - 0.8 * bump(slips),
+                p.1 - 3.6 * bump(u) + 2.6 * slips - 0.8 * bump(slips),
             ),
             lift: 2.0 * bump(u),
-            roll: -d * 0.9 * bump(u) - d * 0.55 * slips + if lands > 0.0 { 0.1 * ring(lands, 4.0, 0.35) } else { 0.0 },
-            k: 1.0 - ei(s.on(3.7, 3.98)),
+            roll: d * 1.1 * bump(u) - d * 0.55 * slips - 0.10 * d * lag
+                + if lands > 0.0 { 0.1 * ring(lands, 4.0, 0.35) } else { 0.0 },
+            k: 0.9 * pop(s.on(-4.05, -3.7)) * (1.0 - ei(s.on(3.4, 3.8))),
             gull: (-1.5 * d * flies + 5.0 * d * flies * flies, 7.5 * flies),
             wakes: s.on(LANDS, LANDS + 0.06),
         })
     }
 
     fn place(&self) -> Place {
-        Place::facing(up(self.at, MID + 0.9 + self.lift), self.roll).scaled(self.k, self.k)
+        // (on the page behind the tug, over everything as it flies)
+        let h = if self.wakes > 0.0 || self.lift > 0.02 {
+            MID + 0.9
+        } else {
+            LOW
+        };
+        Place::facing(up(self.at, h + self.lift), self.roll).scaled(self.k, self.k)
     }
 
     /// Where the rope's eye is.
