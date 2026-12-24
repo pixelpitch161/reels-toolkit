@@ -785,8 +785,22 @@ fn gusher(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
     let r = wet.sqrt();
     fx.paper()
         .poly(&blob(base, 2.3 * r, 0.8, s.seed + 34), OIL, 0.85 * wet)
-        .oval((base.0 - 0.9 * r, base.1 + 0.5 * r), 0.75 * r, 0.22 * r, 0.3, SHEEN, 0.5 * wet)
-        .oval((base.0 + 0.8 * r, base.1 - 0.75 * r), 0.5 * r, 0.16 * r, -0.4, SHEEN, 0.4 * wet);
+        .oval(
+            (base.0 - 0.9 * r, base.1 + 0.5 * r),
+            0.75 * r,
+            0.22 * r,
+            0.3,
+            SHEEN,
+            0.5 * wet,
+        )
+        .oval(
+            (base.0 + 0.8 * r, base.1 - 0.75 * r),
+            0.5 * r,
+            0.16 * r,
+            -0.4,
+            SHEEN,
+            0.4 * wet,
+        );
     // (to the side where the page goes on)
     let d = if c.0 + 3.6 > s.page.0 { -1.0 } else { 1.0 };
     pump(fx, s, (c.0 + 2.2 * d, c.1 + 2.0), d);
@@ -820,7 +834,9 @@ fn gusher(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
             top.1 + k * (-1.9 * v + 4.6 * v * v) * (0.8 + 0.3 * rnd(s.seed, 60 + i)),
         );
         let r = (0.32 - 0.12 * v) * k.min(1.0);
-        t.dot(p, r, OIL).dot((p.0 - 0.3 * r, p.1 - 0.35 * r), 0.32 * r, SHEEN).flat();
+        t.dot(p, r, OIL)
+            .dot((p.0 - 0.3 * r, p.1 - 0.35 * r), 0.32 * r, SHEEN)
+            .flat();
     }
     fx.tool(t);
     fx.dust(base, 1.8, s.on(STRIKES, STRIKES + 0.8), s.seed + 33);

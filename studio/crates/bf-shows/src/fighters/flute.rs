@@ -1659,7 +1659,11 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
                 sn.draw(fx, &line, 0.0);
             }
             let k = pop(s.on(-2.2, -2.0));
-            let thrown = if partner.is_some() { s.on(LEAVES, LEAVES + 0.35) } else { 0.0 };
+            let thrown = if partner.is_some() {
+                s.on(LEAVES, LEAVES + 0.35)
+            } else {
+                0.0
+            };
             if let Some(b) = partner {
                 dances(fx, s, b, i);
             }
