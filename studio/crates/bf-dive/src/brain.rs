@@ -409,10 +409,16 @@ impl Fight {
             );
             // (who can't walk as far as usual can't do it now, either)
             let most = if steps < self.field.kit[me].walk { steps } else { FAR };
-            let walks = self.walks(me, walk.most.unwrap_or(steps).min(most), walk);
+            let most = walk.most.unwrap_or(steps).min(most);
+            let paths: Vec<Row> = match self.own_ways(me, slot) {
+                Some(ways) => self.wished(ways(self, me, most)),
+                None => {
+                    let walks = self.walks(me, most, walk);
+                    self.where_to(me, &walks).into_iter().map(|q| walks.path(q)).collect()
+                }
+            };
             let aimed = along.map(|_| act.aims(self, me));
-            for q in self.where_to(me, &walks) {
-                let path = walks.path(q);
+            for path in paths {
                 if !may_play(path) {
                     continue;
                 }
@@ -456,6 +462,16 @@ impl Fight {
         let far = |q: At| u32::from(self.dist(q, away)) * 10 + u32::from(walks.steps[q]);
         let furthest = walks.ends.into_iter().map(far).max().unwrap_or(0);
         walks.ends.only(|q| far(q) + 4 >= furthest)
+    }
+
+    /// Those of `ways` that end nearest to where it has been told to walk, or all of them.
+    fn wished(&self, mut ways: Vec<Row>) -> Vec<Row> {
+        if let Some(wish) = self.now.wish {
+            let left = |way: &Row| way.last().map(|q| self.dist(q, wish.into()));
+            let least = ways.iter().map(left).min();
+            ways.retain(|way| Some(left(way)) == least);
+        }
+        ways
     }
 
     /// `me` walks as it has planned.

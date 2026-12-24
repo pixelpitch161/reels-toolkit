@@ -98,7 +98,9 @@ fn whole_turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slo
         None => {
             let path = path.iter().map(|&(c, r)| q(fight, c, r)).collect();
             let along = play.and_then(|(slot, aim)| Some((fight.goes_along(me, slot)?, aim)));
+            fight.now.through = play.is_some_and(|(slot, _)| fight.walk_before(me, slot).through);
             fight.walk(me, path, 0.0, along);
+            fight.now.through = false;
         }
     }
     fight.beats(me, 3);

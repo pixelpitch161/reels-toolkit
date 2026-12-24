@@ -14,7 +14,7 @@ use crate::lasting::Lasts;
 use crate::list::Squares;
 use crate::moves::{Act, Aim};
 use crate::stage::At;
-use crate::state::{Fight, Heads};
+use crate::state::{Fight, Heads, Row};
 
 /// What every fighter's file needs.
 #[allow(unused_imports)]
@@ -74,12 +74,18 @@ impl Walk {
 /// next.
 pub(crate) type Along = fn(&mut Fight, usize, Aim, At, At);
 
+/// The ways `me` can go before a move, with so many steps at most, where those are not simply the shortest ones to every
+/// square: each ends where it plays the move.
+pub(crate) type Ways = fn(&Fight, usize, u8) -> Vec<Row>;
+
 /// The four moves of a fighter.
 pub(crate) struct Moves {
     /// What they do, in the order of [`Slot::ALL`].
     pub acts: [Act; 4],
     /// How it walks before each.
     pub walks: [Walk; 4],
+    /// The ways it goes before each, where it has its own.
+    pub ways: [Option<Ways>; 4],
     /// What goes along on that walk. Such a move is aimed before the walk, not after it.
     pub along: [Option<Along>; 4],
     /// How many beats before the big one a move begins, when it has walked so many squares first: by then it has to have
@@ -93,6 +99,7 @@ impl Moves {
         Moves {
             acts,
             walks: [Walk::USUAL; 4],
+            ways: [None; 4],
             along: [None; 4],
             lead: |_, _| 0.0,
         }
@@ -101,6 +108,12 @@ impl Moves {
     /// Its move in `slot` comes after a walk of its own kind.
     pub const fn walk(mut self, slot: Slot, walk: Walk) -> Moves {
         self.walks[slot as usize] = walk;
+        self
+    }
+
+    /// Before its move in `slot`, which has a walk of its own kind, it goes one of these ways and no other.
+    pub const fn ways(mut self, slot: Slot, ways: Ways) -> Moves {
+        self.ways[slot as usize] = Some(ways);
         self
     }
 
@@ -236,6 +249,11 @@ impl Fight {
             None if self.still(me, slot) => Walk::STILL,
             None => Walk::USUAL,
         }
+    }
+
+    /// The ways `me` goes before its move in `slot`, if it has its own.
+    pub fn own_ways(&self, me: usize, slot: Slot) -> Option<Ways> {
+        self.field.moves[me]?.ways[slot as usize]
     }
 
     /// What goes along when `me` walks before its move in `slot`.
