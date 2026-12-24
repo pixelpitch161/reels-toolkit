@@ -311,14 +311,19 @@ fn goes_up(shot: &Shot, end: P, first: f64, lands: f64) -> Vec<Step> {
 /// Past it, wide of it, in eighths; there it stops and turns round on the spot.
 fn goes_past(s: &Strike, shot: &Shot, end: P, first: f64) -> Vec<Step> {
     let way = shot.at(1.0).1;
-    // on the side with more room
-    let wide = if (end.1 - s.page.1 / 2.0) * cos(way) > 0.0 {
-        -3.3
-    } else {
-        3.3
-    };
     let start = shot.at((2.5 / shot.len.max(1.0)).min(0.6)).0;
-    let beyond = off(end, way, 2.6, wide);
+    // on the side where nobody stands in the way
+    let lane = |wide: f64| {
+        let beyond = off(end, way, 2.5, wide);
+        let edge = (beyond.0.min(s.page.0 - beyond.0)).min(beyond.1.min(s.page.1 - beyond.1));
+        let free = (s.foes.iter().chain(&s.mates))
+            .filter(|b| b.ball != s.who && dist(b.at, end) > 0.5)
+            .flat_map(|b| [0.3, 0.65, 1.0].map(|u| dist(along(start, beyond, u), b.at)))
+            .fold(4.0, f64::min);
+        (free.min(1.2 * edge), beyond)
+    };
+    let (one, other) = (lane(3.0), lane(-3.0));
+    let beyond = if other.0 > one.0 { other.1 } else { one.1 };
     let line = angle(start, beyond);
     let mut all: Vec<Step> = (0..4)
         .map(|k| {
