@@ -133,7 +133,12 @@ pub fn folder_words(vm: &ViewModel) -> Option<String> {
 /// ffmpeg not answered yet, not found, or the app's own copy broken (its own sentence).
 pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(problem) = &vm.fight_problem {
-        return Some(problem.clone());
+        let game = crate::model::draft::game_name(vm.draft.game);
+        return Some(if vm.pair_has_no_moves() {
+            format!("Not in {game} yet.")
+        } else {
+            problem.clone()
+        });
     }
     let Some(seed) = vm.draft.seed else {
         return Some("Pick a seed first.".to_string());

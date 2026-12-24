@@ -49,6 +49,8 @@ const CHEVRON: f32 = 8.0;
 const GAP: f32 = 6.0;
 /// A field's label column in the Request section.
 const FIELD_LABEL_W: f32 = 96.0;
+/// The same in the Page row, whose longest label is "Damage numbers".
+const PAGE_LABEL_W: f32 = 108.0;
 /// The asks list's tallest.
 const ASKS_MAX_H: f32 = 150.0;
 /// The arena pictures: seven to a row, 4 apart, 9:16.
@@ -204,11 +206,17 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
+            // (the open row says who the game leaves out)
+            None if vm.pair_has_no_moves() => "Can't make".to_string(),
             None => health_line(vm),
         },
         RecipeRow::Music => {
             let theme = vm.theme().map_or_else(|| vm.draft.theme.clone(), |t| t.display.clone());
-            format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm())
+            // (a Bar Fight counts its turns in bars: the whole number is what its rows and the plan say)
+            match vm.draft.game {
+                Game::Boxing => format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm()),
+                Game::BarFight => format!("{theme} · {:.0} bpm", vm.draft.tempo_bpm()),
+            }
         }
         RecipeRow::Caption => {
             let c = &vm.draft.captions;
@@ -228,10 +236,17 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
     }
 }
 
+/// In the health's place while the pair was only checked with other balls a side or on another page.
+pub const NOT_THIS_PAGE: &str = "Not measured for this page yet";
+
 /// The pair's health in one line ("Fair · Flute 47% / Trombone 53%").
 fn health_line(vm: &ViewModel) -> String {
+    let h = vm.pair_health();
+    if h == Health::Unchecked && vm.measured_elsewhere() {
+        return NOT_THIS_PAGE.to_string();
+    }
     let names = vm.names();
-    health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
+    health::line(&h, [names[0].as_str(), names[1].as_str()])
 }
 
 /// A 1 px line across the column.
@@ -317,15 +332,10 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
         RecipeRow::Caption => captions(ui, vm, out),
     }
     // (there is nothing to balance for a pair that cannot fight)
-    let nothing = row == RecipeRow::Balance && cannot_fight(vm);
+    let nothing = row == RecipeRow::Balance && vm.pair_has_no_moves();
     if has_more(row) && !nothing && buttons::flat(ui, "More").clicked() {
         out.push(Action::More(row));
     }
-}
-
-/// The draft's game has no moves for one of the pair (`ViewModel::no_moves`).
-fn cannot_fight(vm: &ViewModel) -> bool {
-    vm.no_moves(&vm.draft.fighters, vm.draft.game).is_some()
 }
 
 /// Whether the row has more controls than the recipe shows (the right panel's More).
@@ -338,19 +348,20 @@ fn has_more(row: RecipeRow) -> bool {
 
 /// A row of a label (`FIELD_LABEL_W` wide) and what `add` lays out after it.
 fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
+    labelled(ui, (label, FIELD_LABEL_W), add);
+}
+
+/// A row of a label with its width and what `add` lays out after it.
+fn labelled(ui: &mut Ui, (label, label_w): (&str, f32), add: impl FnOnce(&mut Ui, f32)) {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), CONTROL_H),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            ui.allocate_ui_with_layout(
-                vec2(FIELD_LABEL_W, CONTROL_H),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_width(FIELD_LABEL_W);
-                    plain(ui, RichText::new(label).font(body()).color(MUTED));
-                },
-            );
+            ui.allocate_ui_with_layout(vec2(label_w, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_width(label_w);
+                plain(ui, RichText::new(label).font(body()).color(MUTED));
+            });
             let w = ui.available_width();
             add(ui, w);
         },
@@ -568,7 +579,7 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 /// found no fit. Nothing for a pair the draft's game has no moves for: no fight of it can be made anyway, and the desk
 /// says so with the ways out (`ViewModel::no_moves`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
-    if cannot_fight(vm) {
+    if vm.pair_has_no_moves() {
         return None;
     }
     let h = vm.pair_health();
@@ -935,13 +946,13 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         }
     });
-    video_settings(ui, now, &mut push);
+    video_settings(ui, FIELD_LABEL_W, now, &mut push);
 }
 
 /// This video's choices that both games have (the Show row's last two, and the Page row's): the size of the damage
 /// numbers and the frame rate, from `now`, each change given to `push`, and the line that says whose they are.
-fn video_settings(ui: &mut Ui, now: ShowChoices, push: &mut impl FnMut(ShowChoices)) {
-    field_row(ui, "Damage numbers", |ui, w| {
+fn video_settings(ui: &mut Ui, label_w: f32, now: ShowChoices, push: &mut impl FnMut(ShowChoices)) {
+    labelled(ui, ("Damage numbers", label_w), |ui, w| {
         let (lo, hi, step) = crate::model::NUMBER_SIZE_PCT;
         let range = (f64::from(lo), f64::from(hi));
         let field_w = 62.0;
@@ -973,7 +984,7 @@ fn video_settings(ui: &mut Ui, now: ShowChoices, push: &mut impl FnMut(ShowChoic
             });
         }
     });
-    field_row(ui, "Frame rate", |ui, w| {
+    labelled(ui, ("Frame rate", label_w), |ui, w| {
         use crate::model::FrameRate;
         let options: Vec<(&str, Option<&str>)> = FrameRate::ALL.iter().map(|c| (c.label(), None)).collect();
         let chosen = FrameRate::ALL.iter().position(|c| *c == now.frame_rate);
@@ -1025,7 +1036,7 @@ fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
     );
     share_slider(ui, MIX, bar.mix, MIX_ENDS, |mix| BarSettings { mix, ..bar }, out);
     let now = vm.show_choices();
-    video_settings(ui, now, &mut |c| {
+    video_settings(ui, PAGE_LABEL_W, now, &mut |c| {
         if c != now {
             out.push(Action::SetShow(c));
         }
@@ -1042,7 +1053,7 @@ fn share_slider(
     with: impl Fn(f64) -> BarSettings,
     out: &mut Vec<Action>,
 ) {
-    field_row(ui, name, |ui, w| {
+    labelled(ui, (name, PAGE_LABEL_W), |ui, w| {
         let mut moved = share;
         let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w - SHARE_VALUE_W);
         if slider.changed || slider.released {
@@ -1056,10 +1067,16 @@ fn share_slider(
         });
     });
     ui.horizontal(|ui| {
-        ui.add_space(FIELD_LABEL_W);
+        ui.add_space(PAGE_LABEL_W);
+        // under the slider's two ends; in a narrow column the second goes on under the value rather than be cut
+        let width = |words: &str| {
+            let galley = ui.painter().layout_no_wrap(words.to_owned(), small(), MUTED);
+            galley.size().x
+        };
+        let spare = ui.available_width() - width(ends[0]) - width(ends[1]) - 2.0 * GAP;
         plain(ui, RichText::new(ends[0]).font(small()).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(SHARE_VALUE_W);
+            ui.add_space(SHARE_VALUE_W.min(spare).max(0.0));
             plain(ui, RichText::new(ends[1]).font(small()).color(MUTED));
         });
     });
@@ -1077,7 +1094,7 @@ fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
-    if cannot_fight(vm) {
+    if vm.pair_has_no_moves() {
         return;
     }
     let w = ui.available_width();

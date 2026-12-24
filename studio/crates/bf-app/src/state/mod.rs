@@ -172,6 +172,12 @@ impl ViewModel {
         lacking.first().map(|f| wording::no_moves(game, &f.name))
     }
 
+    /// Whether the draft's game has no moves for one of its pair. The fights panel says why, once on the screen, with the
+    /// way out; everything else is short or silent.
+    pub fn pair_has_no_moves(&self) -> bool {
+        self.no_moves(&self.draft.fighters, self.draft.game).is_some()
+    }
+
     /// [`Self::no_moves`] in a few words, for a line of a list and a switch that cannot turn: who of `fighters` `game`
     /// leaves out ("Trombone is Boxing only for now.").
     pub fn left_out(&self, fighters: &[String; 2], game: Game) -> Option<String> {
@@ -1187,7 +1193,8 @@ impl AppState {
     /// 7. a take is loaded: "Seed {n} is ready";
     /// 8. there are balance numbers: "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n} fights in {s} s"
     ///    (without the time when it is not a real one, widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet".
+    /// 9. "{Left} vs {Right}, not balanced yet", or the names alone for a pair the game has no moves for
+    ///    ([`ViewModel::pair_has_no_moves`]).
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1195,7 +1202,10 @@ impl AppState {
             return String::new();
         }
         let vm = &self.vm;
-        if let Some(problem) = vm.fight_problem.as_ref().or(vm.take.problem.as_ref()) {
+        // (why a game has no moves for the pair stands in the fights panel, once)
+        let no_moves = vm.pair_has_no_moves();
+        let problem = vm.fight_problem.as_ref().filter(|_| !no_moves);
+        if let Some(problem) = problem.or(vm.take.problem.as_ref()) {
             return problem.clone();
         }
         if let Some(f) = self.failed_frame {
@@ -1233,6 +1243,9 @@ impl AppState {
             };
         }
         let [left, right] = vm.names();
+        if no_moves {
+            return format!("{left} vs {right}");
+        }
         format!("{left} vs {right}, not balanced yet")
     }
 }

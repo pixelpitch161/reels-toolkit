@@ -9,7 +9,7 @@ use bf_core::fightfile::{BarSettings, Game};
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::desk::RightPanel;
 use crate::model::draft::{Draft, ShowChoices, venue_name};
-use crate::model::health::{self, Health};
+use crate::model::health::{self, Health, HealthRow};
 use crate::model::history::FightRecord;
 
 impl ViewModel {
@@ -27,7 +27,8 @@ impl ViewModel {
 
     /// How the draft's pair stands: Can't make, and who is left out, when the draft's game has no moves for it;
     /// Checking while it balances, the judgement of its balance numbers once it has them, else the health check's of
-    /// the pair (in either order) in the draft's game for this version, else Not checked yet.
+    /// the pair (in either order) in the draft's game for this version, else Not checked yet. A Bar Fight's check with
+    /// other balls a side or on another page says nothing of this one ([`Self::measured_elsewhere`]).
     pub fn pair_health(&self) -> Health {
         if let Some(reason) = self.left_out(&self.draft.fighters, self.draft.game) {
             return Health::CantMake { reason };
@@ -35,19 +36,19 @@ impl ViewModel {
         if self.balance.running.is_some() {
             return Health::Checking;
         }
-        let (book, game) = (&self.health.book, self.draft.game);
+        let game = self.draft.game;
         if let Some(stats) = &self.balance.stats {
             return health::judge(stats, game);
         }
         let [a, b] = self.draft.fighters.clone();
         let flipped = [b.clone(), a.clone()];
-        if let Some(row) = book.get_in(&self.draft.fighters, game, &self.health.version) {
+        if let Some(row) = self.checked_here(&self.draft.fighters) {
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
                 None => health::judge(&row.stats, game),
             };
         }
-        if let Some(row) = book.get_in(&flipped, game, &self.health.version) {
+        if let Some(row) = self.checked_here(&flipped) {
             // the check's left is this draft's right
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
@@ -61,6 +62,22 @@ impl ViewModel {
             };
         }
         Health::Unchecked
+    }
+
+    /// This version's health check of `pair`, in that order, when it speaks of the draft's fight: in its game and, of a
+    /// Bar Fight, with its balls a side on its page.
+    fn checked_here(&self, pair: &[String; 2]) -> Option<&HealthRow> {
+        let row = (self.health.book).get_in(pair, self.draft.game, &self.health.version);
+        row.filter(|row| row.is_of(self.draft.bar))
+    }
+
+    /// Whether the health check knows the draft's pair (in either order) in its game, but only with other balls a side
+    /// or on another page: what it found there is not said of this one.
+    pub fn measured_elsewhere(&self) -> bool {
+        let [a, b] = self.draft.fighters.clone();
+        let pairs = [[a.clone(), b.clone()], [b, a]];
+        let known = |pair: &[String; 2]| (self.health.book).get_in(pair, self.draft.game, &self.health.version);
+        pairs.iter().any(|pair| known(pair).is_some()) && !pairs.iter().any(|pair| self.checked_here(pair).is_some())
     }
 
     /// The pair's newest fight in the draft's game ticked as uploaded (either sides), if any: a rematch's last time.

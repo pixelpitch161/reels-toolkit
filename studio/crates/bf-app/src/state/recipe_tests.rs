@@ -645,3 +645,60 @@ fn the_balance_row_reads_its_numbers_in_the_drafts_game() {
         "No test fight has every ball shoot and both sides fire their LV2 and LV3."
     );
 }
+
+/// A health check speaks of the desk's Bar Fight only when it was made with its balls a side on its page: for any other
+/// the pair is not measured yet, and the desk can say that it knows the pair from elsewhere. In both orders of the two.
+#[test]
+fn a_check_of_another_page_is_not_this_ones() {
+    use crate::model::health::{Health, HealthRow, page_words};
+    use bf_core::fightfile::{BarSettings, Game};
+    let mut s = ready();
+    let pair = s.vm.draft.fighters.clone();
+    let [a, b] = pair.clone();
+    s.vm.draft.game = Game::BarFight;
+    s.vm.balance.stats = None;
+    s.vm.balance.running = None;
+    let here = s.vm.draft.bar;
+    let row = |pair: [String; 2], bar: BarSettings| HealthRow {
+        pair,
+        game: Game::BarFight,
+        version: s.vm.health.version.clone(),
+        handicap: [1.0, 1.0],
+        stats: crate::model::balance::BalanceStats {
+            win_share: 0.44,
+            ..sample::stats()
+        },
+        failed: None,
+        checked: 100,
+        fed: format!("{}, 34 bars", page_words(bar)),
+    };
+    let elsewhere = [
+        BarSettings { balls: 1, ..here },
+        BarSettings { cover: 0.95, ..here },
+        BarSettings { mix: 0.1, ..here },
+    ];
+    let (rows, flipped): (Vec<_>, Vec<_>) = (elsewhere.iter())
+        .map(|&bar| (row(pair.clone(), bar), row([b.clone(), a.clone()], bar)))
+        .unzip();
+    let (own, own_flipped) = (row(pair.clone(), here), row([b.clone(), a.clone()], here));
+    assert!(!s.vm.measured_elsewhere(), "nothing is known of the pair");
+    for other in rows.into_iter().chain(flipped) {
+        s.vm.health.book = Default::default();
+        s.vm.health.book.put(other.clone());
+        assert_eq!(s.vm.pair_health(), Health::Unchecked, "{}", other.fed);
+        assert!(s.vm.measured_elsewhere(), "{}", other.fed);
+        // boxing has no page, and knows nothing of a Bar Fight's check
+        s.vm.draft.game = Game::Boxing;
+        assert!(!s.vm.measured_elsewhere());
+        s.vm.draft.game = Game::BarFight;
+    }
+    for (row, left_share) in [(own, 0.44), (own_flipped, 0.56)] {
+        s.vm.health.book = Default::default();
+        s.vm.health.book.put(row);
+        let Health::Fair { left_share: share } = s.vm.pair_health() else {
+            panic!("this page's check counts: {:?}", s.vm.pair_health());
+        };
+        assert!((share - left_share).abs() < 1e-9, "{share}");
+        assert!(!s.vm.measured_elsewhere());
+    }
+}

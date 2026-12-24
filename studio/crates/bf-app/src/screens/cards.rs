@@ -23,9 +23,11 @@ use egui::{
     UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use crate::model::draft::GAMES;
 use crate::model::shortlist::SearchState;
 use crate::model::story::{self, StoryTag, StoryView};
 use crate::model::take::CardPics;
+use crate::screens::requests::make_it_words;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, PANEL, RADIUS, RAISED, SELECTED, TEXT, TEXT_STRONG, body,
@@ -180,6 +182,10 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .layout(Layout::top_down(Align::Min)),
     );
     c.set_clip_rect(list.intersect(ui.clip_rect()));
+    if let Some(problem) = vm.fight_problem.as_ref().filter(|_| vm.pair_has_no_moves()) {
+        without_moves(&mut c, vm, list, problem, out);
+        return;
+    }
     let (fits, outside) = shown(vm);
     let before_the_search = vm.shortlist.state == SearchState::Idle && vm.shortlist.rows.is_empty();
     if vm.balance.running.is_some() || before_the_search {
@@ -228,6 +234,24 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     }
 }
 
+/// In the fights' place for a pair the game has no moves for: why (the one place on the screen that says it whole) and
+/// the same two in the other game.
+fn without_moves(ui: &mut Ui, vm: &ViewModel, list: Rect, problem: &str, out: &mut Vec<Action>) {
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .max_rect(list.shrink(PAD))
+            .layout(Layout::top_down(Align::Min)),
+    );
+    c.spacing_mut().item_spacing.y = 12.0;
+    c.add(Label::new(RichText::new(problem).font(body()).color(TEXT)).selectable(false));
+    let has_moves = |game: &Game| vm.no_moves(&vm.draft.fighters, *game).is_none();
+    if let Some(game) = GAMES.into_iter().find(has_moves)
+        && buttons::boxed(&mut c, make_it_words(game)).clicked()
+    {
+        out.push(Action::SetGame(game));
+    }
+}
+
 /// What a change of a Bar Fight's page did, from `at` across `width`, with "Undo", which puts the page `before` it back;
 /// gives its height. It stands while nothing was picked on the new page (`DeskView::page_before`).
 fn new_page_line(ui: &mut Ui, at: egui::Pos2, width: f32, before: BarSettings, out: &mut Vec<Action>) -> f32 {
@@ -266,6 +290,9 @@ struct Rare {
 fn header_row(ui: &mut Ui, vm: &ViewModel, rare: &Rare, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
     ui.add(Label::new(RichText::new("Fights").font(section()).color(TEXT)).selectable(false));
+    if vm.pair_has_no_moves() {
+        return;
+    }
     let count = format!(
         "{} fit of {} checked",
         wording::thousands(u64::from(vm.shortlist.fits_total)),
@@ -290,6 +317,10 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, rare: &Rare, out: &mut Vec<Action>) {
             }
         }
         SearchState::Idle | SearchState::Full => {}
+    }
+    // (a Bar Fight's chips come with its fights)
+    if rare.all == 0 && vm.draft.game == Game::BarFight {
+        return;
     }
     ui.add_space(6.0);
     let all_on = vm.desk.tag.is_none() && !vm.desk.starred_only;

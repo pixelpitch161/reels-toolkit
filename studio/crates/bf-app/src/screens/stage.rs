@@ -98,9 +98,12 @@ fn draw(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, size_of: f
 /// The line under the preview: the problem, when there is one (why the pair cannot fight, else why the take cannot
 /// be made, in the status line's order); "Drawing seed {n}" while a take loads; for a take, "Seed {n}, the real
 /// picture and sound"; without one, the name of the card on it: "Title card, also saved as the cover image" (a Bar
-/// Fight's is its line-up card).
+/// Fight's is its line-up card). Nothing for a pair the game has no moves for: the fights panel says why, once.
 pub fn caption(vm: &ViewModel) -> String {
     let take = &vm.take;
+    if vm.pair_has_no_moves() {
+        return String::new();
+    }
     if let Some(problem) = vm.fight_problem.as_ref().or(take.problem.as_ref()) {
         return problem.clone();
     }

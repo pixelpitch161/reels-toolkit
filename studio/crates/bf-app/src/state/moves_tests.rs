@@ -106,7 +106,11 @@ fn a_mode_without_moves_keeps_the_pair_and_starts_nothing() {
     let fx = described(&mut s);
     assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
     assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE), "and still said");
-    assert_eq!(s.status(), SENTENCE, "the status bar says it too");
+    assert_eq!(s.status(), "Flute vs Trombone", "the fights panel says why, once");
+    assert_eq!(
+        crate::state::queue_run::why_not_add(&s.vm).as_deref(),
+        Some("Not in Bar Fight yet.")
+    );
     assert_nothing_starts(&mut s);
     assert_eq!((s.vm.draft.game, &s.vm.draft.fighters), (Game::BarFight, &pair));
     assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));

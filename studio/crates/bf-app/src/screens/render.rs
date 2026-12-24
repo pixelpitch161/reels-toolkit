@@ -10,6 +10,7 @@
 
 use std::path::MAIN_SEPARATOR;
 
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
@@ -22,6 +23,7 @@ use crate::model::desk::RecipeRow;
 use crate::model::draft::game_prefix;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, Job, JobState, StepKey, StepLine, StepState, step_order};
+use crate::model::shortlist::ko_window;
 use crate::state::{Action, QueueAction, ViewModel};
 use crate::theme::{
     CONTROL_H, FAINT, HAIRLINE, LINE_SOFT, MUTED, ON_LIGHT, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, rgb,
@@ -99,8 +101,13 @@ pub fn step_title(key: StepKey) -> &'static str {
 
 /// A check line's note when the job has none of its own, as before the check has run: what it looks for, never a
 /// result. `""` for none. "Drawing frames" has none here: its line reads the job's own frame count.
-pub fn step_note(key: StepKey) -> &'static str {
-    match key {
+pub fn step_note(key: StepKey) -> String {
+    let words = match key {
+        // (only a Bar Fight has this check)
+        StepKey::KoWindow => {
+            let (from, to) = ko_window(Game::BarFight);
+            return format!("The K.O. counts between 0:{from} and 0:{to}");
+        }
         StepKey::SafeZone => "Captions and HUD clear of the apps\u{2019} buttons",
         StepKey::Focus => "Both fighters sharp on every frame",
         StepKey::Loudness => "The opening about as loud as the ending",
@@ -108,9 +115,9 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::LoopPoint => "The last frame flows into the first",
         StepKey::Verify => "Length and loop again, on the mp4",
         StepKey::BeatGrid => "Every hit on its beat of the music",
-        StepKey::KoWindow => "The K.O. counts between 0:48.5 and 0:53.5",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
-    }
+    };
+    words.to_string()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -709,7 +716,7 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     }
     match line.and_then(|l| l.note.clone()) {
         Some(note) => note,
-        None => step_note(key).to_string(),
+        None => step_note(key),
     }
 }
 
