@@ -25,7 +25,7 @@ const STEEL: V3 = [150.0, 172.0, 204.0];
 pub struct Seen {
     /// Its size: 1 when it is there.
     pub size: f64,
-    /// How clear of the fog it is: 0 a dark shape, 1 all its colours.
+    /// How clear of the fog it is: up to 0.3 a dark shape, 1 all its colours.
     pub clear: f64,
     /// How much each of its two lights glows.
     pub on: [f64; 2],
@@ -61,26 +61,26 @@ pub fn ship(fx: &mut Fx, at: P3, seen: Seen) {
     let c = |col: V3| mix(GLOOM, col, seen.clear);
     let place = Place::facing(at, seen.roll);
     let mut t = Tool::sized(place, seen.size);
-    // the deck and its planks
-    let mut deck: Vec<(f64, f64)> = line(-1.0, (0.0, 1.0), 1.0).collect();
-    deck.extend([(-BEAM, BOW + seen.long), (BEAM, BOW + seen.long)]);
-    deck.extend(line(1.0, (0.0, 1.0), 1.0).rev());
-    t.slab(&deck, c(DECK));
     if near {
+        // the deck and its planks
+        let mut deck: Vec<(f64, f64)> = line(-1.0, (0.0, 1.0), 1.0).collect();
+        deck.extend([(-BEAM, BOW + seen.long), (BEAM, BOW + seen.long)]);
+        deck.extend(line(1.0, (0.0, 1.0), 1.0).rev());
+        t.slab(&deck, c(DECK));
         for x in [-100.0, -72.0, -44.0, -16.0, 16.0, 44.0, 72.0, 100.0f64] {
             t.rod((x, BOW + 20.0), (x, BOW + CABINS), 1.5, [112.0, 72.0, 48.0])
                 .flat();
         }
-    }
-    cabins(&mut t, &c, near);
-    hull(&mut t, &c, near);
-    if near {
+        cabins(&mut t, &c);
+        hull(&mut t, &c);
         for side in [-1.0, 1.0] {
             railing(&mut t, side);
             anchor(&mut t, side);
         }
         // the ring its rope is made fast to
         t.dot((0.0, BOW - 3.0), 9.0, STEEL).dot((0.0, BOW - 3.0), 4.6, BLACK);
+    } else {
+        dark_shape(&mut t);
     }
     // its two lights: on its deck, or all one sees through the fog
     let mut l = Tool::sized(Place::facing(behind(at, -120.0), seen.roll), seen.size);
@@ -100,8 +100,32 @@ pub fn ship(fx: &mut Fx, at: P3, seen: Seen) {
     fx.tool(l);
 }
 
+/// All one sees of it in the fog: a few flat dark tones, the hull with its rim, cabins in steps, a mast and a funnel.
+fn dark_shape(t: &mut Tool) {
+    let mut block = |x: f64, y0: f64, y1: f64, col: V3| {
+        t.slab(&[(-x, y0), (-x, y1), (x, y1), (x, y0)], col).flat();
+    };
+    const TOP: f64 = BOW + 172.0;
+    block(29.0, TOP - 16.0, TOP + 66.0, [58.0, 64.0, 110.0]);
+    block(29.0, TOP + 34.0, TOP + 50.0, [112.0, 120.0, 164.0]);
+    block(76.0, TOP - 52.0, TOP, [92.0, 102.0, 150.0]);
+    block(66.0, TOP - 34.0, TOP - 16.0, [40.0, 46.0, 84.0]);
+    block(112.0, BOW + 20.0, TOP - 50.0, [72.0, 82.0, 128.0]);
+    t.rod((0.0, TOP), (0.0, TOP + 104.0), 4.0, [58.0, 64.0, 110.0])
+        .flat()
+        .rod((-26.0, TOP + 80.0), (26.0, TOP + 80.0), 3.4, [58.0, 64.0, 110.0])
+        .flat();
+    for (side, col) in [(-1.0, [58.0, 68.0, 116.0]), (1.0, [36.0, 42.0, 80.0])] {
+        let mut half: Vec<(f64, f64)> = line(side, (0.0, 1.0), 0.0).collect();
+        half.extend(line(side, (0.0, 1.0), 1.0).rev());
+        t.slab(&half, col).flat();
+        let rim: Vec<(f64, f64)> = line(side, (0.0, 1.0), 1.0).collect();
+        t.taper(&rim, 6.0, 5.0, [128.0, 138.0, 182.0]).flat();
+    }
+}
+
 /// What stands on its deck: the cabins, over them the bridge from side to side, all with their windows lit, and the funnel.
-fn cabins(t: &mut Tool, c: &impl Fn(V3) -> V3, near: bool) {
+fn cabins(t: &mut Tool, c: &impl Fn(V3) -> V3) {
     const WALL: V3 = [196.0, 206.0, 228.0];
     const FOOT: f64 = BOW + CABINS;
     let mut wall = |x0: f64, y0: f64, x1: f64, y1: f64, col: V3| {
@@ -117,9 +141,6 @@ fn cabins(t: &mut Tool, c: &impl Fn(V3) -> V3, near: bool) {
     wall(118.0, 34.0, 118.0, 46.0, [128.0, 138.0, 172.0]);
     wall(138.0, 42.0, 146.0, 80.0, [240.0, 244.0, 252.0]);
     wall(150.0, 78.0, 150.0, 87.0, WHITE);
-    if !near {
-        return;
-    }
     wall(130.0, 50.0, 134.0, 71.0, BLACK);
     for i in 0..8 {
         let x = 32.0 * (f64::from(i) - 3.5);
@@ -137,7 +158,7 @@ fn cabins(t: &mut Tool, c: &impl Fn(V3) -> V3, near: bool) {
 }
 
 /// The two sides of its bow, plate by plate: navy steel, red under a cream line. The light falls on our left one.
-fn hull(t: &mut Tool, c: &impl Fn(V3) -> V3, near: bool) {
+fn hull(t: &mut Tool, c: &impl Fn(V3) -> V3) {
     for (side, steel, dark, dull) in [
         (-1.0, [92.0, 118.0, 166.0], [34.0, 46.0, 80.0], 0.0),
         (1.0, [54.0, 68.0, 110.0], [24.0, 32.0, 56.0], 0.3),
@@ -146,18 +167,13 @@ fn hull(t: &mut Tool, c: &impl Fn(V3) -> V3, near: bool) {
             line(side, along, low).chain(line(side, along, high).rev()).collect()
         };
         let dim = |col: V3| c(mix(col, [44.0, 24.0, 60.0], dull));
-        if near {
-            for (i, p) in [0.0, 0.14, 0.36, 0.66, 1.0].windows(2).enumerate() {
-                t.slab(&belt((p[0], p[1]), 0.2, 1.0), c(mix(steel, dark, i as f64 / 3.0)));
-            }
-            t.slab(&belt((0.0, 1.0), 0.0, 0.2), dim(BOTTOM))
-                .slab(&belt((0.0, 1.0), 0.17, 0.23), dim(CREAM));
-        } else {
-            t.slab(&belt((0.0, 1.0), 0.0, 1.0), c(dark));
+        for (i, p) in [0.0, 0.14, 0.36, 0.66, 1.0].windows(2).enumerate() {
+            t.slab(&belt((p[0], p[1]), 0.2, 1.0), c(mix(steel, dark, i as f64 / 3.0)));
         }
+        t.slab(&belt((0.0, 1.0), 0.0, 0.2), dim(BOTTOM))
+            .slab(&belt((0.0, 1.0), 0.17, 0.23), dim(CREAM));
         let rim: Vec<(f64, f64)> = line(side, (0.0, 1.0), 1.0).collect();
-        let white = if near { dim(WHITE) } else { mix(c(dark), WHITE, 0.24) };
-        t.taper(&rim, 6.6, 5.6, white);
+        t.taper(&rim, 6.6, 5.6, dim(WHITE));
     }
     t.rod(plate(1.0, 0.0, 0.0), plate(1.0, 0.0, 1.0), 3.8, c(STEEL));
 }

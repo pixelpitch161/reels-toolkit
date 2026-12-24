@@ -804,9 +804,10 @@ fn back(s: &Scene) -> f64 {
     s.geo.tc(0.0, 0.0).1 - 50.0
 }
 
-/// How big it is as long as it is in the fog at the back of the stage, and how far behind the edge.
-const FAR: f64 = 0.42;
-const BEHIND: f64 = 24.0;
+/// How big it is as long as it waits in the fog at the back of the stage, and how far in front of the edge that is: were it
+/// bigger or farther back, the move's name would hide its lights.
+const FAR: f64 = 0.30;
+const WAITS: f64 = 34.0;
 
 /// The ship with its bow over floor point `at`, of this size and so clear of the fog, and the water along it.
 fn sails(fx: &mut Fx, s: &Scene, at: (f64, f64), (size, clear): (f64, f64), on: [f64; 2], b: f64, shake: f64) {
@@ -836,12 +837,14 @@ fn water(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64) {
 /// How much its rope hangs down when nobody pulls.
 const SLACK: f64 = 80.0;
 
-/// The rope from the tugboat up to its bow, or into the fog where that is.
-fn tow_rope(fx: &mut Fx, s: &Scene, who: usize, to: P3, sag: f64) {
-    if s.there(who) {
-        strands(fx, stern(s, who), to, (sag, 0.6 * sag), (5.2, 13.0));
-        // (its knot)
-        let mut t = Tool::new(Place::facing(behind(to, -8.0), 0.5));
+/// The rope from the tugboat to `to`, on its bow or in the fog; `knot` (0 to 1) of the knot at its end can be seen.
+fn tow_rope(fx: &mut Fx, s: &Scene, who: usize, (to, knot): (P3, f64), sag: f64) {
+    if !s.there(who) {
+        return;
+    }
+    strands(fx, stern(s, who), to, (sag, 0.6 * sag), (5.2, 13.0));
+    if knot > 0.05 {
+        let mut t = Tool::sized(Place::facing(behind(to, -8.0), 0.5), knot);
         t.rod((-6.0, 0.0), (6.0, 0.0), 7.6, ORANGE)
             .rod((0.0, -6.0), (0.0, 6.0), 4.0, CREAM);
         fx.tool(t);
@@ -862,7 +865,7 @@ fn fog_behind(fx: &mut Fx, s: &Scene, x: f64, torn: f64, (k, thin): (f64, f64), 
     for i in 0..10u32 {
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
         let far = 30.0 + 56.0 * f64::from(i / 2) + torn;
-        let at = (x + side * far, back(s) - 4.0, 14.0 * k);
+        let at = (x + side * far, back(s) + WAITS + 18.0, 14.0 * k);
         lump_of_fog(fx, at, 54.0 * k, thin, (b, seed * 32 + i), mix(MIST, WHITE, 0.2));
     }
 }
@@ -876,15 +879,31 @@ fn ship_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let k = eo(seg(b, -3.9, -3.0));
     let torn = 150.0 * eo(seg(b, COMES, 0.2));
     fog_behind(fx, s, to.0, torn, (k, seg(b, 0.0, 1.0)), b, p.sn);
+    // the rope goes into it, and one can't see yet what it is tied to; at every beat it is pulled tight
+    let hidden = (to.0, edge + WAITS + 4.0, 12.0);
+    let slack = |b: f64| {
+        let u = (b + 4.0).rem_euclid(1.0);
+        4.0 + 44.0 * (1.0 - seg(u, 0.0, 0.07) * (1.0 - eo(seg(u, 0.07, 1.0))))
+    };
     if b < COMES {
         // something dark comes nearer in it, and its two lights go on
         let one = |at: f64| spring(seg(b, at, at + 0.25));
-        let size = lerp(0.26, FAR, seg(b, -3.4, COMES)) * k;
+        let size = lerp(0.18, FAR, seg(b, -3.4, COMES)) * k;
         let on = [one(-2.5), one(-2.0)];
-        sails(fx, s, (to.0, edge - BEHIND), (size, 0.0), on, b, seg(b, -1.0, COMES));
-        // (at every beat the rope is pulled tight)
-        let slack = eo((b + 4.0).rem_euclid(1.0));
-        tow_rope(fx, s, p.who, ring((to.0, edge - BEHIND), size), 4.0 + 44.0 * slack);
+        sails(fx, s, (to.0, edge + WAITS), (size, 0.0), on, b, seg(b, -1.0, COMES));
+        // (thicker where the rope goes in)
+        for (i, x) in [-24.0, 22.0].into_iter().enumerate() {
+            let at = (to.0 + x, edge + WAITS + 40.0, 14.0 * k);
+            lump_of_fog(
+                fx,
+                at,
+                44.0 * k,
+                0.0,
+                (b, p.sn * 32 + 20 + i as u32),
+                mix(MIST, WHITE, 0.2),
+            );
+        }
+        tow_rope(fx, s, p.who, (hidden, 0.0), slack(b));
         return;
     }
     if b < 1.0 {
@@ -892,7 +911,7 @@ fn ship_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let rests = to.1.min(edge + 300.0);
         let u = ei(seg(b, COMES, 0.0));
         let y = if b < 0.0 {
-            lerp(edge - BEHIND, to.1, u)
+            lerp(edge + WAITS, to.1, u)
         } else {
             lerp(to.1, rests, spring(seg(b, 0.25, 1.0)))
         };
@@ -900,7 +919,10 @@ fn ship_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         water(fx, s, at, seg(b, COMES, 0.0));
         let clear = seg(b, COMES, -0.2);
         sails(fx, s, at, (size, clear), [1.0; 2], b, 1.0 - seg(b, 0.0, 0.7));
-        tow_rope(fx, s, p.who, ring(at, size), 4.0 + SLACK * seg(b, 0.1, 0.9));
+        let out = seg(b, COMES, COMES + 0.2);
+        let end = between(hidden, ring(at, size), out);
+        let sag = lerp(slack(COMES), 4.0, out) + SLACK * seg(b, 0.1, 0.9);
+        tow_rope(fx, s, p.who, (end, out), sag);
     }
     for i in 1..=3 {
         // (it pulls on every beat)
@@ -967,7 +989,7 @@ fn ship_stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     // (at the end it goes back into the fog it came from)
     let out = b - it.goes;
     let u = ei(seg(out, 0.1, 1.5));
-    at.1 = lerp(at.1, back(s) - BEHIND, u);
+    at.1 = lerp(at.1, back(s) + WAITS, u);
     let size = lerp(1.0, FAR, u) * (1.0 - seg(out, 1.6, 2.0));
     water(fx, s, at, 1.0 - u);
     sails(fx, s, at, (size, 1.0 - seg(out, 1.0, 1.5)), [1.0; 2], b, shake);
@@ -976,7 +998,7 @@ fn ship_stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             .all("sails")
             .map(|t| seg(b, t.b - 0.8, t.b - 0.5) * (1.0 - seg(b, t.b, t.b + 0.5)))
             .fold(0.0, f64::max);
-        tow_rope(fx, s, it.by, ring(at, 1.0), SLACK * (1.0 - pull) + 4.0);
+        tow_rope(fx, s, it.by, (ring(at, 1.0), 1.0), SLACK * (1.0 - pull) + 4.0);
         tugboat(fx, s, it.by, b, 1.0);
     } else {
         let torn = 150.0 * (1.0 - eo(seg(out, 1.0, 1.5)));
