@@ -12,8 +12,9 @@ use super::super::keys;
 use super::board::*;
 use super::body::{Eye, Flame, Foot, Look, Mouth, eye};
 use super::boom;
-use super::read::{DARES, Data, Round};
-use super::rows::{A, THICK, red_at, sole};
+use super::read::{DARES, Data, Note, Round};
+use super::road;
+use super::rows::{red_at, sole};
 use super::sticks;
 
 /// How high its ball stands on its legs (ring units).
@@ -111,17 +112,6 @@ fn out(row: usize) -> f64 {
     if row == 0 { -1.0 } else { 1.0 }
 }
 
-/// How it leans as it plays `key`: degrees outward.
-fn leans(key: i64) -> f64 {
-    match key {
-        keys::E | keys::F | keys::G => 8.0,
-        keys::DS => -8.0,
-        keys::B => -15.0,
-        keys::D => 4.0,
-        _ => -9.0,
-    }
-}
-
 impl Face {
     pub(super) fn of(d: &Data) -> Face {
         let mut cues = vec![(f64::NEG_INFINITY, Cue::Rest)];
@@ -172,26 +162,6 @@ impl Face {
         health(n, &mut s);
         s
     }
-
-    /// How far it hops between two notes of a beginner's tune (ring units).
-    pub(super) fn hop(&self, d: &Data, t: f64) -> f64 {
-        for s in &d.sticks {
-            // two taps a beat, a little hop before each
-            let i = s.taps.partition_point(|a| *a <= t);
-            if let Some(q) = s.taps.get(i).filter(|q| **q - t < 0.5 * d.beat) {
-                return 0.2 * hill(q - 0.42 * d.beat, *q, t);
-            }
-        }
-        let i = d.notes.partition_point(|m| m.t <= t);
-        let (Some(a), Some(b)) = (i.checked_sub(1).map(|i| d.notes[i]), d.notes.get(i)) else {
-            return 0.0;
-        };
-        let one = |r: Option<usize>| r.is_some_and(|r| d.rounds[r].stage == 0);
-        if !one(a.round) || a.round != b.round || b.t - a.t > 2.5 * d.beat {
-            return 0.0;
-        }
-        0.34 * hill(b.t - 0.62 * (b.t - a.t).min(d.beat), b.t, t)
-    }
 }
 
 /// Before the bell, `x` beats from it: its lid claps, one flame lights, the other, the teeth go onto the rope, and it plays
@@ -214,7 +184,12 @@ pub(super) fn count_in(n: &Now<'_>) -> Look {
         s.mouth = Mouth::Lip;
         // the near foot plays: D# E D#; then up it goes for the first one
         let f = inner(n.d.first);
-        let at = |key: i64, up: f64| n.foot(sole(n.cam, n.d.first, key), if f == 0 { 12.0 } else { -12.0 }, up);
+        let at = |key: i64, up: f64| {
+            // (the first note itself is the road's first key)
+            let on = n.d.roads.first().filter(|_| key == keys::E && x > -1.0);
+            let p = on.map_or_else(|| sole(n.cam, n.d.first, key), |r| px(n.cam, r.step(0, f), 0.12));
+            n.foot(p, if f == 0 { 12.0 } else { -12.0 }, up)
+        };
         let tune = [(-3.0, keys::DS), (-2.0, keys::E), (-1.0, keys::DS), (0.0, keys::E)];
         let i = tune.partition_point(|q| q.0 <= x);
         let b = tune[i.min(3)];
@@ -289,68 +264,73 @@ fn rest(n: &Now<'_>) -> Look {
     s
 }
 
-/// Where both its feet are as it plays round `i`; how it leans; how far down the notes are it plays.
+/// It dances along its road: foot after foot, a key each; or on somebody's head.
 fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
     let d = n.d;
     let (from, to) = (
         d.notes.partition_point(|m| m.t < r.t0 - 0.01),
         d.notes.partition_point(|m| m.t < r.over),
     );
-    let own = || d.notes[from..to].iter().filter(move |m| m.round == Some(i) && !m.other);
-    let (inn, way) = (inner(r.row), out(r.row));
-    let one = r.stage == 0;
-    let foot = |key: i64| {
-        if one || matches!(key, keys::DS | keys::B | keys::C) {
-            inn
-        } else {
-            1 - inn
-        }
+    let own = || {
+        d.notes[from..to]
+            .iter()
+            .filter(move |m| m.round == Some(i) && m.step.is_some())
     };
+    let way = out(r.row);
+    let one = r.stage == 0;
+    let foot = |m: &Note| m.step.unwrap_or(0) % 2;
     let mut s = Look {
         mouth: Mouth::Lip,
         ..Look::default()
     };
+    let Some(road) = d.roads.iter().find(|q| (q.t0 - r.t0).abs() < 0.01) else {
+        return rest(n);
+    };
     let turned = |f: usize| if f == 0 { 12.0 } else { -12.0 };
     for f in 0..2 {
-        let last = own().rfind(|m| m.t <= n.t && foot(m.key) == f);
-        let next = own().find(|m| m.t > n.t && foot(m.key) == f);
-        let on = |key: i64, up: f64| n.foot(sole(n.cam, r.row, key), turned(f), up);
-        let rest = |key: i64| on(key, 9.0);
+        let last = own().rfind(|m| m.t <= n.t && foot(m) == f);
+        let next = own().find(|m| m.t > n.t && foot(m) == f);
+        let on = |m: &Note, up: f64| {
+            let p = match m.head {
+                // (a head is higher than a key)
+                Some(q) => px(n.cam, q, 1.16),
+                None => px(n.cam, road.step(m.step.unwrap_or(0), f), 0.12),
+            };
+            n.foot(p, turned(f), up)
+        };
+        // the other one is tucked up under it
+        let tucked = (
+            (if f == 0 { -14.0 } else { 14.0 }, 37.0 + 1.5 * wave(n.x())),
+            turned(f) * 2.5,
+        );
+        let mix = |a: Foot, b: Foot, u: f64| (lerp2(a.0, b.0, u), lerp(a.1, b.1, u));
+        let lifts = |m: &Note, long: f64| ss(m.t + long, m.t + long + 0.1, n.t);
         s.feet[f] = match (last, next) {
-            (None, None) => {
-                // the beginner's other foot is tucked up
-                let p = (if f == 0 { -14.0 } else { 14.0 }, 38.0);
-                ((p.0, p.1 + 1.5 * wave(n.x())), turned(f) * 2.5)
-            }
-            (None, Some(m)) => {
-                let u = ss(m.t - 0.12, m.t, n.t);
-                on(m.key, 12.0 * (1.0 - u))
-            }
-            (Some(m), None) => on(m.key, 9.0 * ss(m.t + 0.16, m.t + 0.26, n.t)),
+            (None, None) => tucked,
+            (None, Some(m)) => mix(tucked, on(m, 0.0), ss(m.t - 0.16, m.t, n.t)),
+            (Some(m), None) => mix(on(m, 0.0), tucked, lifts(m, if one { 0.3 } else { 0.14 })),
             (Some(m), Some(q)) => {
-                let go = (0.6 * (q.t - m.t)).min(0.2);
+                let go = (0.55 * (q.t - m.t)).min(0.2);
                 if n.t < q.t - go {
-                    on(m.key, 8.0 * ss(m.t + 0.14, m.t + 0.24, n.t))
+                    mix(on(m, 0.0), tucked, lifts(m, if one { 0.3 } else { 0.12 }))
                 } else {
-                    let u = ss(q.t - go, q.t, n.t);
-                    let (a, b) = (rest(m.key), on(q.key, 0.0));
-                    let p = lerp2(a.0, b.0, u);
-                    ((p.0, p.1 - 6.0 * hill(0.0, 1.0, u)), a.1)
+                    mix(tucked, on(q, 0.0), ss(q.t - go, q.t, n.t))
                 }
             }
         };
     }
-    // it leans to what it plays; its lid comes half a beat later
+    // it throws itself from side to side, and leans into the bend; its lid comes half a beat later
+    let big = if one { 0.6 } else { 1.0 };
     let lean = |t: f64| {
         let m = own().rfind(|m| m.t <= t);
         let q = own().find(|m| m.t > t);
-        let deg = |m: Option<&super::read::Note>| m.map_or(0.0, |m| way * leans(m.key));
+        let deg = |m: Option<&Note>| m.map_or(0.0, |m| if foot(m) == 0 { -8.0 } else { 8.0 });
         let u = q.map_or(0.0, |q| ss(q.t - 0.13, q.t, t));
         lerp(deg(m), deg(q.or(m)), u)
     };
-    let big = if one { 0.5 } else { 1.0 };
-    s.tilt = big * lean(n.t);
-    s.lid_tilt = 0.8 * big * (lean(n.t - 0.4 * d.beat) - lean(n.t));
+    let runs = (n.v.0 / 26.0).clamp(-9.0, 9.0);
+    s.tilt = big * lean(n.t) + runs;
+    s.lid_tilt = 0.8 * big * (lean(n.t - 0.4 * d.beat) - lean(n.t)) - 0.5 * runs;
     let last = own().rfind(|m| m.t <= n.t);
     let next = own().find(|m| m.t > n.t);
     let since = last.map_or(9.0, |m| n.t - m.t);
@@ -358,20 +338,21 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
     match r.stage {
         0 => {
             // it looks down at the keys, for the next one
-            let at = next.or(last).map_or(n.foe, |m| sole(n.cam, r.row, m.key));
+            let at = next
+                .or(last)
+                .map_or(n.foe, |m| px(n.cam, road.step(m.step.unwrap_or(0), 0), 0.12));
             let (look, lean) = n.toward(at);
             s.eyes = [eye(Flame::Tall, 1.2 * lean, look); 2];
             s.bend = 3.0;
             s.lid_tilt -= 4.0 * way;
-            s.tilt += 4.0 * wave(0.5 * n.x()) * 0.5;
         }
         1 => {
-            s.eyes = [eye(Flame::Tall, 0.0, 0); 2];
+            s.eyes = n.eyes(Flame::Tall, n.foe);
             s.bend = 14.0;
-            s.lid_lift = 5.0 * kick * f64::from(u8::from(last.is_some_and(|m| m.key == keys::E)));
+            s.lid_lift = 5.0 * kick;
         }
         _ => {
-            s.eyes = [eye(Flame::Tall, 2.0 * way * kick, 0); 2];
+            s.eyes = n.eyes(Flame::Tall, n.foe);
             if kick < 0.35 {
                 s.eyes = [eye(Flame::Slit, 0.0, 0); 2];
             }
@@ -380,9 +361,14 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
             s.lid_tilt *= 1.6;
         }
     }
+    // somebody's head: what fun
+    if last.is_some_and(|m| m.head.is_some() && since < 0.3) {
+        s.eyes = n.eyes(Flame::Slit, n.foe);
+        s.bend = 18.0;
+        s.lid_lift += 6.0 * hill(0.0, 0.3, since);
+    }
     // at the B both flames look at the red key for an instant
-    if let Some(m) = last.filter(|m| m.key == keys::B && n.t > m.t + 0.05) {
-        let _ = m;
+    if last.is_some_and(|m| m.key == keys::B && since > 0.05) {
         s.eyes = n.eyes(Flame::Tall, red_at(n.cam));
     }
     s
@@ -597,15 +583,8 @@ fn leap(n: &Now<'_>, r: &Round) -> Look {
 fn stamp(n: &Now<'_>, r: &Round) -> Look {
     let since = n.t - r.stamp;
     let key = r.stamped.unwrap_or(keys::E);
-    let [a, b] = super::read::sour(key);
-    let at = |key: i64, dx: f64| {
-        let p = sole(n.cam, r.row, key);
-        (p.0 + dx, p.1)
-    };
-    let (mut pa, mut pb) = (at(a, -5.0), at(b, 5.0));
-    if pa.0 > pb.0 {
-        std::mem::swap(&mut pa, &mut pb);
-    }
+    let Some((c, _)) = r.aim else { return rest(n) };
+    let [pa, pb] = road::soles(n.cam, c, key);
     let shut = ss(-0.02, 0.05, since) * (1.0 - ss(0.3, 0.6, since));
     let bump = dmath::exp(-(since - 0.05).max(0.0) / 0.1);
     let mut s = Look {
@@ -653,28 +632,43 @@ fn dare(n: &Now<'_>, r: &Round) -> Look {
     s
 }
 
-/// CHOPSTICKS: a foot on each of the two keys, a flame on each of the two tips.
+/// CHOPSTICKS: a foot on each of the two sticks, a flame on each of the two tips.
 fn chopsticks(n: &Now<'_>, i: usize) -> Look {
     let c = &n.d.sticks[i];
-    let row = 1 - c.row;
     let taps = c.taps.partition_point(|a| *a <= n.t);
-    let part = (taps / 6).min(3);
     let since = taps.checked_sub(1).map_or(9.0, |i| n.t - c.taps[i]);
-    let to = c.taps.get(taps).copied();
     let mut s = Look {
         mouth: Mouth::Lip,
         bend: 12.0,
         ..Look::default()
     };
-    let up = to.map_or(3.0, |q| 13.0 * hill(q - 0.42 * n.d.beat, q, n.t));
-    let mut feet = sticks::FEET[part].map(|key| sole(n.cam, row, key));
-    feet.sort_by(|a, b| a.0.total_cmp(&b.0));
-    s.feet = [n.foot(feet[0], 12.0, up), n.foot(feet[1], -12.0, up)];
+    if n.t >= c.off {
+        // off it hops, its feet together
+        let tuck = 10.0 * hill(0.0, 1.2, n.beats(c.off));
+        s.feet = [((-11.0, 47.0 - tuck), 16.0), ((11.0, 47.0 - tuck), -16.0)];
+        s.eyes = [eye(Flame::Tall, 0.0, 0); 2];
+        s.bend = 17.0;
+        s.lid_lift = 9.0 * hill(0.1, 1.3, n.beats(c.off));
+        return s;
+    }
+    let tops = sticks::tops(c, n.cam, n.t, n.c);
+    s.feet = [n.foot(tops[0], 8.0, 0.0), n.foot(tops[1], -8.0, 0.0)];
+    let x = n.beats(c.t0);
+    if x < 0.95 {
+        // up it jumps, its feet pulled up, and looks for the sticks
+        let u = 1.0 - ss(0.6, 0.95, x);
+        for (f, side) in s.feet.iter_mut().zip([-1.0, 1.0]) {
+            *f = (lerp2(f.0, (13.0 * side, 34.0), u), lerp(f.1, -20.0 * side, u));
+        }
+        s.eyes = n.eyes(Flame::Wide, (n.c.0 + 40.0 * out(1 - c.row), n.c.1));
+        s.lid_lift = 9.0 * hill(0.0, 0.95, x);
+        return s;
+    }
     // it waddles to the waltz: every third tap is the strong one
     let strong = taps % 3 == 1;
     let kick = dmath::exp(-since / 0.1);
     let side = if (taps / 3) % 2 == 0 { 1.0 } else { -1.0 };
-    s.tilt = side * (3.0 + 4.0 * kick * f64::from(u8::from(strong)));
+    s.tilt = side * (3.0 + 4.0 * kick * f64::from(u8::from(strong))) + (n.v.0 / 30.0).clamp(-6.0, 6.0);
     s.lid_tilt = -side * 3.0;
     s.lid_lift = if strong { 5.0 * kick } else { 1.5 * kick };
     if let Some(tips) = sticks::tips(c, n.cam, n.t) {
@@ -895,10 +889,4 @@ fn health(n: &Now<'_>, s: &mut Look) {
     if sooty {
         s.gaps = [4, 8];
     }
-}
-
-/// The place of the ball's middle over the floor at `p` when it stands on its row (for whoever draws what it plays on).
-#[allow(dead_code)]
-pub(super) fn on_floor(cam: &Cam, row: usize, key: i64) -> P2 {
-    px(cam, keys::place(A, row, keys::along(key), 0.62), THICK)
 }

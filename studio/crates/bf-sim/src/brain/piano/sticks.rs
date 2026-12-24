@@ -1,33 +1,40 @@
-//! CHOPSTICKS (level 2, form 1's SUSTAIN): it pulls a white and a black key out of its other row, and they grow into two
-//! giant chopsticks that come down from the top of the picture. It plays the waltz everybody can play with two fingers, two
-//! taps to a beat, and the gap between the sticks is the gap between its two notes:
+//! CHOPSTICKS (level 2, form 1's SUSTAIN): it jumps up, a white and a black key fly out of its other row and grow under its
+//! feet, and it comes down on two giant chopsticks. On those it walks the ring after the enemy, like on stilts, to the waltz
+//! everybody can play with two fingers, two taps to a beat; and the gap between its feet is the gap between its two notes:
 //!
-//! - F+G, six taps: right beside each other, they grip. Up with the enemy, and dunked twice;
+//! - F+G, six taps: right beside each other, they grip. Up with the enemy between them, and dunked twice;
 //! - E+G, six: a little wider, and it slips through;
 //! - D+B, six: wide, they peck left and right of it;
-//! - C+C, four: a full split; and on the last beat they clap, and flick it into the ropes.
+//! - C+C, four: a full split; and on the last beat they clap, and one of them kicks the enemy into the ropes. It hops off.
 //!
 //! Events: `pnc_start` (the row the keys come from); `pnc_at` 30 a second (where the sticks' tips are: their middle x, y, how
 //! far apart, how high); `pnc_tap` (which, the lower and the upper note in A minor's white keys (MIDI)); `pnc_grip` (x, y);
 //! `pnc_dunk` (x, y, which); `pnc_slip` (x, y); `pnc_clap` (x, y, 1 when somebody is between them); `pnc_flick` (x, y, the
-//! way x, y); `pnc_end` (1 when they ever got hold of somebody). Hits: `dunk`, `slip`, `peck`, `clap`.
+//! way x, y); `pnc_off` (x, y, where it comes down x, y, when): it lets go of them; `pnc_end` (1 when they ever got hold of
+//! somebody). Hits: `dunk`, `slip`, `peck`, `clap`.
 
 use super::{
-    Does, End, Is, Leg, STEP, TUNE, X, between, clamp, dist, done, free, fv, give_back, go, guess, hindered, iv,
-    land_light, now, over, release, roll, smooth, spares, spot, take, to_ropes, unfold, when,
+    Does, End, Is, Leg, TUNE, X, Z, between, clamp, dist, done, free, fv, give_back, go, guess, iv, land_light, now,
+    over, release, roll, smooth, spares, take, to_ropes, unfold, when,
 };
 use crate::brain::tells::{self, Shape};
-use crate::fight::Fight;
+use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
 /// Beats it takes, and beats the enemy is in its hands.
 pub(super) const LONG: i64 = 16;
 pub(super) const HELD: f64 = 5.0;
 
-/// The first tap, the end of the taps, the clap, the flick.
+/// The top of its jump, the first tap, the end of the taps (the clap), the flick, and how long it takes to hop off.
+const TOP: f64 = 0.95;
 const TAPS: f64 = 2.0;
 const CLAP: f64 = 13.0;
 const FLICK: f64 = 14.0;
+const OFF: f64 = 1.3;
+/// How high it stands on them, how much higher it jumps to get there, and how far behind the tips it is (they lean).
+const TALL: f64 = 3.2;
+const JUMP: f64 = 0.9;
+const LEAN: f64 = 0.9;
 /// The two notes of the four parts.
 const NOTES: [(i64, i64); 4] = [(65, 67), (64, 67), (62, 71), (60, 72)];
 /// How far apart the tips are in each part, and open, and shut on somebody (units).
@@ -35,11 +42,11 @@ const GAPS: [f64; 4] = [1.45, 1.9, 2.6, 3.3];
 const OPEN: f64 = 2.5;
 /// How near the middle of the tips somebody must be to be gripped.
 const NEAR: f64 = 1.0;
-/// How high it lifts them.
-const HIGH: f64 = 2.5;
+/// How high the enemy is lifted between them.
+const HIGH: f64 = 1.7;
 /// The tips' pace after the enemy: before the grip, while they peck.
 const HUNT: f64 = 6.0;
-const FOLLOW: f64 = 3.2;
+const FOLLOW: f64 = 3.4;
 
 const DMG_DUNK: f64 = 1.5 * TUNE;
 const DMG_SLIP: f64 = 1.2 * TUNE;
@@ -51,10 +58,11 @@ const DMG_FLICK: f64 = 2.0 * TUNE;
 #[derive(Clone, Debug)]
 pub struct Sticks {
     x0: f64,
-    /// The middle of the tips, how far apart they are, how high.
+    /// The middle of the tips, how far apart they are, how high; and how high the enemy is between them.
     mid: V2,
     gap: f64,
     up: f64,
+    lift: f64,
     taps: usize,
     /// The beat (from its start) of the grip, the dunks so far, whether it has slipped.
     grip: Option<f64>,
@@ -64,6 +72,8 @@ pub struct Sticks {
     clapped: bool,
     pinched: bool,
     flicked: bool,
+    /// Since which beat it hops off them, from where, to where, and from how high.
+    off: Option<(f64, V2, V2, f64)>,
     dice: f64,
     t_at: f64,
 }
@@ -81,7 +91,8 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         x0,
         mid: between(foe, [0.0; 2], 0.3),
         gap: OPEN,
-        up: 6.0,
+        up: JUMP,
+        lift: 0.0,
         taps: 0,
         grip: None,
         dunks: 0,
@@ -90,6 +101,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         clapped: false,
         pinched: false,
         flicked: false,
+        off: None,
         dice,
         t_at: 0.0,
     });
@@ -129,24 +141,38 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         // something else has taken them out of the sticks
         s.slipped = true;
     }
-    // its feet: one on each of the two keys
+    // it is on its sticks: nothing on the floor is in its way
     f.brain.piano[k].does = Does::Sticks;
-    if !hindered(f, k) && f.balls[k].boost < 0.25 {
-        let to = spot(f, k, 3.0);
-        go(f, k, to, STEP, dt);
+    f.balls[k].carried = true;
+    f.balls[k].boost = 0.0;
+    if s.off.is_none() && (over(f) || x >= LONG as f64 - OFF) {
+        hop_off(f, k, &mut s, x);
+    }
+    if let Some((from, a, b, high)) = s.off {
+        let u = clamp((x - from) / (OFF - 0.05), 0.0, 1.0);
+        go(f, k, between(a, b, smooth(u)), 26.0, dt);
+        f.brain.piano[k].up = high * (1.0 - u) + 1.1 * 4.0 * u * (1.0 - u);
+        if x + 1e-6 >= from + OFF {
+            let to = s.x0 + LONG as f64;
+            end(f, k, &s, to);
+            return;
+        }
+        f.brain.piano[k].sticks = Some(s);
+        return;
     }
     while s.taps < 22 && x + 1e-6 >= TAPS + s.taps as f64 * 0.5 {
         tap(f, k, &mut s);
     }
     let foe = f.balls[o].p;
     if x < TAPS {
-        // they come down over the enemy
+        // up it jumps, and comes down on them over the enemy
         let to = guess(f, o, 0.15);
         let d = dist(s.mid, to);
         if x < TAPS - 0.2 && d > 1e-6 {
             s.mid = between(s.mid, to, (HUNT * dt / d).min(1.0));
         }
-        s.up = 6.0 * (1.0 - smooth((x - 0.4) / 1.2)) + 0.5 * f64::from(x < TAPS - 0.15);
+        let u = clamp((x - TOP) / (TAPS - TOP), 0.0, 1.0);
+        s.up = JUMP * (1.0 - u * u);
         s.gap = OPEN;
     } else if let Some(g) = s.grip.filter(|_| !s.slipped) {
         carry(f, k, &mut s, x, g);
@@ -155,26 +181,43 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         let to = guess(f, o, 0.1);
         let d = dist(s.mid, to);
         if x < CLAP - 0.3 && d > 1e-6 {
-            s.mid = between(s.mid, to, (FOLLOW * dt / d).min(1.0));
+            // (until it has gripped them it is as fast as it can)
+            let pace = if part == 0 { HUNT } else { FOLLOW };
+            s.mid = between(s.mid, to, (pace * dt / d).min(1.0));
         }
         s.gap = ease(s.gap, GAPS[part].max(1.7), 9.0 * dt);
-        // they lift and stab on every tap
+        // it hops from tap to tap, and the last time as high as it can
         let tap = (x * 2.0).rem_euclid(1.0);
-        let lift = if x > CLAP - 1.0 { 0.9 } else { 0.45 };
-        s.up = ease(s.up, lift * 4.0 * tap * (1.0 - tap), 12.0 * dt);
+        let last = clamp((x - (CLAP - 1.0)) / 1.0, 0.0, 1.0);
+        s.up = if x > CLAP - 1.0 {
+            0.8 * 4.0 * last * (1.0 - last)
+        } else {
+            0.16 * 4.0 * tap * (1.0 - tap)
+        };
     } else if !s.clapped {
         clap(f, k, &mut s, foe);
     } else if s.pinched && !s.flicked {
         s.gap = GAPS[0];
         // it winds up
-        let back = smooth((x - CLAP) / (FLICK - CLAP));
-        s.up = 0.7 * back;
+        s.lift = 0.7 * smooth((x - CLAP) / (FLICK - CLAP));
+        hang(f, k, s.mid, s.lift);
         if x + 1e-6 >= FLICK {
             flick(f, k, &mut s);
         }
     } else {
-        s.up = ease(s.up, 7.0, 14.0 * dt);
-        s.gap = ease(s.gap, OPEN, 6.0 * dt);
+        s.up = 0.0;
+        s.gap = ease(s.gap, GAPS[1], 6.0 * dt);
+    }
+    // its body: over the tips, a little behind them
+    let to = geom::sub(s.mid, geom::scale(Z, LEAN));
+    if x < TAPS {
+        go(f, k, to, HUNT + 4.0, dt);
+        let u = clamp((x - 0.12) / (TOP - 0.12), 0.0, 1.0);
+        let up = tall(s.mid) + s.up;
+        f.brain.piano[k].up = if x < TOP { up * u * (2.0 - u) } else { up };
+    } else {
+        go(f, k, to, HUNT + 2.0, dt);
+        f.brain.piano[k].up = tall(s.mid) + s.up;
     }
     if f.t >= s.t_at {
         s.t_at = f.t + 1.0 / 30.0 - 1e-9;
@@ -184,12 +227,37 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             vec![fv(s.mid[0]), fv(s.mid[1]), fv(s.gap), fv(s.up)],
         );
     }
-    if x + 1e-6 >= LONG as f64 {
-        let to = s.x0 + LONG as f64;
-        end(f, k, &s, to);
-        return;
-    }
     f.brain.piano[k].sticks = Some(s);
+}
+
+/// How high it stands with the tips round `p` (less near the top corner, or its head would be out of the picture).
+fn tall(p: V2) -> f64 {
+    TALL - 0.42 * clamp(-geom::dot(p, Z) - 0.3, 0.0, 3.0)
+}
+
+/// It lets go of the sticks and comes down beside them, away from the enemy.
+fn hop_off(f: &mut Fight, k: usize, s: &mut Sticks, x: f64) {
+    if f.brain.piano[k].foe_is == Is::Pinched {
+        release(f, k, X, 0.0);
+    }
+    let lim = f.rules.a - radius(f, k);
+    let (me, foe) = (f.balls[k].p, guess(f, 1 - k, 0.4));
+    let mut to = me;
+    for i in 0..8 {
+        let u = std::f64::consts::FRAC_PI_4 * f64::from(i);
+        let p = geom::add(me, [1.6 * bf_core::dmath::cos(u), 1.6 * bf_core::dmath::sin(u)]);
+        let p = [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)];
+        if dist(p, foe) > dist(to, foe) + 0.05 {
+            to = p;
+        }
+    }
+    s.off = Some((x, me, to, f.brain.piano[k].up));
+    let t1 = f.t + OFF * f.rules.beat;
+    f.ev(
+        "pnc_off",
+        k as i64,
+        vec![fv(s.mid[0]), fv(s.mid[1]), fv(to[0]), fv(to[1]), fv(t1)],
+    );
 }
 
 /// One tap of its feet, and what the sticks do on it.
@@ -235,26 +303,27 @@ fn tap(f: &mut Fight, k: usize, s: &mut Sticks) {
 
 /// They hold the enemy: up, two dunks, and it slips through.
 fn carry(f: &mut Fight, k: usize, s: &mut Sticks, x: f64, g: f64) {
-    // the beats of the dunks; gripped late, there is only one
+    // (it squeezes, and out they pop at the top) the beats of the dunks; gripped late, there is only one
     let late = g > TAPS + 0.5;
     let dunks: &[f64] = if late { &[TAPS + 2.5] } else { &[TAPS + 1.5, TAPS + 2.5] };
     let slip = TAPS + 3.75;
     let p = s.mid;
+    s.up = 0.0;
     s.gap = ease(s.gap, if x < TAPS + 3.0 { GAPS[0] } else { GAPS[1] }, 9.0 * f.rules.dt);
     // up and down again: each beat before a dunk a lift, and fast down
     let from = if s.dunks == 0 { g } else { dunks[s.dunks - 1] };
     if let Some(&at) = dunks.get(s.dunks) {
         let u = clamp((x - from) / (at - from).max(1e-6), 0.0, 1.0);
         let high = if s.dunks == 0 { HIGH } else { 0.75 * HIGH };
-        s.up = if u < 0.72 {
+        s.lift = if u < 0.72 {
             high * smooth(u / 0.62)
         } else {
             high * (1.0 - ((u - 0.72) / 0.28) * ((u - 0.72) / 0.28))
         };
-        hang(f, k, p, s.up);
+        hang(f, k, p, s.lift);
         if x + 1e-6 >= at {
             s.dunks += 1;
-            s.up = 0.0;
+            s.lift = 0.0;
             f.ev("pnc_dunk", k as i64, vec![fv(p[0]), fv(p[1]), iv(s.dunks as i64)]);
             land_light(f, k, DMG_DUNK * s.dice, "dunk", p, s.dunks as i64);
         }
@@ -262,8 +331,8 @@ fn carry(f: &mut Fight, k: usize, s: &mut Sticks, x: f64, g: f64) {
     }
     // up once more, and out it slips
     let u = clamp((x - from) / (slip - from).max(1e-6), 0.0, 1.0);
-    s.up = 1.7 * smooth(u);
-    hang(f, k, p, s.up);
+    s.lift = HIGH * smooth(u);
+    hang(f, k, p, s.lift);
     if x + 1e-6 >= slip {
         s.slipped = true;
         f.ev("pnc_slip", k as i64, vec![fv(p[0]), fv(p[1])]);
@@ -273,7 +342,7 @@ fn carry(f: &mut Fight, k: usize, s: &mut Sticks, x: f64, g: f64) {
             b: p,
             t0: f.t,
             t1: f.t + 0.5 * f.rules.beat,
-            z0: s.up,
+            z0: s.lift,
             z1: 0.0,
             h: 0.0,
         };
@@ -353,11 +422,25 @@ fn flick(f: &mut Fight, k: usize, s: &mut Sticks) {
         return;
     }
     let p = f.balls[o].p;
-    let side = if geom::dot(p, X) > 0.0 { -1.0 } else { 1.0 };
-    let u = super::unit(geom::add(geom::scale(X, side), geom::scale(super::Z, 0.35)));
-    let (b, far) = to_ropes(f, o, p, u);
+    // to the one side or the other, a little up or down: wherever it is the farthest
+    let mut best = (X, p, -1.0);
+    for (side, z) in [
+        (1.0, 0.35),
+        (-1.0, 0.35),
+        (1.0, -0.35),
+        (-1.0, -0.35),
+        (1.0, -0.8),
+        (-1.0, -0.8),
+    ] {
+        let u = super::unit(geom::add(geom::scale(X, side), geom::scale(Z, z)));
+        let (b, far) = to_ropes(f, o, p, u);
+        if far > best.2 + 0.05 {
+            best = (u, b, far);
+        }
+    }
+    let (u, b, far) = best;
     f.ev("pnc_flick", k as i64, vec![fv(p[0]), fv(p[1]), fv(u[0]), fv(u[1])]);
-    let z0 = s.up;
+    let z0 = s.lift;
     let leg = Leg {
         a: p,
         b,

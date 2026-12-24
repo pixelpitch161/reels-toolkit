@@ -31,6 +31,7 @@ mod grand;
 mod hammers;
 mod panel;
 mod read;
+mod road;
 mod rows;
 mod sticks;
 
@@ -177,7 +178,7 @@ impl Elise {
         if p.win == self.k {
             let q = finale::goes(&self.d, t);
             st.p = [st.p[0] + q[0] * away, st.p[1] + q[1] * away];
-            st.lift = st.lift.max(LEGS);
+            st.lift = st.lift.max(LEGS + self.falls(p, t));
             return;
         }
         if self.taken(p, t) {
@@ -190,7 +191,13 @@ impl Elise {
         st.vis = true;
         st.scale = 1.0;
         st.glow = 0.0;
-        st.lift = lerp(LEGS, b.up, away);
+        st.lift = lerp(LEGS, b.up, away) + self.falls(p, t);
+    }
+
+    /// How high it still is after the K.O., if that has caught it in the air.
+    fn falls(&self, p: &PictureCtx, t: f64) -> f64 {
+        let u = ((t - p.t_hs) / 0.34).clamp(0.0, 1.0);
+        self.d.poses.at(p.t_ko).up * (1.0 - u * u)
     }
 
     /// How deep ball `st` is painted.
@@ -201,7 +208,7 @@ impl Elise {
     /// How high its ball is at `t` of the fight.
     fn up(&self, t: f64) -> f64 {
         let pose = self.d.poses.at(t);
-        let stands = LEGS * (1.0 - self.d.poses.held(t)) + pose.up + self.face.hop(&self.d, t);
+        let stands = LEGS * (1.0 - self.d.poses.held(t)) + pose.up;
         if self.d.grand(t).is_some() { DESK } else { stands }
     }
 
@@ -274,23 +281,24 @@ impl Elise {
         }
         for h in &d.hammers {
             let since = t - h.t0;
-            if h.kind == 0 && (0.0..0.36).contains(&since) {
-                rows::lane(arr, cam, h.row, h.key, false, since / 0.1, 0.0);
-            }
-        }
-        for r in &d.rounds {
-            let (Some(l), Some(_)) = (r.leap, r.stamped) else {
-                continue;
-            };
-            let gone = r.stamp + 1.1 * d.beat;
-            if t > l.t0 + 0.05 && t < gone.min(r.over + 0.2) {
-                let run = (t * 3.2).fract();
-                rows::lane(arr, cam, r.row, l.key, true, (t - l.t0 - 0.05) / 0.2, run);
+            if let Some(row) = h.row.filter(|_| h.kind == 0 && (0.0..0.36).contains(&since)) {
+                rows::lane(arr, cam, row, h.key, since / 0.1);
             }
         }
         // (the farther row first: they meet in the corner)
         for row in 0..2 {
             rows::row(arr, cam, row, &d.keys(row, t));
+        }
+        road::draw(arr, cam, d, t);
+        for r in &d.rounds {
+            let (Some(l), Some((c, way))) = (r.leap, r.aim) else {
+                continue;
+            };
+            let gone = r.stamp + 1.1 * d.beat;
+            if t > l.t0 + 0.05 && t < gone.min(r.over + 0.2) {
+                road::aim(arr, cam, c, way, (t - l.t0 - 0.05) / 0.2, (t * 3.2).fract());
+            }
+            road::patch(arr, cam, d, r, t);
         }
         for l in &d.lids {
             // it stands up and trembles, falls, lies a moment, and is gone up the rope
@@ -532,10 +540,10 @@ impl Hooks for Elise {
             }
             Item::Stick(front) => {
                 if let Some(c) = self.d.waltz(s.t) {
+                    sticks::draw(&mut arr, c, f.cam, s.t, s.now.c, front);
                     if front {
-                        sticks::leaving(&mut arr, c, f.cam, s.t);
+                        sticks::flying(&mut arr, c, f.cam, s.t, s.now.c);
                     }
-                    sticks::draw(&mut arr, c, f.cam, s.t, front);
                 }
             }
             Item::Plank(i) => boom::plank(&mut arr, f.cam, &self.d, i, s.t),
@@ -632,7 +640,7 @@ impl Hooks for Elise {
         let waltz = self
             .d
             .waltz(s.t)
-            .map(|c| sticks::boards(c, f.cam, s.t))
+            .map(|c| sticks::boards(c, f.cam, s.t, s.now.c))
             .unwrap_or_default();
         let held = |x: i32, y: i32| waltz.iter().any(|b| b.cv.get(x, y).is_some());
         for b in &waltz {

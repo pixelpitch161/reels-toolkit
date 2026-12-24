@@ -3,13 +3,14 @@
 //! bundle of dynamite. A PIANO fights this way in a rework fight whose `forms` gives it form 2; form 1 (the PIANO ROLL
 //! and its three abilities) stays as it was.
 //!
-//! **The rows.** Its teeth unfold into a row of giant keys along each of the two back ropes: seen from the top corner
-//! the red A (outside the ring, on the corner post), then B C D E F G. A key is a note and a lane: whoever steps on it
-//! throws a felt hammer straight across the ring ([`hammer`]).
+//! **The rows and the road.** Its teeth unfold into a row of giant keys along each of the two back ropes: seen from the top
+//! corner the red A (outside the ring, on the corner post), then B C D E F G. For every tune one of them comes off its rope
+//! and rolls out through the ring as a road under its feet ([`road`]), and that always ends at the red key. Every note it
+//! steps on throws a felt hammer ([`hammer`]).
 //!
 //! - **WRONG NOTE** ([`tune`]): it dances E D# E D# E B D C, eight hammers; then the A is missing. Its foot hangs over the
-//!   red key, it does not dare, leaps to the key in front of the enemy and stamps that one instead: the sour hammer, the
-//!   big one, which throws the enemy down its lane into the ropes.
+//!   red key, it does not dare, leaps through the ring to the enemy and stamps a wrong key there instead: the sour hammer, the
+//!   big one, which throws the enemy into the ropes.
 //! - **The keylid** ([`lid`]): whoever stands on the keys or clings to it gets the lid.
 //! - **CHOPSTICKS** ([`sticks`], level 2, form 1's SUSTAIN), **INSIDE JOB** ([`job`], level 3, form 1's GLISSANDO) and
 //!   **RIGHT NOTE** ([`right`], below a quarter of its health, form 1's 88 KEYS): the roster keeps form 1's names, and
@@ -22,7 +23,7 @@
 //!
 //! Events of this file: `pn_pose` 30 a second (what it does ([`Does`]), how high it is itself, how high the enemy is, how
 //! far the enemy has turned, what the enemy does ([`Is`]), how big it is itself: 0 small, 1 the grand of INSIDE JOB,
-//! whether it is bound: 1 dazed, 2 in somebody's hands);
+//! whether it is bound: 1 dazed, 2 in somebody's hands; which note of its road it is at, -1 without one);
 //! `pn_leg` (the enemy's way: from x, y, to x, y, when it starts and ends, the heights at both ends and of the arc
 //! between); `pn_rope` (x, y, where it hits the ropes; along the lane x, y). The rest is described in the parts: `pn_*` in
 //! [`tune`], [`hammer`] and [`lid`], `pnc_*`, `pnj_*`, `pnr_*` in the specials'.
@@ -40,6 +41,7 @@ pub mod hammer;
 pub mod job;
 pub mod lid;
 pub mod right;
+pub mod road;
 pub mod sticks;
 #[cfg(test)]
 mod tests;
@@ -56,15 +58,17 @@ pub const Z: V2 = [S2, S2];
 
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it.
 pub(crate) const TUNE: f64 = 3.3;
-const FRAIL: f64 = 1.22;
+const FRAIL: f64 = 1.3;
 /// Some beats a knock dents it more than others: by up to this share either way.
 const DENT: f64 = 0.25;
 /// One roll of the dice for a whole tune, and one for a big blow: the least and the most of its share it does.
 pub(crate) const DICE: [f64; 2] = [0.75, 1.25];
 
-/// How deep in the ring it stands on its row (its middle from the rope line), and how far its feet reach along it.
+/// How deep in the ring it stands on its row (its middle from the rope line), and how far from the enemy it likes to be.
 pub const DEEP: f64 = 0.62;
-pub(crate) const REACH: f64 = 2.3;
+const APART: f64 = 2.6;
+/// How high it stands on the enemy's head.
+pub(crate) const HEAD: f64 = 1.05;
 /// This much of a knock reaches it, and this much while it has the enemy in a special.
 const POISE: f64 = 0.5;
 const BOLTED: f64 = 0.2;
@@ -207,11 +211,17 @@ pub struct State {
     /// The time of the fight's first beat, and the ring's half side as it began.
     zero: Option<f64>,
     ring: f64,
-    /// Its row (0 the upper left rope, 1 the upper right one), how many tunes it has played there in a row, and which rows
-    /// lie open.
+    /// Its row (0 the upper left rope, 1 the upper right one), and which rows lie open.
     pub row: usize,
-    same: i64,
     open: [bool; 2],
+    /// The road under its feet, which way the last one went, which note of it it is at, and how high it is because the enemy
+    /// is under it.
+    road: Option<road::Road>,
+    figure: Option<road::Figure>,
+    on: f64,
+    on_foe: f64,
+    /// Which way round the enemy it struts (1 or -1).
+    around: f64,
     /// The tune under way, how many there were, how many of them ended at the red key, whether the long one has been
     /// played, and the last way out of the hole.
     round: Option<tune::Round>,
@@ -237,6 +247,8 @@ pub struct State {
     up: f64,
     big: f64,
     t_pose: f64,
+    /// How high the picture shows it: nobody falls faster than this.
+    shown: f64,
     sticks: Option<sticks::Sticks>,
     job: Option<job::Job>,
     right: Option<right::Right>,
@@ -312,14 +324,6 @@ pub fn lane(row: usize) -> V2 {
 /// Where the enemy sits on the red key.
 pub fn seat(a: f64) -> V2 {
     [-a - 0.5, -a - 0.5]
-}
-
-/// The back row the enemy is farther from.
-fn far_row(f: &Fight, k: usize) -> (usize, f64) {
-    let a = f.rules.a;
-    let p = f.balls[1 - k].p;
-    let d = [on_row(a, 0, p).1, on_row(a, 1, p).1];
-    (usize::from(d[1] > d[0]), (d[1] - d[0]).abs())
 }
 
 /// Its teeth lie on row `row` now.
@@ -585,9 +589,27 @@ fn spot(f: &Fight, k: usize, s: f64) -> V2 {
     place(f.rules.a, f.brain.piano[k].row, s, DEEP)
 }
 
-/// Whether its foot reaches the key now.
-fn reaches(f: &Fight, k: usize, key: i64) -> bool {
-    !hindered(f, k) && dist(f.balls[k].p, spot(f, k, along(key))) <= REACH
+/// Struts round the enemy, out of their reach: it is never in one place for long.
+fn roam(f: &mut Fight, k: usize, dt: f64) {
+    let lim = f.rules.a - radius(f, k);
+    let (me, foe) = (f.balls[k].p, f.balls[1 - k].p);
+    let away = geom::sub(me, foe);
+    let u = if geom::norm(away) > 0.1 { unit(away) } else { Z };
+    let one = |way: f64| {
+        let (c, s) = (dmath::cos(0.8 * way), dmath::sin(0.8 * way));
+        let v = [c * u[0] - s * u[1], s * u[0] + c * u[1]];
+        let to = geom::add(foe, geom::scale(v, APART));
+        [clamp(to[0], -lim, lim), clamp(to[1], -lim, lim)]
+    };
+    let mut to = one(f.brain.piano[k].around);
+    let deep = |p: V2| on_row(f.rules.a, 0, p).1.min(on_row(f.rules.a, 1, p).1);
+    if dist(to, foe) < 1.75 || dist(to, me) < 0.35 || deep(to) < 1.6 && deep(to) < deep(me) {
+        // (the ropes are in the way there, or it would only be back at its keys)
+        let s = &mut f.brain.piano[k];
+        s.around = -s.around;
+        to = one(s.around);
+    }
+    go(f, k, to, STEP, dt);
 }
 
 // ------------------------------------------------------------------ the fight's side
@@ -694,6 +716,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
 
 /// A special is over: the next tune starts on beat `x` at the earliest.
 fn done(f: &mut Fight, k: usize, x: f64) {
+    road::gone(f, k);
     let s = &mut f.brain.piano[k];
     s.next = (x / 2.0).round() as i64 * 2;
     s.up = 0.0;
@@ -724,6 +747,8 @@ fn ready(f: &mut Fight, k: usize) {
     let row = usize::from(on_row(a, 1, me).1 < on_row(a, 0, me).1);
     let s = &mut f.brain.piano[k];
     s.ready = true;
+    s.on = -1.0;
+    s.around = if k == 0 { 1.0 } else { -1.0 };
     s.ring = a;
     s.row = row;
     s.guard = FRAIL;
@@ -756,7 +781,7 @@ pub fn beat(f: &mut Fight, k: usize, _kb: i64) {
         }
     }
     f.brain.piano[k].hopes = None;
-    if snatched(f, k) || !(first || reaches(f, k, key::E) || n >= f.brain.piano[k].next + 4) {
+    if snatched(f, k) {
         return;
     }
     tune::start(f, k, n);
@@ -793,11 +818,18 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         tune::step(f, k, dt);
         lid::step(f, k);
         if idle(f, k) && !hindered(f, k) {
-            // home, for the next one
             f.brain.piano[k].does = Does::Walks;
             f.brain.piano[k].up = 0.0;
-            let to = spot(f, k, 3.2);
-            go(f, k, to, TRAVEL, dt);
+            roam(f, k, dt);
+        }
+    }
+    if over(f) {
+        f.balls[k].air = false;
+        sticks::step(f, k, dt);
+        // (nobody stays in the air)
+        if !special(f, k) {
+            let up = &mut f.brain.piano[k].up;
+            *up = (*up - 6.0 * dt).max(0.0);
         }
     }
     hammer::step(f, k, dt);
@@ -813,7 +845,7 @@ fn pose(f: &mut Fight, k: usize) {
     if t < f.brain.piano[k].t_pose {
         return;
     }
-    let own = f.brain.piano[k].job.is_some();
+    let own = f.brain.piano[k].job.is_some() || f.brain.piano[k].sticks.is_some();
     let bound = if snatched(f, k) || f.balls[k].carried && !own {
         2
     } else {
@@ -821,14 +853,16 @@ fn pose(f: &mut Fight, k: usize) {
     };
     let s = &mut f.brain.piano[k];
     s.t_pose = t + 1.0 / 30.0 - 1e-9;
+    s.shown = s.up.max(s.shown - 0.8);
     let data = vec![
         iv(s.does as i64),
-        fv(s.up),
+        fv(s.shown),
         fv(s.foe_up),
         fv(s.foe_turn),
         iv(s.foe_is as i64),
         fv(s.big),
         iv(bound),
+        fv(s.on),
     ];
     f.ev("pn_pose", k as i64, data);
 }

@@ -15,10 +15,11 @@
 //! `plank`.
 
 use super::hammer::{self, Kind};
-use super::tune::TUNE8;
+use super::road::{self, Figure};
+use super::tune::{TUNE8, note_on, step_on};
 use super::{
     Does, End, Is, Leg, STEP, TUNE, clamp, dist, done, eighth, free, fv, go, guess, hindered, iv, key, land,
-    land_light, now, over, place, reaches, release, roll, seat, spot, take, unfold, when,
+    land_light, now, over, place, release, roll, seat, spot, take, unfold, when,
 };
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};
@@ -99,6 +100,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     });
     unfold(f, k, row);
     f.ev("pnr_start", k as i64, vec![iv(row as i64)]);
+    road::lay(f, k, row, Figure::Round, TUNE8.len());
 }
 
 fn end(f: &mut Fight, k: usize, x: f64) {
@@ -117,7 +119,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let x = now(f, k) - r.x0;
     let able = !hindered(f, k);
     if r.next < TUNE8.len() {
-        dance(f, k, &mut r, x, able, dt);
+        dance(f, k, &mut r, x, dt);
     } else if !r.boom {
         waits(f, k, &mut r, x, able, dt);
     } else {
@@ -131,13 +133,15 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     f.brain.piano[k].right = Some(r);
 }
 
-/// The eight notes, as always.
-fn dance(f: &mut Fight, k: usize, r: &mut Right, x: f64, able: bool, dt: f64) {
-    f.brain.piano[k].does = Does::Plays;
-    if able {
-        let s = [3.2, 3.2, 3.2, 3.2, 3.0, 2.2, 2.0, 1.8][r.next.min(7)];
-        let to = spot(f, k, s);
-        go(f, k, to, STEP, dt);
+/// The eight notes, as always, on a road that ends at the red key.
+fn dance(f: &mut Fight, k: usize, r: &mut Right, x: f64, dt: f64) {
+    // (while the E D# goes on it hops to and fro between those two)
+    let at: Vec<f64> = TUNE8.iter().map(|n| n.x).collect();
+    if r.loops > 0 && x < 2.0 {
+        let back = (x + 2.0 * (r.loops % 2) as f64) % 1.0;
+        road::dance(f, k, &at, 2.0 - 0.5 * (1.0 - (2.0 * back - 1.0).abs()), dt);
+    } else {
+        road::dance(f, k, &at, x, dt);
     }
     let o = 1 - k;
     while r.next < TUNE8.len() && x + 1e-6 >= TUNE8[r.next].x {
@@ -150,23 +154,17 @@ fn dance(f: &mut Fight, k: usize, r: &mut Right, x: f64, able: bool, dt: f64) {
             return;
         }
         r.next += 1;
-        let note = TUNE8[i];
         if over(f) {
             continue;
         }
-        let last = i + 1 == TUNE8.len();
-        if !last && !reaches(f, k, note.key) {
-            f.ev("pn_miss", k as i64, vec![iv(i as i64), iv(note.key)]);
-            continue;
+        let step = if r.loops > 0 && i < 5 { 4 - i % 2 } else { i };
+        if i + 1 < TUNE8.len() {
+            step_on(f, k, i, &TUNE8[i], 4, step, DMG_NOTE * r.dice);
+        } else {
+            // the C, wherever it stands
+            note_on(f, k, i, &TUNE8[i], f.brain.piano[k].row, 4, Some(step));
+            hammer::from_road(f, k, TUNE8[i].key, Kind::Seek, DMG_NOTE * r.dice);
         }
-        let row = f.brain.piano[k].row;
-        f.ev(
-            "pn_note",
-            k as i64,
-            vec![iv(i as i64), iv(note.key), iv(row as i64), iv(note.midi), iv(4), iv(0)],
-        );
-        let kind = if last { Kind::Seek } else { Kind::Small };
-        hammer::from_key(f, k, row, note.key, kind, DMG_NOTE * r.dice);
     }
 }
 
@@ -210,6 +208,10 @@ pub(super) fn thrown(f: &mut Fight, k: usize, dmg: f64, at: V2) -> i64 {
 
 /// They sit on the red key, and nothing happens.
 fn waits(f: &mut Fight, k: usize, r: &mut Right, x: f64, able: bool, dt: f64) {
+    if f.brain.piano[k].road.is_some() && x >= 4.0 {
+        road::gone(f, k);
+        f.brain.piano[k].up = 0.0;
+    }
     let gone = r.seated.is_some() && f.brain.piano[k].foe_is != Is::Seat;
     if gone {
         r.seated = None;

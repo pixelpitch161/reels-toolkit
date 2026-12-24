@@ -37,13 +37,13 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let (s, d) = on_row(a, row, foe);
     let unit = a / 3.0;
     let aside = (s - s0).abs() * unit;
-    if special(f, k) || over(f) || d0 > 1.5 {
+    if special(f, k) || over(f) || d0 > 1.5 || f.brain.piano[k].road.is_some() {
         f.brain.piano[k].lid.since = None;
         f.brain.piano[k].lid.snap = None;
         return;
     }
     let touching = dist(me, foe) < radius(f, k) + radius(f, o) + 0.12;
-    let there = f.brain.piano[k].foe.is_none() && (d < DEEP && aside < WIDE || touching);
+    let there = f.brain.piano[k].foe.is_none() && d < DEEP + 0.4 && (d < DEEP && aside < WIDE || touching);
     let l = &mut f.brain.piano[k].lid;
     if let Some(at) = l.snap {
         if t + 1e-9 < at {

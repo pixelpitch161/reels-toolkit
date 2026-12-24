@@ -210,46 +210,18 @@ pub(super) fn flap(arr: &mut Img<f32>, cam: &Cam, row: usize, s: f64, up: f64, s
     b.lay(arr);
 }
 
-/// The lane of one key, `u` of its length: two hard lines with ink under them; the wrong note's is red, and solid arrow heads
-/// run down it (`run`: 0 to 1, from one to the next).
-pub(super) fn lane(arr: &mut Img<f32>, cam: &Cam, row: usize, key: i64, sour: bool, u: f64, run: f64) {
+/// The lane of one key, `u` of its length: two hard lines with ink under them.
+pub(super) fn lane(arr: &mut Img<f32>, cam: &Cam, row: usize, key: i64, u: f64) {
+    const W: f64 = 1.2;
     let s = keys::along(key);
-    let (a, b) = (s - 0.5, s + 0.5);
+    let (a, b) = (s - 0.46, s + 0.46);
     let far = DEEP + (2.0 * A - DEEP - 0.05) * u.clamp(0.0, 1.0);
-    let w = if sour { 2.2 } else { 1.2 };
-    let mut c = Board::over(
-        &[
-            at(cam, row, a, DEEP, 0.0),
-            at(cam, row, b, DEEP, 0.0),
-            at(cam, row, a, far, 0.0),
-            at(cam, row, b, far, 0.0),
-        ],
-        6.0,
-    );
-    for s in [a + 0.04, b - 0.04] {
-        let (p, q) = (at(cam, row, s, DEEP + 0.05, 0.0), at(cam, row, s, far, 0.0));
-        c.line((p.0, p.1 + w), (q.0, q.1 + w), w, INK);
-        c.line(p, q, w, if sour { RED[0] } else { WHITE });
-    }
-    if sour {
-        for k in 0..5 {
-            let d = DEEP + 0.1 + (f64::from(k) + run) * 1.15;
-            if d + 0.8 > far {
-                break;
-            }
-            let mut f = c.sub();
-            f.poly(
-                &[
-                    at(cam, row, a + 0.2, d, 0.0),
-                    at(cam, row, b - 0.2, d, 0.0),
-                    at(cam, row, s, d + 0.72, 0.0),
-                ],
-                RED[0],
-            );
-            f.outline(WHITE);
-            f.outline(INK);
-            c.stamp(&f);
-        }
+    let line = |s: f64| (at(cam, row, s, DEEP + 0.05, 0.0), at(cam, row, s, far, 0.0));
+    let ((p, q), (r, t)) = (line(a), line(b));
+    let mut c = Board::over(&[p, q, r, t], 6.0);
+    for (p, q) in [(p, q), (r, t)] {
+        c.line((p.0, p.1 + W), (q.0, q.1 + W), W, INK);
+        c.line(p, q, W, WHITE);
     }
     c.lay(arr);
 }

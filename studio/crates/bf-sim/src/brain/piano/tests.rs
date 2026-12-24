@@ -273,6 +273,73 @@ fn nobody_jumps() {
     }
 }
 
+/// It is all over the ring: every road goes another way and ends at the red key, and it is never in one place for long.
+#[test]
+fn it_dances_through_the_whole_ring() {
+    for other in ["TARGET DUMMY", "BASSOON"] {
+        let p = pair(other);
+        let mut f = testing::fight(&rework(&p, 5, FORM, 0.02), false);
+        let mut sched = Schedule::new(&mut f);
+        let (mut cells, mut far, mut steps) = ([[false; 4]; 4], 0, 0);
+        while f.t < 45.0 {
+            sched.step(&mut f);
+            let (a, me) = (f.rules.a, f.balls[0].p);
+            let cell = |x: f64| (((x + a) / a * 2.0) as usize).min(3);
+            cells[cell(me[0])][cell(me[1])] = true;
+            steps += 1;
+            far += usize::from(on_row(a, 0, me).1.min(on_row(a, 1, me).1) > 1.5);
+        }
+        let been = cells.iter().flatten().filter(|c| **c).count();
+        assert!(been >= 11, "v {other} it has been in {been} of 16 parts of the ring");
+        assert!(
+            far * 100 >= steps * 45,
+            "v {other} it is away from its rows {far} of {steps} steps"
+        );
+        let roads = of_kind(&f.events, "pn_road");
+        assert!(roads.len() >= 4, "{} roads", roads.len());
+        for r in roads {
+            let n = r.fields.len();
+            assert!(n % 2 == 1 && n > 2 * 7 * road::PER, "{n} fields");
+            let end = [num(r, n - 2), num(r, n - 1)];
+            assert!(dist(end, seat(f.rules.a)) < 3.2, "a road ends at {end:?}");
+        }
+        assert!(!of_kind(&f.events, "pn_stamp").is_empty());
+    }
+}
+
+/// It is only in the air while it dances over somebody or leaps, and only on its sticks out of everybody's way.
+#[test]
+fn it_comes_down_again() {
+    for (i, other) in ["TARGET DUMMY", "CELLO", "BARI SAX", "ELECTRIC"]
+        .into_iter()
+        .enumerate()
+    {
+        let p = pair(other);
+        let mut f = testing::fight(&rework(&p, 20 + i as u64, FORM, 0.2), false);
+        let mut sched = Schedule::new(&mut f);
+        while f.t < 40.0 {
+            sched.step(&mut f);
+            let (b, s) = (&f.balls[0], &f.brain.piano[0]);
+            assert!(
+                !b.air || s.road.is_some() || s.does == Does::Leaps,
+                "v {other} it is in the air at {:.2}",
+                f.t
+            );
+            assert!(
+                !b.carried || s.sticks.is_some() || s.job.is_some() || f.balls[1].hp <= 0.0 || snatched(&f, 0) || {
+                    // (somebody else carries it)
+                    other != "TARGET DUMMY"
+                },
+                "v {other} nobody can touch it at {:.2}",
+                f.t
+            );
+        }
+        if f.balls.iter().any(|b| b.hp <= 0.0) {
+            assert!(f.brain.piano[0].up < 0.01, "it hangs in the air after the end");
+        }
+    }
+}
+
 /// Its specials are seen through: no opponent, in its newest form, picks it up in the middle of one.
 #[test]
 fn nobody_takes_it_out_of_a_special() {

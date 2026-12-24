@@ -74,6 +74,9 @@ const HOME: [(i32, f64); 3] = [(69, 3.0), (57, 2.0), (45, 2.0)];
 /// How it dares: the A and the one under it.
 const DARED: [i32; 2] = [69, 45];
 
+/// What three heads sound like (Hz).
+const HEADS: [f64; 3] = [392.0, 466.0, 523.0];
+
 /// *The Entertainer*: how long its six notes are, in beats (the last one is left to ring); what the left hand has under them:
 /// beats after which of the six, and the notes; and the chord at the end.
 const RAG: [f64; 6] = [0.5, 0.9, 0.5, 0.9, 0.5, 2.6];
@@ -528,6 +531,8 @@ pub(super) fn play(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played
                     d.key(left(e.i(8)), t, touch(0.15 / d.beat, 0.55, -6.0))?;
                     d.fx(noises::felt(0.1, seed_at(e.t)), t, 1.0, 0.0);
                 }
+                // (its foot on somebody's head, over the note it plays there)
+                "head" => d.fx(noises::bonk(HEADS[e.i(8).clamp(0, 9) as usize % 3]), t, 0.9, 0.0),
                 "sour" => d.fx(noises::felt(1.0, seed_at(e.t)), t, 2.3, 0.0),
                 "ropes" => d.fx(noises::ropes(seed_at(e.t)), e.t, 1.5, (e.f(5) / 3.5).clamp(-0.6, 0.6)),
                 _ => {}

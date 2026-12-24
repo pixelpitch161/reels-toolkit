@@ -38,6 +38,8 @@ pub(super) struct Pose {
     pub(super) big: f64,
     /// 1 it is dazed, 2 somebody has hold of it.
     pub(super) bound: i64,
+    /// Which note of its road it is at (-1: there is none).
+    pub(super) on: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -90,15 +92,32 @@ impl Poses {
             foe_up,
             foe_turn: lerp(a.foe_turn, b.foe_turn, u),
             big: lerp(a.big, b.big, u),
+            on: if a.on >= 0.0 && b.on >= 0.0 {
+                lerp(a.on, b.on, u)
+            } else {
+                a.on
+            },
             ..a
         }
     }
 }
 
-/// Its leap to the enemy's lane.
+/// The road of one tune: the row its keys come from, when it starts on it, when it is rolled up, its points (a key each), and
+/// which side the black ones are on.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Road {
+    pub(super) row: usize,
+    pub(super) t0: f64,
+    pub(super) end: f64,
+    pub(super) pts: Vec<W2>,
+    /// Keys to a note.
+    pub(super) per: usize,
+    pub(super) side: f64,
+}
+
+/// Its leap through the ring to the enemy.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Leap {
-    pub(super) key: i64,
     pub(super) t0: f64,
     pub(super) t1: f64,
 }
@@ -117,28 +136,32 @@ pub(super) struct Round {
     pub(super) how: i64,
     pub(super) hole: Option<f64>,
     pub(super) leap: Option<Leap>,
-    /// The key it stamped.
+    /// The key it stamped; where, and which way that one's hammer goes.
     pub(super) stamped: Option<i64>,
+    pub(super) aim: Option<(W2, W2)>,
     /// When it leaves for its next row.
     pub(super) goes: Option<f64>,
 }
 
-/// A note: whose key, on which row, of which round (none: a special's); whether that row plays it by itself.
+/// A note: whose key, on which row, of which round (none: a special's); which one of its road's (none: that row plays it by
+/// itself); and if that was on the enemy's head, where that was.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Note {
     pub(super) t: f64,
     pub(super) key: i64,
     pub(super) row: usize,
     pub(super) round: Option<usize>,
-    pub(super) other: bool,
     pub(super) midi: i64,
+    pub(super) step: Option<usize>,
+    pub(super) head: Option<W2>,
 }
 
 /// A hammer in the air: 0 a note's, 1 the wrong note's, 2 the C of RIGHT NOTE, 3 the A it dares to play.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ham {
     pub(super) id: i64,
-    pub(super) row: usize,
+    /// Its row; none: it comes from the road.
+    pub(super) row: Option<usize>,
     pub(super) key: i64,
     pub(super) kind: i64,
     pub(super) a: W2,
@@ -164,6 +187,7 @@ pub(super) struct Lid {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Sticks {
     pub(super) t0: f64,
+    pub(super) beat: f64,
     /// The row the two keys come from.
     pub(super) row: usize,
     pub(super) at: Vec<(f64, W2, f64, f64)>,
@@ -174,19 +198,18 @@ pub(super) struct Sticks {
     /// When they clap together, whether somebody is between them; when they flick them away, which way.
     pub(super) clap: Option<(f64, bool)>,
     pub(super) flick: Option<(f64, W2)>,
+    /// When it hops off them.
+    pub(super) off: f64,
     pub(super) end: f64,
 }
 
 impl Sticks {
-    /// The K.O. at `ko` comes in the middle of it: they let go, and up they go.
+    /// The K.O. at `ko` comes in the middle of it: it lets go of them.
     fn breaks_off(&mut self, ko: f64) {
         self.end = ko + BREAKS;
+        self.off = self.off.min(ko);
         self.at.retain(|a| a.0 <= ko);
         self.taps.retain(|a| *a <= ko);
-        if let Some(&(_, q, gap, up)) = self.at.last() {
-            self.at.push((ko + 0.1, q, gap, up));
-            self.at.push((ko + BREAKS, q, gap + 0.8, up + 15.0));
-        }
     }
 }
 
@@ -249,6 +272,7 @@ pub(super) struct Data {
     pub(super) poses: Poses,
     pub(super) open: [Option<f64>; 2],
     pub(super) rounds: Vec<Round>,
+    pub(super) roads: Vec<Road>,
     pub(super) notes: Vec<Note>,
     pub(super) hammers: Vec<Ham>,
     pub(super) lids: Vec<Lid>,
@@ -313,7 +337,10 @@ impl Data {
         // and in the end somebody goes down that one
         let end = &mut d.open[finale::ROW];
         *end = Some(end.unwrap_or(f64::MAX).min(d.ko + 0.5));
-        // what the K.O. comes in the middle of does not go on: the sticks go up out of the picture, the lid flies open
+        // what the K.O. comes in the middle of does not go on: the road is rolled up, the sticks fall, the lid flies open
+        for r in &mut d.roads {
+            r.end = r.end.min(d.ko);
+        }
         for c in d.sticks.iter_mut().filter(|c| c.end > d.ko) {
             c.breaks_off(d.ko);
         }
@@ -376,7 +403,32 @@ impl Data {
                 foe_is: e.i(7),
                 big: e.f(8),
                 bound: e.i(9),
+                on: e.f(10),
             }),
+            "pn_road" => {
+                let n = (e.fields.len() - 3) / 2;
+                self.roads.push(
+                    Road {
+                        row: row(3),
+                        t0: e.t,
+                        end: f64::INFINITY,
+                        pts: (0..n).map(|i| [e.f(5 + 2 * i), e.f(6 + 2 * i)]).collect(),
+                        per: e.i(4).max(1) as usize,
+                        side: 1.0,
+                    }
+                    .sided(),
+                );
+            }
+            "pn_rolled" => {
+                if let Some(r) = self.roads.last_mut() {
+                    r.end = r.end.min(e.t);
+                }
+            }
+            "pn_head" => {
+                if let Some(n) = self.notes.last_mut() {
+                    n.head = Some([e.f(3), e.f(4)]);
+                }
+            }
             "pn_open" => self.open[row(3)] = Some(e.t),
             "pn_round" => self.rounds.push(Round {
                 t0: e.t,
@@ -389,6 +441,7 @@ impl Data {
                 hole: None,
                 leap: None,
                 stamped: None,
+                aim: None,
                 goes: None,
             }),
             "pn_note" => {
@@ -398,8 +451,9 @@ impl Data {
                     key: e.i(4),
                     row: row(5),
                     round,
-                    other: e.i(8) == 1,
                     midi: e.i(6),
+                    step: usize::try_from(e.i(9)).ok(),
+                    head: None,
                 });
             }
             "pn_ham" => {
@@ -409,7 +463,7 @@ impl Data {
                     .is_some_and(|n| (n.t - e.t).abs() < 1e-6 && n.midi < 66);
                 self.hammers.push(Ham {
                     id: e.i(3),
-                    row: row(4),
+                    row: (e.i(4) < 2).then(|| row(4)),
                     key: e.i(5),
                     kind: e.i(6),
                     a: [e.f(7), e.f(8)],
@@ -449,14 +503,11 @@ impl Data {
                 match kind {
                     "pn_hole" => r.hole = Some(e.t),
                     "pn_leap" => {
-                        r.leap = Some(Leap {
-                            key: e.i(4),
-                            t0: e.f(5),
-                            t1: e.f(6),
-                        });
+                        r.leap = Some(Leap { t0: e.f(5), t1: e.f(6) });
                     }
                     "pn_stamp" => {
                         r.stamped = Some(e.i(4));
+                        r.aim = Some(([e.f(5), e.f(6)], [e.f(7), e.f(8)]));
                         r.stamp = e.t;
                     }
                     "pn_row" => r.goes = Some(e.t),
@@ -471,7 +522,9 @@ impl Data {
         if e.kind == "pnc_start" {
             self.sticks.push(Sticks {
                 t0: e.t,
+                beat: self.beat,
                 row: e.i(3).clamp(0, 1) as usize,
+                off: f64::INFINITY,
                 end: f64::INFINITY,
                 ..Sticks::default()
             });
@@ -485,6 +538,7 @@ impl Data {
             "pnc_slip" => s.slip = Some(e.t),
             "pnc_clap" => s.clap = Some((e.t, e.i(5) == 1)),
             "pnc_flick" => s.flick = Some((e.t, [e.f(5), e.f(6)])),
+            "pnc_off" => s.off = e.t,
             "pnc_end" => s.end = e.t,
             _ => {}
         }
@@ -538,6 +592,7 @@ impl Data {
                 hole: None,
                 leap: None,
                 stamped: None,
+                aim: None,
                 goes: None,
             });
         }
@@ -599,6 +654,10 @@ impl Data {
         };
         // (its teeth come down one after the other, a little before they are needed)
         k.open = 6.0 * ((t - t0 + UNFOLD) / (0.8 * UNFOLD)).min(1.0);
+        // (and they are not there while they are the road)
+        for r in self.roads.iter().filter(|r| r.row == row) {
+            k.open *= 1.0 - r.lent(t);
+        }
         k.soot = self.sooty(t);
         let mut press = |key: i64, t0: f64, hold: f64| {
             let d = ss(t0 - 0.05, t0, t) * (1.0 - ss(t0 + hold, t0 + hold + 0.08, t));
@@ -607,7 +666,7 @@ impl Data {
         };
         let from = self.notes.partition_point(|n| n.t < t - 1.0);
         for n in self.notes[from..].iter().take_while(|n| n.t < t + 0.1) {
-            if n.row == row {
+            if n.row == row && n.step.is_none() {
                 press(n.key, n.t, 0.16);
             }
         }
@@ -624,22 +683,15 @@ impl Data {
         }
         for s in &self.sticks {
             if s.row != row {
-                // both its feet at once
-                let from = s.taps.partition_point(|a| *a < t - 0.5);
-                for (i, &a) in s.taps.iter().enumerate().skip(from).take(3) {
-                    for key in sticks::FEET[(i / 6).min(3)] {
-                        press(key, a, 0.12);
-                    }
-                }
                 continue;
             }
             for (i, key) in sticks::TAKEN.into_iter().enumerate() {
-                let (t0, t1) = (s.t0 + 0.08 * i as f64, s.end + 0.1 * i as f64);
+                let (t0, t1) = (s.t0 + 0.05 * i as f64, s.off + 0.32 + 0.05 * i as f64);
                 if t >= t0 && t < t1 {
                     k.gone[key as usize] = true;
                 } else if t >= t1 && t < t1 + 0.3 {
                     // they fall back into their places
-                    let u = (t - t1) / 0.3;
+                    let u = ((t - t1 - 0.12) / 0.18).max(0.0);
                     k.lift[key as usize] = 5.0 * (1.0 - u * u);
                 }
             }
@@ -654,11 +706,6 @@ impl Data {
         for r in &self.rounds {
             if r.row != row {
                 continue;
-            }
-            if let Some(key) = r.stamped {
-                for key in sour(key) {
-                    press(key, r.stamp, 0.42);
-                }
             }
             let holds = r.hole.filter(|_| r.how != DARES);
             if holds.is_some_and(|h| t > h + 0.1 && t < r.leap.map_or(r.stamp, |l| l.t0)) && t < r.over {

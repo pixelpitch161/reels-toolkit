@@ -1,7 +1,7 @@
 //! What flies: the felt hammers of a grand piano, as big as a ball, head over heels down the lane of the key that threw
 //! them. A hammer picks its pace so that it lands on an eighth of the band's.
 //!
-//! Events: `pn_ham` (its number, the row, the key, what it is ([`Kind`]), from x, y, the way x, y); `pn_end` (its number, x,
+//! Events: `pn_ham` (its number, the row (2 more: from the road), the key, what it is ([`Kind`]), from x, y, the way x, y); `pn_end` (its number, x,
 //! y, how: 0 it ran out over the ropes, 1 it hit, 2 it only caught them with the handle, 3 it broke on a shield). Hits:
 //! `key` (the key), `sour`.
 
@@ -22,6 +22,8 @@ const TOUCH: f64 = 0.14;
 const HANDLE: f64 = 1.0;
 /// Where it starts, from the rope line.
 const START: f64 = 1.2;
+/// The row of a hammer from the road is this much more.
+const ROAD: i64 = 2;
 /// The knocks down the lane.
 const KNOCK: f64 = 0.5;
 const NUDGE: f64 = 0.35;
@@ -57,7 +59,7 @@ pub struct Hammer {
     half: f64,
 }
 
-/// Key `key` of row `row` throws one.
+/// Key `key` of row `row` throws one down its lane.
 pub(super) fn from_key(f: &mut Fight, k: usize, row: usize, key: i64, kind: Kind, dmg: f64) {
     let a = f.rules.a;
     let (p, base) = if kind == Kind::Brave {
@@ -65,6 +67,34 @@ pub(super) fn from_key(f: &mut Fight, k: usize, row: usize, key: i64, kind: Kind
     } else {
         (place(a, row, along(key), START), lane(row))
     };
+    throw(f, k, row as i64, key, kind, dmg, p, base);
+}
+
+/// The key under its foot throws one at the enemy.
+pub(super) fn from_road(f: &mut Fight, k: usize, key: i64, kind: Kind, dmg: f64) {
+    let me = f.balls[k].p;
+    let to = geom::sub(guess(f, 1 - k, 0.22), me);
+    let base = if geom::norm(to) > 0.1 {
+        super::unit(to)
+    } else {
+        super::Z
+    };
+    let row = f.brain.piano[k].row as i64;
+    throw(
+        f,
+        k,
+        ROAD + row,
+        key,
+        kind,
+        dmg,
+        geom::add(me, geom::scale(base, 0.5)),
+        base,
+    );
+}
+
+/// One flies off from `p`, along `base`.
+#[allow(clippy::too_many_arguments)]
+fn throw(f: &mut Fight, k: usize, row: i64, key: i64, kind: Kind, dmg: f64, p: V2, base: V2) {
     let (half, steer) = match kind {
         Kind::Small => (0.55, 0.45),
         Kind::Sour => (0.85, 0.3),
@@ -91,7 +121,7 @@ pub(super) fn from_key(f: &mut Fight, k: usize, row: usize, key: i64, kind: Kind
         k as i64,
         vec![
             iv(id),
-            iv(row as i64),
+            iv(row),
             iv(key),
             iv(kind as i64),
             fv(p[0]),
