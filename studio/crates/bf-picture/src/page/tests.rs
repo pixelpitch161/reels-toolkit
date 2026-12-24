@@ -191,7 +191,9 @@ fn a_glass_bursts_where_the_rules_break_it() {
                 let (drink, _) = lives.drink(ball, free);
                 assert!((0.0..=1.0).contains(&drink) && (drink > 0.0 || b.popped), "{}", name(m));
                 if b.broke > 0 {
-                    assert!(lives.marks(ball, free).is_empty(), "{}: cracks in a new glass", name(m));
+                    // (those still to come are in the list too: a glass shows none before it lands)
+                    let new = lives.marks(ball, free).iter().all(|k| k.t > b.t);
+                    assert!(new, "{}: cracks in a new glass", name(m));
                     assert!(lives.shed(ball, free + 1e-6).is_some_and(|t| t < 1e-5), "{}", name(m));
                 }
             }

@@ -117,6 +117,9 @@ const BLINKS: (f64, f64) = (0.62, 0.0834);
 /// The note that joins a chord on a ball: how much later each of its rings starts, how long it runs and how far, and how
 /// long the ball trembles and how far (seconds, balls).
 const CHORD: (f64, f64, f64, f64, f64) = (0.06, 0.34, 2.5, 0.20, 0.09);
+/// How far out its first ring stands on the very frame of the note, balls: clear of the glass, or the ball hides half of
+/// it.
+const RINGS_FROM: f64 = 1.2;
 /// The frame of ink behind a special's star and behind the last pop's: how long, seconds; and for each how far out, in
 /// pixels of the screen, and how many rays. It goes by the screen, not by the ball: however near the camera is, the
 /// whole picture darkens by less than what would be a flash (8 levels, the last pop's 18).
@@ -343,7 +346,8 @@ fn chord(fx: &mut Fx, b: &Blow, notes: u8, hit: &Hit, heat: &[V3; 3]) {
             let u = (b.now - late * f64::from(i)) / runs;
             if (0.0..1.0).contains(&u) {
                 let w = (1.2 + 4.0 * (1.0 - u)) / 26.0;
-                fx.wave(b.at, 1.0 + (far - 1.0) * eo(u), w, heat, 1.0 - 0.9 * ss(0.55, 1.0, u));
+                let r = RINGS_FROM + (far - RINGS_FROM) * eo(u);
+                fx.wave(b.at, r, w, heat, 1.0 - 0.9 * ss(0.55, 1.0, u));
             }
         }
         let glow = 0.7 * TINT.0 * hit.light.min(1.4) * (1.0 - ss(TINT.1, TINT.2, b.now));
