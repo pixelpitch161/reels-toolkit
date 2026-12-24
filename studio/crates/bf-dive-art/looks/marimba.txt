@@ -1,0 +1,13 @@
+# No peeking: the whack, the sweets, and it runs over one of them
+* no peeking; MARIMBA:a>1,2 | TUBA:>3,0; plain 0,3 | 3,2; 1: -3.75..4.75 /0.5
+no peeking next to it on an island; MARIMBA:a>1,2,>2,2 | TUBA:-; twin 1,1 | 2,3; 1: -3.5..7 /0.5
+# YOUR TURN: the cloth, and its turn under it
+* your turn; MARIMBA:2>1,3 | TUBA:-; plain 0,4 | 3,2; 1: -3.75..6.5 /0.5
+it finds a friend; MARIMBA:2>1,3 + OBOE | TUBA:- + HARP; plain 0,4 0,0 | 3,3 5,3; 1: 1..6.5 /0.5
+# GRANDMA'S TURN
+* grandma; MARIMBA:3>1,4 | TUBA; plain 0,3 | 2,2; 1: -4..2 /0.5
+grandma on an island; MARIMBA:3 | TUBA; twin 1,1 | 1,7; 1: -4..2 /0.5
+# CONGA LINE: one, two, and four of them
+* conga line; MARIMBA:low + OBOE | TUBA + FLUTE; plain 0,4 5,0 | 4,1 2,1; 1: -4..2.5 /0.5
+conga alone; MARIMBA:low | TUBA; plain 1,2 | 4,1; 1: -4..2 /0.5
+conga of four; MARIMBA:low + OBOE + HARP + FLUTE | TUBA + CELLO + VIOLA + HORN; stones; 1: -4..2 /0.5
