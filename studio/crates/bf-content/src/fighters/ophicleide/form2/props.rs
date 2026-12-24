@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use bf_core::dmath as dm;
 
 use super::body::{Node, Paint, Skin, tube};
-use super::canvas::{BARK, BRASS, Canvas, K, Pt, Rgb, STONE, TEAR, TEAR_EDGE, WHITE, whole};
+use super::canvas::{BARK, Canvas, Pt, Rgb, STONE, WHITE, whole};
 
 /// A circle of twelve points, in percent.
 const RING: [Pt; 12] = [
