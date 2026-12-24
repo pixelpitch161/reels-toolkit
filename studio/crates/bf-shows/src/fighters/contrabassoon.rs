@@ -10,8 +10,9 @@
 //! - LV2, FISHBOWL (freeze): silver pipe lays itself over the page, elbow by elbow, up to a giant tap over the enemy.
 //!   Drip, drip, nothing, and then all of it. A goldfish plops in: the ball is its bowl till it has missed its turn, and
 //!   the duck sits on top and watches it.
-//! - LV3, THERE’S YOUR PROBLEM (2 shots): a folded pipe falls round the enemy, bang, bang, bang. The wrench putts it in
-//!   at one end, it goes round the bends as a bulge, and sticks. The pipe swells. Out comes: the duck. Then the enemy.
+//! - LV3, THERE’S YOUR PROBLEM (2 shots): a folded pipe falls round the enemy, bang, bang, bang: silver bends, and glass
+//!   between them. The wrench putts it in at one end, one sees it run, round and back and round, and stick behind the duck
+//!   that looks out at the other end. The pipe swells. Out comes: the duck. Then the enemy.
 //! - LOW, ROYAL FLUSH (every ball): it pulls a chain, and the enemy's half of the page is a toilet. Round and round they
 //!   go and down the drain, glug, glug, till only the duck is left; and then they fall out of the sky.
 
@@ -1360,7 +1361,7 @@ fn folded(v: f64) -> Vec<P> {
 fn swallowed(b: f64) -> f64 {
     let run = BENDS - GAP;
     let (first, second) = (run + 0.5 * PI * BEND, run + 1.5 * PI * BEND + 2.0 * BENDS);
-    let stuck = second + 0.5 * PI * BEND + 0.25;
+    let stuck = second + 0.5 * PI * BEND + 0.35;
     lerp(0.4, first, eio(seg(b, 0.18, 0.5)))
         + (second - first) * eio(seg(b, 0.55, 1.0))
         + (stuck - second) * eo(seg(b, 1.05, 1.2))
@@ -1398,7 +1399,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         } else {
             0.0
         };
-        THICK + full * 0.62 * eio(near) + behind
+        THICK + full * 0.5 * eio(near) + behind
     };
     for (i, &(l0, l1, lands)) in parts.iter().enumerate() {
         let u = s.on(lands - 0.55, lands);
@@ -1433,35 +1434,30 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         }
     }
     putter(fx, s, c, d, domed);
-    // the ball: it looks at one mouth and at the other; in it goes; it is gone; and there it is again
+    // the ball: it looks at one mouth and at the other; in it goes; it runs, it sticks; and there it is again
     if let Some(b) = struck.filter(|b| !(b.popped && b.landed())) {
         let looks = eio(s.on(-2.4, -2.2)) - 2.0 * eio(s.on(-1.9, -1.7)) + eio(s.on(-1.3, -1.1));
-        let goes = seg(s.age, 0.0, 0.1);
-        let back = seg(bursts, -0.1, 0.0);
-        let size = if !inside || s.age <= 0.0 {
-            1.0
-        } else if bursts < -0.1 {
-            1.0 - seg(s.age, 0.07, 0.12)
+        // how far it is in the pipe rather than in its place; the pipe is glass where it is straight, so one sees it run there
+        let goes = if inside && s.age > 0.0 {
+            seg(s.age, 0.0, 0.1) * (1.0 - seg(bursts, -0.1, 0.0))
         } else {
-            1.0
-        };
-        let x = if !inside {
             0.0
-        } else if bursts < -0.1 {
-            2.4 * goes
-        } else {
-            -2.0 * (1.0 - back)
         };
+        let runs = along_path(&way, lump / all).0;
+        // (nor does one see it while it is in a silver bend, only how that swells)
+        let bend = PI * BEND;
+        let in_silver = |from: f64| lump > from + 0.15 && lump < from + bend - 0.15;
+        let hidden = goes >= 1.0 && (in_silver(run) || in_silver(run + bend + 2.0 * BENDS));
         fx.pose(
             b.ball,
             Pose {
-                off: (d * (0.24 * looks + x), 0.0),
-                size,
+                off: (d * (0.24 * looks + goes * runs.0), goes * runs.1),
+                size: if hidden { 0.0 } else { 1.0 - 0.14 * goes },
                 roll: d * 14.0 * looks
                     + if bursts > 0.0 {
                         d * 900.0 * eo(seg(bursts, 0.0, 0.9))
                     } else {
-                        0.0
+                        d * 80.0 * goes * lump
                     },
                 ..Pose::REST
             },
@@ -1470,7 +1466,8 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
     // the duck: that was what stopped it up
     let comes = bang - 0.5;
     let hops = s.on(comes - 0.12, comes + 0.08);
-    if hops > 0.0 {
+    let peeps = s.on(1.08, 1.22);
+    if peeps > 0.0 {
         // the bang throws it up and out of the way; it comes down on the ball's head when that has stopped turning
         let away = s.on(bang, bang + 1.25);
         let from = (-GAP + 0.1, 0.0);
@@ -1497,7 +1494,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
             up(q((p.0, if inside { p.1 } else { p.1.max(0.3) })), MID + 0.5 + lift),
             looks,
             tilt,
-            lerp(0.95, 0.8, away) * pop(hops).max(0.3) * sinks,
+            lerp(0.95, 0.8, away) * lerp(0.62, 1.0, pop(hops)) * pop(peeps) * sinks,
         );
     }
     // BANG: what was behind it comes with it
@@ -1550,7 +1547,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The length of the folded pipe between two points of its way (balls along it): oxblood where it is straight, silver
+/// The length of the folded pipe between two points of its way (balls along it): glass where it is straight, silver
 /// round the bends, a flange at every joint, a bell at an open end. `hot` how near it is to bursting.
 #[allow(clippy::too_many_arguments)]
 fn length_of(
@@ -1592,13 +1589,29 @@ fn length_of(
             .map(|i| lerp(from, to, i as f64 / n as f64))
             .map(|l| (at(l), k * thick(l)))
             .collect();
-        let col = if silver { STEEL } else { RED };
-        fx.pipe(
-            h,
-            &pts,
-            mix(col, hex(0xff5a2a), 0.55 * hot),
-            if silver { 0.3 } else { 0.18 },
-        );
+        let glows = |col: Col| mix(col, hex(0xff5a2a), 0.55 * hot);
+        if silver {
+            fx.pipe(h, &pts, glows(STEEL), 0.3);
+            continue;
+        }
+        // glass, so that one sees what runs in it and what it is stuck at: two walls, and the lamp all along it
+        let wall = |side: f64, out: f64| -> Vec<P> {
+            (0..=n)
+                .map(|i| lerp(from, to, i as f64 / n as f64))
+                .map(|l| {
+                    let (p, a) = along_path(way, l / all);
+                    put(off(p, a, 0.0, tremble(l) + side * out * k * thick(l)))
+                })
+                .collect()
+        };
+        let mut pane = wall(-1.0, 1.0);
+        pane.extend(wall(1.0, 1.0).into_iter().rev());
+        let mut t = Tool::new(Place::page(h));
+        t.slab(&pane, glows(WATER_HI)).flat().glass(0.36);
+        t.taper(&wall(-1.0, 0.95), 0.1 * k, 0.1 * k, glows(FOAM)).flat();
+        t.taper(&wall(1.0, 0.95), 0.1 * k, 0.1 * k, glows(WATER_HI)).flat();
+        t.taper(&wall(-1.0, 0.55), 0.06 * k, 0.09 * k, FOAM).flat().glass(0.85);
+        fx.tool(t);
     }
     let mut t = Tool::new(Place::page(h + 0.02));
     let across = |l: f64, wide: f64| {
