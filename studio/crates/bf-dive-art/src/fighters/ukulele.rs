@@ -49,6 +49,7 @@ const SKIN: V3 = [255.0, 150.0, 164.0];
 const SHELL: V3 = [236.0, 54.0, 44.0];
 const DARK: V3 = [170.0, 26.0, 34.0];
 const GLOW: V3 = [255.0, 74.0, 10.0];
+const EMBER: V3 = [255.0, 140.0, 30.0];
 const HOT: V3 = [255.0, 220.0, 84.0];
 const CRUST: V3 = [50.0, 22.0, 30.0];
 const STONE: V3 = [134.0, 132.0, 146.0];
@@ -271,12 +272,14 @@ fn runs_off(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, u: f64) {
                 continue;
             }
             let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
-            for (p, q) in [
-                ((x, y), (x + w, y)),
-                ((x, y), (x, y + h)),
-                ((x, y + h), (x + w, y + h)),
-                ((x + w, y), (x + w, y + h)),
-            ] {
+            // (its upper and its left side, and the others only where nothing comes after them)
+            let sides = [
+                (true, (x, y), (x + w, y)),
+                (true, (x, y), (x, y + h)),
+                (dr == 1 || !s.geo.on(c, r + 1), (x, y + h), (x + w, y + h)),
+                (dc == 1 || !s.geo.on(c + 1, r), (x + w, y), (x + w, y + h)),
+            ];
+            for (_, p, q) in sides.into_iter().filter(|side| side.0) {
                 fx.floor().line(p, q, 10.0 * left, SEA, 0.9 * left);
                 fx.light().line(p, q, 3.0 * left, CREST, 0.22 * left);
             }
@@ -419,7 +422,11 @@ fn on_the_wave(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     if b < UP {
-        return Body::HIDDEN;
+        // (as small as can be: its shadow would be left behind)
+        return Body {
+            scale: 0.02,
+            ..Body::HIDDEN
+        };
     }
     let Some((at, way, k)) = wave_at(s, p, b.min(0.0)) else {
         return Body::SAME;
@@ -754,82 +761,98 @@ fn corner(s: &Scene, c: i32, r: i32) -> (f64, f64) {
         return (x, y);
     }
     let d = |k: u64| dice(71, 97 * (c + 40) as u64 + 13 * (r + 40) as u64 + 1000 * k) - 0.5;
-    (x + 40.0 * d(1), y + 40.0 * d(2))
+    (x + 50.0 * d(1), y + 50.0 * d(2))
 }
 
-/// The corners of the plate of crust that floats on square `(c, r)`, `k` (0 to 1) of its size, and where it is cracked.
-fn plate(s: &Scene, c: i32, r: i32, k: f64) -> (Vec<(f64, f64)>, [(f64, f64); 3]) {
+/// The corners of the plate of crust that floats on square `(c, r)`, `k` (0 to 1) of its size: cut off, with bent sides.
+fn plate(s: &Scene, c: i32, r: i32, k: f64) -> Vec<(f64, f64)> {
     let d = |k: u64| dice(72, 97 * (c + 40) as u64 + 13 * (r + 40) as u64 + 1000 * k) - 0.5;
     let four = [(c, r), (c + 1, r), (c + 1, r + 1), (c, r + 1)].map(|(c, r)| corner(s, c, r));
     let sum = four.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
     let mid = (0.25 * sum.0, 0.25 * sum.1);
     let mut pts = Vec::with_capacity(12);
     for i in 0..4 {
-        let (p, q) = (four[i], four[(i + 1) % 4]);
-        // (its corners are cut, and its sides are bent)
-        pts.push(along(mid, along(p, q, 0.16), k));
+        let (p, q, n) = (four[i], four[(i + 1) % 4], 2 * i as u64);
         let (x, y) = along(p, q, 0.5);
-        let n = 2 * i as u64;
+        pts.push(along(mid, along(p, q, 0.16), k));
         pts.push(along(mid, (x + 20.0 * d(n + 1), y + 20.0 * d(n + 2)), k));
         pts.push(along(mid, along(p, q, 0.84), k));
     }
-    let (a, z) = if d(9) > 0.0 { (0, 6) } else { (3, 9) };
-    let bent = (mid.0 + 26.0 * d(11), mid.1 + 26.0 * d(12));
-    let cut = [pts[a], bent, pts[z]];
-    (pts, cut)
+    pts
 }
 
-/// The floor from the first glow to the last hiss: `hot` (0 to 1) of its glow, `there` (0 to 1) of the lava with its crust.
-fn burning_floor(fx: &mut Fx, s: &Scene, rocks: &[Sq], hot: f64, there: f64, b: f64) {
-    let rock = |c: i32, r: i32| rocks.iter().any(|q| (i32::from(q.c), i32::from(q.r)) == (c, r));
-    let squares: Vec<(i32, i32)> = s.geo.squares().collect();
-    let glow = mix(CRUST, GLOW, hot.min(1.0));
-    if there > 0.0 {
-        for &(c, r) in &squares {
-            let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
-            fx.floor().rect(x, y, w, h, glow, there);
-            fx.light().rect(x, y, w, h, GLOW, 0.07 * hot * there);
+/// The stage as few strips: for every row, what lies side by side in it (left, top, width, height).
+fn strips(s: &Scene) -> Vec<(f64, f64, f64, f64)> {
+    let mut all: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut squares: Vec<(i32, i32)> = s.geo.squares().collect();
+    squares.sort_unstable_by_key(|&(c, r)| (r, c));
+    for (c, r) in squares {
+        let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
+        match all.last_mut() {
+            Some(last) if (last.1 - y).abs() < 1.0 && (last.0 + last.2 - x).abs() < 1.0 => last.2 += w,
+            _ => all.push((x, y, w, h)),
         }
     }
-    for &(c, r) in &squares {
+    all
+}
+
+/// The cracks that glow on the beats before, along the sides of all the squares and through some of them: `hot` (0 to 1) is
+/// how wide they are.
+fn it_cracks(fx: &mut Fx, s: &Scene, hot: f64) {
+    for (c, r) in s.geo.squares() {
+        let (a, far) = (corner(s, c, r), corner(s, c + 1, r + 1));
+        for q in [corner(s, c + 1, r), corner(s, c, r + 1)] {
+            fx.floor().line(a, q, 15.0 * hot, EMBER, 1.0);
+        }
+        if dice(76, (c * 9 + r * 5) as u64) < 0.6 {
+            fx.floor().line(a, far, 9.0 * hot, EMBER, 1.0);
+        }
+    }
+}
+
+/// The lava, `there` (0 to 1) of it: `hot` (1, or 0 when it has gone black) is how much it glows between the plates of its
+/// crust.
+fn burning_floor(fx: &mut Fx, s: &Scene, rocks: &[Sq], hot: f64, there: f64, b: f64) {
+    for (x, y, w, h) in strips(s) {
+        fx.floor().rect(x, y, w, h, mix(CRUST, GLOW, hot), there);
+        fx.light().rect(x, y, w, h, GLOW, 0.12 * hot * there);
+    }
+    if hot < 0.03 {
+        return;
+    }
+    let squares: Vec<(i32, i32)> = s.geo.squares().collect();
+    let many = squares.len() > 40;
+    let rock = |c: i32, r: i32| rocks.iter().any(|q| (i32::from(q.c), i32::from(q.r)) == (c, r));
+    for (c, r) in squares {
         let d = dice(73, (31 * (c + 9) + 7 * (r + 9)) as u64);
-        let k = 0.83 + 0.035 * wave(0.4 * b + d);
-        let (pts, cut) = plate(s, c, r, k);
-        if there > 0.0 {
-            fx.floor().poly(&pts, CRUST, there);
-        }
-        // between the plates it glows: that is all there is to be seen on the beats before
-        let (wide, thin) = (13.0 * hot, 4.4 * hot);
-        for i in 0..pts.len() {
-            let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
-            if there < 1.0 {
-                fx.floor().line(p, q, wide, GLOW, 1.0 - there);
-            }
-            fx.light().line(p, q, thin, HOT, 0.34 * hot.min(1.0));
-        }
-        for p in cut.windows(2) {
-            fx.floor().line(p[0], p[1], wide, glow, 1.0);
-            fx.light().line(p[0], p[1], thin, HOT, 0.34 * hot.min(1.0));
+        let k = 0.81 + 0.035 * wave(0.4 * b + d);
+        let pts = plate(s, c, r, k);
+        fx.floor().poly(&plate(s, c, r, k + 0.07), mix(CRUST, HOT, hot), there);
+        fx.floor().poly(&pts, CRUST, there);
+        if !many {
+            // (cracked right through)
+            let (a, z) = if d > 0.5 { (pts[0], pts[6]) } else { (pts[3], pts[9]) };
+            let (x, y) = along(a, z, 0.42);
+            let (bx, by) = (7.0 + 12.0 * d, 8.0 - 10.0 * d);
+            let crack = [a, (x + bx, y - 4.0 + by), z, (x + bx - 5.0, y + 5.0 + by)];
+            fx.floor().poly(&crack, mix(CRUST, EMBER, hot), there);
         }
         // here and there it bubbles
-        if there < 1.0 || hot < 0.5 || rock(c, r) || d < 0.4 {
+        let at = corner(s, c, r);
+        let at = (at.0 + 16.0 * (d - 0.5), at.1 + 14.0);
+        let few = if many { 0.84 } else { 0.66 };
+        if there < 1.0 || hot < 0.5 || rock(c, r) || d < few || !s.geo.holds(at) {
             continue;
         }
         let u = (0.42 * b + 7.0 * d).rem_euclid(1.0);
-        let at = corner(s, c, r);
-        let at = (at.0 + 16.0 * (d - 0.5), at.1 + 14.0);
         let (grows, pops) = (seg(u, 0.0, 0.6), seg(u, 0.6, 1.0));
-        if !s.geo.holds(at) {
-            continue;
-        }
         if pops <= 0.0 {
-            let r = 21.0 * grows;
+            let r = 24.0 * grows;
             fx.floor().disc(at, r + 3.0, [150.0, 40.0, 16.0], 1.0);
             fx.floor().disc(at, r, [255.0, 150.0, 36.0], 1.0);
-            fx.light().disc(at, r, GLOW, 0.35);
-            fx.light().disc((at.0 - 0.3 * r, at.1 - 0.35 * r), 0.3 * r, HOT, 0.9);
+            fx.light().disc((at.0 - 0.3 * r, at.1 - 0.35 * r), 0.32 * r, HOT, 0.9);
         } else {
-            fx.light().ring(at, 20.0 + 18.0 * pops, 7.0 * (1.0 - pops), HOT, 0.9);
+            fx.light().ring(at, 23.0 + 20.0 * pops, 8.0 * (1.0 - pops), HOT, 0.9);
         }
     }
 }
@@ -888,11 +911,9 @@ fn rock(fx: &mut Fx, at: (f64, f64), k: f64) {
 fn it_gets_hot(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(t) = p.told("lava") else { return };
     if b < 0.0 {
-        let hot = 0.16 * eo(seg(b, -3.1, -2.8))
-            + 0.16 * eo(seg(b, -2.1, -1.8))
-            + 0.2 * eo(seg(b, -1.1, -0.8))
-            + 0.3 * ei(seg(b, -0.5, 0.0));
-        burning_floor(fx, s, &t.sq, hot, 0.3 * ei(seg(b, -0.6, 0.0)), b);
+        let on = |at: f64| eo(seg(b, at, at + 0.3));
+        let hot = 0.25 * on(-3.1) + 0.25 * on(-2.1) + 0.25 * on(-1.1) + 0.5 * ei(seg(b, -0.5, 0.0));
+        it_cracks(fx, s, hot);
         for q in &t.sq {
             rock(fx, s.at(*q), 0.4 * spring(seg(b, -1.0, -0.6)));
         }
@@ -918,7 +939,7 @@ fn lava(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let gone = it.out(b, 1.6);
-    let hot = (1.0 + 0.35 * (1.0 - eo(seg(b, 0.0, 0.4)))) * (1.0 - eo(seg(gone, 0.0, 0.45)));
+    let hot = 1.0 - eo(seg(gone, 0.0, 0.45));
     let black = 1.0 - ei(seg(gone, 0.35, 1.0));
     burning_floor(fx, s, &it.came.sq, hot, black, b);
     for q in &it.came.sq {
@@ -929,7 +950,7 @@ fn lava(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
     }
     let (x, y) = (0.5 * (s.geo.x0 + s.geo.x1()), 0.5 * (s.geo.y0 + s.geo.front()));
-    fx.lit(up((x, y), 30.0), GLOW, 0.45 * hot, 420.0);
+    fx.lit(up((x, y), 30.0), GLOW, 0.5 * hot, 420.0);
     if b < 0.7 {
         fx.flash(up((x, y), 40.0), GLOW, 2.2, 460.0, b * s.beat);
         for (i, (c, r)) in s.geo.squares().enumerate().filter(|(i, _)| i % 4 == 1) {

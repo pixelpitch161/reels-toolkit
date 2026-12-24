@@ -6,7 +6,7 @@ use crate::stage::Sq;
 pub(crate) const KIT: Kit = Kit {
     key: "UKULELE",
     size: Size::Light,
-    reach: 4,
+    reach: 9,
     walk: 3,
     ghost: false,
     moves: [
