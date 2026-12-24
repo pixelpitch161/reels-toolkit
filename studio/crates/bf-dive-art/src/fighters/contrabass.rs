@@ -408,8 +408,312 @@ fn backing_track(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 
 // ---- THE ELEPHANT
 
-fn trampled(_: &Scene, _: &Played, _: f64, _: usize) -> Body {
-    Body::SAME
+/// How big it is: twice as high as a ball.
+const HUGE: f64 = 1.5;
+
+/// Its run: the points it comes past, from where it stood on, and the beat it gets to each.
+struct Bolt {
+    pts: Vec<(f64, (f64, f64))>,
 }
 
-fn the_elephant(_: &mut Fx, _: &Scene, _: &Played, _: f64) {}
+impl Bolt {
+    fn of(s: &Scene, p: &Played) -> Option<Bolt> {
+        let run = p.told("run")?;
+        let pts = run.sq.iter().enumerate();
+        let pts: Vec<_> = pts.map(|(i, &q)| (0.5 * (i as f64 - run.n), s.at(q))).collect();
+        (pts.len() > 1).then_some(Bolt { pts })
+    }
+
+    fn goes(&self) -> f64 {
+        self.pts[0].0
+    }
+
+    fn ends(&self) -> f64 {
+        self.pts[self.pts.len() - 1].0
+    }
+
+    /// Where it is at beat `b`, which way it goes, and how far it has come, in squares.
+    fn at(&self, b: f64) -> ((f64, f64), f64, f64) {
+        let b = b.clamp(self.goes(), self.ends());
+        let i = self.pts.windows(2).position(|w| b <= w[1].0).unwrap_or(0);
+        let ((a, p), (z, q)) = (self.pts[i], self.pts[i + 1]);
+        let u = seg(b, a, z);
+        let mut way = angle(p, q);
+        if i > 0 {
+            way = turned(angle(self.pts[i - 1].1, p), way, 0.5 + 1.6 * u);
+        }
+        if let Some(&(_, r)) = self.pts.get(i + 2) {
+            way = turned(way, angle(q, r), (1.6 * (u - 0.7)).max(0.0));
+        }
+        (along(p, q, u), way, i as f64 + u)
+    }
+}
+
+/// When it is the elephant, and when it is a ball again.
+fn is_huge(run: &Bolt) -> (f64, f64) {
+    (run.goes() - 0.42, run.ends() + 0.35)
+}
+
+/// The square that jumps under its feet at the end of every step: how high.
+fn jumps(b: f64, lands: f64) -> f64 {
+    24.0 * hop(b, lands - 0.02, lands + 0.36)
+}
+
+fn trampled(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(run) = Bolt::of(s, p) else { return Body::SAME };
+    let (from, to) = is_huge(&run);
+    if who == p.who {
+        if (from..to).contains(&b) {
+            return Body::HIDDEN;
+        }
+        // It stands still, and then the fright goes right through it.
+        let fright = seg(b, from - 0.32, from - 0.2) * f64::from(u8::from(b < from));
+        let lands = seg(b, to, to + 0.4);
+        return Body {
+            by: (
+                2.4 * wave(12.0 * b) * fright,
+                0.0,
+                16.0 * hop(b, from - 0.36, from - 0.12),
+            ),
+            squash: (
+                1.0 - 0.1 * fright + 0.2 * (1.0 - spring(lands)) * f64::from(u8::from(b >= to)),
+                1.0 + 0.16 * fright - 0.24 * (1.0 - spring(lands)) * f64::from(u8::from(b >= to)),
+            ),
+            ..Body::SAME
+        };
+    }
+    let foot = s.foot(who);
+    let under = (run.pts.iter().skip(1))
+        .filter(|(_, q)| dist(*q, foot) < 8.0)
+        .map(|&(at, _)| jumps(b, at))
+        .fold(0.0, f64::max);
+    let mut hits = p.all("tramples").filter(|t| t.who.first() == Some(&who)).map(|t| t.b);
+    let Some(first) = hits.next() else {
+        // The floor shakes with its every step.
+        let near = run
+            .pts
+            .iter()
+            .skip(1)
+            .map(|&(at, q)| hop(b, at, at + 0.3) * (1.0 - dist(q, foot) / 330.0).max(0.0));
+        return Body::up(under.max(20.0 * near.fold(0.0, f64::max)));
+    };
+    // Flat as a rug, until it is all over.
+    let last = hits.next().unwrap_or(first);
+    let flat = seg(b, first - 0.06, first + 0.03) * (1.0 - spring(seg(b, last + 0.95, last + 1.6)));
+    let peeks = hop(b, first + 0.55, last - 0.1);
+    Body {
+        by: (0.0, 0.0, under + 26.0 * hop(b, last + 0.95, last + 1.4)),
+        squash: (1.0 + 0.6 * flat - 0.25 * peeks, 1.0 - 0.68 * flat + 0.25 * peeks),
+        ..Body::SAME
+    }
+}
+
+fn the_elephant(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(run) = Bolt::of(s, p) else { return };
+    let (goes, ends) = (run.goes(), run.ends());
+    let (from, to) = is_huge(&run);
+    let start = run.pts[0].1;
+    mouse(fx, s, &run, b);
+    // The squares jump under it.
+    let told = p.told("run");
+    for (i, &(at, q)) in run.pts.iter().enumerate().skip(1) {
+        let h = jumps(b, at);
+        let Some(sq) = told.and_then(|t| t.sq.get(i)).filter(|_| h > 0.5) else {
+            continue;
+        };
+        let tips = 0.13 * (h / 24.0) * wave(1.4 * (b - at));
+        Hole::of(s, &[*sq]).draw(fx);
+        Plate::of(s, &[*sq]).up(h).tipped(run.at(at - 0.1).1, tips).draw(fx);
+        fx.dust(q, 100.0, seg(b, at, at + 0.7), u64::from(p.sn) + i as u64);
+    }
+    for (i, hit) in p.all("tramples").enumerate() {
+        let on = s.at(hit.sq[0]);
+        let age = (b - hit.b) * s.beat;
+        if age >= 0.0 {
+            fx.blow(
+                up(on, 26.0),
+                None,
+                [255.0, 236.0, 150.0],
+                1.35,
+                age,
+                u64::from(p.sn) + 7 * i as u64,
+            );
+            fx.shock(on, 170.0, seg(b, hit.b, hit.b + 0.55), WHITE);
+        }
+    }
+    if let Some(u) = after(b, from - 0.05, 0.6) {
+        cloud(fx, up(start, 60.0), 120.0, 10, PALE, u, p.sn);
+    }
+    if let Some(u) = after(b, to - 0.1, 0.7) {
+        cloud(fx, up(run.at(ends).0, 60.0), 120.0, 10, PALE, u, p.sn + 1);
+    }
+    if !(from..to).contains(&b) {
+        return;
+    }
+    // Out of its skin, up on its hind legs, and off.
+    let grown = spring(seg(b, from, from + 0.3)) * (1.0 - ei(seg(b, ends + 0.12, to)));
+    let (foot, way, far) = run.at(b);
+    let runs = seg(b, goes - 0.05, goes + 0.1) * (1.0 - seg(b, ends - 0.05, ends + 0.1));
+    let rears = seg(b, from, from + 0.2) * (1.0 - eo(seg(b, goes - 0.02, goes + 0.22)));
+    let bound = bump(far.rem_euclid(1.0)) * runs;
+    let looks = polar(foot, way, 300.0);
+    let mut c = Critter::new(
+        up(foot, 26.0 * bound),
+        way,
+        HUGE * (0.45 + 0.55 * grown) * grown.min(1.0),
+    );
+    c.leaning(0.07 * wave(far) * runs, -0.62 * rears + 0.13 * wave(far + 0.2) * runs);
+    let stride = (far, runs);
+    legs(
+        &mut c,
+        27.0,
+        19.0,
+        42.0,
+        14.5,
+        (stride.0 + 0.3, stride.1.max(0.5 * rears)),
+    );
+    legs(&mut c, -27.0, 20.0, 42.0, 15.5, stride);
+    c.limb((-22.0, 0.0, 62.0), (20.0, 0.0, 64.0), 38.0, 34.0, SKIN);
+    for side in [-1.0, 1.0] {
+        c.ball((-36.0, 17.0 * side, 56.0), 27.0, SKIN).nearer(3.0);
+    }
+    c.bend(
+        &[
+            (-60.0, 0.0, 82.0),
+            (-78.0, 6.0 * wave(2.0 * far), 92.0),
+            (-92.0, 12.0 * wave(2.0 * far), 86.0),
+        ],
+        4.6,
+        3.0,
+        SKIN,
+    )
+    .ball((-96.0, 13.0 * wave(2.0 * far), 86.0), 6.4, DARK);
+    c.limb((26.0, 0.0, 72.0), (46.0, 0.0, 84.0), 27.0, 23.0, SKIN);
+    c.from(
+        (60.0, 0.0, 94.0),
+        0.16 * wave(0.7 * far) * runs,
+        -0.12 + 0.12 * wave(far),
+    );
+    let toot = 8.0 * wave(2.0 * b);
+    head(
+        &mut c,
+        1.12,
+        &Face {
+            ears: 0.94 + 0.2 * wave(2.0 * far + 2.0 * b),
+            trunk: &[
+                (22.0, 0.0, -4.0),
+                (46.0, 0.3 * toot, -4.0),
+                (62.0, 0.6 * toot, 20.0),
+                (58.0, toot, 48.0),
+                (70.0, 1.2 * toot, 60.0),
+            ],
+            look: up(
+                if rears > 0.3 { start } else { looks },
+                if rears > 0.3 { 0.0 } else { 60.0 },
+            ),
+            open: 1.0,
+        },
+        0.0,
+    );
+    c.draw(fx);
+}
+
+/// The square nearest to the middle of the stage where nobody stands.
+fn middle(s: &Scene) -> (f64, f64) {
+    let mid = (0.5 * (s.geo.x0 + s.geo.x1()), s.geo.front() - 0.5 * s.geo.depth());
+    let far = |q: (f64, f64)| {
+        dist(q, mid)
+            + if s.nearest(q, 70.0, |_| false).is_some() {
+                500.0
+            } else {
+                0.0
+            }
+    };
+    let all = s.geo.squares().map(|(c, r)| s.geo.tc(f64::from(c), f64::from(r)));
+    all.min_by(|&p, &q| far(p).total_cmp(&far(q))).unwrap_or(mid)
+}
+
+/// The mouse: it trots in, stands still, trots after the elephant, and in the end sits in the middle and washes its
+/// whiskers.
+fn mouse(fx: &mut Fx, s: &Scene, run: &Bolt, b: f64) {
+    const LEAVES: f64 = 1.7;
+    let (goes, ends) = (run.goes(), run.ends());
+    let start = run.pts[0].1;
+    // From the nearer side of the stage, and up to its feet.
+    let (x0, x1) = (s.geo.x0, s.geo.x1());
+    let side = if start.0 - x0 < x1 - start.0 { 1.0 } else { -1.0 };
+    let stops = (start.0 + 70.0 * side, start.1 + 24.0);
+    let comes = (stops.0 + 150.0 * side, stops.1 + 44.0);
+    let middle = middle(s);
+    let gone = ends + 0.7 + LEAVES;
+    let here = seg(b, goes - 1.9, goes - 1.7) * (1.0 - ei(seg(b, gone, gone + 0.3)));
+    if here <= 0.0 {
+        return;
+    }
+    let trot = |p, q, a: f64, z: f64| (along(p, q, seg(b, a, z)), angle(p, q), dist(p, q) * seg(b, a, z) / 30.0);
+    let (at, way, runs, sits) = if b < goes - 0.75 {
+        let (at, way, n) = trot(comes, stops, goes - 1.9, goes - 0.8);
+        (at, way, (n, 1.0 - seg(b, goes - 0.9, goes - 0.78)), 0.0)
+    } else if b < goes + 0.7 {
+        (stops, angle(stops, start), (0.0, 0.0), 0.0)
+    } else if b < ends + 0.3 {
+        // two squares behind it, in its tracks
+        let b1 = b - 0.95;
+        let (at, way, far) = run.at(b1);
+        if b1 < goes {
+            let (at, way, n) = trot(stops, start, goes + 0.7, goes + 0.95);
+            (at, way, (n, 1.0), 0.0)
+        } else {
+            (at, way, (2.0 * far, 1.0), 0.0)
+        }
+    } else {
+        let b1 = ends + 0.3 - 0.95;
+        let (p, _, _) = run.at(b1);
+        let (at, way, n) = trot(p, middle, ends + 0.3, ends + 1.0);
+        let there = seg(b, ends + 1.0, ends + 1.15);
+        (at, turned(way, dmath::PI / 2.0 - 0.3, there), (n, 1.0 - there), there)
+    };
+    const WHITE_COAT: V3 = [250.0, 248.0, 255.0];
+    const TAIL: V3 = [250.0, 160.0, 186.0];
+    let bob = 5.0 * runs.1 * wave(runs.0).abs();
+    let mut c = Critter::new(up(at, bob), way, 0.74 * here);
+    let wash = sits * wave(3.0 * b);
+    if sits < 0.5 {
+        c.legs(&[(12.0, 8.0), (-12.0, 9.0)], 13.0, 3.6, runs, WHITE_COAT, TAIL)
+            .limb((-13.0, 0.0, 21.0), (9.0, 0.0, 20.0), 16.0, 12.0, WHITE_COAT);
+        c.from((22.0, 0.0, 29.0), 0.0, 0.0);
+    } else {
+        c.ball((0.0, 0.0, 17.0), 17.0, WHITE_COAT)
+            .limb((0.0, 0.0, 22.0), (3.0, 0.0, 36.0), 13.0, 10.0, WHITE_COAT);
+        c.from((7.0, 0.0, 48.0), 0.0, 0.1);
+    }
+    c.ball((0.0, 0.0, 0.0), 13.0, WHITE_COAT)
+        .limb((8.0, 0.0, -2.0), (17.0, 0.0, -5.0), 8.0, 4.0, WHITE_COAT)
+        .ball((20.5, 0.0, -4.5), 3.6, TAIL)
+        .eyes(
+            (9.0, 7.5, 4.5),
+            4.6,
+            up(if b < goes + 0.7 { start } else { middle }, 90.0),
+            b,
+        );
+    for side in [-1.0, 1.0] {
+        c.ball((-4.0, 12.0 * side, 13.0), 10.5, WHITE_COAT)
+            .patch((-0.5, 12.5 * side, 13.0), 6.8, TAIL);
+    }
+    c.from((0.0, 0.0, 0.0), 0.0, 0.0);
+    if sits >= 0.5 {
+        // both paws at its whiskers
+        for side in [-1.0, 1.0] {
+            c.limb(
+                (6.0, 9.0 * side, 27.0),
+                (20.0, 6.0 * side, 41.0 + 5.0 * wash * side),
+                4.0,
+                3.6,
+                WHITE_COAT,
+            )
+            .nearer(8.0);
+        }
+    }
+    c.tail((-22.0, 0.0, 12.0), 40.0, 0.35, 0.8 * wave(1.5 * b), (3.4, 2.2), TAIL);
+    c.draw(fx);
+}

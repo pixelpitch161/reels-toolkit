@@ -413,9 +413,9 @@ fn the_elephant(fight: &mut Fight, me: usize) {
         });
     }
     let (last, end) = (run.way.len(), run.way.last().unwrap_or(fight.at(me)));
-    fight.later(on(last), |fight| {
-        fight.send(me, end, Way::slides(0.5 * last as f64).landing())
-    });
+    // (off the floor, as far as the dust is concerned)
+    let way = Way::flies(0.5 * last as f64, 0.01).landing();
+    fight.later(on(last), |fight| fight.send(me, end, way));
 }
 
 #[cfg(test)]
