@@ -184,15 +184,21 @@ impl RedKey {
 
     /// Whoever stood on it is off it: up it comes, and if the hit that did this has an echo, after that.
     fn is_left(self, fight: &mut Fight, it: It) {
-        let hitting = std::mem::take(&mut fight.now.hitting);
-        let waits = fight.still_hit(self.on.into());
-        fight.now.hitting = hitting;
+        let waits = echoes(fight, self.on.into());
         fight.later(waits, |fight| {
             if fight.stays_on(it) {
                 self.comes_up(fight, it);
             }
         });
     }
+}
+
+/// For how many more beats `v` is still hit, also by the move that is being played (by the echo of a hit, say).
+fn echoes(fight: &mut Fight, v: usize) -> f64 {
+    let hitting = std::mem::take(&mut fight.now.hitting);
+    let more = fight.still_hit(v);
+    fight.now.hitting = hitting;
+    more
 }
 
 /// The red key that `stay` is, if it is one.
@@ -410,7 +416,8 @@ fn piano_roll(fight: &mut Fight, me: usize, aim: Aim) {
     }
     let share = if lid.len() == 1 { 1.8 } else { 1.2 };
     for (i, v) in off.into_iter().enumerate() {
-        fight.later(FLIES * i as f64, |fight| {
+        let waits = echoes(fight, v).max(FLIES * i as f64);
+        fight.later(waits, |fight| {
             fight.hit(me, v, share);
         });
     }
