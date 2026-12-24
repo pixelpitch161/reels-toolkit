@@ -357,6 +357,7 @@ pub fn latest_form(name: &str) -> i64 {
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
         "TROMBONE" => super::trombone::FORM,
+        super::accordion::NAME => super::accordion::FORM,
         "ELECTRIC" => super::electric::FORM,
         super::trumpet::NAME => super::trumpet::FORM,
         "FLUGELHORN" => super::flugel::FORM,
@@ -529,6 +530,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::trombone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::accordion::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::electric::want(f, k, &v) {

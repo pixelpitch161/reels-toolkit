@@ -436,6 +436,11 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The way its instrument is turned on the VS card (opt-in), in degrees; `yaw` is the roster's.
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        yaw
+    }
+
     /// `extra_sprites()`: `[(side, yaw centre, yaw swing, roll)]`, more views for Python's sprite precompute.
     /// Nothing calls it here (sprites are drawn on demand).
     fn extra_sprites(&self) -> Vec<(usize, f64, f64, f64)> {
@@ -860,6 +865,9 @@ pub trait Look: Send + Sync {
     /// Opt-in: the frame in bytes with the count-in, the HUD and the captions on it, before the VS card. TENOR SAX: the
     /// goose's neck, over the words and the score board.
     fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
+
+    /// Opt-in: the finished frame with the VS card on it. ACCORDION: it folds the other fighter's half of the card.
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {}
 
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default

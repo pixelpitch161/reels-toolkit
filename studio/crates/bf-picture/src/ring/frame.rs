@@ -745,6 +745,12 @@ impl Picture {
             Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
             None => self.card.draw_logged(&mut out, &mut log, t),
         }
+        // (opt-in `over_title`) a look at work on the card itself
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.over_title(p, &mut out, t);
+            }
+        }
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
     }
