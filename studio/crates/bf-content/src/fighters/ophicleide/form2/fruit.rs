@@ -30,6 +30,8 @@ const WORN: f64 = 16.0;
 const LOOSE: f64 = 8.0;
 /// How high the cloud floats over the foot of the tree.
 const CLOUD: f64 = 168.0;
+/// From the middle of the enemy's ball to the joint of the neck, so that all of the head is to be seen.
+const ROOM: f64 = 58.0;
 /// The pupils, up at the cloud.
 const UP: Pt = (0, -2);
 
@@ -81,6 +83,15 @@ fn holds(s: &Scene<'_>, q: &Apple, pose: Pose) -> P2 {
         h.0 + q.side * HANGS.0 + STALK.0 - f64::from(m.0),
         h.1 + HANGS.1 + STALK.1 - f64::from(m.1),
     )
+}
+
+/// The joint `j` with the head kept clear of an enemy that stands in front of it: the ball would hide the face. It goes up and
+/// back, `need` pixels from the ball's middle.
+fn clear(j: P2, foe: P2, need: f64) -> P2 {
+    let before = ((foe.1 - j.1 + 16.0) / 16.0).clamp(0.0, 1.0);
+    let (to, far) = way(foe, (j.0, j.1.min(foe.1 - 14.0)));
+    let short = (need - far).max(0.0) * before;
+    (j.0 + to.0 * short, j.1 + to.1 * short)
 }
 
 /// Up the trunk to the joint `j`: from the ball round the front, twice round and out.
@@ -163,6 +174,8 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
             face = line(0, (0, 0));
         } else if x < b.points {
             pose = Pose::AT_US;
+            // (it shrinks from the cloud)
+            j.1 += 7.0 * go(x, b.cloud + 0.35, b.cloud + 0.5);
             face = line(
                 0,
                 if x > b.cloud + 0.35 {
@@ -210,11 +223,22 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
     let full = if q.first { Lips::Line } else { Lips::Cheeks };
     if x >= b.points {
         // its whole neck points at the enemy
-        let to = way(j0, s.foe.mid());
-        let far = (0.25 * to.1).min(26.0);
-        let out = go(x, b.points, b.points + 0.14);
-        pose = side.kept(dm::atan2(to.0.1, to.0.0));
-        j = (j0.0 + to.0.0 * far * out, j0.1 - 6.0 * out + to.0.1 * far * out);
+        // (from the side, also when it stands right below: a snout that points, not a face); twice if there is time
+        let from = clear(j0, s.foe.mid(), ROOM + 12.0);
+        let to = way(from, s.foe.mid());
+        let far = (0.35 * to.1).min(to.1 - ROOM).clamp(0.0, 34.0);
+        let out = go(x, b.points, b.points + 0.12);
+        let again = if q.first {
+            go(x, b.points + 0.3, b.points + 0.42) - go(x, b.points + 0.5, b.points + 0.6)
+        } else {
+            0.0
+        };
+        let out = out - 0.8 * again;
+        pose = match side.kept(dm::atan2(to.0.1, to.0.0)) {
+            Pose::AT_US => Pose::DOWN,
+            seen => seen,
+        };
+        j = (from.0 + to.0.0 * far * out, from.1 + to.0.1 * far * out);
         face = Face {
             lid: 2,
             pupil: if x < b.points + 0.25 { UP } else { at_foe },
@@ -261,6 +285,9 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
                 };
             }
         }
+    }
+    if x > b.crime + 0.8 && x < b.bolt && pose == Pose::AT_US {
+        j = clear(j, s.foe.mid(), ROOM - 4.0);
     }
     let u = go(x, 0.05, if q.first { WOUND } else { 0.7 });
     if u < 0.6 {

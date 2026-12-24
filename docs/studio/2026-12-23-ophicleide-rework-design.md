@@ -168,3 +168,10 @@ only: strike in one beat. "Nothing" in the tables means nothing: the band is out
 | `opc_end` | 1 if it ran to its end |
 
 Hits: `bite`, `crack`, `rip`, `spin`, `double`, `back`, `bolt`, `shove`, `gulp`, `pop`, `stone`, `hair`, `gorgon`.
+
+## 9. As built
+
+- Damage as shown at even settings is the design's number times the fight's scale; `TUNE` (2.3) scales every number of its own, `FRAIL` (2.2) every hit on it.
+- 60% wins against the whole roster at x0.45, 3% without a K.O., the K.O. at 36 s on average (59 opponents, both corners, 12 seeds each).
+- The board of SNAKE is a brighter green than first drawn, and THE LOOK dims it by 40%, not 48%: both read on a black canvas now.
+- When it loses, the blue hair that was left on the back rope flops over with it.
