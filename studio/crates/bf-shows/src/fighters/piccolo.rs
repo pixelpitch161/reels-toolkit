@@ -17,7 +17,8 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear, Worn, hex, jagged, mix, up, Wants,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE,
+    Wants, Wear, Worn, hex, jagged, mix, up,
 };
 
 /// The show.

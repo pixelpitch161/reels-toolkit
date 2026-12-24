@@ -20,7 +20,8 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, grow, hex, luma, mix, up, Wants,
+    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wants, Wear, Worn, grow, hex, luma,
+    mix, up,
 };
 
 /// The show.

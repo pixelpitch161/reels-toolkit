@@ -213,14 +213,12 @@ fn a_knocked_ball_slides_to_its_new_place() {
         for turn in &m.turns {
             for k in &turn.knocks {
                 let [x, y] = m.place(k.ball, k.t);
-                assert_eq!(lives.place(k.ball, k.t), (x, y), "{}, turn {}", name(m), turn.n);
-                assert_eq!(
-                    lives.place(k.ball, k.t + beat),
-                    (k.x, k.y),
-                    "{}, turn {}",
-                    name(m),
-                    turn.n
-                );
+                let here = lives.place(k.ball, k.t);
+                let off = bf_core::dmath::hypot(here.0 - x, here.1 - y);
+                assert!(off < 1e-9, "{}, turn {}: {off} from where it was hit", name(m), turn.n);
+                let there = lives.place(k.ball, k.t + beat);
+                let off = bf_core::dmath::hypot(there.0 - k.x, there.1 - k.y);
+                assert!(off < 1e-9, "{}, turn {}: {off} from {k:?}", name(m), turn.n);
                 let far = bf_core::dmath::hypot(k.x - x, k.y - y);
                 let frame = |i: u32| lives.place(k.ball, k.t + f64::from(i) / f64::from(FPS));
                 let leaps = (0..60).map(|i| (frame(i), frame(i + 1)));

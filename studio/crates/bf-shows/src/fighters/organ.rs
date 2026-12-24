@@ -18,7 +18,8 @@ use bf_picture::page::strike::geom::{
     P, PI, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear, Worn, hex, jagged, mix, thud, up, Wants,
+    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wants,
+    Wear, Worn, hex, jagged, mix, thud, up,
 };
 
 /// The show.

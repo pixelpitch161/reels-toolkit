@@ -600,7 +600,7 @@ fn struck<'a>(hits: impl Iterator<Item = &'a Hit>) -> Vec<usize> {
 }
 
 /// The balls on which something left by an earlier turn goes off as this one aims.
-fn gone_off(turn: &Turn) -> Vec<usize> {
+pub(super) fn gone_off(turn: &Turn) -> Vec<usize> {
     struck(turn.hits.iter().filter(|h| h.t < turn.t_one))
 }
 
@@ -868,29 +868,52 @@ impl<'m> Plan<'m> {
         });
     }
 
-    /// Goes along with the ball that the turn `k` knocks to another place of the page: it leaves with it (but not before the
-    /// turn's last blow on another ball) and is there as it comes to rest or soon after, the ball that shoots next in the
-    /// picture where that costs little.
+    /// Goes along with the ball that the turn `k` knocks to another place of the page: it leaves with it, a sixteenth after
+    /// the blow, and is there as the ball comes to rest or soon after, whom the turn still strikes then and the ball that
+    /// shoots next in the picture where that costs little. Where it cannot have in one picture whom the turn still strikes, it
+    /// leaves after the last of these blows.
     fn goes_along(&mut self, k: usize) {
         let turn = &self.m.turns[k];
         let Some(knock) = turn.knocks.iter().rfind(|knock| knock.t >= turn.t_one) else {
             return;
         };
         let on = [knock.x, knock.y];
-        let to = solve(&Picture {
-            whole: &[[on[0], on[1], ROUND]],
-            about: on,
-            tuck: TUCK,
-            zoom: (HIT[crowd(self.standing(k).len())].min(self.near(k)), Z_MIN),
-            next: self.next(k).map(|p| (p, 90.0)),
-            ..Picture::default()
-        });
-        let Some(to) = to else { return };
-        let others = blows(turn).filter(|h| h.ball != knock.ball);
-        let last = others.map(|h| h.t).fold(knock.t, f64::max);
-        let (eighth, from) = (self.bar / 8.0, last + self.bar / 16.0);
-        let there = from + self.eighths(way_px(self.at(from), to), HURRIED.0).max(2.0) * eighth - self.bar / 16.0;
-        if there < turn.t_end {
+        let later: Vec<&Hit> = blows(turn)
+            .filter(|h| h.ball != knock.ball && h.t > knock.t + 1e-6)
+            .collect();
+        let last = later.iter().map(|h| h.t).fold(knock.t, f64::max);
+        let near = HIT[crowd(self.standing(k).len())].min(self.near(k));
+        let show = |balls: &[usize], tuck: (f64, f64), least: f64| {
+            let mut whole = vec![[on[0], on[1], ROUND]];
+            whole.extend(self.round(k, balls, ROUND));
+            solve(&Picture {
+                whole: &whole,
+                about: on,
+                tuck,
+                zoom: (near, least),
+                next: self.next(k).map(|p| (p, 90.0)),
+                ..Picture::default()
+            })
+        };
+        let free = (f64::INFINITY, f64::INFINITY);
+        let all = (last > knock.t)
+            .then(|| show(&struck(later.into_iter()), free, Z_MIN))
+            .flatten();
+        let Some((to, last)) = all
+            .map(|to| (to, knock.t))
+            .or_else(|| show(&[], TUCK, Z_MIN).map(|to| (to, last)))
+        else {
+            return;
+        };
+        // it hurries where the ball's own note rings there sooner, or the turn ends
+        let rings = blows(turn).filter(|h| h.ball == knock.ball && h.t > last + 1e-6);
+        let by = rings.map(|h| h.t).fold(turn.t_end, f64::min);
+        let from = last + self.bar / 16.0;
+        let way = way_px(self.at(from), to);
+        let there = |most: f64| last + self.eighths(way, most).max(2.0) * self.bar / 8.0;
+        let there = [HURRIED.0, HURRIED.1].map(there);
+        let there = if there[0] > by + 1e-6 { there[1] } else { there[0] };
+        if there < turn.t_end + 1e-6 {
             self.glide(from, there, to);
             self.stand(there, turn.t_end, on);
         }

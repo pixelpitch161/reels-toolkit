@@ -15,7 +15,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, LOW, MID, On, P3, Pen, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up, Wants,
+    Act, Col, Fx, HIGH, Hit, LOW, MID, On, P3, Pen, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wants, Wear,
+    Worn, hex, mix, up,
 };
 
 /// The show.
@@ -24,7 +25,10 @@ pub const SHOW: Show = Show {
     lv2: Act::new(squeak).marks(tracks).hit(Hit { star: 0.0, ..CLAWS }),
     lv3: Act::new(clarion).marks(swatted).hit(CLAWS),
     // (the cat with its chin on the page's edge pulls the yarn tight)
-    low: Act::new(rhapsody).marks(slack).hit(CLAWS).camera(Wants::Foot(10.0), 2.0, 3.0),
+    low: Act::new(rhapsody)
+        .marks(slack)
+        .hit(CLAWS)
+        .camera(Wants::Foot(10.0), 2.0, 3.0),
     wears: Some(defenders),
 };
 

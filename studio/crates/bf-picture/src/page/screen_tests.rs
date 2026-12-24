@@ -101,6 +101,10 @@ fn words_can_be_read() {
                     }
                 }
             }
+            // (a number goes along with a ball that is knocked away, past its mates)
+            if turn.knocks.iter().any(|k| k.t <= t && t < k.t + beat) {
+                continue;
+            }
             // the balls that matter now, as they are drawn
             let next = m.turns.get(turn.index() + 1).and_then(|next| next.ball);
             let next = next.filter(|_| t >= turn.t_aim + 6.0 * beat);

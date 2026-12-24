@@ -69,7 +69,9 @@ fn a_strike_is_the_record() {
                 let mine: Vec<_> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
                 assert_eq!(s.blows.len(), mine.len(), "{what}");
                 for (b, h) in s.blows.iter().zip(mine) {
-                    assert_eq!((b.ball, b.popped, b.landed()), (h.ball, h.popped, h.t <= p), "{what}");
+                    // (a ball that is knocked away is gone too)
+                    assert_eq!((b.ball, b.landed()), (h.ball, h.t <= p), "{what}");
+                    assert!(b.popped == (h.popped || b.knocked), "{what}: {b:?}");
                     assert!((b.age - (p - h.t)).abs() < 1e-12, "{what}");
                     let out = dist(b.rim, b.at);
                     assert!(out < 1e-9 || (out - 1.0).abs() < 1e-9, "{what}: its rim is {out} off");

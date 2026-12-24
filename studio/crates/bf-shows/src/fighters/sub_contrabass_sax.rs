@@ -16,7 +16,8 @@ use bf_picture::page::strike::geom::{
     turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, INK, LOW, MID, On, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up, Wants,
+    Act, Blow, Col, Fx, INK, LOW, MID, On, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool, WHITE, Wants, Wear,
+    Worn, hex, mix, up,
 };
 
 /// The show.
@@ -24,7 +25,9 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(flops),
     lv2: Act::new(tape).marks(scale),
     // (the tallest horn there is stands up at the shooter's, is honoured, and falls on the enemy's head)
-    lv3: Act::new(timber).marks(rosette_left).camera(Wants::Shooter((0.0, -1.6), 2.9), -4.0, 1.0),
+    lv3: Act::new(timber)
+        .marks(rosette_left)
+        .camera(Wants::Shooter((0.0, -1.6), 2.9), -4.0, 1.0),
     low: Act::new(plan).marks(traced),
     wears: Some(bursts),
 };

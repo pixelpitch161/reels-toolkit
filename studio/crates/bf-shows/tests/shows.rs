@@ -14,7 +14,7 @@ use bf_shows::check::{check, check_show};
 fn hold_up(every: usize, cost: bool) {
     let mut bad = Vec::new();
     for (name, _) in SHOWS {
-        let found = check(name, every, cost).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found = check(name, None, every, cost).unwrap_or_else(|e| panic!("{name}: {e}"));
         if found.turns > 0 {
             let (turns, frames) = (found.turns, found.frames);
             println!("{name}: {frames} frames of {turns} turns, cost {:?}", found.cost);
@@ -73,7 +73,7 @@ fn worn(fx: &mut Fx, w: &Worn) {
 fn every_attack_there_is_can_be_drawn() {
     let mut bad = Vec::new();
     for (name, _) in SHOWS {
-        let found = check_show(name, &PLAIN, 10, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found = check_show(name, &PLAIN, None, 10, false).unwrap_or_else(|e| panic!("{name}: {e}"));
         println!("{name}: {} frames of {} turns", found.frames, found.turns);
         bad.extend(found.faults.iter().map(|fault| format!("{name}: {fault}")));
     }

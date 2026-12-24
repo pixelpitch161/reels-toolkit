@@ -2,7 +2,8 @@
 //! special's slip ([`draw`]) and NEXT ([`next`]).
 //!
 //! - **The special's slip**: a torn strip in its side's ink with the shooter's ball, LV2, LV3 or LOW on a dark tag, and
-//!   the special's name. It shoots out from under the rail on its side as the special is fired, sways a little, swells
+//!   the special's name. It shoots out from under the rail on its side as the special is fired (a beat later where
+//!   something that an earlier turn left goes off then: that has the page first), sways a little, swells
 //!   on the one, and is torn off a beat after it. Where it would hide the shooter or the ball aimed at it does all that at
 //!   the foot of the fight's room; and where it would hide a ball its blows land on it is torn off before the first of them:
 //!   its name has been read by then, and the blow is what everybody waits for.
@@ -15,7 +16,7 @@ use bf_core::dmath;
 
 use super::BarPicture;
 use super::balls::drawn_r;
-use super::camera::to_screen;
+use super::camera::{gone_off, to_screen};
 use super::hud::{UNDER_RAIL, note};
 use super::lit::vnoise;
 use super::paint::{self, Glass, INK, Ink, Layer, Letters, MAT, Stand, face, fat, mix, over};
@@ -60,13 +61,14 @@ const STAMPED: f64 = 0.10;
 const ARROW: f64 = 8.0;
 
 /// A special's slip: its side, its tag, its name's lines with the size of their letters, how far it hangs from its place
-/// under the rail, and when it is torn off.
+/// under the rail, when it comes, and when it is torn off.
 struct Slip {
     side: Side,
     tag: &'static str,
     lines: Vec<String>,
     size: u32,
     off: (i32, i32),
+    comes: f64,
     torn: f64,
 }
 
@@ -88,6 +90,7 @@ impl Slip {
             lines,
             size,
             off: (0, 0),
+            comes: turn.t_aim,
             torn: f64::INFINITY,
         })
     }
@@ -137,7 +140,10 @@ impl Slip {
         let foot = (across, FOOT - self.high() - TOP);
         // (the widest reach under the phone's buttons there)
         let fits = self.wide().2 <= SAFE_BUTTONS.0 - SAFE.0;
-        let aims = |off| self.hides(pic, off, (turn.t_aim + OUT, turn.t_one), |t| before(turn, t));
+        if !gone_off(turn).is_empty() {
+            self.comes += beat;
+        }
+        let aims = |off| self.hides(pic, off, (self.comes + OUT, turn.t_one), |t| before(turn, t));
         let blows = |off| {
             self.hides(pic, off, (turn.t_one, turn.t_one + TORN.0 * beat), |t| {
                 struck(turn, t, beat)
@@ -321,7 +327,7 @@ fn showing(pic: &BarPicture, t: f64) -> Option<(&Turn, Slip)> {
     let turn = m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn))?;
     let slip = Slip::of(turn).filter(|_| m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat))?;
     let slip = slip.hung(pic, turn);
-    (t < slip.torn + TORN.1).then_some((turn, slip))
+    (slip.comes <= t && t < slip.torn + TORN.1).then_some((turn, slip))
 }
 
 /// The box the slip that shows at `t` hangs in, with its ink: no number of a blow stands there.
@@ -345,7 +351,7 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
         f64::from(TOP) + f64::from(slip.high()) / 2.0,
     );
     let place = (f64::from(slip.off.0), f64::from(slip.off.1));
-    let (u, off) = (t - turn.t_aim, t - slip.torn);
+    let (u, off) = (t - slip.comes, t - slip.torn);
     if off >= 0.0 {
         // torn off: it drops and tumbles out at its side
         let v = off / TORN.1;
@@ -492,6 +498,7 @@ mod tests {
                 lines,
                 size,
                 off: (0, 0),
+                comes: 0.0,
                 torn: 0.0,
             };
             assert!(size >= 2 && slip.lines.len() <= 2, "{name}");

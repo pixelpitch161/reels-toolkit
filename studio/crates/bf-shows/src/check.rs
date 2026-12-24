@@ -92,29 +92,39 @@ struct Case {
     ff: FightFile,
 }
 
-/// Checks the attacks that the show of the fighter `name` draws (none of a stub's), drawing every `every`th frame (1 for
-/// all of them); `cost` for what it costs and whether the whole picture flashes too, which takes a while longer.
+/// Checks the attacks that the show of the fighter `name` draws (none of a stub's), or `only` one of them, drawing every
+/// `every`th frame (1 for all of them); `cost` for what it costs and whether the whole picture flashes too, which takes a
+/// while longer.
 ///
 /// # Errors
 /// If its matches cannot be played or drawn.
-pub fn check(name: &str, every: usize, cost: bool) -> Result<Checked, String> {
-    check_show(name, show_of(name), every, cost)
+pub fn check(name: &str, only: Option<Which>, every: usize, cost: bool) -> Result<Checked, String> {
+    check_show(name, show_of(name), only, every, cost)
 }
 
 /// [`check`] of the show `show` as the fighter `name`'s.
 ///
 /// # Errors
 /// As [`check`].
-pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> Result<Checked, String> {
+pub fn check_show(
+    name: &str,
+    show: &'static Show,
+    only: Option<Which>,
+    every: usize,
+    cost: bool,
+) -> Result<Checked, String> {
     if show.blank() {
         return Ok(Checked::default());
     }
+    let attacks: Vec<(Which, &'static str)> = (ATTACKS.into_iter())
+        .filter(|(w, _)| show.act(*w).drawn() && only.is_none_or(|o| o == *w))
+        .collect();
     let mut cases = Vec::new();
     for (left, balls) in [(true, 3), (false, 4), (true, 1)] {
-        find(name, show, left, balls, &mut cases)?;
+        find(name, show, &attacks, (left, balls), &mut cases)?;
     }
     let mut all = Checked::default();
-    for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).drawn()) {
+    for (which, attack) in &attacks {
         if cases.iter().any(|c| c.which == *which && c.first) {
             continue;
         }
@@ -126,7 +136,7 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
             )),
         }
     }
-    camera(show, &cases, &mut all);
+    camera(show, &attacks, &cases, &mut all);
     let every = every.max(1);
     let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
     let mut costs = Vec::new();
@@ -164,8 +174,8 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
 }
 
 /// Adds to `all` how much the camera sees of what the attacks of `show` want of it, over the whole matches of `cases`.
-fn camera(show: &Show, cases: &[Case], all: &mut Checked) {
-    for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).wish().is_some()) {
+fn camera(show: &Show, attacks: &[(Which, &'static str)], cases: &[Case], all: &mut Checked) {
+    for (which, attack) in attacks.iter().filter(|(w, _)| show.act(*w).wish().is_some()) {
         let (mut seen, mut turns, mut gone) = ([0, 0], 0, Vec::new());
         for c in cases {
             if gone.iter().any(|p| Arc::ptr_eq(p, &c.pic)) {
@@ -190,12 +200,16 @@ fn camera(show: &Show, cases: &[Case], all: &mut Checked) {
     }
 }
 
-/// Adds to `cases` a turn of the fighter's for each attack and end that its matches with `balls` a side have, on the
-/// left side or the right.
-fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<Case>) -> Result<(), String> {
-    let mut wanted: Vec<(Which, &str, End, &str)> = ATTACKS
-        .iter()
-        .filter(|(w, _)| show.act(*w).drawn())
+/// Adds to `cases` a turn of the fighter's for each of `attacks` and each end that its matches with `balls` a side have, on
+/// the left side or the right.
+fn find(
+    name: &str,
+    show: &'static Show,
+    attacks: &[(Which, &'static str)],
+    (left, balls): (bool, u8),
+    cases: &mut Vec<Case>,
+) -> Result<(), String> {
+    let mut wanted: Vec<(Which, &str, End, &str)> = (attacks.iter())
         .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
         .collect();
     // its first opponent; the others only for an attack that has not come up at all, and for the plain hit that is gone
@@ -478,7 +492,7 @@ mod tests {
 
     /// What the check says of it.
     fn faults(draw: fn(&mut Fx, &Strike)) -> String {
-        let found = check_show("CORNET", show(draw), 5, false).expect("its matches play");
+        let found = check_show("CORNET", show(draw), None, 5, false).expect("its matches play");
         assert!(found.frames > 100, "{} frames", found.frames);
         found.faults.join("\n")
     }
@@ -539,7 +553,7 @@ mod tests {
             low: Act::new(|fx, s| fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed)),
             ..Show::STUB
         }));
-        let found = check_show("TURNTABLES", rewind, 30, true).expect("its matches play");
+        let found = check_show("TURNTABLES", rewind, None, 30, true).expect("its matches play");
         assert!(found.step.is_some() && found.cost.is_some());
         assert!(
             !found.faults.iter().any(|f| f.contains("never came up")),

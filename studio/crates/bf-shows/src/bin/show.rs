@@ -62,7 +62,7 @@ const HELP: &str = "show FIGHTER [options]
   show FIGHTER --told           says what the show of each attack is told: what flies, when it leaves and lands, what it
                                 hits, in beats from the hit and in balls (with --attack, --end, --balls ... as above)
   show FIGHTER --check          goes through every frame of its attacks, however they end, on both sides, and says what
-                                is wrong, what the show costs and whether it flashes
+                                is wrong, what the show costs and whether it flashes (with --attack that one alone)
   show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
 ";
 
@@ -134,7 +134,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
     if o.check {
-        return checked(&o.name);
+        return checked(&o.name, o.attack);
     }
     let wanted: Vec<(Which, &str)> = ATTACKS
         .into_iter()
@@ -181,8 +181,8 @@ fn run() -> Result<(), String> {
 }
 
 /// Goes through all the frames of the show of the fighter `name` and says what is wrong with it.
-fn checked(name: &str) -> Result<(), String> {
-    let found = check(name, 1, true)?;
+fn checked(name: &str, only: Option<Which>) -> Result<(), String> {
+    let found = check(name, only, 1, true)?;
     if found.turns == 0 {
         say(format!("{name} has no show yet: its attacks are drawn by their forms"));
         return Ok(());
