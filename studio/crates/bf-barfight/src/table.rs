@@ -113,36 +113,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Flugelhorn (Brass): Wingbeat, a gust
+    // Flugelhorn (Brass): Lamp, a moth flies at the lamp its enemy is wearing
     Kit {
         fighter: "FLUGELHORN",
         attack: Attack {
-            name: "Wingbeat",
+            name: "Lamp",
             flight: Flight::Wave,
             landing: Landing::Area { r: 80.0 },
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // FLANKING CALL: two gusts curve in from above and below
+            // LOOSE THREAD: one loose thread undoes the jumpers of a whole team, ball after ball
             Special {
                 level: Level::Lv2,
-                name: "FLANKING CALL",
-                form: Form::TwoShots,
-                beats: &[(0, 0.9), (2, 0.9)],
-                power: 1.0,
-                ignore_cover: false,
-                weaken: false,
-                trick: None,
-                flight: None,
-                how: Some(Manner::Mirrored),
-            },
-            // FEATHER SHOWER: nine feathers drift over an area
-            Special {
-                level: Level::Lv3,
-                name: "FEATHER SHOWER",
-                form: Form::Fan,
-                beats: &[(0, 0.8)],
+                name: "LOOSE THREAD",
+                form: Form::Chain,
+                beats: &[(0, 1.0)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -150,12 +137,25 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TAKE WING: soars over all cover and dives on one ball
+            // GLOW UP: out of its cocoon on the one, it has wings of its own; into the bug zapper on three
+            Special {
+                level: Level::Lv3,
+                name: "GLOW UP",
+                form: Form::TwoShots,
+                beats: &[(0, 0.6), (4, 1.2)],
+                power: 1.0,
+                ignore_cover: false,
+                weaken: false,
+                trick: None,
+                flight: None,
+                how: None,
+            },
+            // BIG LAMP: the moth flies to the lamp, and the wings of its shadow beat down on every enemy ball
             Special {
                 level: Level::Low,
-                name: "TAKE WING",
-                form: Form::Giant,
-                beats: &[(0, 2.1)],
+                name: "BIG LAMP",
+                form: Form::EveryBall,
+                beats: &[(0, 0.9)],
                 power: 1.25,
                 ignore_cover: true,
                 weaken: false,
