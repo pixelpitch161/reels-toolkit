@@ -1763,7 +1763,7 @@ pub(super) const ROWS: [Row; 12] = [
                 n(2.6, 0.12, S(3)).by(STOP),
                 n(2.8, 0.12, S(2)).by(STOP),
                 n(2.97, 0.12, S(4)).by(STOP),
-                n(3.14, 0.12, S(6)).by(STOP),
+                n(3.15, 0.12, S(6)).by(STOP),
                 n(3.31, 0.12, S(7)).by(STOP),
             ])
             .off(&[

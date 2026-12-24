@@ -724,7 +724,7 @@ pub(super) const ROWS: [Row; 6] = [
                 n(-2.5, 0.45, C(2)).by(JELLY),
                 n(-2.0, 1.4, C(-1)).by(ZOOMS),
             ],
-            &[&[n(0.0, 0.1, T(1)).with(&[C(1)]).by(CLICK), n(0.14, 0.1, T(0)).by(CLICK)]],
+            &[&[n(0.0, 0.12, C(2)).with(&[C(0)]).by(PLOP), n(0.14, 0.1, T(0)).by(CLICK)]],
         )
         .act(&[
             n(1.45, 0.18, C(-1)).by(PLOP).db(2.0),

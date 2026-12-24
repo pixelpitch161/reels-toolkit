@@ -737,7 +737,7 @@ pub(super) const ROWS: [Row; 10] = [
                     n(-2.0, 0.25, C(2)).by(HOPS_UP),
                     n(-1.0, 0.45, C(3)).by(UP_AND_DOWN),
                 ],
-                &[&[n(0.0, 0.8, C(2)).with(&[C(0)]).by(SLAP)]],
+                &[&[n(0.0, 0.12, C(2)).by(WOOD), n(0.13, 0.7, C(0)).by(HUMS)]],
             )
             .act(&[
                 n(0.95, 0.15, C(0)).with(&[L(0)]).by(WOOD),
@@ -1564,7 +1564,7 @@ pub(super) const ROWS: [Row; 10] = [
                     n(-2.0, 0.45, H(2)).by(STRETCH),
                     n(-1.5, 0.95, H(3)).by(STRETCH),
                 ],
-                &[&[n(0.0, 0.8, L(0)).with(&[L(3)]).by(SLAP)]],
+                &[&[n(0.0, 0.8, L(0)).with(&[C(1)]).by(POPS)]],
             )
             .stays(&[
                 n(2.0, 0.2, C(3)).by(POPS),

@@ -299,7 +299,7 @@ pub(super) const ROWS: [Row; 5] = [
                 n(2.35, 0.1, HEAD).by(SNIFFS).db(-6.0),
                 n(2.65, 0.1, HEAD).by(SNIFFS).db(-6.0),
                 n(3.0, 0.1, HEAD).by(TIPTOE),
-                n(3.14, 0.7, HEAD).by(BRUSH).db(2.0),
+                n(3.15, 0.7, HEAD).by(BRUSH).db(2.0),
             ])
             .band(&[(2.1, 3.9, -9.0)]),
             // CHAINSAW: a roll that is no roll, louder and louder; it bites, and bites, right round you; nothing; and your piece drops one
@@ -446,7 +446,7 @@ pub(super) const ROWS: [Row; 5] = [
             own(
                 &[n(-4.0, 1.8, C(2)).by(ROLL_UP), n(-2.0, 1.45, C(3)).by(ROLL_UP)],
                 &[
-                    &[n(0.0, 0.4, C(3))],
+                    &[n(0.0, 0.4, C(2)).with(&[L(0)])],
                     &[n(0.0, 0.4, C(4))],
                     &[n(0.0, 0.4, C(5))],
                     &[n(0.0, 0.4, C(6))],

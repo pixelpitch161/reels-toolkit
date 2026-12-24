@@ -258,12 +258,8 @@ impl Keys {
         }
         let (lo, hi) = self.range;
         let first = self.lower(p, 0);
-        let lower = (1..=self.down).map(|k| self.lower(p, k));
-        lower
-            .filter(|&m| lo <= m && m < first)
-            .last()
-            .unwrap_or(first)
-            .clamp(lo, hi)
+        let mut lower = (1..=self.down).map(|k| self.lower(p, k));
+        lower.rfind(|&m| lo <= m && m < first).unwrap_or(first).clamp(lo, hi)
     }
 
     /// The note `p`, `k` chord tones lower; under the instrument's range where there is none.

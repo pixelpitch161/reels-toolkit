@@ -630,7 +630,7 @@ pub(super) const ROWS: [Row; 10] = [
                     n(2.66, 0.1, S(2)).by(STAC).db(-2.0),
                     n(2.82, 0.1, S(1)).by(STAC).db(-3.0),
                     n(2.98, 0.1, S(2)).by(STAC).db(-3.0),
-                    n(3.14, 0.1, S(1)).by(STAC).db(-4.0),
+                    n(3.15, 0.1, S(1)).by(STAC).db(-4.0),
                     n(3.3, 0.1, S(0)).by(STAC).db(-5.0),
                 ])
                 .alone(&[
@@ -887,7 +887,7 @@ pub(super) const ROWS: [Row; 10] = [
                 n(-1.5, 0.95, C(0)).by(QUIVERS),
             ],
             &[&[
-                n(0.0, 0.14, L(0)).with(&[C(0)]).by(CLACKS),
+                n(0.0, 0.18, L(1)).with(&[C(1)]).by(IRON),
                 n(0.3, 0.5, C(1)).by(TOO_HIGH),
             ]],
         )
@@ -1033,10 +1033,10 @@ pub(super) const ROWS: [Row; 10] = [
                 n(-0.75, 0.12, C(2)).by(PLOP).db(-3.0),
                 n(-0.56, 0.12, C(1)).by(PLOP).db(-5.0),
             ],
-            &[&[n(0.0, 0.15, T(2)).with(&[C(0)]).by(FLAP).hard()]],
+            &[&[n(0.0, 0.2, C(0)).with(&[C(2)]).by(SPLAT).hard()]],
         )
         .act(&[
-            n(1.5, 0.15, T(1)).with(&[C(0)]).by(FLAP).db(-2.0),
+            n(1.5, 0.2, C(0)).with(&[C(1)]).by(SPLAT).db(-2.0),
             n(2.15, 0.35, C(0)).by(GLIDES_UP).db(-2.0),
             n(2.55, 0.08, T(3)).by(STOP).db(-6.0),
             n(2.75, 0.08, T(4)).by(STOP).db(-7.0),
