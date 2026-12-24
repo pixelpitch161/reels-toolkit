@@ -1411,6 +1411,85 @@ fn bowler(fx: &mut Fx, at: P3, roll: f64, k: f64, tall: f64, round: f64) {
     fx.tool(t);
 }
 
+/// The other hats, and when each comes down on the ones before it: a boater, a fez, a cowboy's, a party hat; how high the brim of
+/// each sits over the ball's middle, and their colours as they lie flat.
+const MORE: [(f64, f64); 4] = [(1.0, 1.66), (1.5, 2.14), (2.0, 2.78), (2.5, 3.36)];
+const STRAW: Col = hex(0xffedb0);
+const STETSON: Col = hex(0xe8b068);
+const PARTY: Col = hex(0x52d6e4);
+const SUN: Col = hex(0xffd84a);
+
+/// One of them, the middle of its brim at `at`, turned by `roll`, `k` its size, `flat` how far it is pressed.
+fn another(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64, which: usize) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k * (1.0 - flat)));
+    match which {
+        0 => {
+            t.bar(-0.80, 0.0, 0.80, 0.62, STRAW);
+            t.bar(-0.81, 0.10, 0.81, 0.34, RUBBER);
+            t.oval((0.0, 0.62), 0.80, 0.12, mix(STRAW, WHITE, 0.5));
+            t.oval((0.0, 0.0), 1.46, 0.19, STRAW);
+        }
+        1 => {
+            t.slab(&[(-0.70, -0.06), (0.70, -0.06), (0.50, 0.86), (-0.50, 0.86)], RUBBER);
+            t.oval((0.0, 0.86), 0.50, 0.11, RUBBER_HI);
+            t.taper(
+                &smooth(&[(0.0, 0.92), (0.44, 0.90), (0.72, 0.62), (0.74, 0.34)], 3),
+                0.06 * k,
+                0.06 * k,
+                SUN,
+            );
+            t.taper(&[(0.74, 0.36), (0.76, 0.06)], 0.10 * k, 0.17 * k, SUN);
+        }
+        2 => {
+            let crown = [
+                (-0.76, 0.0),
+                (-0.74, 0.52),
+                (-0.48, 0.94),
+                (0.0, 0.74),
+                (0.48, 0.94),
+                (0.74, 0.52),
+                (0.76, 0.0),
+            ];
+            t.slab(&smooth(&crown, 3), STETSON);
+            t.bar(-0.77, 0.04, 0.77, 0.24, WOOD_LO);
+            let brim = [(-1.56, 0.44), (-1.22, 0.06), (0.0, -0.08), (1.22, 0.06), (1.56, 0.44)];
+            t.taper(&smooth(&brim, 4), 0.17 * k, 0.17 * k, STETSON);
+        }
+        _ => {
+            t.slab(&[(-0.66, 0.0), (0.66, 0.0), (0.0, 1.44)], PARTY);
+            t.slab(&[(-0.55, 0.24), (0.42, 0.52), (0.31, 0.76), (-0.44, 0.48)], SUN)
+                .flat();
+            t.slab(&[(-0.29, 0.80), (0.22, 0.96), (0.11, 1.20), (-0.18, 1.06)], ROSE)
+                .flat();
+            for i in 0..5 {
+                t.dot((-0.6 + 0.3 * f64::from(i), 0.0), 0.17 * k, WHITE);
+            }
+            t.dot((0.0, 1.46), 0.24 * k, WHITE);
+        }
+    }
+    t.shrink(1.0);
+    fx.tool(t);
+}
+
+/// How far the tower of hats bends to one side at its top, in balls: to where nobody stands.
+fn bends(c: P, balls: &[P]) -> f64 {
+    let room = |by: f64| {
+        (balls.iter())
+            .flat_map(|b| [2.4, 3.4, 4.4].map(|y| dist(*b, (c.0 + by * (y / 4.4) * (y / 4.4), c.1 - y))))
+            .fold(9.0, f64::min)
+    };
+    [0.25, -1.5, 1.5]
+        .into_iter()
+        .fold((0.25, -1.0), |best, by| {
+            let r = room(by).min(2.5);
+            if r > best.1 + 0.05 { (by, r) } else { best }
+        })
+        .0
+}
+
 fn derby_hat(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let brow = |c: P| (c.0, c.1 - SEAT);
@@ -1624,11 +1703,14 @@ fn free_side(c: P, balls: &[P]) -> f64 {
     if taken(-1.0) && !taken(1.0) { 1.0 } else { -1.0 }
 }
 
-/// The bowler on its enemy: too big, down over the eyes, and somebody is in there. Then the mallet.
+/// The bowler on its enemy: too big, down over the eyes, and somebody is in there. That is not all: another hat comes down on that,
+/// and another, a whole tower. Then the mallet.
 fn worn_hat(fx: &mut Fx, w: &Worn) {
     let c = w.at;
     let side = free_side(c, &w.balls);
     let Some(gone) = w.ended else {
+        let plops: f64 = MORE.iter().map(|&(at, _)| fade((w.b - at) * w.beat, 0.16)).sum();
+        let pressed = ei(seg(w.b, 3.86, 4.0));
         let clap = fade(w.age, 0.16);
         let since = (w.b - w.b.floor()) * w.beat;
         // it hops on every beat, the hat a little later than who wears it
@@ -1640,18 +1722,41 @@ fn worn_hat(fx: &mut Fx, w: &Worn) {
         let peek = 0.22 * bump(seg(w.b, 2.4, 3.3));
         bowler(
             fx,
-            up((c.0, c.1 - SEAT - late - peek + 0.24 * clap), MID + 0.8),
+            up((c.0, c.1 - SEAT - late - peek + 0.24 * clap + 0.16 * plops), MID + 0.8),
             0.06 * sin(w.t * 5.0) * calm + 0.16 * ring(w.age, 3.0, 0.8),
             WIDE,
-            1.0 - 0.3 * clap + 0.06 * ring(w.age, 6.0, 0.5),
+            1.0 - 0.3 * clap + 0.06 * ring(w.age, 6.0, 0.5) - 0.16 * plops,
             0.5,
         );
+        // the tower sways, the more the higher it is
+        let high = seg(w.b, 1.0, 2.7);
+        let bend = bends(c, &w.balls) + 0.45 * high * sin(PI * w.b);
+        for (i, &(at, y)) in MORE.iter().enumerate() {
+            let falls = ei(seg(w.b, at - 0.4, at));
+            if falls <= 0.0 {
+                continue;
+            }
+            let since_it = (w.b - at) * w.beat;
+            // (it gives under every one that comes down on it)
+            let later: f64 = MORE[i + 1..].iter().map(|&(b, _)| fade((w.b - b) * w.beat, 0.16)).sum();
+            let y = lerp(y, SEAT + 0.35 + 0.10 * i as f64, pressed) - 0.10 * later - 0.14 * plops + late;
+            let u = y / 4.4;
+            let p = (c.0 + bend * u * u, c.1 - y - 5.5 * (1.0 - falls));
+            another(
+                fx,
+                up(p, MID + 0.9 + 0.1 * i as f64 + 2.0 * (1.0 - falls)),
+                0.9 * bend * u * 0.45 + 0.8 * (1.0 - falls) + 0.10 * ring(since_it, 4.0, 0.5),
+                1.0,
+                (0.35 * fade(since_it, 0.14)).max(0.55 * pressed),
+                i,
+            );
+        }
         fx.pose(
             w.ball,
             Pose {
                 off: (0.0, -hop),
                 lift: hop,
-                squash: -0.12 * fade(since - 0.22, 0.12) * calm,
+                squash: -0.12 * fade(since - 0.22, 0.12) * calm - 0.16 * plops.min(1.0),
                 way: PI / 2.0,
                 ..Pose::REST
             },
@@ -1688,6 +1793,28 @@ fn worn_hat(fx: &mut Fx, w: &Worn) {
         0.25 + 0.75 * (1.0 - press) + 0.4 * spring * (1.0 - up_),
         lies,
     );
+    // (and what is left of the others: four pancakes on top, that fly off one by one)
+    for (i, col) in [STRAW, RUBBER, STETSON, PARTY].into_iter().enumerate() {
+        if w.b < MORE[i].0 {
+            continue;
+        }
+        let n = i as f64;
+        let off_ = seg(gone, 0.24 + 0.05 * n, 0.95);
+        let way = [-0.7, 0.5, -0.25, 0.9][i];
+        let p = (
+            at.0 * (1.0 - off_) + (c.0 + 4.2 * way) * off_,
+            (c.1 - 0.75 - 0.24 * n + 0.42 * press) * (1.0 - off_) + (c.1 + 1.3) * off_ - 3.4 * bump(off_),
+        );
+        let mut t = Tool::new(
+            Place::facing(up(p, MID + 1.0 + 0.1 * n + 2.0 * bump(off_)), 7.0 * way * off_).scaled(
+                (1.0 - ei(seg(gone, 0.85, 1.15))).max(0.01),
+                (1.0 - ei(seg(gone, 0.85, 1.15))).max(0.01),
+            ),
+        );
+        t.oval((0.0, 0.0), 1.45, 0.20, col);
+        t.oval((0.0, 0.07), 0.80, 0.11, mix(col, WHITE, 0.4)).flat();
+        fx.tool(t);
+    }
     let leave = seg(gone, 0.22, 0.6);
     swung(fx, c, side, 1.0 - ei(seg(gone, 0.4, 0.62)), 0.0, 1.0, eo(leave));
     fx.star(up((c.0, c.1 - 0.6), LOW), 3.0, hex(0xffb03a), gone, w.seed);
