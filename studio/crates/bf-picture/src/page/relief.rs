@@ -30,8 +30,8 @@ pub(crate) const FS: f64 = 2.0;
 pub(crate) const NOTE_H: f64 = 8.5;
 /// How steeply the ink's normal leans for its height's slope.
 pub(crate) const BEVEL_K: f64 = 10.0;
-/// The ink's colour before light: black lacquer.
-pub(crate) const INK_ALB: [f64; 3] = [24.0, 17.0, 38.0];
+/// The ink's colour before light: indigo lacquer (black, the notes looked like holes in the page).
+pub(crate) const INK_ALB: [f64; 3] = [48.0, 33.0, 79.0];
 
 /// The page's samples across and down.
 const COLS: usize = (PAGE_W * FS) as usize;

@@ -477,6 +477,7 @@ impl Hud {
             let at = (at.0, if friendly { at.1 + FRIENDLY.1 / 2.0 } else { at.1 });
             let frame = (u / F + 1e-6) as usize;
             let letters = Letters {
+                tall: false,
                 size: sized(n.size, pic.art.number_size),
                 face: match n.tells {
                     Tells::Blow => ([255.0, 252.0, 240.0], [255.0, 224.0, 160.0]),
@@ -605,6 +606,7 @@ impl Hud {
         let v = (b - comes.min(long / 4.0)) * beat;
         if v >= 0.0 {
             let letters = Letters {
+                tall: false,
                 size,
                 face: ([255.0, 238.0, 150.0], [255.0, 190.0, 60.0]),
                 ink: 3,

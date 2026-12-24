@@ -18,7 +18,7 @@ use bf_core::dmath;
 use bf_core::rng::Generator;
 
 use super::lit::vnoise;
-use crate::config::{H, W, ss};
+use crate::config::{H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 
 /// The paper: old, so that the lamp's light on it is warm and never white.
@@ -58,6 +58,14 @@ const FIBRE_TONES: [[u8; 3]; 3] = [[198, 170, 128], [248, 232, 202], [184, 150, 
 /// gone, how strongly, and how far in it reaches at the least and how much farther in places (page units).
 const GRAIN: (f32, f32) = (0.10, 0.10);
 const OLD_EDGE: ([f32; 3], f32, f64, f64) = ([176.0, 122.0, 78.0], 0.42, 17.0, 9.0);
+/// The sides' colours on the page: how strong each lies where it is thin and where it is deep, and how much more along its
+/// shore.
+const WASH: (f64, f64, f64) = (0.28, 0.50, 0.30);
+/// How wide the bare margin round the page is, and how far the colour runs over it or stays behind (page units).
+const MARGIN: (f64, f64) = (9.5, 2.6);
+/// The colours' shores: how far they lie off the page's middle, and how far they run out from there, in wide bays and in
+/// small ones (page units).
+const SHORE: (f64, f64, f64) = (13.0, 9.0, 3.5);
 /// The tune: its ink's strength, a note's head (half as wide and half as tall), the width of its stem and how long that
 /// is, and how thick a beam is.
 const TUNE_INK: f32 = 0.34;
@@ -137,10 +145,19 @@ struct Level {
 impl Paper {
     /// The page of a match with the seed `seed`, its balls standing at `balls` and the pieces of `cover` on it: printed
     /// with them where `printed`, else bare; and its halvings. The tune keeps clear of both.
-    pub(crate) fn new(seed: u64, cover: &[CoverPiece], balls: &[(f64, f64)], printed: bool) -> Paper {
+    pub(crate) fn new(
+        seed: u64,
+        cover: &[CoverPiece],
+        balls: &[(f64, f64)],
+        printed: bool,
+        sides: Option<[[u8; 3]; 2]>,
+    ) -> Paper {
         let mut c = Canvas::new((PAGE_W * PX) as usize, (PAGE_H * PX) as usize, PAPER);
         fibre(&mut c, seed);
         aged(&mut c);
+        if let Some(sides) = sides {
+            washed(&mut c, seed, sides);
+        }
         let clear: Vec<(f64, f64, f64)> = (balls.iter().map(|&(x, y)| (x, y, CLEAR.0)))
             .chain(cover.iter().map(|k| (k.x, k.y, reach(k) + CLEAR.1)))
             .collect();
@@ -546,6 +563,56 @@ fn aged(c: &mut Canvas) {
     }
 }
 
+/// Washes each half of the page in its side's colour, thin as water colour: up to a ragged shore on either side of the
+/// page's middle, where a strip of bare paper stays between them; the colour lies in clouds and has gathered along its shore.
+fn washed(c: &mut Canvas, seed: u64, sides: [[u8; 3]; 2]) {
+    const BLOCK: usize = 4;
+    let tints = sides.map(|col| {
+        let col = super::lit::lifted(col.map(f64::from));
+        let top = col[0].max(col[1]).max(col[2]).max(1.0);
+        // (its hue, light: a dark side's colour washes as light as a light one's)
+        col.map(|v| lerp(v, v / top * 255.0, 0.7) / 255.0)
+    });
+    let shore = |v: f64, s: u64| {
+        let at = |k: f64, w: u64| 2.0 * vnoise(v * k, 0.5, seed ^ (s * 77 + w)) - 1.0;
+        SHORE.0 + SHORE.1 * at(0.013, 1) + SHORE.2 * at(0.07, 2) + 1.4 * at(0.42, 3)
+    };
+    let blocks = c.w.div_ceil(BLOCK);
+    let clouds: Vec<f64> = (0..blocks * c.h.div_ceil(BLOCK))
+        .map(|i| {
+            let (x, y) = ((i % blocks) as f64, (i / blocks) as f64);
+            0.65 * vnoise(x * 0.036, y * 0.036, seed ^ 91) + 0.35 * vnoise(x * 0.15, y * 0.15, seed ^ 92)
+        })
+        .collect();
+    let (thin, deep, rim) = WASH;
+    for y in 0..c.h {
+        let v = (y as f64 + 0.5) / PX;
+        let shores = [shore(v, 0), shore(v, 1)];
+        for x in 0..c.w {
+            let u = (x as f64 + 0.5) / PX;
+            let s = usize::from(u > PAGE_W / 2.0);
+            let edge = u.min(PAGE_W - u).min(v.min(PAGE_H - v));
+            // (round the page a margin stays bare)
+            let margin = if edge < 2.0 * MARGIN.0 {
+                MARGIN.0 + MARGIN.1 * (2.0 * vnoise((u + v) * 0.09, (u - v) * 0.09, seed ^ 93) - 1.0)
+            } else {
+                MARGIN.0
+            };
+            let off = ((u - PAGE_W / 2.0).abs() - shores[s]).min(edge - margin);
+            if off <= 0.0 {
+                continue;
+            }
+            let cloud = clouds[y / BLOCK * blocks + x / BLOCK];
+            let k = lerp(thin, deep, ss(0.30, 0.72, cloud)) + rim * dmath::exp(-off / 2.2);
+            let k = (k * (off * PX).min(1.0)) as f32;
+            let i = (y * c.w + x) * 3;
+            for (p, t) in c.px[i..i + 3].iter_mut().zip(tints[s]) {
+                *p *= 1.0 - k + k * t as f32;
+            }
+        }
+    }
+}
+
 /// The tune, from the match's seed: groups of one, two or four small notes along every bar of the staves, left out where
 /// one of the discs of `clear` (each its middle and its radius) stands.
 fn tune(c: &mut Canvas, seed: u64, clear: &[(f64, f64, f64)]) {
@@ -642,6 +709,35 @@ fn tune(c: &mut Canvas, seed: u64, clear: &[(f64, f64, f64)]) {
         c.mix(i % w, i / w, PRINT, TUNE_INK * share);
     }
 }
+
+/// The page's torn edge at the page point (`x`, `y`): how far inside its outline the point lies, and how far inside the
+/// line where the tear has left the printed face and only the paper's light fibres show, both page units (below 0
+/// outside). The sheet was torn out of its book all round: the outline runs a little out of the page's rectangle, the face
+/// a little into it.
+pub(crate) fn torn(x: f64, y: f64) -> (f64, f64) {
+    let (left, right, top, foot) = (x, PAGE_W - x, y, PAGE_H - y);
+    let edge = left.min(right).min(top.min(foot));
+    if !(-TORN.0..TORN.1).contains(&edge) {
+        return (edge, edge);
+    }
+    // along which edge, and where on it
+    let (s, side) = if edge == top {
+        (x, 21)
+    } else if edge == foot {
+        (x, 22)
+    } else if edge == left {
+        (y, 23)
+    } else {
+        (y, 24)
+    };
+    let at = |k: f64, w: u64| vnoise(s * k, 0.5, side * 16 + w);
+    let out = 0.6 + 3.4 * at(0.035, 1) + 2.0 * at(0.17, 2) + 1.0 * at(0.75, 3);
+    let face = 0.8 + 1.8 * at(0.05, 4) + 2.6 * at(0.21, 5) * at(0.09, 6) + 0.9 * at(0.9, 7);
+    (edge + out, edge - face)
+}
+
+/// How far out of the page's rectangle its torn edge can run, and how far into it.
+const TORN: (f64, f64) = (7.5, 6.5);
 
 /// The staves' middle lines, down the page.
 pub(super) fn middle_lines() -> [f64; 4] {

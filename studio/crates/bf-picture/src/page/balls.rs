@@ -1,5 +1,5 @@
 //! The balls on the page (the better version, r02 3.3): each a glass with its side's drink in it, which is its HP, and
-//! its instrument; it stands on a square mat whose band runs down with the drink.
+//! its instrument; it stands on a square mat with a gauge at its foot that runs dry with the drink.
 //!
 //! - [`Lives`] is what the record says of every ball: the blows it took ([`Took`]), the HP it got back, when it popped,
 //!   the states it was in ([`Span`]), the domes and the ice that burst ([`Burst`]), and where it is: a ball that is
@@ -35,7 +35,7 @@ const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
 /// From when to when its mat sinks into the dark, in beats after the pop.
 const DARKENS: (f64, f64) = (1.75, 3.75);
 
-/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
+/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's mats have dashed frames: closer ones are
 /// taken for one side at a glance.
 const ALIKE: f64 = 25.0;
 
@@ -73,7 +73,7 @@ impl Span {
     }
 }
 
-/// A blow a ball took, as its life remembers it: what the drink, the band, the cracks and the stain go by. Its times
+/// A blow a ball took, as its life remembers it: what the drink, the gauge, the cracks and the stain go by. Its times
 /// are the video's (which are the picture's too, but for the standstill on the one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Took {
@@ -628,7 +628,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
     let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
     let alike = glass::apart(cols[0], cols[1]) < ALIKE;
     let beat = d.bar() / 4.0;
-    // (what is left of a low ball's band flashes on every beat)
+    // (a low ball's mat and what is left in its gauge flash on every beat)
     let flash = 0.9 * (1.0 - ss(0.05, 0.40, (now / beat).rem_euclid(1.0)));
     (m.balls.iter().enumerate())
         .map(|(i, b)| {
@@ -665,7 +665,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
 const LOW: f64 = 0.20;
 
 /// How much of its HP the ball `ball` has at the video's time `now`, and how much the slice it is just losing still shows
-/// ([`Lives::level`]): what its mat's band tells; a winner's fills up again in a bar.
+/// ([`Lives::level`]): what its mat's gauge tells; a winner's fills up again in a bar.
 pub(crate) fn level(d: &Draw, ball: usize, now: f64) -> (f64, f64) {
     filled(d, ball, now, d.pic.scene.lives.level(ball, now))
 }
@@ -797,7 +797,7 @@ mod tests {
     use super::super::tests::{MATCHES, art, name, picture_of};
     use super::*;
 
-    /// The drink is the HP and the band on the mat is the drink: as a turn ends, once its last blow has run out, every
+    /// The drink is the HP and the gauge on the mat is the drink: as a turn ends, once its last blow has run out, every
     /// glass holds just what the record says its ball has left.
     #[test]
     fn a_glass_holds_its_balls_hp() {

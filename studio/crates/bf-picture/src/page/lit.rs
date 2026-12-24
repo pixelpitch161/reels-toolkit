@@ -37,7 +37,7 @@
 //! ```text
 //! pool  = spill + (1 - spill)((1 - shade)(1 - smoothstep(pool.0, pool.1, d)) + shade (1 - smoothstep(.8 pool.1,
 //!         .86 pool.1, d))), d = |(x, y) - aim| on the screen
-//! room  = (1 - 0.75 dim) cone(x, y)
+//! room  = (1 - 0.72 dim) cone(x, y)
 //! light = room (amb (1 - ao) + key max(n.l, 0) pool (1 - 0.85 shadow)
 //!         + each side: rgb max(n.v / |v|, 0) / (1 + (|v| / side_r)^2) side_k (1 - 0.4 ao))
 //!       + each emitter: rgb (0.3 + 0.7 max(n.v / |v|, 0)) / (1 + (|v| / r)^2) (1 - (|v| / 4r)^2)^2
@@ -70,6 +70,7 @@ use super::camera::to_page;
 use super::hops::Hops;
 use super::lamp::Lamp;
 use super::mat::{self, Mat};
+use super::paper;
 use super::place::{Ground, Stands};
 use super::pose::{self, Stance};
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
@@ -101,13 +102,17 @@ const LIFTED: f64 = 0.2;
 /// the ball's drawn radius); and the share of it the raised ink takes.
 const BALL_AO: (f64, f64, f64) = (0.42, 0.1, 1.9);
 const INK_AO: f64 = 0.7;
+/// The fibres of the page's torn edge: their colour, and the light they have of their own in the dark and the share of the
+/// place's light they take besides.
+const FIBRE: [f64; 3] = [255.0, 244.0, 220.0];
+const FIBRE_LIGHT: (f64, f64) = (0.42, 0.62);
 /// The page's bevelled edge: how far in from the edge it runs, and how far its normal leans out there.
 const BEVEL: (f64, f64) = (1.4, 0.9);
 /// How much a full shadow takes of the key, and a full ambient occlusion of the side lights.
 const SHADE: (f64, f64) = (0.85, 0.4);
 /// How much of the room's light a lights-out takes at its darkest ([`lamp`]), and how much of the light on the glass
 /// balls and on what stands on them ([`glass_lamp`]): less, so the fighters still read in the dark.
-const DIM: f64 = 0.75;
+const DIM: f64 = 0.72;
 const GLASS_DIM: f64 = 0.5;
 /// Where the edge of the lamp's shade falls in its pool, shares of the pool's second radius.
 const SHADE_EDGE: (f64, f64) = (0.80, 0.86);
@@ -290,8 +295,9 @@ impl<'a> World<'a> {
                 }
                 let (x, y) = middle(sx, sy);
                 let (ink, on_mat) = (inked[sy * W + sx], unlit.covered(sx, sy));
-                // how much of the pixel the page covers
-                let on = (x.min(PAGE_W - x).min(y.min(PAGE_H - y)) * view.2 + 0.5).clamp(0.0, 1.0);
+                // how much of the pixel the page covers, and how much of that its printed face
+                let (sheet, face) = paper::torn(x, y);
+                let [on, face] = [sheet, face].map(|into| (into * view.2 + 0.5).clamp(0.0, 1.0));
                 let shade = stands.shade(sx, sy);
                 let mut col = [0.0; 3];
                 if on_mat {
@@ -336,6 +342,10 @@ impl<'a> World<'a> {
                             col.map(|c| c * s.lit + s.glint)
                         };
                     }
+                }
+                if on > 0.0 && face < 1.0 && !on_mat {
+                    let fibre = self.fibre((x, y), sheet, shade);
+                    col = std::array::from_fn(|c| lerp(fibre[c], col[c], face));
                 }
                 if on < 1.0 && !on_mat {
                     let off = ground.at(self, sx, sy, shade);
@@ -560,6 +570,17 @@ impl<'a> World<'a> {
         eased(alb, light, heads)
     }
 
+    /// The light fibres along the page's torn edge at the page point (`x`, `y`), `into` page units inside its outline: they
+    /// stand up out of the paper and catch what light there is, so the sheet's edge shows in the dark too.
+    fn fibre(&self, (x, y): (f64, f64), into: f64, shade: f64) -> [f64; 3] {
+        let (light, _, _, _) = self.light([x, y, 0.0], [0.0, 0.0, 1.0], shade, 0.0);
+        let grain = 0.90 + 0.16 * vnoise(x * 1.3, y * 1.3, 77);
+        // (its very edge is thin: the dark under the page shows through)
+        let thin = lerp(0.80, 1.0, ss(0.0, 1.4, into));
+        let least = FIBRE_LIGHT.0 * lamp(self.dim) * (1.0 - 0.5 * shade);
+        std::array::from_fn(|c| FIBRE[c] * grain * thin * (least + FIBRE_LIGHT.1 * light[c]))
+    }
+
     /// The floating balls' shade at the page point (`x`, `y`) at the height `h` (the paper, the raised ink, the desk,
     /// the line-up card's sheet or a piece of glass), the page's balls and the card's together: the darkest of their
     /// shadows from the key, and of their ambient occlusions, each 0 to 1; none higher than their middles (`h > HB`),
@@ -734,7 +755,7 @@ pub(super) fn knee(c: [f64; 3]) -> [f64; 3] {
     c.map(|v| v * k)
 }
 
-/// How strong the room's light is in a lights-out's dark `dim` (0 to 1, [`World::dim`]): `1 - 0.75 dim`. The world's
+/// How strong the room's light is in a lights-out's dark `dim` (0 to 1, [`World::dim`]): `1 - 0.72 dim`. The world's
 /// ambient, key and side lights take it ([`World::light`]), and so do the shooters' glow and light
 /// ([`balls::shooters`]).
 pub(crate) fn lamp(dim: f64) -> f64 {
@@ -843,6 +864,7 @@ impl Unlit {
         scene.spills.soak(&mut paper, w.d, w.now);
         w.struck.paint(&mut paper);
         let mut mats = vec![false; W * H];
+        super::way::dots(&mut paper, &mut mats, w.d, w.now, &w.struck.unringed);
         mat::lay(&mut paper, &mut mats, w.d, &w.mats);
         Unlit {
             paper,

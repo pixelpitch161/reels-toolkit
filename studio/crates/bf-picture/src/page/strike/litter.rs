@@ -3,7 +3,7 @@
 //! instrument, thrown out of its glass up at the lens. What is left of a blow that pops its ball flies on to the next
 //! one as a lump of the drink, and a shot that a dome throws back flies home in ice ([`flung`]); a struck ball shakes the
 //! last drops off. Glass is solid here, white where the light meets its edge: it
-//! flies, falls and lies on the page to the end of the match.
+//! flies, falls and lies on the page for some turns, until it is swept away ([`SWEPT`]).
 //!
 //! All of it is what the *ball* loses, so no show can switch it off or change it: it goes by the blow alone ([`Took`]).
 //! What flies low and what lies goes under the balls ([`under`]), the rest over them ([`over`]).
@@ -47,7 +47,10 @@ const CHIPS: [u64; 3] = [0, 3, 7];
 const SHARDS: (u64, u64) = (14, 18);
 /// Glass that has lain on the page for some turns has lost its shine: from when to when that goes, in bars, and how much of
 /// its light is left. (All of it bright, a match's last turns would glitter all over the page and nobody would find the balls.)
-const DULLED: ((f64, f64), f64) = ((1.0, 3.5), 0.42);
+const DULLED: ((f64, f64), f64) = ((1.0, 3.5), 0.62);
+/// What lies on the page does not stay for good, or a match's last turns would be fought on a rubbish heap: from when to when a
+/// splinter shrinks away, in bars after its blow, the first of them and the last.
+const SWEPT: [(f64, f64); 2] = [(3.0, 4.0), (7.0, 8.5)];
 /// How long a popped ball's instrument is in the air, seconds, and when it starts to go.
 const THROWN: (f64, f64) = (0.95, 0.80);
 /// How many slabs a dome breaks into, and a block of ice; and their colour, dome's and ice's.
@@ -211,6 +214,12 @@ fn out(c: S, way: f64, far: f64, z: f64) -> S {
 /// What lies on the page by now and the chips flying low over it, drawn into `arr` under the balls of the world `w`.
 pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
     let (z, bar) = (w.d.z(), w.d.bar());
+    // (how much is left of a splinter that has lain there for `free` seconds)
+    let swept = |chip: &Chip, free: f64| {
+        let k = rnd(chip.seed, 91);
+        let [first, last] = SWEPT;
+        1.0 - ss(lerp(first.0, last.0, k), lerp(first.1, last.1, k), free / bar)
+    };
     // (how lit what has lain there for `free` seconds still is)
     let dulled = |scale: Scale, free: f64| {
         let ((from, to), left) = DULLED;
@@ -222,16 +231,34 @@ pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
     each(w, |_, b, c, free, col, scale| {
         let scale = dulled(scale, free);
         for chip in chips(b) {
-            glint(arr, &chip, c, free, mix(col, WHITE, 0.25), scale, z);
+            glint(arr, &chip, c, free, mix(col, WHITE, 0.25), scale, z, swept(&chip, free));
         }
         for shard in shards(b).filter(|s| free >= s.flies) {
-            glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
+            glint(
+                arr,
+                &shard,
+                c,
+                free,
+                mix(col, WHITE, 0.22),
+                scale,
+                z,
+                swept(&shard, free),
+            );
         }
     });
     let scale = Scale::of(w);
     burst(w, |b, c, free| {
         for slab in slabs(b).filter(|s| free >= s.flies) {
-            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], dulled(scale, free), z);
+            glint(
+                arr,
+                &slab,
+                c,
+                free,
+                COLD[usize::from(b.ice)],
+                dulled(scale, free),
+                z,
+                swept(&slab, free),
+            );
         }
     });
 }
@@ -245,13 +272,13 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
     shaken(arr, w, scale);
     burst(w, |b, c, free| {
         for slab in slabs(b).filter(|s| free < s.flies) {
-            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z);
+            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z, 1.0);
         }
     });
     each(w, |i, b, c, free, col, scale| {
         let wet = mix(col, [0.0; 3], 0.05);
         for shard in shards(b).filter(|s| free < s.flies) {
-            glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
+            glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z, 1.0);
         }
         if free < GUSH && !b.above && !b.bursts() && b.from > b.to {
             let off = (w.balls.iter().zip(&w.stances))
@@ -409,12 +436,16 @@ fn shaken(arr: &mut Img<f32>, w: &World, scale: Scale) {
 }
 
 /// The piece of glass `chip` in the colour `col`, `free` seconds after its ball at `c` was let go: in the air on its
-/// way, turning, or where it lies.
-fn glint(arr: &mut Img<f32>, chip: &Chip, c: S, free: f64, col: V3, scale: Scale, z: f64) {
+/// way, turning, or where it lies, as much of it as is left (`left`).
+#[allow(clippy::too_many_arguments)] // a splinter's own numbers
+fn glint(arr: &mut Img<f32>, chip: &Chip, c: S, free: f64, col: V3, scale: Scale, z: f64, left: f64) {
     let u = (free / chip.flies).min(1.0);
     let at = out(c, chip.way, chip.from + (chip.far - chip.from) * u, z);
     let arc = 4.0 * u * (1.0 - u);
-    let r = chip.r * (1.0 + 0.35 * arc) * scale.rp;
+    let r = chip.r * (1.0 + 0.35 * arc) * scale.rp * left;
+    if r < 0.9 {
+        return;
+    }
     if at.0 + 3.0 * r < 0.0
         || at.0 - 3.0 * r > arr.w as f64
         || at.1 + 3.0 * r < 0.0

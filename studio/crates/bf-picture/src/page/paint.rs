@@ -348,6 +348,8 @@ pub(super) enum Stand {
 pub(super) struct Letters {
     /// How many pixels a pixel of the font is: its capitals are 7 times as high.
     pub(super) size: u32,
+    /// Whether they are twice as high as that and no wider: a long name in a narrow place.
+    pub(super) tall: bool,
     /// The colours along their top and along their foot.
     pub(super) face: (V3, V3),
     /// How wide the ink round them is.
@@ -364,6 +366,7 @@ impl Letters {
     pub(super) const fn plain(size: u32, col: V3) -> Letters {
         Letters {
             size,
+            tall: false,
             face: (col, col),
             ink: 0,
             drop: None,
@@ -376,6 +379,7 @@ impl Letters {
     pub(super) const fn inked(size: u32, face: (V3, V3)) -> Letters {
         Letters {
             size,
+            tall: false,
             face,
             ink: 2,
             drop: Some(((1, 1), INK)),
@@ -387,6 +391,13 @@ impl Letters {
     /// The letters of `words` as a mask.
     fn mask(&self, words: &str) -> Img<u8> {
         let mut m = opening::mask(words, self.size);
+        if self.tall {
+            let mut tall: Img<u8> = Img::new(m.w, 2 * m.h, 1);
+            for y in 0..tall.h {
+                tall.row_mut(y).copy_from_slice(m.row(y / 2));
+            }
+            m = tall;
+        }
         if self.grow != 1.0 {
             m = grown(&m, self.grow);
         }

@@ -1068,6 +1068,7 @@ fn lay_splat<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, c: (f64, f64), a: f64)
 /// VS in letters of `size` pixels a pixel with its middle at `c`, `grow` times that, filed in `log`.
 fn vs_letters<S: Surface + ?Sized>(s: &mut S, log: &mut DrawLog, c: (f64, f64), size: u32, grow: f64) {
     let letters = Letters {
+        tall: false,
         size,
         face: ([255.0, 252.0, 238.0], [255.0, 216.0, 154.0]),
         ink: 3,
