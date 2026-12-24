@@ -1674,10 +1674,10 @@ fn queen(fx: &mut Fx, s: &Strike) {
     fx.dim(0.4 * eio(s.on(-4.0, -2.6)) * (1.0 - eio(s.on(2.0, 3.8))));
     let long = dist(s.me, c);
     let line = angle(s.me, c);
-    // her guard: four on each side of the way, looking at her as she passes
-    for i in 0..8 {
+    // her guard: three on each side of the way, looking at her as she passes
+    for i in 0..6 {
         let (d, side) = (f64::from(i / 2), if i % 2 == 0 { 1.0 } else { -1.0 });
-        let place = off(s.me, line, lerp(1.2, (long - 2.6).max(2.4), d / 3.0), side * 3.0);
+        let place = off(s.me, line, lerp(1.2, (long - 2.6).max(2.4), d / 2.0), side * 3.0);
         let out = eo(s.on(-4.0 + 0.08 * f64::from(i), -3.4 + 0.08 * f64::from(i)));
         let mut p = along(s.me, place, out);
         let mut looks = line - side * PI / 2.0;
