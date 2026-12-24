@@ -6,7 +6,7 @@
 use crate::kit::Slot;
 use crate::lights::Lights;
 use crate::luck::Luck;
-use crate::record::{Event, Light, Plant, Sign, What};
+use crate::record::{Event, How, Light, Plant, Sign, What};
 use crate::state::{Field, Fight, HEADS, Thing, ThingKind};
 
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
@@ -273,6 +273,17 @@ impl Fight {
             _ => false,
         });
         its.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
+    /// When `v` took the steps of its walk in this turn, in beats from now, the first one first: for what has come along behind
+    /// it and only gets onto the stage with its move. (In a head no time goes by, and there are none.)
+    pub fn stepped(&self, v: usize) -> Vec<f64> {
+        let Some(tape) = &self.tape else { return Vec::new() };
+        let lately = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
+        let its = |e: &&Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == v);
+        let mut steps: Vec<f64> = lately.filter(its).map(|e| e.beat - tape.beat()).collect();
+        steps.reverse();
+        steps
     }
 
     /// Moves the time on by a few `beats`, or back.
