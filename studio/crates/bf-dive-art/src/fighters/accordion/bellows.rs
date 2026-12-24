@@ -1,18 +1,28 @@
-//! DA CAPO: a bellows with chrome corners bites onto somebody's back and is bolted to the floor. However far it walks, the
-//! bellows gets longer and thinner, and twang, it is back where it began.
+//! DA CAPO: the Accordion's bellows shoots out over the stage, bites onto somebody's back with a steel clip, and its other end
+//! flips over and is bolted to the floor. However far that one walks, the bellows gets longer and thinner, and twang, it is
+//! back where it began.
 
 use super::*;
 
-/// The bellows itself from `from` to `to`, `wide` across: ridges and valleys, and a chrome frame at both ends.
-fn pleats(fx: &mut Fx, from: P3, to: P3, wide: f64) {
-    let way = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
-    let long = dmath::hypot(dmath::hypot(way.0, way.1), way.2).max(8.0);
+/// What its clip is made of.
+const STEEL: V3 = [150.0, 160.0, 188.0];
+
+/// The bellows itself from `from` to `to`, `wide` across and `arch` higher in its middle: ridges and valleys, a chrome frame
+/// where it begins, and at its other end a clip, `open` so far (0 to 1).
+fn pleats(fx: &mut Fx, from: P3, to: P3, wide: f64, arch: f64, open: f64) {
     const N: u32 = 8;
+    let on = |i: u32| {
+        let v = f64::from(i) / f64::from(N);
+        moved(between(from, to, v), (0.0, 0.0, arch * bump(v)))
+    };
+    let mut way = (1.0, 0.0, 0.0);
     // (in pieces, so that it goes behind one ball and before the other)
     for i in 0..N {
-        let (a, z) = (f64::from(i) / f64::from(N), f64::from(i + 1) / f64::from(N));
-        let mut t = Tool::new(Place::axis(between(from, to, a), way));
-        let (l, r) = (long * (z - a), 0.5 * wide);
+        let (a, z) = (on(i), on(i + 1));
+        way = (z.0 - a.0, z.1 - a.1, z.2 - a.2);
+        let l = dmath::hypot(dmath::hypot(way.0, way.1), way.2).max(1.0);
+        let mut t = Tool::new(Place::axis(a, way));
+        let r = 0.5 * wide;
         let v = lerp(0.9, 0.68, seg(l, 4.0, 12.0)) * r;
         if l > 7.0 {
             t.slab(&[(0.0, -v), (0.5 * l, -r), (0.5 * l, r), (0.0, v)], MAGENTA);
@@ -31,11 +41,44 @@ fn pleats(fx: &mut Fx, from: P3, to: P3, wide: f64) {
         if i == 0 {
             frame(&mut t, -5.0, 0.5 * wide + 4.0);
         }
-        if i + 1 == N {
-            frame(&mut t, l, 0.5 * wide + 4.0);
-        }
         fx.tool(t);
     }
+    // its clip: two steel jaws with teeth, before whoever they hold
+    let mut t = Tool::new(Place::axis(behind(to, -14.0), way));
+    let r = (0.5 * wide).max(15.0) + 3.0;
+    t.slab(&[(-4.0, -r), (3.0, -r), (3.0, r), (-4.0, r)], PLEAT);
+    for v in [-1.0, 1.0] {
+        let a = v * 0.62 * open;
+        let (c, n) = (dmath::cos(a), dmath::sin(a));
+        let on = |(x, y): (f64, f64)| (2.0 + x * c - y * v * n, 6.0 * v * open + x * n + y * v * c);
+        let jaw = [
+            (0.0, 1.0),
+            (0.0, 17.0),
+            (9.0, 19.0),
+            (24.0, 12.0),
+            (27.0, -2.0),
+            (22.0, 5.0),
+            (18.0, -1.0),
+            (14.0, 5.0),
+            (9.0, 0.0),
+            (5.0, 5.0),
+        ];
+        t.slab(&jaw.map(on), STEEL).metal();
+        t.slab(
+            &[
+                (1.0, 12.5),
+                (1.0, 15.5),
+                (9.0, 17.5),
+                (22.0, 11.0),
+                (20.0, 9.0),
+                (9.0, 14.0),
+            ]
+            .map(on),
+            CHROME,
+        )
+        .flat();
+    }
+    fx.tool(t);
 }
 
 fn frame(t: &mut Tool, x: f64, r: f64) {
@@ -70,75 +113,80 @@ fn bolted(at: (f64, f64), side: f64) -> (f64, f64) {
     (at.0 + 46.0 * side, at.1 - 22.0)
 }
 
-/// Its chrome plate on the floor, `k` (0 to 1) of it there.
+/// Its chrome plate on the floor with four big bolts, `k` (0 to 1) of it there.
 fn plate(fx: &mut Fx, at: (f64, f64), k: f64) {
     if k < 0.05 {
         return;
     }
     let mut t = Tool::sized(Place::level(up(at, 2.0), 0.0), k);
     let quad = |w: f64| [(-w, -w), (w, -w), (w, w), (-w, w)];
-    t.slab(&quad(25.0), CHROME).metal();
-    t.slab(&quad(15.0), PLEAT);
-    for (x, y) in quad(20.0) {
-        t.dot((x, y), 3.6, [92.0, 100.0, 120.0]);
+    t.slab(&quad(31.0), CHROME).metal();
+    t.slab(&quad(26.0), [160.0, 170.0, 196.0]).flat();
+    for (x, y) in quad(21.0) {
+        t.dot((x, y), 6.2, PLEAT).flat();
+        t.dot((x, y), 4.2, CHROME).flat();
     }
     fx.tool(t);
 }
 
+/// The point `far` from the middle `mid` of a ball, on the side where `to` is.
+fn rim_of(mid: P3, to: P3, far: f64) -> P3 {
+    let (dx, dy) = (to.0 - mid.0, to.1 - mid.1);
+    let d = dmath::hypot(dx, dy).max(1.0);
+    (mid.0 + far * dx / d, mid.1 + far * dy / d, mid.2 + 2.0)
+}
+
 /// Where it holds the ball whose middle is at `mid`, coming from `from`.
 fn back_of(mid: P3, from: P3) -> P3 {
-    let (dx, dy) = (from.0 - mid.0, from.1 - mid.1);
-    let d = dmath::hypot(dx, dy).max(1.0);
-    (mid.0 + 33.0 * dx / d, mid.1 + 33.0 * dy / d, mid.2 + 2.0)
+    rim_of(mid, from, 42.0)
 }
 
 /// How wide it is when it is so long.
 fn wide(long: f64) -> f64 {
-    lerp(54.0, 20.0, seg(long, 50.0, 420.0))
+    lerp(50.0, 22.0, seg(long, 40.0, 420.0))
 }
 
-/// It flies over, opens, and bites.
+fn long(p: P3, q: P3) -> f64 {
+    dmath::hypot(dmath::hypot(p.0 - q.0, p.1 - q.1), p.2 - q.2)
+}
+
+/// When it shoots out, and when its other end is bolted down, after it has bitten.
+const SHOOTS: f64 = -0.8;
+const BOLTED: f64 = 0.46;
+/// How much higher its middle is while it is stretched out from ball to ball.
+const ARCH: f64 = 22.0;
+
+/// It comes out of the Accordion, snaps with its clip twice, shoots out and bites.
 pub fn bites(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(foe) = p.foe() else { return };
-    let foot = s.foot(foe);
-    let side = side(s, p.who, foot, p.one);
-    let from = up(bolted(foot, side), 16.0);
-    let to = back_of(s.mid(foe), from);
-    let age = b * s.beat;
-    if b < 0.0 {
-        // it swells beside the Accordion, creaks open and shut, and flies
-        let grown = eo(seg(b, -2.4, -1.9));
-        if grown > 0.0 {
-            let (me, u) = (s.mid(p.who), seg(b, -0.95, 0.0));
-            let lean = angle(s.foot(p.who), foot);
-            let rest = (
-                me.0 + 34.0 * dmath::cos(lean),
-                me.1 + 34.0 * dmath::sin(lean) + 8.0,
-                me.2 + 34.0,
-            );
-            let mid = between(from, to, 0.5);
-            let at = Throw::new(rest, mid, 96.0).in_view(s, 40.0).at(lerp(u, u * u, 0.5));
-            let breath = 0.5 + 0.5 * wave(b - 0.25);
-            let long = lerp(lerp(34.0, 78.0, breath), 48.0, seg(u, 0.0, 0.3)) + 40.0 * hop(b, -0.3, 0.0);
-            let turn = dmath::TAU * eo(u) * side;
-            let (own, last) = ((1.0, 0.0), (to.0 - from.0, to.2 - from.2));
-            let d = dmath::hypot(last.0, last.1).max(1.0);
-            let d = (lerp(own.0, last.0 / d, u), lerp(own.1, last.1 / d, u));
-            let (c, n) = (dmath::cos(turn), dmath::sin(turn));
-            let d = (d.0 * c - d.1 * n, d.0 * n + d.1 * c);
-            let half = 0.5 * long * grown;
-            let one = (at.0 - half * d.0, at.1, at.2 - half * d.1);
-            let two = (at.0 + half * d.0, at.1, at.2 + half * d.1);
-            pleats(fx, one, two, 54.0 * grown);
-        }
-        return;
+    let (me, it) = (s.mid(p.who), s.mid(foe));
+    let grown = eo(seg(b, -2.5, -2.1));
+    if b < 0.0 && grown > 0.0 {
+        let from = rim_of(me, it, 30.0);
+        let to = back_of(it, me);
+        // (shut on every beat, open between them)
+        let breath = 0.5 + 0.5 * wave(b - 0.25);
+        let near = long(from, to);
+        let rests = rim_of(me, it, 30.0 + (lerp(20.0, 46.0, breath) * grown).min(0.8 * near));
+        let u = seg(b, SHOOTS, 0.0);
+        let front = Throw::new(rests, to, 1.3 * ARCH).in_view(s, 30.0).at(u * u);
+        let open = lerp(breath, 1.0, seg(u, 0.0, 0.3)) * (1.0 - seg(u, 0.9, 1.0));
+        pleats(fx, from, front, wide(long(from, front)) * grown, ARCH * u * u, open);
     }
     // clack
-    fx.blow(to, Some(angle(s.foot(p.who), foot)), PALE, 1.1, age, 5);
-    fx.chips(from, None, age, 0.7, 10, 260.0, CHROME, 6);
-    if let Some(u) = after(b, 0.0, 0.6) {
-        fx.dust((from.0, from.1), 60.0, u, 7);
-    }
+    fx.blow(
+        to_edge(me, it),
+        Some(angle((me.0, me.1), (it.0, it.1))),
+        PALE,
+        1.1,
+        b * s.beat,
+        5,
+    );
+}
+
+/// The point on the edge of the ball round `it` where something from `me` strikes it.
+fn to_edge(me: P3, it: P3) -> P3 {
+    rim_of(it, me, 33.0)
 }
 
 /// When it has snapped back, after it began to.
@@ -149,11 +197,32 @@ pub fn stretches(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&foe) = it.came.who.first() else { return };
     let at = s.at(it.came.sq[0]);
     let side = side(s, it.by, at, it.from);
-    let from = up(bolted(at, side), 16.0);
+    let bolt = up(bolted(at, side), 16.0);
+    // (its other end lets go of the Accordion, flips over and slams down)
+    let flips = seg(b, 0.08, BOLTED);
+    let from = if flips < 1.0 {
+        let start = rim_of(s.mid(it.by), s.mid(foe), 30.0);
+        let lift = lerp(40.0, 110.0, seg(long(start, bolt), 60.0, 200.0));
+        Throw::new(start, bolt, lift)
+            .in_view(s, 30.0)
+            .at(flips * flips * (3.0 - 2.0 * flips))
+    } else {
+        bolt
+    };
     let snaps = it.last("snaps", f64::MAX);
     let over = snaps.map_or(it.goes, |t| t.b + BACK);
     let gone = seg(b, over + 0.35, over + 1.1);
-    plate(fx, (from.0, from.1), eo(seg(b, 0.0, 0.12)) * (1.0 - ei(gone)));
+    plate(
+        fx,
+        (bolt.0, bolt.1),
+        eo(seg(b, BOLTED - 0.06, BOLTED + 0.06)) * (1.0 - ei(gone)),
+    );
+    if let Some(u) = after(b, BOLTED, 0.6) {
+        let age = u * 0.6 * s.beat;
+        fx.dust((bolt.0, bolt.1), 60.0, u, 7);
+        fx.chips(bolt, None, age, 0.6, 9, 260.0, CHROME, 6);
+        fx.star((bolt.0, bolt.1 + 10.0, 12.0), 30.0, PALE, age, 8);
+    }
     if gone < 1.0 {
         let holds = back_of(s.mid(foe), from);
         // (it lets go of its back at last, and folds up)
@@ -162,9 +231,16 @@ pub fn stretches(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             (from.0, from.1, from.2 + 26.0),
             eo(seg(b, over + 0.1, over + 0.4)),
         );
-        let long = dmath::hypot(dmath::hypot(to.0 - from.0, to.1 - from.1), to.2 - from.2);
+        let long = long(from, to);
         let creaks = 1.0 + 0.05 * wave(3.0 * b) * seg(long, 80.0, 200.0);
-        pleats(fx, from, to, wide(long) * creaks * (1.0 - 0.9 * ei(gone)));
+        pleats(
+            fx,
+            from,
+            to,
+            wide(long) * creaks * (1.0 - 0.9 * ei(gone)),
+            ARCH * (1.0 - flips),
+            0.8 * seg(b, over + 0.05, over + 0.15),
+        );
     }
     let Some(t) = snaps else { return };
     let since = b - t.b;
