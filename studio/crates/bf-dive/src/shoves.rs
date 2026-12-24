@@ -89,6 +89,10 @@ impl Fight {
 
     fn settle(&mut self, v: usize, q: At, how: How, way: Option<Way>) {
         let from = self.at(v);
+        // (who is on several squares gives one up to somebody who gets there)
+        if let Some(w) = self.who(q).filter(|&w| w != v && self.at(w) != q) {
+            self.of_mut(w).also.remove(q);
+        }
         let x = self.of_mut(v);
         x.at = q as u8;
         x.also.remove(q);

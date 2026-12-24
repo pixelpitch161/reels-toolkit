@@ -10,7 +10,7 @@ use crate::record::{Event, Light, Plant, Sign, What};
 use crate::state::{Field, Fight, HEADS, Thing, ThingKind};
 
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
-const CARD: f64 = 4.0;
+pub(crate) const CARD: f64 = 4.0;
 
 /// Something set up that is still there.
 struct Open {
@@ -229,6 +229,15 @@ impl Fight {
         let now = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
         let hits = now.filter(|e| matches!(e.what, What::Hurt { who, .. } if who == v));
         hits.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
+    /// For how many more beats `v` still moves, as written down so far: a move may have played a later one of its hits before
+    /// this one, and nobody goes back in time.
+    pub fn still_moves(&self, v: usize) -> f64 {
+        let Some(tape) = &self.tape else { return 0.0 };
+        let lately = tape.log.iter().rev().take_while(|e| e.sn + 1 >= tape.sn);
+        let its = lately.filter(|e| matches!(e.what, What::Move { who, .. } if who == v));
+        its.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
     }
 
     /// Moves the time on by a few `beats`, or back.
