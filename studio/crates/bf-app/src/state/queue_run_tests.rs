@@ -1516,6 +1516,7 @@ fn a_finished_job_records_its_video() {
     };
     let want = VideoFacts {
         game: bf_core::fightfile::Game::Boxing,
+        page: None,
         venue: "main_event".to_string(),
         mood: Some("red_hot".to_string()),
         folder: None,
@@ -1575,6 +1576,7 @@ fn rendering_a_request_again_from_a_file_keeps_its_link() {
     let request = &rows[0];
     let facts = VideoFacts {
         game: bf_core::fightfile::Game::Boxing,
+        page: None,
         venue: "original".to_string(),
         mood: None,
         folder: None,

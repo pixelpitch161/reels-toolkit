@@ -26,6 +26,8 @@
 
 use std::path::{Path, PathBuf};
 
+use bf_core::fightfile::Game;
+
 use super::{Action, AppState, Effect, LibraryView, QueueAction, ViewModel};
 use crate::model::desk::RecipeRow;
 use crate::model::draft::Draft;
@@ -76,8 +78,9 @@ enum OpenWhat {
     Text(String),
 }
 
-/// The video's facts for the history as it is queued: the draft's arena (the Main Event with its mood), the take's
-/// story (none before it is drawn) and the request row it was started from, with who asked and what they said.
+/// The video's facts for the history as it is queued: the draft's arena (the Main Event with its mood) and a Bar
+/// Fight's page, the take's story (none before it is drawn) and the request row it was started from, with who asked and
+/// what they said.
 pub fn video_facts(vm: &ViewModel) -> VideoFacts {
     let d = &vm.draft;
     let story = vm.take.story.as_ref();
@@ -92,6 +95,7 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
     });
     VideoFacts {
         game: d.game,
+        page: (d.game == Game::BarFight).then_some(d.bar),
         venue: d.venue.clone(),
         mood: (d.venue == bf_core::fightfile::VENUES[1]).then(|| d.venue_mood.clone()),
         folder: None,

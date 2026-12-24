@@ -129,7 +129,8 @@ fn a_bar_fights_tempo_reads_the_bars_it_is_played_at() {
     let mut harness = showing(REF, vm, RecipeRow::Music);
     let slider = control(&harness, "Tempo", Role::Slider);
     assert_eq!(slider.accesskit_node().numeric_value(), Some(26.0));
-    assert!(harness.query_all_by_label("26 bars fit in 61 seconds").next().is_some());
+    let note = "102 bpm: 13 turns, the K.O. on turn 11.";
+    assert!(harness.query_all_by_label(note).next().is_some());
     slider.focus();
     harness.run();
     harness.key_press(Key::ArrowLeft);

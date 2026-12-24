@@ -32,8 +32,9 @@ pub struct Filters {
     /// Only comebacks: the winner trailed by [`COMEBACK_DEFICIT`] HP or more at some time after [`COMEBACK_AFTER`]
     /// seconds, or was the first to fall below [`COMEBACK_LOW_HP`] HP.
     pub comeback: bool,
-    /// Only fights in which this ability was used (its name as the roster has it, such as `PICCOLO`).
-    pub ability: Option<String>,
+    /// Only fights in which one of these moves was used: whose it is (0 is the left corner) and its name as the fight
+    /// writes it, such as `PICCOLO` (a rework gives a move a new name, so a caller names both). None: any fight.
+    pub ability: Option<Vec<(usize, String)>>,
     /// Also show fights that do not fit the beat sheet.
     pub show_misfits: bool,
 }
@@ -63,8 +64,8 @@ impl Filters {
         if self.comeback && !comeback(st.winner, &st.lead) {
             return false;
         }
-        if let Some(name) = &self.ability
-            && !st.firsts.iter().any(|(_, _, used)| used == name)
+        if let Some(moves) = &self.ability
+            && !(st.firsts.iter()).any(|(_, who, used)| moves.iter().any(|(side, name)| side == who && name == used))
         {
             return false;
         }

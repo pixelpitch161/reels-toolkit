@@ -268,7 +268,7 @@ fn enter_starts_the_selected_request() {
         "@sample_tubatime (TT): Tuba flattens the flute this time · picks Tuba"
     ));
     assert!(has(&harness, "@sample_windy (TT): flute vs tuba part 2"));
-    assert!(has(&harness, requests::MAKE));
+    assert!(has(&harness, "Make this fight"));
     harness.key_press(egui::Key::Enter);
     harness.run();
     assert_eq!(
@@ -281,13 +281,54 @@ fn enter_starts_the_selected_request() {
 }
 
 #[test]
-fn make_this_video_starts_it_too() {
+fn make_this_fight_starts_it_too() {
     let _gpu = gpu();
     let mut harness = drawer(BODY, drawers::requests_open("Alto Sax vs Clarinet"));
     let i = drawers::row_of(&harness.state().state.vm, "Alto Sax vs Clarinet");
-    harness.get_by_label(requests::MAKE).click();
+    harness.get_by_label("Make this fight").click();
     harness.run();
     assert_eq!(harness.state().log, [Action::StartRequest(i)]);
+}
+
+/// A request whose comments ask for a bar fight says so: the tag, its health in that game, and "Make this Bar Fight" with
+/// the Enter cap, which turns the desk to it; "Make it Boxing" beside it. A game that leaves one of the two out is off.
+#[test]
+fn a_request_for_a_bar_fight_is_made_as_one() {
+    let _gpu = gpu();
+    let pair = "Alto Sax vs Clarinet";
+    let open = |fight: &str| {
+        let mut vm = drawers::requests_open(fight);
+        let i = drawers::row_of(&vm, fight);
+        vm.requests.rows[i].asks[0].said = "do a BAR-FIGHT with these two".to_string();
+        (i, vm)
+    };
+    let (i, vm) = open(pair);
+    let mut harness = drawer(BODY, vm);
+    assert!(has(&harness, "Bar Fight") && has(&harness, "Bar Fight: Not checked yet"));
+    let first = harness.get_by_label("Make this Bar Fight").rect();
+    assert!(first.max.x < harness.get_by_label("Make it Boxing").rect().min.x);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().log, [Action::StartRequest(i)]);
+    assert_eq!(harness.state().state.vm.draft.game, Game::BarFight);
+    // the same pair in boxing, whatever they ask for
+    let (i, vm) = open(pair);
+    let mut harness = drawer(BODY, vm);
+    harness.get_by_label("Make it Boxing").click();
+    harness.run();
+    assert_eq!(harness.state().log, [Action::StartRequestIn(i, Game::Boxing)]);
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
+    // without moves for one of the two the game is off, and the line says who is left out
+    let (_, mut vm) = open(pair);
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["CLARINET"]);
+    let harness = drawer(BODY, vm);
+    let make = harness.get_by_label("Make this Bar Fight");
+    assert!(make.accesskit_node().is_disabled());
+    assert!(has(
+        &harness,
+        "Bar Fight: Can't make · Clarinet is Boxing only for now."
+    ));
+    assert!(!harness.get_by_label("Make it Boxing").accesskit_node().is_disabled());
 }
 
 #[test]
@@ -346,8 +387,13 @@ fn a_long_comment_wraps_at_the_smallest_window() {
     let comment = harness.get_by_label(&words).rect();
     assert!(comment.max.x <= BODY_MIN.0, "{comment:?}");
     assert!(comment.height() > 30.0, "it wraps onto more lines: {comment:?}");
-    let make = harness.get_by_label(requests::MAKE).rect();
-    assert!(make.max.x <= BODY_MIN.0 && make.max.y <= BODY_MIN.1, "{make:?}");
+    for words in ["Make this fight", "Make it a Bar Fight"] {
+        let make = harness.get_by_label(words).rect();
+        assert!(
+            make.max.x <= BODY_MIN.0 && make.max.y <= BODY_MIN.1,
+            "{words}: {make:?}"
+        );
+    }
 }
 
 #[test]

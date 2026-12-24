@@ -120,6 +120,13 @@ fn desk_states() -> Vec<ViewModel> {
     all.push(roster);
     all.push(desk::with_take());
     all.push(drawers::requests_open("Flute vs Tuba"));
+    // a request whose comments ask for a bar fight
+    let mut bar = drawers::requests_open("Flute vs Tuba");
+    let at = drawers::row_of(&bar, "Flute vs Tuba");
+    for ask in &mut bar.requests.rows[at].asks {
+        ask.said.push_str(" in a bar fight");
+    }
+    all.push(bar);
     all.push(drawers::requests_done());
     all.push(drawers::to_post().0);
     let mut queue = recipe::queue();
@@ -278,7 +285,8 @@ fn no_command_lines() {
 fn the_guide_is_short() {
     let html = page();
     let words = plain(body(&html)).split_whitespace().count();
-    assert!(words <= 1850, "{words} words");
+    // (1,850 for Boxing, and 300 for the second game's section)
+    assert!(words <= 2150, "{words} words");
 }
 
 #[test]

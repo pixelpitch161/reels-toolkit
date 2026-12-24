@@ -998,6 +998,7 @@ mod tests {
                 details: None,
                 video: Some(VideoFacts {
                     game: bf_core::fightfile::Game::Boxing,
+                    page: None,
                     venue: s(VENUES[1]),
                     mood: None,
                     folder: None,
@@ -1131,6 +1132,7 @@ mod tests {
             }),
             video: Some(VideoFacts {
                 game: bf_core::fightfile::Game::Boxing,
+                page: None,
                 venue: s(venue),
                 mood: mood.map(s),
                 folder: None,

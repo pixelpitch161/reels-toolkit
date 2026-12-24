@@ -41,7 +41,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Read this recording instead of fighting the seed (boxing only).
+    /// Read this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
     /// The arrangement to play: classic or composed (default: the fight file's).

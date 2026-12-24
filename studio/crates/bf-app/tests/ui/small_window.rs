@@ -37,7 +37,7 @@ fn screens() -> Vec<(String, ViewModel, &'static [&'static str], bool)> {
     all.push((
         "Requests".to_string(),
         drawers::requests_open("Flute vs Tuba"),
-        &["Make this video"][..],
+        &["Make this fight"][..],
         true,
     ));
     all.push(("To post".to_string(), drawers::to_post().0, &[][..], true));

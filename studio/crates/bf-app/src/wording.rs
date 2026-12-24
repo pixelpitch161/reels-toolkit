@@ -19,6 +19,20 @@ pub fn display_name(roster_name: &str) -> String {
     }
 }
 
+/// The moves whose names are not plain words in sentence case: a note, a letter, an abbreviation and a proper name.
+const MOVES_AS_WRITTEN: [&str; 4] = ["High C", "LFO", "Neither English nor a horn", "Press F"];
+
+/// A move's name as shown, in sentence case: "DRUM ROLL" -> "Drum roll", "HIGH C" -> "High C".
+pub fn move_name(name: &str) -> String {
+    let written = MOVES_AS_WRITTEN.iter().find(|m| m.eq_ignore_ascii_case(name));
+    written.map_or_else(|| display_name(name), |m| (*m).to_string())
+}
+
+/// A side of `balls` balls of the fighter shown as `name`, in sentence case: ("Tuba", 3) -> "Tubas".
+pub fn team(name: &str, balls: usize) -> String {
+    display_name(&bf_core::roster::team_name(&name.to_uppercase(), balls))
+}
+
 /// A count with a comma between thousands: 18240 -> "18,240".
 pub fn thousands(n: u64) -> String {
     let digits = n.to_string();
@@ -52,6 +66,16 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", thousands(n), if n == 1 { one } else { many })
 }
 
+/// How long something took, from its whole seconds: 24 -> "24 s", 324 -> "5 min 24 s", 3840 -> "1 h 4 min".
+pub fn took(seconds: u64) -> String {
+    let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{rest} s"),
+        (0, m) => format!("{m} min {rest} s"),
+        (h, m) => format!("{} h {m} min", thousands(h)),
+    }
+}
+
 /// The name of a match-up's folder and files: ["BASS CLARINET", "BASSOON"] -> "bass_clarinet_vs_bassoon".
 pub fn folder_stem(names: &[String; 2]) -> String {
     let stem = |name: &str| name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("_");
@@ -69,7 +93,7 @@ const BOXING_ONLY: &str = "Boxing only for now";
 const NAMED: usize = 3;
 
 /// Why a fight with the fighter `name` (its roster name) cannot be played as `game`, which has no moves for it, with
-/// the two ways out: "Cornet has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the
+/// the two ways out: "Cornet has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the
 /// Mode to Boxing." The Desk, the queue, the autopilot and the engine all say it so. A new game adds its own words here.
 pub fn no_moves(game: Game, name: &str) -> String {
     let who = display_name(name);
@@ -77,7 +101,7 @@ pub fn no_moves(game: Game, name: &str) -> String {
         // (no fighter is without them: every new one goes to Boxing first)
         Game::Boxing => format!("{who} has no Boxing moves yet, so it cannot box. Pick another fighter."),
         Game::BarFight => format!(
-            "{who} has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+            "{who} has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
              Boxing."
         ),
     }
@@ -140,13 +164,40 @@ mod tests {
         assert_eq!(versus(&pair("FLUTE", "TROMBONE")), "Flute vs Trombone");
     }
 
+    /// Moves and teams in sentence case, with the four names a plain sentence case would break.
+    #[test]
+    fn moves_and_teams_read_as_words() {
+        for (name, shown) in [
+            ("DRUM ROLL", "Drum roll"),
+            ("Drum roll", "Drum roll"),
+            ("HIGH C", "High C"),
+            ("High C", "High C"),
+            ("LFO", "LFO"),
+            ("NEITHER ENGLISH NOR A HORN", "Neither English nor a horn"),
+            ("PRESS F", "Press F"),
+        ] {
+            assert_eq!(move_name(name), shown);
+        }
+        for (name, balls, shown) in [
+            ("Tuba", 3, "Tubas"),
+            ("Tuba", 1, "Tuba"),
+            ("French horn", 2, "French horns"),
+            ("Mic", 4, "Mics"),
+            ("Contrabass", 2, "Contrabasses"),
+            ("Drums", 3, "Drums"),
+            ("Sub-contrabass sax", 3, "Sub-contrabass saxes"),
+        ] {
+            assert_eq!(team(name, balls), shown);
+        }
+    }
+
     /// A game that has no moves for a fighter: why, with the two ways out, and the short lines of the lists. The owner's
     /// words are "Boxing only for now"; they are said of a fighter only while Boxing is the one game it is in.
     #[test]
     fn a_fighter_without_moves_is_said_in_plain_words() {
         assert_eq!(
             no_moves(Game::BarFight, "BASS CLARINET"),
-            "Bass clarinet has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
+            "Bass clarinet has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
              Mode to Boxing."
         );
         let mut r = crate::seam::sample::roster();
