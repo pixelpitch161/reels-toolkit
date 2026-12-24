@@ -43,7 +43,8 @@
 //!   cover), tears away and comes back to, empty, at the end, so the last frame meets the first.
 //! - `rail`: the board over the top: both sides' HP as strings, whose turn it is, when it hits and the specials.
 //! - `ring`: the target ring that closes on the ball aimed at. `slip`: the special's name and NEXT, on slips of paper.
-//! - `hud`: what all of these read of the record, the damage numbers, the chords and the K.O.
+//! - `hud`: what all of these read of the record, the damage numbers, the chords and the K.O. `replay`: the last blow once
+//!   more, in slow motion, before the winners' photo.
 //! - `paint` and `letters`: what all of it is painted with, the shapes, the layers and the app's font in ink, and the
 //!   poster letters of the three big words.
 //!
@@ -86,6 +87,7 @@ mod pose;
 pub mod preview;
 mod rail;
 mod relief;
+mod replay;
 mod ring;
 mod shots;
 mod slip;
@@ -364,12 +366,26 @@ impl BarPicture {
     /// The picture at the video's time `t` with its draw log: the room with the lit page in it, at the room's time
     /// ([`cards::Times::room`]: in the last bar as it is before the video's start), and the screen over it at `t`.
     pub(crate) fn at(&self, t: f64) -> (Rgb8, DrawLog) {
-        let room = self.screen.times.room(t);
-        let view = self.camera(room);
-        let (mut lit, mut log) = (self.lit(self.clock(room), Some(room), view), DrawLog::new());
+        let (room, p, view) = self.seen_at(t);
+        let (mut lit, mut log) = (self.lit(p, Some(room), view), DrawLog::new());
         ring::draw(&mut lit.img, self, t, view, &lit.unringed);
         self.screen(&mut lit.img, &mut log, t, view);
         (lit.img, log)
+    }
+
+    /// What the picture at the video's time `t` shows of the room: at which of its times ([`cards::Times::room`]), at which of
+    /// the picture's ([`BarPicture::clock`]) and through which view. While the last blow is shown once more
+    /// ([`replay::Replay`]) that is the past, its hit stop left out: there it is slow anyway, and a little closer.
+    fn seen_at(&self, t: f64) -> (f64, f64, (f64, f64, f64)) {
+        let times = &self.screen.times;
+        if let Some(replay) = times.replay.filter(|replay| replay.on(t)) {
+            let room = replay.room(t);
+            let view = self.camera(room);
+            let on = camera::to_page(view, camera::STAGE.0, camera::STAGE.1);
+            return (room, room, camera::closer(view, [on.0, on.1], replay.closer(t)));
+        }
+        let room = times.room(t);
+        (room, self.clock(room), self.camera(room))
     }
 
     /// The last picture before the last bar, which the next fight's bill pushes out of the frame.
@@ -382,7 +398,7 @@ impl BarPicture {
     #[cfg(test)]
     pub(crate) fn log_at(&self, t: f64) -> DrawLog {
         let (mut img, mut log) = (Img::filled(W, H, &PAPER), DrawLog::new());
-        self.screen(&mut img, &mut log, t, self.camera(self.screen.times.room(t)));
+        self.screen(&mut img, &mut log, t, self.seen_at(t).2);
         log
     }
 
@@ -400,6 +416,9 @@ impl BarPicture {
             s.hud.ko(img, log, self, t);
         }
         s.cards.draw(img, log, self, t, view);
+        if let Some(replay) = &s.times.replay {
+            replay.draw(img, log, self, t);
+        }
     }
 
     /// The page as it is at the picture's time `p`, through the camera `view`, with its draw log: the page alone
