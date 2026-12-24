@@ -508,13 +508,26 @@ fn rattle(fx: &mut Fx, s: &Strike, k: f64) {
 
 // ---- Whiplash
 
-/// The body's line at the hit: along the shot's own way from its ball's rim to where the end of its neck is as its nose
-/// touches, as bends and their length.
-fn struck(shot: &Shot, to: P, dir: f64) -> (P, Bend, f64, P, f64) {
+/// Where its nose is at the hit, which way it looks there, and its body's line to it from its ball's rim: along the
+/// shot's own way, as bends and their length.
+struct Crack {
+    from: P,
+    bend: Bend,
+    long: f64,
+    tip: P,
+    way: f64,
+}
+
+fn struck(shot: &Shot, to: P, dir: f64) -> Crack {
     let (touch, way) = shot.at(1.0);
-    // nose first, whatever way its line comes in
-    let way = lerp_way(way, angle(touch, to), 0.8);
-    let neck = off(touch, way, -NOSE, 0.0);
+    // nose first onto the glass, whatever way its line comes in; where something stopped the shot, there
+    let (tip, way) = if dist(touch, to) < 1.7 {
+        let way = lerp_way(way, angle(touch, to), 0.75);
+        (polar(to, way, -1.02), way)
+    } else {
+        (touch, way)
+    };
+    let neck = polar(tip, way, -NOSE);
     let (u0, u1) = (0.94 / shot.len.max(1.0), 1.0 - NOSE / shot.len.max(NOSE + 1.0));
     let end = shot.at(u1).0;
     let pts: Vec<P> = (0..=BENDS)
@@ -529,8 +542,13 @@ fn struck(shot: &Shot, to: P, dir: f64) -> (P, Bend, f64, P, f64) {
         let (p, q) = (pts[i], pts[i + 1]);
         *b = angle((p.0 * dir, p.1), (q.0 * dir, q.1));
     }
-    let long = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
-    (pts[0], bend, long, neck, way)
+    Crack {
+        from: pts[0],
+        bend,
+        long: pts.windows(2).map(|w| dist(w[0], w[1])).sum(),
+        tip,
+        way,
+    }
 }
 
 /// One neck brace round the body at `p`, which runs at `way` there: white foam with a strap, `k` of its size, its two
@@ -568,7 +586,13 @@ fn brace(fx: &mut Fx, h: f64, p: P, way: f64, k: f64, gap: f64) {
 fn whiplash(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let dir = s.dir();
-    let (from, end, long, _, way) = struck(shot, s.to, dir);
+    let Crack {
+        from,
+        bend: end,
+        long,
+        tip,
+        way,
+    } = struck(shot, s.to, dir);
     let bare = not_there_yet(s);
     let before = turns_before(s).min(4);
     // how it lies as it threatens: a short S toward the enemy
@@ -577,10 +601,17 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         let u = i as f64 / BENDS as f64;
         lerp(aim, 0.0, u) + 0.95 * sin(TAU * u + 0.5)
     });
-    // and thrown back over its ball: up, over, down behind it
+    // and thrown back over its ball, all the way round behind it: over the top or under it, where no other ball lies, and
+    // in the middle this way once and that way once
+    let over = match s.me.1 {
+        y if y < 6.5 => 1.0,
+        y if y > 11.0 => -1.0,
+        _ if before.is_multiple_of(2) => -1.0,
+        _ => 1.0,
+    };
     let back: Bend = std::array::from_fn(|i| {
         let u = i as f64 / BENDS as f64;
-        -1.25 - 3.5 * u + 0.1 * sin(s.t * 50.0) * u
+        over * (1.25 + 3.5 * u) + 0.1 * sin(s.t * 50.0) * u
     });
     let b = s.b;
     let out = pop(seg(b, -4.0, -3.6));
@@ -594,7 +625,7 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         let threat = lerp(ready[i], back[i], jerk);
         lerp(threat, end[i], if b >= 0.0 { 1.0 } else { run })
     });
-    let far = lerp(3.0 * out, 5.6, jerk);
+    let far = lerp(3.0 * out, 5.1, jerk);
     let far = lerp(far, long, if b >= 0.0 { 1.0 } else { ei(lash) });
     let start = lerp(0.0, 1.0, if b >= 0.0 { 1.0 } else { seg(lash, 0.0, 0.3) });
     let rim = if bare { 0.1 } else { 0.94 };
@@ -604,6 +635,21 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         start,
     );
     let mut pts = laid(root, dir, &bend, far);
+    // its nose is flat at the hit and springs back; the line's end is where that leaves its neck
+    let age = s.age.max(0.0);
+    let flat = match age {
+        _ if b < 0.0 => 0.0,
+        age if age < 0.02 => 1.0,
+        age => fade(age, 0.3) + 0.35 * ring(age, 5.0, 0.6),
+    };
+    let neck = polar(tip, way, -NOSE * (1.0 - 0.5 * flat));
+    let last = pts[pts.len() - 1];
+    let hold = if b >= 0.0 { 1.0 } else { seg(lash, 0.6, 1.0) };
+    let steps = (pts.len() - 1) as f64;
+    for (i, p) in pts.iter_mut().enumerate() {
+        let u = i as f64 / steps;
+        *p = (p.0 + (neck.0 - last.0) * u * u * hold, p.1 + (neck.1 - last.1) * u * u * hold);
+    }
     let mut face = MEAN;
     if b < -3.0 {
         face.tongue = bump(2.0 * seg(b, -3.9, -3.3)).max(bump(seg(b, -3.4, -3.05)));
@@ -629,16 +675,9 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
             },
         );
     }
-    // after it: the nose is flat, springs back, and it goes home as stiff as a stick
-    let age = s.age.max(0.0);
+    // after it, it goes home as stiff as a stick
     let home = eio(s.on(2.2, 3.7));
-    let mut flat = 0.0;
     if b >= 0.0 {
-        flat = if age < 0.02 {
-            1.0
-        } else {
-            fade(age, 0.3) + 0.35 * ring(age, 5.0, 0.6)
-        };
         let away = 0.75 * eo(seg(age, 0.05, 0.4));
         let left = (long - away - 0.4) * (1.0 - home);
         pts = pts_short(&pts, left / long);
@@ -657,7 +696,11 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         }
     }
     let (head, a) = along_path(&pts, 1.0);
-    let a = if b >= 0.0 { lerp_way(way, a, home) } else { a };
+    let a = if b >= 0.0 {
+        lerp_way(way, a, home)
+    } else {
+        lerp_way(a, way, seg(lash, 0.55, 1.0))
+    };
     body(fx, MID + 0.7, &pts, (THIN, THICK), 0.0, &dark);
     // the braces it has from before, and the one it gets now
     let all = before + u32::from(b >= 1.0);
@@ -686,7 +729,10 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
             fx.puff(up(q, MID + 1.2), 0.22, WHITE, u, s.seed + i);
         }
     }
-    let mut t = Tool::new(Place::along(up(head, MID + 1.0), a).scaled(1.0 - 0.5 * flat, 1.0 + 0.4 * flat));
+    // (its crown stays on the same side from the crack on, however steep it lies)
+    let crown = if b < -0.5 || (cos(a) >= 0.0) == (dir > 0.0) { 1.0 } else { -1.0 };
+    let place = Place::along(up(head, MID + 1.0), a).scaled(1.0 - 0.5 * flat, crown * (1.0 + 0.4 * flat));
+    let mut t = Tool::new(place);
     profile(&mut t, &face);
     fx.tool(t);
 }
@@ -979,15 +1025,16 @@ fn forbidden_fruit(fx: &mut Fx, s: &Strike) {
         let come = eo(s.on(-0.95, -0.55));
         let over = eio(s.on(-0.52, -0.12));
         let away = ei(s.on(1.0, 2.6));
-        let x = lerp(foot.0 + 0.6 * dir, c.0, over);
-        let at = (x, c.1 - 3.9 - 7.0 * (1.0 - come) - 8.0 * away);
+        let x = lerp(foot.0 + 0.6 * dir, c.0 + 1.5 * dir, over);
+        let at = (x, c.1 - 4.1 - 7.0 * (1.0 - come) - 8.0 * away);
         let kick = 0.25 * fade(s.since(0.0).max(0.0), 0.2);
         cloud(fx, (at.0, at.1 - kick), 1.0);
         if s.now >= -1e-9 && s.now < 0.42 {
-            let from = (c.0 + 0.3 * dir, at.1 + 0.8);
-            let to = (c.0, c.1 - 0.86);
+            // (from the far side: over the ball the number stands)
+            let from = (c.0 + 3.1 * dir, at.1 + 0.8);
+            let to = (c.0 + 0.72 * dir, c.1 - 0.72);
             let thin = 1.0 - 0.75 * seg(s.now, 0.22, 0.42);
-            zigzag(fx, from, to, thin * dir);
+            zigzag(fx, from, to, 1.6 * thin * dir);
             fx.lit(up((c.0, c.1 - 1.0), 3.0), hex(0xfff0a0), 0.9 * fade(s.now, 0.42), 5.0);
         }
     }
@@ -1995,17 +2042,21 @@ fn curler(fx: &mut Fx, h: f64, p: P, turn: f64, k: f64, stone: f64) {
 }
 
 /// She herself round `c`: her hair, the towel round her shoulders, her face.
-fn medusa(fx: &mut Fx, c: P, dir: f64, m: &Lady, t_: f64) {
+fn medusa(fx: &mut Fx, s: &Strike, c: P, m: &Lady) {
+    let (dir, t_) = (s.dir(), s.t);
     let tone = |col: Col, d: f64| petrified(col, seg(1.9 * m.stone - d, 0.0, 0.5));
     let h = LOW + 0.1;
     let root = |a: f64| (c.0 + 1.9 * m.k * cos(a), c.1 - m.k * (0.7 + 1.55 * sin(a)));
     for i in 0..LOCKS {
         let u = i as f64 / (LOCKS - 1) as f64;
         let a = comb(i);
-        // to the sides it stays short: there are balls
-        let long = lerp(2.3, 0.95, cos(a).abs()) + 0.25 * f64::from(i as u32 % 2);
         let side = if u < 0.5 { 1.0 } else { -1.0 };
         let way = -lerp(a, PI / 2.0, 0.22 * m.wake);
+        // it stays clear of the balls round it
+        let mut long = 2.2 + 0.3 * f64::from(i as u32 % 2);
+        while long > 0.6 && room(s, polar(root(a), way, 1.18 * long + 0.7)) < 1.5 {
+            long -= 0.2;
+        }
         lock(
             fx,
             h + 0.02 * (i % 2) as f64,
@@ -2170,6 +2221,15 @@ fn medusa(fx: &mut Fx, c: P, dir: f64, m: &Lady, t_: f64) {
     }
 }
 
+/// How far `p` is from the middle of the ball next to it.
+fn room(s: &Strike, p: P) -> f64 {
+    (s.foes.iter().chain(&s.mates))
+        .map(|f| f.at)
+        .chain([s.me])
+        .map(|at| dist(at, p))
+        .fold(99.0, f64::min)
+}
+
 /// The curlers as they fly off her hair, `age` seconds ago, and roll out on the page.
 fn curlers_off(fx: &mut Fx, s: &Strike, c: P, age: f64) {
     for i in (0..LOCKS).step_by(2) {
@@ -2248,12 +2308,12 @@ fn bad_hair_day(fx: &mut Fx, s: &Strike) {
         m.mouth = if b < 2.2 { 1 } else { 2 };
         m.stone = s.on(2.3, 2.9);
         m.crack = eo(s.on(2.9, 3.25));
-        m.look = (dir, if b < 1.9 { 0.0 } else { 0.3 });
+        m.look = (dir, 0.0);
     }
     let gone = b >= CRUMBLES;
     let light = gaze(s);
     if m.k > 0.04 && !gone {
-        medusa(fx, c, dir, &m, s.t);
+        medusa(fx, s, c, &m);
     }
     if b >= 0.0 {
         curlers_off(fx, s, c, s.now);
@@ -2382,7 +2442,12 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
     let out = polar(s.me, angle(s.me, wait), 0.94);
     // where the end of its neck is
     let over = (c.0 - 0.5 * dir, c.1 - 4.1);
-    let hold = (c.0 + 1.75 * dir, c.1 - 4.0);
+    // the mirror goes where no ball is, the hand that holds it over that
+    let glass = (0..9)
+        .map(|i| (c.0 + 3.0 * dir, c.1 + 0.5 - 0.4 * f64::from(i)))
+        .reduce(|p, q| if room(s, q) > room(s, p) + 0.05 { q } else { p })
+        .unwrap_or(c);
+    let hold = (c.0 + 1.9 * dir, glass.1 - 2.9);
     let mut at = along(out, wait, come);
     at = along(at, pluck(-dir), eio(s.on(-2.95, -2.5)));
     at = along(at, wait, eio(s.on(-2.45, -2.1)));
@@ -2453,7 +2518,7 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
     let show = eo(s.on(1.75, 2.1)) * (1.0 - eio(s.on(3.3, 3.6)));
     if show > 0.03 {
         let grip = (at.0, at.1 + 0.85);
-        let p = (at.0 + 0.45 * dir * show, at.1 + 0.9 + 2.5 * show);
+        let p = along(grip, glass, show);
         let shine = s.on(2.0, 2.1) * (1.0 - s.on(2.6, 3.0));
         mirror(fx, h + 0.5, p, grip, shine);
         let k = eo(s.on(2.0, 2.1)) * (1.0 - s.on(2.5, 2.7));
@@ -2461,7 +2526,7 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
             for x in [-1.0, 1.0] {
                 fx.beam(
                     up(eye(x), MID + 0.3),
-                    up((p.0 - 0.5 * dir, p.1 + 0.2 * x), MID + 0.3),
+                    up((p.0 - 0.4 * dir, p.1 + 0.25 * x), MID + 0.3),
                     0.3 * k,
                     GAZE,
                     k,
