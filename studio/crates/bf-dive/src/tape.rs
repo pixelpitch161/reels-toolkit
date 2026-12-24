@@ -6,7 +6,7 @@
 use crate::kit::Slot;
 use crate::lights::Lights;
 use crate::luck::Luck;
-use crate::record::{Event, Light, Plant, Sign, What};
+use crate::record::{Event, How, Light, Plant, Sign, What};
 use crate::state::{Field, Fight, HEADS, Thing, ThingKind};
 
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
@@ -64,13 +64,16 @@ impl Tape {
 
     /// Writes `what` down, and says at which beat.
     fn write(&mut self, what: What) -> f64 {
-        let sn = self.sn;
-        let lately = self.log.iter().rev().take_while(|e| e.sn + 1 >= sn);
+        /// How many beats before now it looks for something that is still to come: whatever was written before that is over.
+        /// (Turns can't be counted instead: one that is missed takes no time, and several can be missed in a row.)
+        const LATELY: f64 = 8.0;
+        let (sn, now) = (self.sn, self.beat());
+        let lately = self.log.iter().rev().take_while(|e| e.beat > now - LATELY);
         // (a later hit may have been played before this)
         let beat = lately
             .filter(|e| what.follows(&e.what))
             .map(|e| e.beat)
-            .fold(self.beat(), f64::max);
+            .fold(now, f64::max);
         self.log.push(Event { beat, sn, what });
         beat
     }
@@ -273,6 +276,17 @@ impl Fight {
             _ => false,
         });
         its.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
+    /// When `v` took the steps of its walk in this turn, in beats from now, the first one first: for what has come along behind
+    /// it and only gets onto the stage with its move. (In a head no time goes by, and there are none.)
+    pub fn stepped(&self, v: usize) -> Vec<f64> {
+        let Some(tape) = &self.tape else { return Vec::new() };
+        let lately = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
+        let its = |e: &&Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == v);
+        let mut steps: Vec<f64> = lately.filter(its).map(|e| e.beat - tape.beat()).collect();
+        steps.reverse();
+        steps
     }
 
     /// Moves the time on by a few `beats`, or back.

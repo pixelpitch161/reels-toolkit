@@ -58,3 +58,19 @@ fn what_somebody_leaves_behind_stops_nobody_elses_move() {
     let its = fight.stays_of(0).count();
     assert_eq!((fight.alive(2), fight.of(0).away, its), (false, true, 1));
 }
+
+#[test]
+fn nothing_goes_before_the_last_thing_it_did_however_many_turns_are_missed() {
+    let mut fight = on_stage(&[("CLARINET", (1, 1)), ("TUBA", (3, 2))]);
+    turn(&mut fight, 0, &[], Some((Slot::Lv2, Aim::Foe(1))));
+    let (it, _) = fight.stays_of(0).next().expect("ears and a tail");
+    fight.later(1.7, |fight| fight.does(it, say("late")));
+    // Two turns are missed. That takes no time: the third one begins before it has done that.
+    fight.now.sn += 3;
+    fight.set_time(fight.now.hit + 1.0);
+    fight.end(it);
+    let beat = |which: &dyn Fn(&What) -> bool| log(&fight).iter().find(|e| which(&e.what)).expect("written").beat;
+    let late = beat(&|what| matches!(what, What::Does { name, .. } if name == "late"));
+    let goes = beat(&|what| matches!(what, What::Goes { id, .. } if *id == it.id));
+    assert!(goes >= late, "it is gone at {goes}, and does something at {late}");
+}
