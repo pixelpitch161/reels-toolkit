@@ -4,6 +4,7 @@
 use super::prelude::*;
 
 mod boat;
+mod gap;
 mod swan;
 
 use boat::{Boat, boat};
@@ -15,7 +16,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => still_water(fx, s, p, b),
         Slot::Lv2 => boat_comes(fx, s, p, b),
-        Slot::Lv3 => {}
+        Slot::Lv3 => gap::splits(fx, s, p, b),
         Slot::Low => {}
     }
 }
@@ -23,6 +24,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "boat" => boat_goes_round(fx, s, it, b),
+        "river" => gap::river_lies(fx, s, it, b),
         _ => {}
     }
 }
@@ -32,13 +34,15 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => pirouette(s, p, b, who),
         _ if who == p.who => sways(b),
         Slot::Lv2 => scooped(p, b, who),
+        Slot::Lv3 => gap::over_the_crack(s, p, b, who),
         _ => Body::SAME,
     }
 }
 
-fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "boat" => in_the_boat(it, b, who),
+        "river" => gap::on_the_river(s, it, b, who),
         _ => Body::SAME,
     }
 }
