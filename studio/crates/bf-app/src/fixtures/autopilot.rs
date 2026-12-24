@@ -230,6 +230,7 @@ pub fn summary() -> (ViewModel, SummaryIds) {
             id,
             VideoFacts {
                 game: p.show.game,
+                page: None,
                 venue: p.show.venue.clone(),
                 mood: (p.show.venue == "main_event").then(|| p.show.mood.clone()),
                 folder: Some(folder.clone()),

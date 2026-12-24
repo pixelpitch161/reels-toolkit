@@ -29,6 +29,7 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
         id,
         VideoFacts {
             game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: venue.to_string(),
             mood: None,
             folder: None,

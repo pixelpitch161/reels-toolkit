@@ -3,10 +3,12 @@
 //! - One pair at a time, in the list's order, each pair once per app version and game: the first listed pair that
 //!   is in the app and has no row for this version (`HealthBook::get_in`) is checked (`Command::CheckHealth`) with
 //!   the draft that starting its request makes (`request_draft`), so the handicap found is the one the desk starts
-//!   from. Every listed pair is checked in the desk's game, the one a request starts in, then in boxing when the desk
-//!   is in Bar Fight (ruling R52); a pair the autopilot's plan has set to Bar Fight is checked in Bar Fight before
-//!   them all, as the owner asked for it. A Bar Fight is checked at its default settings (3 a side, the default cover
-//!   and mix). The count the status bar shows (`HealthView::done` of `total`) is of the checks in the desk's game.
+//!   from. Every listed pair is checked in the game its request asks for, the one it starts in
+//!   (`RequestRow::asked_game`), then in Bar Fight when the desk is in Bar Fight, then in boxing (ruling R52); a pair the
+//!   autopilot's plan has set to Bar Fight is checked in Bar Fight before them all, as the owner asked for it. A Bar Fight
+//!   is checked at its default settings (3 a side, the default cover and mix), a rematch on the first video's page. The
+//!   count the status bar shows (`HealthView::done` of `total`) is of the requests' own checks, the ones their health is
+//!   read from.
 //! - A pair that a game has no moves for (`ViewModel::no_moves`) is never checked in it, nor counted: its health there
 //!   is Can't make, with who is Boxing only (`ViewModel::left_out`), whatever a check once said.
 //! - Only while the foreground is quiet: no balance running or measuring, no search running, no video rendering,
@@ -22,7 +24,7 @@
 //! - A request whose pair has this version's row in its game starts at the row's handicap, and with its figures when
 //!   the checked fight was fed the same way (the game and a Bar Fight's settings, the bars, and the music when notes
 //!   are a weapon), so the search starts at once (`start_request`, `adopt_numbers`). `NextRequest` passes over pairs
-//!   that can't be made in the desk's game.
+//!   that can't be made in the game they are asked for.
 
 use bf_core::fightfile::Game;
 
@@ -47,9 +49,8 @@ pub struct HealthView {
     pub running_game: Game,
     /// How many of `total` have this version's check.
     pub done: usize,
-    /// How many checks the lane makes in the desk's game (the status bar's count): one for each different pair in
-    /// the app the request list has, and in Bar Fight one for each other pair the autopilot's plan has set to Bar
-    /// Fight; none for a pair the game has no moves for.
+    /// How many checks the requests' health is read from (the status bar's count): one for each different pair in the app
+    /// the request list has, in the game its request asks for; none for a pair that game has no moves for.
     pub total: usize,
 }
 
@@ -84,23 +85,19 @@ impl AppState {
         self.vm.health.version = version.to_string();
     }
 
-    /// The listed pairs that are in the app (two different fighters), in the list's order, each once.
-    fn listed_pairs(&self) -> Vec<[String; 2]> {
-        let mut pairs: Vec<[String; 2]> = Vec::new();
-        for row in &self.vm.requests.rows {
-            if let Pair::Fighters(pair) = &row.pair
-                && pair[0] != pair[1]
-                && !pairs.contains(pair)
-            {
-                pairs.push(pair.clone());
-            }
-        }
-        pairs
+    /// The listed requests whose pairs are in the app (two different fighters), in the list's order: each pair with the
+    /// game its request asks for, the one it starts in and its health is read from (`ViewModel::health_of`).
+    fn own_checks(&self) -> impl Iterator<Item = ([String; 2], Game)> {
+        self.vm.requests.rows.iter().filter_map(|row| match &row.pair {
+            Pair::Fighters(pair) if pair[0] != pair[1] => Some((pair.clone(), row.asked_game())),
+            _ => None,
+        })
     }
 
     /// The checks the lane makes, in its order, each once: the pairs of the autopilot's plan set to Bar Fight, in
-    /// Bar Fight; then the listed pairs in the app in the desk's game, the one a request starts in (ruling R52); then,
-    /// when that is Bar Fight, the listed pairs in boxing too. A pair is left out of a game that has no moves for it.
+    /// Bar Fight; then the listed requests' own ([`Self::own_checks`]); then every listed pair in Bar Fight when the desk
+    /// is in Bar Fight, and in boxing: the games a request can be turned to (ruling R52). A pair is left out of a game
+    /// that has no moves for it.
     fn wanted_checks(&self) -> Vec<([String; 2], Game)> {
         let mut checks: Vec<([String; 2], Game)> = (self.bar_fight_pairs().into_iter())
             .filter(|p| p[0] != p[1])
@@ -110,14 +107,12 @@ impl AppState {
             Game::Boxing => &[Game::Boxing],
             Game::BarFight => &[Game::BarFight, Game::Boxing],
         };
-        let listed = self.listed_pairs();
-        for &game in games {
-            for pair in &listed {
-                let check = (pair.clone(), game);
-                // a plan's Bar Fight pair may be listed too
-                if !checks.contains(&check) {
-                    checks.push(check);
-                }
+        let own: Vec<([String; 2], Game)> = self.own_checks().collect();
+        let others = (games.iter()).flat_map(|&game| own.iter().map(move |(pair, _)| (pair.clone(), game)));
+        for check in own.iter().cloned().chain(others) {
+            // two rows may name one pair, and a plan's Bar Fight pair may be listed too
+            if !checks.contains(&check) {
+                checks.push(check);
             }
         }
         checks.retain(|(pair, game)| self.vm.no_moves(pair, *game).is_none());
@@ -128,7 +123,7 @@ impl AppState {
     /// run finds fights (`autopilot.rs`).
     fn foreground_busy(&self) -> bool {
         self.vm.balance.running.is_some()
-            || self.measuring
+            || self.vm.balance.measuring
             || self.vm.shortlist.state == SearchState::Searching
             || self.vm.queue.rendering().is_some()
             || self.vm.transport.playing
@@ -136,7 +131,7 @@ impl AppState {
             || self.finding()
     }
 
-    /// Counts the checks made in the desk's game; stops the running check when foreground work has started;
+    /// Counts the requests' own checks that are made; stops the running check when foreground work has started;
     /// otherwise, when no check runs, makes the first check (`wanted_checks`) this version has not made.
     pub(crate) fn health_tick(&mut self, fx: &mut Vec<Effect>) {
         let checks = self.wanted_checks();
@@ -144,11 +139,11 @@ impl AppState {
         let book = &self.vm.health.book;
         let checked = |(pair, game): &([String; 2], Game)| book.get_in(pair, *game, version).is_some();
         let next = checks.iter().find(|c| !checked(c)).cloned();
-        // the status bar counts in the desk's game, the one the requests' health is shown in
-        let desk = self.vm.draft.game;
-        let counted: Vec<_> = checks.iter().filter(|(_, game)| *game == desk).collect();
-        self.vm.health.total = counted.len();
-        self.vm.health.done = counted.into_iter().filter(|c| checked(c)).count();
+        // the status bar counts what the requests' health is read from
+        let own: Vec<([String; 2], Game)> = self.own_checks().collect();
+        let counted = || checks.iter().filter(|c| own.contains(c));
+        let (total, done) = (counted().count(), counted().filter(|c| checked(c)).count());
+        (self.vm.health.total, self.vm.health.done) = (total, done);
         if self.foreground_busy() {
             if self.health.running.is_some() && !self.health.stopping {
                 self.health.stopping = true;
@@ -259,16 +254,16 @@ impl AppState {
         Some((row.handicap, same.then(|| row.stats.clone())))
     }
 
-    /// Whether this version's check says the request's pair can't be made in the desk's game.
+    /// Whether this version's check says the request's pair can't be made in the game it asks for.
     pub(super) fn cant_make(&self, row: &RequestRow) -> bool {
         matches!(self.vm.health_of(row), Health::CantMake { .. })
     }
 }
 
 impl super::ViewModel {
-    /// A request's health as the desk shows it: in the desk's game (a request starts in it), [`Self::health_in`].
+    /// A request's health as the desk shows it: in the game it asks for (it starts in it), [`Self::health_in`].
     pub fn health_of(&self, row: &RequestRow) -> Health {
-        self.health_in(row, self.draft.game)
+        self.health_in(row, row.asked_game())
     }
 
     /// A request's health in `game`: Can't make, and who is left out, when the game has no moves for its pair; else

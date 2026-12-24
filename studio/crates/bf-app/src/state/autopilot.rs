@@ -1033,7 +1033,9 @@ impl AppState {
 
     /// Whether the desk's own work runs that finding gives way to: a balance, a measurement or a search.
     fn desk_busy(&self) -> bool {
-        self.vm.balance.running.is_some() || self.measuring || self.vm.shortlist.state == SearchState::Searching
+        self.vm.balance.running.is_some()
+            || self.vm.balance.measuring
+            || self.vm.shortlist.state == SearchState::Searching
     }
 
     /// `PauseFinding(true)` once when desk work starts while the run finds, `PauseFinding(false)` once it ends.
@@ -1240,6 +1242,7 @@ impl AppState {
         };
         let facts = VideoFacts {
             game: draft.game,
+            page: (draft.game == Game::BarFight).then_some(draft.bar),
             venue: draft.venue.clone(),
             mood: (draft.venue == VENUES[1]).then(|| draft.venue_mood.clone()),
             folder: None,

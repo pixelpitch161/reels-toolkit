@@ -1905,7 +1905,7 @@ fn the_autopilots_own_picks_have_moves_in_their_game() {
 /// typed in is not added, each with the sentence. In a game that has moves for both, all is as ever.
 #[test]
 fn a_pair_is_not_planned_in_a_game_without_its_moves() {
-    let tuba = "Tuba has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+    let tuba = "Tuba has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
                 Boxing.";
     let mut s = planning_on(moves_in(&["TUBA"], &[Game::Boxing]), None, "");
     let flute_tuba = pair_of("FLUTE", "TUBA");
@@ -1957,7 +1957,7 @@ fn a_saved_pair_without_moves_fails_and_the_next_is_found() {
     let (book, queue) = (s.vm.autopilot.book.clone(), s.vm.queue.clone());
     let (mut s, mut fx) = reopened_on(moves_in(&["TROMBONE"], &[Game::Boxing]), book, queue);
     fx.extend(s.dispatch(Action::Go(View::Autopilot)));
-    let reason = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
+    let reason = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
                   Mode to Boxing.";
     assert_eq!(stage(&s, 0), Stage::Failed { reason: w(reason) });
     assert_eq!(found_pairs(&fx), [1], "the run goes on with the next pair");

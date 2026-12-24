@@ -186,7 +186,6 @@ impl AppState {
         self.vm.draft.seed = seed;
         self.vm.shortlist = idle_shortlist(self.vm.settings.workers);
         self.vm.balance = BalanceView::default();
-        self.measuring = false;
         self.balance_stopped = false;
         self.balance_failed = false;
         self.vm.take = TakeView::default();
@@ -224,7 +223,7 @@ impl AppState {
             return;
         }
         let b = &self.vm.balance;
-        if b.stats.is_none() && b.running.is_none() && !self.measuring && !self.balance_stopped {
+        if b.stats.is_none() && b.running.is_none() && !self.vm.balance.measuring && !self.balance_stopped {
             if self.vm.draft.handicap == [1.0, 1.0] && !self.keeps_handicap() {
                 self.auto_balance(fx);
             } else {
@@ -232,7 +231,7 @@ impl AppState {
             }
             return;
         }
-        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.measuring);
+        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.vm.balance.measuring);
         if ready && self.vm.shortlist.state == SearchState::Idle {
             self.start_search(fx);
         }
@@ -247,7 +246,7 @@ impl AppState {
         if self.vm.balance.running.take().is_some() {
             fx.push(Effect::Send(Command::StopBalance));
         }
-        self.measuring = false;
+        self.vm.balance.measuring = false;
     }
 
     /// Asks the engine to describe the draft's fighters for this generation, the card with REMATCH in place of VS
@@ -663,7 +662,7 @@ impl AppState {
         }
         self.vm.waiting = false;
         self.vm.balance.running = None;
-        self.measuring = true;
+        self.vm.balance.measuring = true;
         fx.push(Effect::Send(Command::Measure {
             r#gen: self.generation,
             draft: self.vm.draft.clone(),
@@ -718,7 +717,7 @@ impl AppState {
 
     /// A balance run or a measurement came back with numbers for the current fight.
     pub(super) fn numbers(&mut self, stats: BalanceStats) {
-        self.measuring = false;
+        self.vm.balance.measuring = false;
         self.vm.balance.stats = Some(stats);
     }
 
