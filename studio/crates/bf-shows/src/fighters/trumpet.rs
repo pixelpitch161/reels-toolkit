@@ -1703,7 +1703,9 @@ fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
     let d = s.dir();
     for (j, side) in [-d, d].into_iter().enumerate() {
         // each hangs over its side and comes down on its own beat; the last stroke comes from both sides at once
-        let hangs = eo(s.on(0.45, 0.85)) * (1.0 - ei(s.on(3.45, 3.95)));
+        // (they come and go one after the other: so much white in one frame would be a flash)
+        let late = 0.2 * j as f64;
+        let hangs = eo(s.on(0.3 + late, 0.8 + late)) * (1.0 - eio(s.on(3.4 + late, 4.1 + late)));
         if hangs < 0.02 {
             continue;
         }
