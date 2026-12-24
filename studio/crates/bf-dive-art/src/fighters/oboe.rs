@@ -1,6 +1,8 @@
 //! Oboe, the duck: a mallard's head on a long neck, a mallard as big as four squares, an enemy that hatches and takes the
 //! Oboe for its mother, and two health bars with a string between them.
 
+use bf_picture::dive::tricks::*;
+
 use super::prelude::*;
 
 pub static ART: Art = Art { play, stay, body, held };
@@ -9,19 +11,23 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => pecking_order(fx, s, p, b),
         Slot::Lv2 => out_of_the_sky(fx, s, p, b),
-        Slot::Lv3 | Slot::Low => {}
+        Slot::Lv3 => lays_an_egg(fx, s, p, b),
+        Slot::Low => {}
     }
 }
 
 fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if it.came.name == "duck" {
         sits_on_its_eggs(fx, s, it, b);
+    } else {
+        duckling(fx, s, it, b);
     }
 }
 
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => pecks_on(s, p, b, who),
+        Slot::Lv3 if who == p.who => lays(b),
         Slot::Lv2 | Slot::Lv3 | Slot::Low => Body::SAME,
     }
 }
@@ -30,7 +36,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     if it.came.name == "duck" {
         under_the_duck(s, it, b, who)
     } else {
-        Body::SAME
+        loves_its_mother(s, it, b, who)
     }
 }
 
@@ -777,5 +783,532 @@ fn under_the_duck(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         squash: (1.0 + 0.12 * k, 1.0 - (0.24 - 0.06 * tug) * k),
         roll: 9.0 * sx * k + 5.0 * tug * sx,
         ..Body::SAME
+    }
+}
+
+// ---- MOTHER DUCK
+
+/// An egg: its shell, the shell in the shade, and its speckles. A duckling: its fluff, the light of it, and its bill.
+const SHELL: V3 = [252.0, 244.0, 222.0];
+const DIM: V3 = [222.0, 200.0, 184.0];
+const SPECK: V3 = [104.0, 164.0, 156.0];
+const FLUFF: V3 = [255.0, 224.0, 84.0];
+const DOWN: V3 = [255.0, 246.0, 178.0];
+const BABY_BILL: V3 = [255.0, 142.0, 40.0];
+
+/// When the egg comes out of the top of the Oboe, when it sets off, when its shell cracks, and when it bursts.
+const LAID: f64 = -2.6;
+const FLIES: f64 = -1.15;
+const CRACKS: f64 = 0.2;
+const HATCHES: f64 = 0.62;
+
+/// The Oboe presses, and there it is.
+fn lays(b: f64) -> Body {
+    let k = 0.2 * hop(b, -3.3, LAID) - 0.14 * hop(b, LAID, LAID + 0.5) + 0.16 * hop(b, FLIES - 0.25, FLIES + 0.2);
+    Body {
+        squash: (1.0 + 0.8 * k, 1.0 - k),
+        ..Body::SAME
+    }
+}
+
+/// The line of an egg 124 high and 100 wide round its middle, from its right side over its top and round.
+fn egg_line() -> Vec<(f64, f64)> {
+    (0..28)
+        .map(|i| {
+            let a = f64::from(i) * dmath::TAU / 28.0;
+            let (x, y) = (dmath::cos(a), dmath::sin(a));
+            (50.0 * x * (1.0 - 0.17 * y), 62.0 * y)
+        })
+        .collect()
+}
+
+/// The zigzag of its crack, from left to right.
+const ZIGZAG: [(f64, f64); 9] = [
+    (-50.0, 6.0),
+    (-37.0, 17.0),
+    (-25.0, 3.0),
+    (-12.0, 16.0),
+    (0.0, 2.0),
+    (13.0, 16.0),
+    (25.0, 3.0),
+    (37.0, 17.0),
+    (50.0, 6.0),
+];
+
+/// Its upper half (`top`) or its lower one, along the crack, on the page of `t`.
+fn half_a_shell(t: &mut Tool, top: bool) {
+    let round = egg_line();
+    let mut pts: Vec<(f64, f64)> = if top {
+        round[1..14].to_vec()
+    } else {
+        round[15..].to_vec()
+    };
+    if top {
+        pts.extend(ZIGZAG);
+    } else {
+        pts.extend(ZIGZAG.iter().rev());
+    }
+    let lit: Vec<(f64, f64)> = pts
+        .iter()
+        .map(|&(x, y)| (0.86 * x - 4.0, if top { y - 3.0 } else { 0.86 * y - 1.0 }))
+        .collect();
+    t.slab(&pts, DIM).slab(&pts, DIM).flat().slab(&lit, SHELL).flat();
+    let specks: &[(f64, f64, f64)] = if top {
+        &[
+            (-22.0, 30.0, 6.5),
+            (6.0, 44.0, 5.0),
+            (24.0, 28.0, 7.0),
+            (-2.0, 25.0, 4.5),
+        ]
+    } else {
+        &[
+            (-30.0, -10.0, 6.0),
+            (-8.0, -24.0, 7.5),
+            (20.0, -12.0, 6.0),
+            (10.0, -42.0, 5.0),
+            (-22.0, -40.0, 4.5),
+            (36.0, -22.0, 4.5),
+        ]
+    };
+    for &(x, y, r) in specks {
+        t.oval((x, y), 1.15 * r, r, SPECK).flat();
+    }
+}
+
+/// The whole egg with its middle at `at`, cracked `crack` of the way round.
+fn egg(fx: &mut Fx, at: P3, size: f64, roll: f64, (wide, high): (f64, f64), crack: f64) {
+    let place = Place::facing(at, roll);
+    let mut t = Tool::sized(place, size);
+    let to = |(x, y): (f64, f64)| (x * wide, (y + 62.0) * high - 62.0);
+    // (its light comes from the upper left, whichever way it lies)
+    let (lx, ly) = polar((0.0, 0.0), 2.3 + roll, 8.5);
+    let line = |k: f64, x: f64, y: f64| -> Vec<(f64, f64)> {
+        egg_line().into_iter().map(|q| to((k * q.0 + x, k * q.1 + y))).collect()
+    };
+    t.slab(&line(1.0, 0.0, 0.0), DIM)
+        .slab(&line(1.0, 0.0, 0.0), DIM)
+        .flat()
+        .slab(&line(0.85, lx, ly), SHELL)
+        .flat()
+        .slab(&line(0.2, 3.4 * lx, 3.4 * ly), WHITE)
+        .flat();
+    for (x, y, r) in [
+        (-22.0, 30.0, 6.5),
+        (6.0, 44.0, 5.0),
+        (24.0, 24.0, 7.0),
+        (-34.0, -2.0, 6.0),
+        (-6.0, -20.0, 7.5),
+        (22.0, -10.0, 6.0),
+        (12.0, -42.0, 5.0),
+        (-22.0, -38.0, 4.5),
+        (0.0, 14.0, 4.5),
+    ] {
+        t.oval(to((x, y)), 1.15 * r, r, SPECK).flat();
+    }
+    let n = crack * 8.0;
+    for i in 0..8 {
+        let u = (n - i as f64).clamp(0.0, 1.0);
+        if u > 0.0 {
+            let (p, q) = (to(ZIGZAG[i]), to(ZIGZAG[i + 1]));
+            t.rod(p, along(p, q, u), 2.6, INK).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// It comes out of the top of the Oboe, rocks there, and flies over to the enemy, bigger and bigger, down over its ball.
+fn lays_an_egg(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    const SMALL: f64 = 0.5;
+    let Some(laid) = p.told("egg") else { return };
+    let Some(&foe) = laid.who.first() else { return };
+    if b < LAID {
+        return;
+    }
+    if b < 0.0 {
+        let nest = |at: f64| {
+            let (x, y, h) = s.mid_at(p.who, p.one + at * s.beat);
+            (x, y, h + MID + 62.0 * SMALL)
+        };
+        let out = spring(seg(b, LAID, LAID + 0.5));
+        let u = seg(b, FLIES, 0.0);
+        if u <= 0.0 {
+            let (x, y, h) = nest(b);
+            egg(
+                fx,
+                (x, y, h - 40.0 * (1.0 - out)),
+                SMALL * out.max(0.2),
+                0.16 * wave(b),
+                (1.0, 1.0),
+                0.0,
+            );
+        } else {
+            let to = s.mid(foe);
+            let fly = Throw::new(nest(FLIES), (to.0, to.1 + 6.0, to.2 + 14.0), 190.0).in_view(s, 60.0);
+            let size = lerp(SMALL, 1.06, eo(1.3 * u));
+            let turn = dmath::TAU * u * if to.0 < fly.from.0 { -1.0 } else { 1.0 };
+            egg(
+                fx,
+                behind(fly.at(ei(u) * 0.5 + 0.5 * u), -44.0 * u),
+                size,
+                turn,
+                (1.0, 1.0),
+                0.0,
+            );
+        }
+    }
+    if b >= 0.0 {
+        let (x, y, h) = s.mid(foe);
+        fx.blow((x, y + 20.0, h + 40.0), None, SHELL, 1.05, b * s.beat, p.sn.into());
+        if p.told("duckling").is_none() {
+            // (nobody is left to hatch: the shell bursts)
+            let q = s.at(laid.sq[0]);
+            shards(fx, up(q, MID), b, p.sn);
+        }
+    }
+}
+
+/// Bits of the lower half of the shell fall away to all sides, `b` beats after it has burst.
+fn shards(fx: &mut Fx, at: P3, b: f64, seed: u32) {
+    let Some(u) = after(b, 0.0, 1.0) else { return };
+    for i in 0..6 {
+        let d = |k: u64| dice(seed, 300 + 10 * i + k);
+        let way = (i as f64 + 0.6 * d(0)) * dmath::TAU / 6.0;
+        let p = polar((at.0, at.1), way, 30.0 + 62.0 * eo(u) * (0.7 + 0.5 * d(1)));
+        let h = 26.0 + 74.0 * u * (1.0 - u) * (0.7 + 0.8 * d(2)) - 20.0 * u;
+        let size = (1.0 + 0.4 * d(3)) * (1.0 - seg(u, 0.75, 1.0));
+        let mut t = Tool::sized(Place::facing(up(p, h), 5.0 * u * (d(4) - 0.5) + way), size);
+        let bit = [
+            (-16.0, -10.0),
+            (-13.0, 7.0),
+            (-4.0, 13.0),
+            (4.0, 6.0),
+            (13.0, 11.0),
+            (17.0, -6.0),
+            (2.0, -14.0),
+        ];
+        t.slab(&bit, SHELL)
+            .slab(&bit, SHELL)
+            .flat()
+            .oval((-3.0, -1.0), 4.6, 4.0, SPECK)
+            .flat();
+        fx.tool(t);
+    }
+}
+
+/// A red heart that rises from `at`, `u` through its life.
+fn heart(fx: &mut Fx, at: P3, size: f64, u: f64) {
+    let line: Vec<(f64, f64)> = (0..22)
+        .map(|i| {
+            let a = f64::from(i) * dmath::TAU / 22.0;
+            let (x, y) = (dmath::sin(a), dmath::cos(a));
+            (
+                16.0 * x * x * x,
+                13.0 * y - 5.0 * (2.0 * y * y - 1.0) - 2.0 * y * (4.0 * y * y - 3.0),
+            )
+        })
+        .collect();
+    let k = spring(seg(u, 0.0, 0.3)) * (1.0 - ei(seg(u, 0.75, 1.0)));
+    let mut t = Tool::sized(
+        Place::facing(
+            up((at.0 + 6.0 * wave(1.2 * u), at.1), at.2 + 34.0 * u),
+            0.15 * wave(1.2 * u),
+        ),
+        size * k,
+    );
+    t.slab(&line, [240.0, 48.0, 84.0])
+        .oval((-7.0, 6.0), 3.6, 2.8, [255.0, 190.0, 206.0])
+        .flat();
+    if k > 0.05 {
+        fx.tool(t);
+    }
+}
+
+/// When it nestles up to its mother, in beats after it came, if it gets there.
+fn cuddles(it: &Stay) -> Option<f64> {
+    it.all("cuddles").next().map(|t| t.b)
+}
+
+/// When its fluff blows off: a little after it has gone, so that one sees it cuddle.
+fn blows_off(it: &Stay) -> f64 {
+    it.goes
+        + if cuddles(it).is_some_and(|c| it.goes - c < 0.6) {
+            0.65
+        } else {
+            0.05
+        }
+}
+
+/// How far it is to its mother's side, 0 to 1.
+fn nestles(it: &Stay, b: f64) -> f64 {
+    let Some(at) = cuddles(it) else { return 0.0 };
+    let off = blows_off(it);
+    eo(seg(b, at - 0.2, at + 0.12)) * (1.0 - eo(seg(b, off + 0.05, off + 0.4)))
+}
+
+/// The enemy in its egg, and then in its fluff: it rocks as it walks, and on the beats while it waits; and it leans against
+/// its mother, who gives a little.
+fn loves_its_mother(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let Some(&on) = it.came.who.first() else {
+        return Body::SAME;
+    };
+    if who != on && who != it.by {
+        return Body::SAME;
+    }
+    let near = nestles(it, b);
+    let (p, q) = (s.foot(on), s.foot(it.by));
+    let (far, way) = (dist(p, q), angle(p, q));
+    if who == it.by {
+        let k = near * 5.0;
+        return Body {
+            by: (k * dmath::cos(way), k * dmath::sin(way), 0.0),
+            roll: 5.0 * near * (q.0 - p.0).signum(),
+            ..Body::SAME
+        };
+    }
+    if b < HATCHES {
+        let press = 0.25 * hop(b, 0.0, 0.3);
+        return Body {
+            squash: (1.0 + 0.5 * press, 1.0 - press),
+            roll: rocks(b).to_degrees(),
+            ..Body::SAME
+        };
+    }
+    let k = 1.0 - seg(b, blows_off(it), blows_off(it) + 0.3);
+    // (it goes twice a square, left and right)
+    let walk = waddles(it, b);
+    let idle = 1.0 - walk;
+    let sway = walk * 17.0 * wave(b) + idle * (1.0 - near) * 6.0 * wave(0.5 * b);
+    let go = near * (far - 80.0).clamp(0.0, 64.0);
+    let snug = near * 3.0 * wave(2.0 * b);
+    let bar = seg(b, HATCHES, HATCHES + 0.01) * (1.0 - seg(b, blows_off(it) + 0.49, blows_off(it) + 0.5));
+    Body {
+        bar: 1.0 - bar,
+        by: (
+            go * dmath::cos(way),
+            go * dmath::sin(way),
+            k * idle * (1.0 - near) * 7.0 * wave(0.5 * b).abs(),
+        ),
+        roll: k * sway + near * 15.0 * (q.0 - p.0).signum() + snug,
+        ..Body::SAME
+    }
+}
+
+/// How it rocks in its egg before it hatches, radians.
+fn rocks(b: f64) -> f64 {
+    0.2 * wave(2.6 * b) * seg(b, 0.06, 0.2) * (1.0 - seg(b, HATCHES - 0.1, HATCHES))
+}
+
+/// Whether it is on its way now, 0 to 1.
+fn waddles(it: &Stay, b: f64) -> f64 {
+    let Some(at) = it.all("waddles").next().map(|t| t.b) else {
+        return 0.0;
+    };
+    let to = cuddles(it)
+        .or_else(|| it.all("peeps").next().map(|t| t.b))
+        .unwrap_or(at + 3.0);
+    seg(b, at - 0.8, at - 0.6) * (1.0 - seg(b, to - 0.4, to - 0.2))
+}
+
+/// The egg over the enemy, and what hatches out of it: yellow fluff round its ball, two orange feet, and a duckling's head
+/// with half the shell on it, which looks at nobody but the Oboe.
+fn duckling(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&who) = it.came.who.first() else { return };
+    if !s.there(who) {
+        return;
+    }
+    let (mid, foot, mum) = (s.mid(who), s.foot(who), s.mid(it.by));
+    let seed = it.id * 7;
+    if b < HATCHES {
+        let flat = 0.2 * hop(b, 0.0, 0.3);
+        let at = behind((mid.0, mid.1, mid.2 + 14.0), -44.0);
+        egg(
+            fx,
+            at,
+            1.06,
+            rocks(b),
+            (1.0 + 0.6 * flat, 1.0 - flat),
+            eo(seg(b, CRACKS, HATCHES - 0.06)),
+        );
+        return;
+    }
+    let out = b - HATCHES;
+    shards(fx, mid, out, seed);
+    if let Some(u) = after(out, 0.0, 0.5) {
+        fx.ring3((mid.0, mid.1, 40.0), 44.0 + 50.0 * eo(u), 8.0, FLUFF, 1.0 - u);
+    }
+    let off = b - blows_off(it);
+    let grown = spring(seg(out, 0.0, 0.5));
+    let k = grown * (1.0 - ei(seg(off, 0.0, 0.18)));
+    if off > 0.0 {
+        // the fluff is off, and the hat falls
+        let age = off * s.beat;
+        cloud(fx, mid, 78.0, 10, FLUFF, seg(off, 0.0, 1.0), seed + 1);
+        feathers(fx, mid, 9, 84.0, seg(off, 0.0, 1.8), &[FLUFF, DOWN], seed + 2);
+        fx.flash(mid, FLUFF, 0.8, 80.0, age);
+    }
+    // it looks at its mother, but never away from the viewer
+    let to = angle(foot, (mum.0, mum.1));
+    let way = if dmath::sin(to) < 0.42 {
+        dmath::atan2(0.42, 0.9 * if dmath::cos(to) < 0.0 { -1.0 } else { 1.0 })
+    } else {
+        to
+    };
+    let (walk, near) = (waddles(it, b), nestles(it, b));
+    let step = wave(b) * walk;
+    let hop_up = 14.0 * hop(out, 0.0, 0.45);
+    if k > 0.03 {
+        // the fluff round the ball, its little tail, its wings
+        let puff = |fx: &mut Fx, near: f64, pts: &[(f64, f64, f64)], col: V3| {
+            let mut t = Tool::sized(Place::facing(behind(mid, near), 0.0), k);
+            for &(a, far, r) in pts {
+                t.dot(polar((0.0, 0.0), a, far), r, col);
+            }
+            fx.tool(t);
+        };
+        let ring: Vec<(f64, f64, f64)> = (0..13)
+            .map(|i| {
+                let a = f64::from(i) * dmath::TAU / 13.0;
+                (
+                    a,
+                    43.0 + 2.0 * wave(b + 0.37 * f64::from(i)),
+                    15.5 + 2.5 * wave(0.41 * f64::from(i)),
+                )
+            })
+            .collect();
+        puff(fx, 26.0, &ring, FLUFF);
+        let (co, si) = (dmath::cos(way), dmath::sin(way));
+        let wag = 9.0 * wave(2.0 * b) * (0.35 + 0.65 * walk.max(near));
+        let tail = (mid.0 - 50.0 * co - wag * si, mid.1 - 30.0 * si + wag * co, mid.2 - 6.0);
+        let mut t = Tool::sized(Place::facing(behind(tail, 30.0), 0.0), k);
+        t.dot((0.0, 0.0), 12.0, FLUFF)
+            .dot((-11.0 * co, 8.0), 9.0, FLUFF)
+            .dot((-19.0 * co, 17.0), 6.0, DOWN);
+        fx.tool(t);
+        for side in [-1.0, 1.0] {
+            let up_down =
+                0.35 + 0.5 * wave(2.0 * b + 0.1 * side).max(0.0) * (0.3 + 0.7 * walk) + 0.7 * hop(out, 0.05, 0.9);
+            let mut t = Tool::sized(
+                Place::facing(
+                    behind((mid.0 + side * 42.0, mid.1, mid.2 - 2.0), -16.0),
+                    -side * (up_down - 0.9),
+                ),
+                k,
+            );
+            let wing = [
+                (-8.0, 7.0),
+                (3.0, 11.0),
+                (17.0, 9.0),
+                (30.0, 1.0),
+                (33.0, -7.0),
+                (24.0, -8.0),
+                (24.0, -15.0),
+                (14.0, -14.0),
+                (11.0, -19.0),
+                (0.0, -15.0),
+                (-8.0, -6.0),
+            ];
+            t.slab(&wing.map(|(x, y)| (side * x, y)), FLUFF);
+            fx.tool(t);
+        }
+        // its feet, left and right
+        for (side, lift) in [(-1.0, step.max(0.0)), (1.0, (-step).max(0.0))] {
+            let at = (
+                foot.0 + side * 19.0,
+                foot.1 + 30.0,
+                3.0 + 15.0 * lift + 0.6 * (mid.2 - MID).max(0.0),
+            );
+            let mut t = Tool::sized(Place::facing(behind(at, -14.0), 0.35 * side * lift), k);
+            t.slab(
+                &[
+                    (-6.0, 8.0),
+                    (6.0, 8.0),
+                    (11.0 + 5.0 * side, -7.0),
+                    (4.0 + 4.0 * side, -3.0),
+                    (1.0 + 3.0 * side, -10.0),
+                    (-3.0 + 3.0 * side, -3.0),
+                    (-11.0 + 5.0 * side, -7.0),
+                ],
+                BABY_BILL,
+            );
+            fx.tool(t);
+        }
+        // its head, on top of the ball a little before it
+        let skull = (
+            mid.0 + 10.0 * co,
+            mid.1 + 14.0,
+            mid.2 + 47.0 + hop_up + 2.5 * wave(b).abs(),
+        );
+        let mut c = Critter::new(behind(skull, -20.0), way, k);
+        c.leaning(0.16 * step + 0.2 * near * (mum.0 - mid.0).signum(), 0.0)
+            .ball((0.0, 0.0, 0.0), 25.0, FLUFF)
+            .patch((12.0, 14.0, -9.0), 6.0, [255.0, 176.0, 110.0])
+            .patch((12.0, -14.0, -9.0), 6.0, [255.0, 176.0, 110.0]);
+        c.plate(
+            &[
+                (17.0, -8.0, -3.0),
+                (32.0, -9.0, -5.0),
+                (38.0, 0.0, -5.0),
+                (32.0, 9.0, -5.0),
+                (17.0, 8.0, -3.0),
+            ],
+            BABY_BILL,
+        );
+        let love = hop(b, 1.1, 2.4).max(near);
+        if love > 0.75 && near > 0.0 {
+            // (it shuts its eyes, it is so happy)
+            for side in [-1.0, 1.0] {
+                c.bend(
+                    &[
+                        (16.0, 18.0 * side, 1.0),
+                        (20.0, 12.0 * side, 6.0),
+                        (24.0, 7.0 * side, 1.0),
+                    ],
+                    1.4,
+                    1.4,
+                    INK,
+                )
+                .nearer(9.0);
+            }
+        } else {
+            c.eyes((16.0, 11.5, 3.0), 7.6, mum, b);
+        }
+        c.draw(fx);
+    }
+    // the other half of the shell flies up as it hatches, and comes down on its head
+    let up_there = 60.0 * hop(out, 0.0, 0.62);
+    let size = lerp(1.06, 0.56, eo(seg(out, 0.0, 0.5)));
+    let tilt = 0.18 + 1.5 * hop(out, 0.0, 0.62) + 0.12 * step + 0.2 * near * (mum.0 - mid.0).signum();
+    let (fall, drop) = (seg(off, 0.0, 0.5), hop(off, 0.5, 0.8));
+    let on_head = mid.2 + 60.0 + hop_up + 2.5 * wave(b).abs();
+    let high = lerp(on_head - 20.0 * size, 2.0, ei(fall)) + up_there + 14.0 * drop;
+    let gone = 1.0 - seg(off, 1.0, 1.25);
+    if gone > 0.05 {
+        let at = (
+            mid.0 + 7.0 * dmath::cos(way) + 34.0 * fall,
+            mid.1 + 16.0 + 14.0 * fall,
+            high,
+        );
+        let mut t = Tool::sized(Place::facing(behind(at, -40.0), tilt + 1.2 * fall), size * gone);
+        half_a_shell(&mut t, true);
+        fx.tool(t);
+    }
+    // its health hangs over its hat
+    let raised = eo(seg(out, 0.0, 0.3)) * (1.0 - eo(seg(off, 0.1, 0.5)));
+    if raised > 0.0 {
+        let y = mid.2 + MID + 13.0 + 36.0 * raised;
+        fx.bar(Bar::of(s, who, (mid.0 - 30.0, mid.1, y), (mid.0 + 30.0, mid.1, y)));
+    }
+    // it has seen its mother; and it is with her
+    let top = up((mid.0, mid.1), mid.2 + 112.0);
+    if let Some(u) = after(b, 1.2, 1.3) {
+        heart(fx, top, 1.15, u);
+    }
+    if let Some(at) = cuddles(it) {
+        for i in 0..3 {
+            if let Some(u) = after(b, at + 0.05 + 0.25 * f64::from(i), 1.1) {
+                let p = between(top, up((mum.0, mum.1), mum.2 + 90.0), 0.25 + 0.3 * f64::from(i));
+                heart(fx, p, [1.1, 0.8, 0.95][i as usize], u);
+            }
+        }
     }
 }
