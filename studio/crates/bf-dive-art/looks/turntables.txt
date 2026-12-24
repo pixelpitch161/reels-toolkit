@@ -8,7 +8,8 @@ silent disco with a friend; TURNTABLES:2,- + FLUTE:a | TUBA:- + HARP:-; plain 0,
 # REWIND: what we just saw
 * rewind; TURNTABLES:-,3 | MELLOPHONE:a>2,2; plain 0,2 | 4,3; 3: -7.5..2.5 /0.5
 rewind close; TURNTABLES:-,3 | MELLOPHONE:a>2,2; plain 0,2 | 4,3; 3: -3..2 /0.25
-# BASS DROP: on two of them, and on islands
-* bass drop; TURNTABLES:low + FLUTE | TUBA:- + HARP; plain 1,4 0,1 | 4,2 5,3; 1: -3.5..7 /0.5
-bass drop close; TURNTABLES:low + FLUTE | TUBA:- + HARP; plain 1,4 0,1 | 4,2 5,3; 1: -0.75..2 /0.25
+# BASS DROP: on two of them, one of whom runs away; at the edge of the stage; and on islands
+* bass drop; TURNTABLES:low>1,4 + FLUTE | TUBA:>5,4 + HARP; plain 0,4 0,1 | 3,3 4,2; 1: -3.5..7 /0.5
+bass drop close; TURNTABLES:low>1,4 + FLUTE | TUBA:>5,4 + HARP; plain 0,4 0,1 | 3,3 4,2; 1: -0.75..2 /0.25
+bass drop at the edge; TURNTABLES:low + FLUTE | TUBA:- + HARP; plain 1,4 0,1 | 4,2 5,3; 1: -3.5..7 /0.5
 bass drop on islands; TURNTABLES:low | TUBA:>1,6; twin 1,2 | 1,7; 1: -3.5..7 /0.5

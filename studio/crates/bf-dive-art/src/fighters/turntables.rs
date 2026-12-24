@@ -3,12 +3,7 @@
 
 use super::prelude::*;
 
-pub static ART: Art = Art {
-    play,
-    stay,
-    body,
-    held,
-};
+pub static ART: Art = Art { play, stay, body, held };
 
 const LIME: V3 = [176.0, 238.0, 36.0];
 const VINYL: V3 = [34.0, 31.0, 46.0];
@@ -142,7 +137,11 @@ impl Rider {
     /// Where it is at beat `b`. (Where the floor ends the record turns on under it.)
     fn at(&self, deck: &Deck, b: f64) -> (f64, f64) {
         let on = turned(b).to_radians().min(self.round);
-        let u = if self.round > 0.01 { (on / self.round).clamp(0.0, 1.0) } else { 0.0 };
+        let u = if self.round > 0.01 {
+            (on / self.round).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         polar(deck.mid, self.from + deck.side * on, lerp(self.out.0, self.out.1, u))
     }
 
@@ -217,7 +216,8 @@ fn scratch(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for &(at, _, out) in &hits {
             let far = (on - turned(at - 0.12).to_radians()).max(0.0);
             let (a0, a1) = (deck.needle, deck.needle + deck.side * far);
-            fx.floor().arc(mid, out, 9.0, a0.min(a1), a0.max(a1), WHITE, 0.95 * fades);
+            fx.floor()
+                .arc(mid, out, 9.0, a0.min(a1), a0.max(a1), WHITE, 0.95 * fades);
         }
     }
     let fast = seg(b, -0.2, 0.0) * (1.0 - seg(b, 0.2, 0.6));
@@ -233,7 +233,8 @@ fn scratch(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..3 {
             let a = deck.needle + deck.side * (on + 2.1 * f64::from(i));
             let (a0, a1) = (a, a - deck.side * 0.9 * fast);
-            fx.light().arc(mid, 236.0, 12.0, a0.min(a1), a0.max(a1), LIME, 0.8 * fast);
+            fx.light()
+                .arc(mid, 236.0, 12.0, a0.min(a1), a0.max(a1), LIME, 0.8 * fast);
         }
     }
     tone_arm(fx, s, p.one, &deck, &hits, b);
@@ -252,8 +253,13 @@ fn scratch(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if k > 0.0 && s.there(who) {
             let (x, y, h) = s.mid(who);
             let mut line = Tool::sized(Place::facing((x, y + 34.0, h + 34.0), 0.0), k);
-            line.taper(&[(-37.0, 6.0), (-16.0, 15.0), (8.0, 15.0), (37.0, 1.0)], 1.6, 3.4, WHITE)
-                .taper(&[(-23.0, 1.0), (-4.0, 6.0), (20.0, 0.0)], 1.2, 2.4, WHITE);
+            line.taper(
+                &[(-37.0, 6.0), (-16.0, 15.0), (8.0, 15.0), (37.0, 1.0)],
+                1.6,
+                3.4,
+                WHITE,
+            )
+            .taper(&[(-23.0, 1.0), (-4.0, 6.0), (20.0, 0.0)], 1.2, 2.4, WHITE);
             fx.tool(line);
         }
     }
@@ -266,13 +272,21 @@ fn floor_record(fx: &mut Fx, mid: (f64, f64), r: f64, spin: f64, b: f64) {
     pen.disc(mid, r + 9.0 * k, INK, 1.0);
     pen.ring(mid, r + 2.0 * k, 9.0 * k, SILVER, 1.0);
     pen.disc(mid, r - 3.0 * k, VINYL, 1.0);
-    for (i, out) in [108.0, 126.0, 144.0, 162.0, 180.0, 198.0, 216.0, 232.0].into_iter().enumerate() {
+    for (i, out) in [108.0, 126.0, 144.0, 162.0, 180.0, 198.0, 216.0, 232.0]
+        .into_iter()
+        .enumerate()
+    {
         let wide = if i % 3 == 0 { 5.0 } else { 3.0 };
         pen.ring(mid, out * k, wide * k, GROOVE, 0.85);
     }
     // what turns with it: the light on it, and its label
     let on = |a: f64, out: f64| polar(mid, spin + a, out * k);
-    for (a, wide, much) in [(0.5, 0.20, 0.42), (0.5 + dmath::PI, 0.20, 0.42), (2.1, 0.09, 0.25), (2.1 + dmath::PI, 0.09, 0.25)] {
+    for (a, wide, much) in [
+        (0.5, 0.20, 0.42),
+        (0.5 + dmath::PI, 0.20, 0.42),
+        (2.1, 0.09, 0.25),
+        (2.1 + dmath::PI, 0.09, 0.25),
+    ] {
         let line: Vec<(f64, f64)> = (0..=4)
             .map(|i| on(a + lerp(-wide, wide, f64::from(i) / 4.0), 243.0))
             .chain([on(a + 0.6 * wide, 92.0), on(a - 0.6 * wide, 92.0)])
@@ -325,7 +339,11 @@ fn tone_arm(fx: &mut Fx, s: &Scene, one: f64, deck: &Deck, hits: &[(f64, usize, 
     let down = polar(deck.mid, deck.needle, out);
     let away = (1.0 - eo(seg(b, -2.1, -1.25))) + ei(seg(b, 0.9, 1.5));
     let (long, way) = (dist(post, down), angle(post, down));
-    let turn = if dmath::sin(way - angle(post, deck.mid)) >= 0.0 { 1.0 } else { -1.0 };
+    let turn = if dmath::sin(way - angle(post, deck.mid)) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let way = way + turn * 1.15 * away;
     let tip = polar(post, way, long);
     // its height: in the groove, or on the glass of who is under it
@@ -343,7 +361,15 @@ fn tone_arm(fx: &mut Fx, s: &Scene, one: f64, deck: &Deck, hits: &[(f64, usize, 
     fx.floor().disc(post, 36.0 * k, INK, 0.9);
     fx.floor().disc(post, 30.0 * k, mix(SILVER, INK, 0.45), 1.0);
     fx.floor().ring(post, 24.0 * k, 5.0, LIME, 1.0);
-    fx.pipe(&[(up(post, 0.0), 13.0 * k), (up(post, 0.5 * HIGH * k), 11.0 * k), (top, 11.0 * k)], SILVER, 0.4);
+    fx.pipe(
+        &[
+            (up(post, 0.0), 13.0 * k),
+            (up(post, 0.5 * HIGH * k), 11.0 * k),
+            (top, 11.0 * k),
+        ],
+        SILVER,
+        0.4,
+    );
     // the weight behind, the bent tube, and the shell with the needle
     let shell = up(polar(post, way, long - 26.0), h + 30.0);
     let bend = polar((0.0, 0.0), way + 0.5 * dmath::PI, 24.0 * turn);
@@ -363,9 +389,19 @@ fn tone_arm(fx: &mut Fx, s: &Scene, one: f64, deck: &Deck, hits: &[(f64, usize, 
     let nose = up(tip, h + 20.0);
     let dir = (nose.0 - shell.0, nose.1 - shell.1, nose.2 - shell.2);
     let mut head = Tool::sized(Place::axis(between(shell, nose, 0.6), dir), k);
-    head.slab(&[(-24.0, -11.0), (-24.0, 11.0), (18.0, 13.0), (26.0, 6.0), (26.0, -6.0), (18.0, -13.0)], VINYL)
-        .slab(&[(-6.0, -12.0), (-6.0, 12.0), (8.0, 12.5), (8.0, -12.5)], LIME)
-        .flat();
+    head.slab(
+        &[
+            (-24.0, -11.0),
+            (-24.0, 11.0),
+            (18.0, 13.0),
+            (26.0, 6.0),
+            (26.0, -6.0),
+            (18.0, -13.0),
+        ],
+        VINYL,
+    )
+    .slab(&[(-6.0, -12.0), (-6.0, 12.0), (8.0, 12.5), (8.0, -12.5)], LIME)
+    .flat();
     fx.tool(head);
     let mut needle = Tool::sized(Place::facing(up(tip, h + 10.0), 0.0), k);
     needle.slab(&[(-6.5, 12.0), (6.5, 12.0), (0.0, -13.0)], WHITE);
@@ -399,7 +435,9 @@ fn headphones(fx: &mut Fx, mid: P3, roll: f64, wide: f64, size: f64) {
             })
             .collect()
     };
-    band.taper(&arc(1.0), 7.5, 7.5, LIME).taper(&arc(1.03), 2.2, 2.2, WHITE).flat();
+    band.taper(&arc(1.0), 7.5, 7.5, LIME)
+        .taper(&arc(1.03), 2.2, 2.2, WHITE)
+        .flat();
     fx.tool(band);
     // and the cups are on its ears
     let mut cups = Tool::sized(Place::facing(behind(mid, -30.0), roll), size);
@@ -420,7 +458,11 @@ fn mirror_ball(fx: &mut Fx, at: P3, foot: (f64, f64), turns: f64, k: f64) {
         return;
     }
     let r = 23.0 * k;
-    fx.pipe(&[(moved(at, (0.0, 0.0, r)), 1.6), (moved(at, (0.0, 0.0, r + 46.0)), 1.6)], SILVER, 0.0);
+    fx.pipe(
+        &[(moved(at, (0.0, 0.0, r)), 1.6), (moved(at, (0.0, 0.0, r + 46.0)), 1.6)],
+        SILVER,
+        0.0,
+    );
     let mut t = Tool::new(Place::facing(at, 0.0));
     t.dot((0.0, 0.0), r, [70.0, 74.0, 104.0]);
     // its little mirrors come round from the left
@@ -445,7 +487,12 @@ fn mirror_ball(fx: &mut Fx, at: P3, foot: (f64, f64), turns: f64, k: f64) {
             ][(i as usize + 2 * (row + 2) as usize) % 5];
             let col = if lit { WHITE } else { own };
             t.slab(
-                &[(c.0 - w, c.1 - h), (c.0 - w, c.1 + h), (c.0 + w, c.1 + h), (c.0 + w, c.1 - h)],
+                &[
+                    (c.0 - w, c.1 - h),
+                    (c.0 - w, c.1 + h),
+                    (c.0 + w, c.1 + h),
+                    (c.0 + w, c.1 - h),
+                ],
                 col,
             )
             .flat();
@@ -499,7 +546,13 @@ fn silent_disco(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (x, y, h) = s.mid(foe);
     let age = b * s.beat;
     for side in [-1.0, 1.0] {
-        fx.star((x + 58.0 * side, y + 24.0, h + 22.0), 36.0, LIME, age, u64::from(p.sn) + side as u64);
+        fx.star(
+            (x + 58.0 * side, y + 24.0, h + 22.0),
+            36.0,
+            LIME,
+            age,
+            u64::from(p.sn) + side as u64,
+        );
     }
     if let Some(u) = after(b, 0.0, 0.7) {
         fx.ring3((x, y, h), 50.0 + 70.0 * eo(u), 15.0 * (1.0 - u), LIME, 1.0 - u);
@@ -577,7 +630,13 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let off = eo(seg(b, crash - 0.42, crash - 0.05));
         let still = seg(b, crash - 0.5, crash - 0.4);
         let up_there = (x - 90.0 * off, y, h + 6.0 + 150.0 * off);
-        headphones(fx, up_there, nods(b) * (1.0 - still) - 1.1 * off, 1.0 + 0.4 * bump(off), 1.0 + 0.05 * pulse * (1.0 - still));
+        headphones(
+            fx,
+            up_there,
+            nods(b) * (1.0 - still) - 1.1 * off,
+            1.0 + 0.4 * bump(off),
+            1.0 + 0.05 * pulse * (1.0 - still),
+        );
         // the stack
         let n = lands.iter().filter(|&&l| l <= b).count();
         let base = h + 70.0 - 16.0 * off;
@@ -595,9 +654,19 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             }
         }
         let at = hangs_at(s, foot, n);
-        mirror_ball(fx, moved(at, (0.0, 0.0, 220.0 * ei(off))), foot, 0.4 * b * (1.0 - still), 1.0 - off);
+        mirror_ball(
+            fx,
+            moved(at, (0.0, 0.0, 220.0 * ei(off))),
+            foot,
+            0.4 * b * (1.0 - still),
+            1.0 - off,
+        );
         // thin little notes leak out of them
-        let side = if b.div_euclid(1.0).rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 };
+        let side = if b.div_euclid(1.0).rem_euclid(2.0) < 1.0 {
+            1.0
+        } else {
+            -1.0
+        };
         let u = b.rem_euclid(1.0);
         if b > 1.0 && still <= 0.0 && u < 0.8 {
             let at = (x + side * (62.0 + 26.0 * u), y + 10.0, h + 10.0 + 34.0 * u);
@@ -612,7 +681,14 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let seed = it.id * 31;
     let much = (lands.len() as f64 / 6.0).clamp(0.6, 1.5);
     let low = (x, y + 6.0, 0.9 * MID);
-    fx.blow((x, y + 6.0, 1.5 * MID), None, LIME, 1.0 + 0.5 * much, age, u64::from(seed));
+    fx.blow(
+        (x, y + 6.0, 1.5 * MID),
+        None,
+        LIME,
+        1.0 + 0.5 * much,
+        age,
+        u64::from(seed),
+    );
     fx.shock(foot, 150.0 + 60.0 * much, seg(late, 0.0, 0.7), LIME);
     for (i, _) in lands.iter().enumerate() {
         let d = |k: u64| dice(seed, 9 * i as u64 + k);
@@ -726,6 +802,7 @@ fn rewind(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
     if b < 0.0 {
         fx.tape(0.5 * (1.0 - seg(b, LIVE, LIVE + 0.12)));
+        fx.lamps().fill([10.0, 12.0, 34.0], 1.0 - seg(b, LIVE + 0.1, -0.1));
     }
     let (from, to) = (s.foot_at(p.who, one), s.foot_at(foe, one));
     let way = angle(from, to);
@@ -771,7 +848,11 @@ fn half_record(fx: &mut Fx, page: Place, r: f64, side: f64) {
                 let a = dmath::PI * (f64::from(i) / 10.0 - 0.5);
                 (side * out * r * dmath::cos(a), out * r * dmath::sin(a))
             })
-            .chain([(side * 0.10 * r * out, 0.4 * r * out), (-side * 0.08 * r, 0.0), (side * 0.12 * r * out, -0.4 * r * out)])
+            .chain([
+                (side * 0.10 * r * out, 0.4 * r * out),
+                (-side * 0.08 * r, 0.0),
+                (side * 0.12 * r * out, -0.4 * r * out),
+            ])
             .collect()
     };
     let mut t = Tool::new(page);
@@ -789,7 +870,9 @@ fn two_arrows(fx: &mut Fx, b: f64) {
     let blink = if b.rem_euclid(0.5) < 0.34 { 1.0 } else { 0.35 };
     let arrow = |x: f64, way: f64| [(x - 0.42 * way, 0.62), (x + 0.42 * way, 0.0), (x - 0.42 * way, -0.62)];
     if b < STOPS {
-        lamps.slab(&arrow(0.45, -1.0), LIME, blink).slab(&arrow(-0.45, -1.0), LIME, blink);
+        lamps
+            .slab(&arrow(0.45, -1.0), LIME, blink)
+            .slab(&arrow(-0.45, -1.0), LIME, blink);
     } else {
         lamps.slab(&arrow(0.0, 1.0), LIME, 1.0);
     }
@@ -842,20 +925,533 @@ fn rewound(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 
 // ---- BASS DROP
 
+const GREEN: V3 = [96.0, 178.0, 62.0];
+const FIN: V3 = [52.0, 118.0, 58.0];
+const DARK: V3 = [34.0, 82.0, 46.0];
+const BELLY: V3 = [240.0, 238.0, 196.0];
+const LIPS: V3 = [168.0, 214.0, 98.0];
+const WATER: V3 = [130.0, 210.0, 255.0];
+
+/// When it can be seen that it falls.
+const DROPS: f64 = -0.34;
+
+/// The bass, three squares long: where its belly touches the boards, which way its head is (1 right, -1 left, and in between it
+/// turns round), how far its two ends are bent up (below 0: its back is up), how tall it is against as usual, how far its mouth
+/// is open, and how its fins beat.
+#[derive(Clone, Copy)]
+struct Bass {
+    at: P3,
+    side: f64,
+    bend: f64,
+    tall: f64,
+    gape: f64,
+    flap: f64,
+    roll: f64,
+    size: f64,
+}
+
+impl Bass {
+    /// A point of it, `x` ahead of its middle and `y` over that, as it is bent.
+    fn on(&self, x: f64, y: f64) -> (f64, f64) {
+        let u = x / 150.0;
+        let slope = 0.85 * self.bend * u;
+        let y = y * self.tall;
+        (
+            self.side * (x * (1.0 - 0.12 * self.bend.abs()) - y * dmath::sin(slope)),
+            62.0 * self.bend * u * u + y * dmath::cos(slope),
+        )
+    }
+
+    /// Its outline, for its shadow.
+    fn outline(&self) -> Vec<(f64, f64)> {
+        let mut line = Self::BACK.to_vec();
+        line.extend(Self::FRONT);
+        line.extend(Self::UNDER);
+        line.extend(Self::TAIL);
+        line.into_iter().map(|(x, y)| self.on(x, y)).collect()
+    }
+
+    const BACK: [(f64, f64); 8] = [
+        (-110.0, 9.0),
+        (-84.0, 20.0),
+        (-52.0, 32.0),
+        (-16.0, 41.0),
+        (24.0, 45.0),
+        (62.0, 43.0),
+        (94.0, 37.0),
+        (120.0, 29.0),
+    ];
+    const FRONT: [(f64, f64); 3] = [(136.0, 16.0), (140.0, -4.0), (134.0, -24.0)];
+    const UNDER: [(f64, f64); 7] = [
+        (112.0, -36.0),
+        (78.0, -43.0),
+        (36.0, -45.0),
+        (-8.0, -42.0),
+        (-48.0, -32.0),
+        (-84.0, -18.0),
+        (-110.0, -9.0),
+    ];
+    const TAIL: [(f64, f64); 5] = [
+        (-128.0, -20.0),
+        (-160.0, -46.0),
+        (-147.0, 0.0),
+        (-160.0, 48.0),
+        (-128.0, 22.0),
+    ];
+
+    fn draw(&self, fx: &mut Fx) {
+        if self.size < 0.05 {
+            return;
+        }
+        // (a little behind who is on the same row, so it hides nobody but in the air)
+        let mid = behind(moved(self.at, (0.0, -22.0, 45.0 * self.tall * self.size)), 26.0);
+        let mut t = Tool::sized(Place::facing(mid, self.roll), self.size);
+        let on = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> { pts.iter().map(|&(x, y)| self.on(x, y)).collect() };
+        let f = self.flap;
+        // what is behind it: its tail, its fins, its other eye
+        t.slab(
+            &on(&[
+                (-100.0, 10.0),
+                (-128.0, 22.0 + 4.0 * f),
+                (-162.0, 48.0 + 9.0 * f),
+                (-148.0, 3.0 * f),
+                (-162.0, -46.0 + 9.0 * f),
+                (-128.0, -20.0 + 4.0 * f),
+                (-100.0, -10.0),
+            ]),
+            FIN,
+        );
+        for y in [26.0, 0.0, -26.0] {
+            t.rod(self.on(-122.0, 0.4 * y), self.on(-144.0, 0.86 * y + 6.0 * f), 1.6, DARK)
+                .flat();
+        }
+        t.slab(
+            &on(&[
+                (-40.0, 30.0),
+                (-40.0, 60.0),
+                (-26.0, 50.0),
+                (-20.0, 71.0),
+                (-6.0, 56.0),
+                (2.0, 76.0),
+                (14.0, 58.0),
+                (24.0, 72.0),
+                (34.0, 54.0),
+                (50.0, 40.0),
+            ]),
+            FIN,
+        );
+        t.slab(&on(&[(-92.0, 14.0), (-98.0, 46.0), (-74.0, 47.0), (-50.0, 30.0)]), FIN);
+        t.slab(
+            &on(&[(-84.0, -14.0), (-96.0, -42.0), (-72.0, -43.0), (-50.0, -28.0)]),
+            FIN,
+        );
+        t.dot(self.on(113.0, 37.0), 15.0, WHITE)
+            .dot(self.on(118.0, 42.0), 6.5, INK)
+            .flat();
+        // its body
+        let mut body = on(&Self::BACK);
+        body.extend(on(&Self::FRONT));
+        body.extend(on(&Self::UNDER));
+        t.slab(&body, GREEN);
+        let mut belly = on(&Self::UNDER);
+        belly.extend(on(&[
+            (-84.0, -11.0),
+            (-48.0, -18.0),
+            (-8.0, -24.0),
+            (36.0, -26.0),
+            (78.0, -24.0),
+            (110.0, -22.0),
+        ]));
+        t.slab(&belly, BELLY).flat();
+        t.slab(
+            &on(&[
+                (-76.0, 19.0),
+                (-20.0, 35.0),
+                (30.0, 39.0),
+                (64.0, 36.0),
+                (30.0, 32.0),
+                (-20.0, 28.0),
+            ]),
+            mix(GREEN, WHITE, 0.42),
+        )
+        .flat();
+        // the dark stripe along its side
+        t.slab(
+            &on(&[
+                (-108.0, 4.0),
+                (-90.0, 11.0),
+                (-70.0, 4.0),
+                (-50.0, 13.0),
+                (-28.0, 4.0),
+                (-6.0, 14.0),
+                (16.0, 4.0),
+                (38.0, 12.0),
+                (54.0, 3.0),
+                (38.0, -6.0),
+                (16.0, 0.0),
+                (-6.0, -8.0),
+                (-28.0, 0.0),
+                (-50.0, -7.0),
+                (-70.0, 0.0),
+                (-90.0, -4.0),
+            ]),
+            DARK,
+        )
+        .flat();
+        // its gill, and the fin behind it
+        t.taper(
+            &on(&[(74.0, 33.0), (62.0, 16.0), (59.0, -6.0), (68.0, -28.0)]),
+            3.4,
+            3.4,
+            DARK,
+        )
+        .flat();
+        t.slab(
+            &on(&[
+                (52.0, -8.0),
+                (22.0, 2.0 + 12.0 * f),
+                (6.0, -8.0 + 18.0 * f),
+                (12.0, -24.0 + 14.0 * f),
+                (44.0, -24.0),
+            ]),
+            mix(GREEN, LIPS, 0.55),
+        );
+        // its mouth is one big O
+        let g = self.gape;
+        let m = self.on(130.0, -7.0);
+        t.oval(m, 22.0 + 6.0 * g, 24.0 + 17.0 * g, LIPS)
+            .oval(m, 14.0 + 6.0 * g, 14.0 + 17.0 * g, [96.0, 20.0, 40.0])
+            .flat()
+            .oval(
+                (m.0, m.1 - 7.0 - 9.0 * g),
+                9.0 + 4.0 * g,
+                5.0 + 5.0 * g,
+                [232.0, 96.0, 120.0],
+            )
+            .flat();
+        // and its eye has never been so big
+        let eye = self.on(88.0, 22.0);
+        t.dot(eye, 20.0, WHITE)
+            .dot((eye.0 + 4.0 * self.side, eye.1 + 1.0), 9.0, INK)
+            .flat()
+            .dot((eye.0 + 4.0 * self.side - 3.0, eye.1 + 5.0), 3.2, WHITE)
+            .flat();
+        fx.tool(t);
+    }
+}
+
+/// The square it falls on.
+fn falls_on(s: &Scene, p: &Played) -> Option<(f64, f64)> {
+    Some(s.at(*p.told("shadow")?.sq.first()?))
+}
+
+/// Where its middle is, and which way its head, when it comes down on the square round `at`, `late` seconds from now. At the
+/// side of the stage it lies a little further in, or its tail would be off the boards, and its head is on the side `wish`: but
+/// not where somebody's ball would hide its face.
+fn lies(s: &Scene, at: (f64, f64), late: f64, wish: f64) -> ((f64, f64), f64) {
+    let (x0, x1) = (s.geo.x0, s.geo.x1());
+    let inside = |by: f64| {
+        if x1 - x0 > 2.0 * by {
+            at.0.clamp(x0 + by, x1 - by)
+        } else {
+            0.5 * (x0 + x1)
+        }
+    };
+    let free = |&(x, side): &(f64, f64)| {
+        let hides = |v: usize| {
+            let q = s.foot_at(v, s.t + late);
+            (q.0 - x - 112.0 * side).abs() < 66.0 && (q.1 - at.1).abs() < 60.0
+        };
+        s.nearest(at, 9999.0, |v| !hides(v)).is_none()
+    };
+    let ways = [(inside(128.0), wish), (inside(150.0), -wish), (at.0, wish)];
+    let (x, side) = ways.into_iter().find(free).unwrap_or(ways[0]);
+    ((x, at.1), side)
+}
+
+/// Its head is toward the middle of the stage.
+fn heads(s: &Scene, at: (f64, f64)) -> f64 {
+    if at.0 > 0.5 * (s.geo.x0 + s.geo.x1()) {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
 fn bass_drop(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let _ = (fx, s, p, b);
+    let Some(at) = falls_on(s, p) else { return };
+    let (mid, side) = lies(s, at, -b * s.beat, heads(s, at));
+    // the lamps on the wall search the sky; one beat before it falls they stop, and it is dark and still
+    let still = seg(b, -1.05, -0.95) * (1.0 - seg(b, -0.05, 0.0));
+    let night = there(b, -3.0, 1.6, 0.5);
+    fx.out.dark = fx.out.dark.max(0.46 * night + 0.26 * still);
+    let lamps = fx.lamps();
+    lamps.fill([12.0, 20.0, 48.0], night);
+    let t = b.min(-1.0);
+    for i in 0..6_u8 {
+        let foot = -5.0 + 2.0 * f64::from(i);
+        let search = 1.5 * wave(0.5 * t + 0.31 * f64::from(i)) * (1.0 - seg(b, -1.4, -1.0));
+        let top = foot + search - 0.42 * foot * seg(b, -1.4, -1.0);
+        let col = [LIME, WHITE, [120.0, 226.0, 160.0]][usize::from(i % 3)];
+        lamps.slab(
+            &[
+                (foot - 0.10, -1.1),
+                (foot + 0.10, -1.1),
+                (top + 0.42, 1.1),
+                (top - 0.42, 1.1),
+            ],
+            col,
+            (0.75 - 0.35 * still) * night,
+        );
+    }
+    // its shadow grows: it is a fish
+    if b < 0.0 {
+        let u = seg(b, -2.9, -0.05);
+        let shape = Bass {
+            at: up(mid, 0.0),
+            side,
+            bend: 0.0,
+            tall: 1.0,
+            gape: 0.0,
+            flap: 0.0,
+            roll: 0.0,
+            size: 1.0,
+        };
+        let size = lerp(0.30, 1.12, u * u.sqrt()) * (1.0 + 0.03 * wave(b));
+        let line: Vec<(f64, f64)> = (shape.outline().into_iter())
+            .map(|(x, y)| (mid.0 + size * x, mid.1 - 1.3 * size * y))
+            .collect();
+        fx.floor()
+            .poly(&line, [8.0, 6.0, 20.0], (0.35 + 0.5 * u) * seg(b, -3.0, -2.6));
+        // round it is a pool of light, or nobody would see it in the dark
+        let wide = lerp(110.0, 196.0, u);
+        let mut pool: Vec<(f64, f64)> = (0..=48_u8)
+            .map(|i| polar(mid, dmath::TAU * f64::from(i) / 48.0, wide))
+            .collect();
+        pool.extend(&line);
+        pool.push(line[0]);
+        fx.light()
+            .poly(&pool, LIME, (0.10 + 0.12 * u + 0.10 * still) * seg(b, -2.9, -2.4));
+        fx.light()
+            .ring(mid, wide, 6.0, LIME, 0.6 * u * (1.0 - 0.6 * b.rem_euclid(0.5)));
+    }
+    if (DROPS..0.0).contains(&b) {
+        let u = seg(b, DROPS, 0.0);
+        let falls = Bass {
+            at: up(mid, 760.0 * (1.0 - u * u)),
+            side,
+            bend: 0.75,
+            tall: 1.08,
+            gape: 1.0,
+            flap: 0.5 * wave(6.0 * b),
+            roll: 0.16 * (1.0 - u) * side,
+            size: 1.0,
+        };
+        falls.draw(fx);
+        fx.streaks(
+            up(mid, 330.0 * (1.0 - u) + 120.0),
+            0.5 * dmath::PI,
+            120.0,
+            150.0,
+            WHITE,
+            0.4,
+        );
+    }
+    if b < 0.0 {
+        return;
+    }
+    // splat
+    let (age, seed) = (b * s.beat, u64::from(p.sn));
+    let low = (at.0, at.1 + 18.0, 34.0);
+    fx.blow(low, None, LIME, 1.7, age, seed);
+    fx.shock(mid, 250.0, seg(b, 0.0, 0.9), WATER);
+    fx.splash(low, age, 1.1, 30, 520.0, WATER, seed);
+    fx.splash(
+        (mid.0 - 100.0 * side, at.1 + 10.0, 20.0),
+        age,
+        0.9,
+        12,
+        420.0,
+        WATER,
+        seed + 1,
+    );
+    fx.splash(
+        (mid.0 + 110.0 * side, at.1 + 10.0, 20.0),
+        age,
+        0.9,
+        12,
+        420.0,
+        WATER,
+        seed + 2,
+    );
+    if let Some(u) = after(b, 0.0, 0.8) {
+        fx.ring3(up(mid, 16.0), 90.0 + 150.0 * eo(u), 22.0 * (1.0 - u), WATER, 1.0 - u);
+    }
+    let foe = p.told("shadow").and_then(|t| t.who.first().copied());
+    for (i, hit) in p.blows.iter().enumerate() {
+        if b >= hit.b && Some(hit.who) != foe && s.there(hit.who) {
+            let (x, y, h) = s.top(hit.who);
+            fx.blow(
+                (x, y + 6.0, h - 8.0),
+                None,
+                WATER,
+                0.9,
+                (b - hit.b) * s.beat,
+                seed + 9 + i as u64,
+            );
+        }
+    }
 }
 
 fn under_the_bass(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let _ = (s, p, b, who);
-    Body::SAME
+    let foe = p.told("shadow").and_then(|t| t.who.first().copied());
+    // on the silent beat everybody looks up
+    if b < 0.0 {
+        let k = eo(seg(b, -1.0, -0.75)) * (1.0 - seg(b, -0.12, -0.02));
+        return Body {
+            squash: (1.0 - 0.06 * k, 1.0 + 0.09 * k),
+            ..Body::SAME
+        };
+    }
+    if Some(who) == foe {
+        // a pancake under it, until that moves on
+        let flat = eo(seg(b, 0.0, 0.07)) * (1.0 - spring(seg(b, 0.62, 1.1)));
+        return Body {
+            squash: (1.0 + 0.55 * flat, 1.0 - 0.74 * flat),
+            ..Body::SAME
+        };
+    }
+    let Some(at) = falls_on(s, p) else { return Body::SAME };
+    if p.blows.iter().any(|x| x.who == who) {
+        // the end of it that hit them throws them up
+        let way = angle(at, s.foot(who));
+        let by = polar((0.0, 0.0), way, 22.0 * hop(b, 0.0, 1.2));
+        return Body {
+            by: (by.0, by.1, 62.0 * hop(b, 0.02, 0.6) + 14.0 * hop(b, 0.6, 0.9)),
+            roll: 26.0 * dmath::cos(way) * hop(b, 0.0, 1.0),
+            ..Body::SAME
+        };
+    }
+    // the floor shakes
+    let far = dist(at, s.foot(who)) / 100.0;
+    let bump = hop(b, 0.05 * far, 0.05 * far + 0.35);
+    Body {
+        by: (0.0, 0.0, 26.0 * bump / (1.0 + 0.4 * far)),
+        ..Body::SAME
+    }
 }
 
+/// How long a flop takes, beats: it lands on the beat.
+const FLOP: f64 = 0.52;
+
 fn flopping(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    let _ = (fx, s, it, b);
+    let Some(&q) = it.came.sq.first() else { return };
+    if b < 0.0 {
+        return;
+    }
+    let start = s.at(q);
+    let (mut lay, mut side) = lies(s, start, -b * s.beat, heads(s, start));
+    let mut fish = Bass {
+        at: up(lay, 0.0),
+        side,
+        bend: 0.10 * wave(b) + 0.9 * hop(b, 0.02, 0.7),
+        tall: 1.0 - 0.60 * hop(b, -0.12, 0.34) - 0.06 * hop(b, 0.5, 0.9),
+        gape: 0.62 + 0.38 * wave(1.0 * b).abs(),
+        flap: 0.8 * wave(2.0 * b),
+        roll: 0.0,
+        size: 1.0,
+    };
+    let mut wet = vec![(lay, 0.0, 1.0)];
+    for t in it.all("flop") {
+        let (Some(&from), Some(&to)) = (t.sq.first(), t.sq.get(1)) else {
+            continue;
+        };
+        if b < t.b - FLOP - 0.25 {
+            break;
+        }
+        let (gone, had) = (lay, side);
+        // its head goes first
+        let wish = if from.c == to.c {
+            had
+        } else {
+            f64::from(to.c - from.c).signum()
+        };
+        (lay, side) = lies(s, s.at(to), (t.b - b) * s.beat, wish);
+        let to = lay;
+        let u = seg(b, t.b - FLOP, t.b);
+        let (x, y) = along(gone, to, u);
+        fish.at = (x, y, 96.0 * bump(u));
+        fish.side = lerp(had, side, seg(u, 0.0, 0.5));
+        // it bends like a bow, goes off, and lands flat
+        let wind = seg(b, t.b - FLOP - 0.25, t.b - FLOP) * (1.0 - seg(u, 0.0, 0.25));
+        fish.bend = 1.15 * wind - 0.75 * bump(u) + 0.6 * hop(b, t.b, t.b + 0.4);
+        fish.tall = 1.0 - 0.30 * hop(b, t.b - 0.05, t.b + 0.3);
+        fish.gape = 0.6 + 0.4 * bump(u);
+        fish.flap = wave(4.0 * b) * (0.4 + 0.6 * bump(u));
+        if b >= t.b {
+            wet.push((to, t.b, 0.75));
+            let (age, seed) = ((b - t.b) * s.beat, u64::from(it.id) * 7 + (4.0 * t.b) as u64);
+            fx.splash(up(to, 14.0), age, 0.7, 12, 330.0, WATER, seed);
+            fx.dust(to, 110.0, seg(b, t.b, t.b + 0.5), seed);
+            if let Some(&foe) = t.who.first()
+                && s.there(foe)
+            {
+                let (x, y, h) = s.top(foe);
+                fx.blow((x, y + 8.0, h - 6.0), None, LIME, 0.95, age, seed);
+            }
+        }
+    }
+    // the boards are wet where it lay
+    for (at, from, much) in wet {
+        let k = seg(b, from, from + 0.25)
+            * (1.0 - seg(b, from + 2.2, from + 3.4))
+            * (1.0 - seg(b, it.goes + 0.6, it.goes + 1.6));
+        fx.floor().ellipse(
+            at,
+            165.0 * much * k.sqrt(),
+            58.0 * much * k.sqrt(),
+            [70.0, 140.0, 214.0],
+            0.42 * k,
+        );
+        fx.light()
+            .ellipse((at.0 - 40.0, at.1 - 12.0), 50.0 * much, 9.0, WHITE, 0.35 * k);
+    }
+    // and off it slips, over the nearest edge
+    if b >= it.goes {
+        let u = seg(b, it.goes, it.goes + 1.3);
+        if u >= 1.0 {
+            return;
+        }
+        let (x0, x1) = (s.geo.x0, s.geo.x1());
+        let right = x1 - fish.at.0 < fish.at.0 - x0;
+        let (edge, way) = if right { (x1, 1.0) } else { (x0, -1.0) };
+        let x = lerp(fish.at.0, edge + 210.0 * way, u * (0.35 + 0.65 * u));
+        let over = seg(way * (x - edge), -40.0, 210.0);
+        fish.at = (x, fish.at.1, -250.0 * over * over);
+        fish.side = lerp(fish.side, way, seg(u, 0.0, 0.18));
+        fish.bend = 0.5 * wave(3.0 * b);
+        fish.flap = wave(5.0 * b);
+        fish.gape = 1.0;
+        fish.roll = way * 0.95 * over;
+        fish.size = 1.0 - 0.35 * over;
+        fx.splash(
+            (x - 90.0 * way, fish.at.1, 14.0),
+            (b - it.goes) * s.beat,
+            0.6,
+            9,
+            260.0,
+            WATER,
+            u64::from(it.id),
+        );
+    }
+    fish.draw(fx);
 }
 
 fn flopped_on(it: &Stay, b: f64, who: usize) -> Body {
-    let _ = (it, b, who);
-    Body::SAME
+    let mine = it.all("flop").filter(|t| t.who.first() == Some(&who));
+    let flat = mine.map(|t| hop(b, t.b - 0.03, t.b + 0.42)).fold(0.0, f64::max);
+    Body {
+        squash: (1.0 + 0.34 * flat, 1.0 - 0.46 * flat),
+        ..Body::SAME
+    }
 }

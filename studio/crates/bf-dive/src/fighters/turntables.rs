@@ -48,9 +48,8 @@ pub(crate) const MOVES: Option<Moves> = Some(
 pub(crate) enum Own {
     /// The headphones of SILENT DISCO: who has them on, and how much health is piled up on its head.
     Phones { on: u8, pile: u16 },
-    /// The fish of BASS DROP: where it lies, where it saw the nearest enemy a beat ago, which way it flopped last, and how many
-    /// flops it has left.
-    Fish { at: u8, seen: u8, way: Dir, left: u8 },
+    /// The fish of BASS DROP: where it lies, where it saw the nearest enemy a beat ago, and how many flops it has left.
+    Fish { at: u8, seen: u8, left: u8 },
 }
 
 impl Lasts for Own {
@@ -60,7 +59,7 @@ impl Lasts for Own {
         }
         match *self {
             Own::Phones { on, pile } if who == it.by && beat == 4 => crashes(fight, it, on.into(), pile),
-            Own::Fish { at, seen, way, left } => flops(fight, it, (at.into(), seen.into()), way, left),
+            Own::Fish { at, seen, left } => flops(fight, it, (at.into(), seen.into()), left),
             _ => {}
         }
     }
@@ -86,16 +85,11 @@ impl Lasts for Own {
     }
 
     fn carried(&self, to: &dyn Fn(At) -> At) -> Option<All> {
-        let Own::Fish { at, seen, way, left } = *self else {
+        let Own::Fish { at, seen, left } = *self else {
             return None;
         };
         let new = to(at.into()) as u8;
-        let moved = Own::Fish {
-            at: new,
-            seen,
-            way,
-            left,
-        };
+        let moved = Own::Fish { at: new, seen, left };
         (new != at).then_some(moved.into())
     }
 
@@ -246,7 +240,9 @@ fn scratch(fight: &mut Fight, me: usize, aim: Aim) {
         fight.send_all(&rest.map(slide).collect::<Vec<_>>());
     });
     let needle = (if clock { start + FIRST } else { start - FIRST }).rem_euclid(360.0);
-    let record = say("record").at(fight.at(me)).n(needle + if clock { 0.0 } else { 1000.0 });
+    let record = say("record")
+        .at(fight.at(me))
+        .n(needle + if clock { 0.0 } else { 1000.0 });
     let rides: Vec<Say> = riders
         .iter()
         .map(|r| say("rides").on(r.who).at(r.from).at(fight.at(r.who)))
@@ -294,10 +290,7 @@ fn within_four(fight: &Fight, me: usize) -> Heads {
 /// The `phones` are on. The hit that comes with them is the first record on its head, and like all of them it says so: `drop`, in
 /// average hits.
 fn silent_disco(fight: &mut Fight, me: usize, foe: usize) {
-    let own = Own::Phones {
-        on: foe as u8,
-        pile: 0,
-    };
+    let own = Own::Phones { on: foe as u8, pile: 0 };
     fight.comes_to_stay(me, own, Span::Open, say("phones").on(foe));
     fight.hit(me, foe, 0.6);
 }
@@ -366,7 +359,6 @@ fn bass_drop(fight: &mut Fight, me: usize, foe: usize) {
     let at = fight.at(foe);
     let under = fight.near_to(me, at, 1).only(|v| v != foe);
     fight.later(-3.0, |fight| fight.tell(me, say("shadow").at(at).on(foe)));
-    let way = fight.toward(me, foe);
     fight.hit(me, foe, 1.8);
     for v in under {
         fight.hit(me, v, 0.9);
@@ -375,22 +367,23 @@ fn bass_drop(fight: &mut Fight, me: usize, foe: usize) {
         let own = Own::Fish {
             at: at as u8,
             seen: at as u8,
-            way,
             left: 4,
         };
         fight.comes_to_stay(me, own, Span::Open, say("fish").at(at));
     }
 }
 
-/// It flops one square on, to where it saw the nearest enemy a beat ago; it can't stop there, and flops on over it. Tells of the
-/// `flop`: from where, to where, and on whom if it lands on somebody.
-fn flops(fight: &mut Fight, it: It, (at, seen): (At, At), way: Dir, left: u8) {
-    let there = |dir: Dir| fight.step(at, dir).filter(|&q| !fight.shut(q));
-    let to = best_of(Dir::ALL.into_iter().filter_map(there), |q| match seen == at {
-        true => -f64::from(fight.field.stage.dir_to(at, q).apart(way)),
+/// It flops one square on, to where it saw the nearest enemy a beat ago. When it lies there already it flops off it, toward
+/// the wall (there it hides nobody), and so comes down on it again a beat later. Tells of the `flop`: from where, to where, and
+/// on whom if it lands on somebody.
+fn flops(fight: &mut Fight, it: It, (at, seen): (At, At), left: u8) {
+    const WALL: Dir = Dir(6);
+    let there = |dir: Dir| Some((dir, fight.step(at, dir).filter(|&q| !fight.shut(q))?));
+    let to = best_of(Dir::ALL.into_iter().filter_map(there), |(dir, q)| match seen == at {
+        true => -f64::from(dir.apart(WALL)),
         false => -fight.straight(q, seen),
     });
-    let to = to.unwrap_or(at);
+    let to = to.map_or(at, |(_, q)| q);
     let foe = fight.who(to).filter(|&v| fight.against(it.by, v));
     let flop = say("flop").at(at).at(to);
     fight.does(it, foe.map_or(flop, |v| flop.on(v)));
@@ -402,11 +395,9 @@ fn flops(fight: &mut Fight, it: It, (at, seen): (At, At), way: Dir, left: u8) {
         return;
     }
     let seen = fight.near_to(it.by, to, FAR).first().map_or(to, |v| fight.at(v));
-    let way = if to == at { way } else { fight.field.stage.dir_to(at, to) };
     let own = Own::Fish {
         at: to as u8,
         seen: seen as u8,
-        way,
         left: left - 1,
     };
     fight.becomes(it, own);
