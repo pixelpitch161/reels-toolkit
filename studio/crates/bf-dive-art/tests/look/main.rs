@@ -1,6 +1,6 @@
 //! Stage Dive's look, for judging the picture by eye. Everything is written to the folder `DIVE_LOOK_OUT` names.
 //!
-//! The fighters' moves, one at a time ([`scenes`]):
+//! The fighters' moves, one at a time ([`stage`], [`scenes`]):
 //!
 //! - `cargo test -p bf-dive-art --test look -- --ignored moves` writes a contact sheet for every scene in `looks/*.txt`
 //!   (`<file>_<number>_<name>.png`): what is played there is told in the file, and which beats are shown. `DIVE_LOOK=flute,marching`
@@ -17,6 +17,7 @@
 //! - `timings` prints how long a frame takes on one thread beside Boxing's.
 
 mod scenes;
+mod stage;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

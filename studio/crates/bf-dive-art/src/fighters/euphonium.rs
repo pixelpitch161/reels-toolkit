@@ -19,7 +19,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => SHOTS.iter().fold(Body::SAME, |all, &at| all.and(recoil(b - at, 0.13))),
         Slot::Lv2 if who == p.who => recoil(b - OUT, 0.16),

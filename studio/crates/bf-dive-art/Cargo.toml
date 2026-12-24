@@ -15,3 +15,4 @@ bf-picture.workspace = true
 bf-sim.workspace = true
 bf-sound.workspace = true
 bf-testdata = { path = "../bf-testdata" }
+serde_json.workspace = true

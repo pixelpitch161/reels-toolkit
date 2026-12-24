@@ -578,6 +578,7 @@ dependencies = [
  "bf-sim",
  "bf-sound",
  "bf-testdata",
+ "serde_json",
 ]
 
 [[package]]
