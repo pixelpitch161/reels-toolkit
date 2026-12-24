@@ -5,8 +5,9 @@
 //!
 //! A mat covers what is printed under it. It lies in the balls' shadows and in the strikes' light as the paper does, but
 //! the lamp's pool does not touch it: a band reads as well outside the pool as in it. It stays where it is, whatever
-//! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now. Only a blow
-//! that knocks its ball to another place takes it along ([`turned`]).
+//! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now; a moment
+//! later it sinks into the dark, for a cream card would draw the eye from those who still play. Only a blow that knocks its
+//! ball to another place takes it along ([`turned`]).
 
 use bf_core::dmath;
 
@@ -53,6 +54,8 @@ const REST: [(f64, f64); 6] = [
     (3.0, 23.0),
 ];
 const STROKE: f64 = 3.4;
+/// The card of a ball that is gone and the sign on it, once they have sunk into the dark.
+const SUNK: [V3; 2] = [[70.0, 60.0, 66.0], [146.0, 132.0, 122.0]];
 
 /// What a mat's band shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,8 +86,9 @@ pub(crate) struct Mat {
     pub col: V3,
     pub dashed: bool,
     pub band: Band,
-    /// How big the rest sign on it is, 0 (none) to 1.
+    /// How big the rest sign on it is, 0 (none) to 1, and how far it has sunk into the dark, 0 to 1.
     pub rest: f64,
+    pub sunk: f64,
 }
 
 /// How far the mat of the ball `ball` is turned, its own way in the match of the seed `seed`.
@@ -167,6 +171,7 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let full = mix(col, WHITE, b.lit);
         let wide = (BAND * s).max(2.6);
         let line = mix(col, INK, 0.55);
+        let (card, sign) = (mix(CARD, SUNK[0], mat.sunk), mix(INK, SUNK[1], mat.sunk));
         let rest = REST.map(|(x, y)| (c.0 + x * mat.rest * r / NOMINAL, c.1 + y * mat.rest * r / NOMINAL));
         // (the way round is eight half sides long)
         let notched = |u: f64| b.ends.iter().any(|end| (u - end).abs() * 8.0 < 0.5 * NOTCH);
@@ -203,9 +208,9 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
                 } else if at.off > -wide - px.max(1.0) {
                     line
                 } else if written(x as f64 + 0.5, y as f64 + 0.5) {
-                    INK
+                    sign
                 } else {
-                    CARD
+                    card
                 };
                 for (o, c) in paper.px_mut(x, y).iter_mut().zip(c) {
                     *o = c.round().clamp(0.0, 255.0) as u8;

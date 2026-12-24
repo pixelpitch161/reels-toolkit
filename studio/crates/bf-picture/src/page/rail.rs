@@ -20,6 +20,7 @@
 use std::sync::OnceLock;
 
 use bf_barfight::kit::Level;
+use bf_barfight::world::glass_ends;
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::roster::short_team_name;
@@ -49,6 +50,8 @@ const WAITS: f64 = 0.70;
 /// how thick one is and how far apart they are.
 const STRINGS: ([i32; 2], i32, i32) = ([20, 187], 153, 121);
 const THICK: [(i32, i32); 4] = [(25, 0), (11, 3), (7, 2), (5, 2)];
+/// The dark slot they run in.
+const SLOT: V3 = [12.0, 8.0, 12.0];
 /// How a string struck a moment ago swings: how far in its middle, for how long, and how often.
 const TWANG: (f64, f64, f64) = (5.0, 0.25, 16.0);
 /// How long the ends of a snapped string take to curl up, and how long they are then.
@@ -298,7 +301,7 @@ impl Rail {
         let (left, long, top) = (STRINGS.0[i], STRINGS.1, STRINGS.2);
         let foot = top + n as i32 * (thick + gap) - gap;
         // the dark slot they run in
-        rect(s, [left - 2, top - 2, left + long + 2, foot + 2], [12.0, 8.0, 12.0]);
+        rect(s, [left - 2, top - 2, left + long + 2, foot + 2], SLOT);
         rect(s, [left - 2, foot + 2, left + long + 2, foot + 3], [112.0, 74.0, 44.0]);
         let turn = hud.turn_at(t);
         let empty = ink.col.map(|v| 0.26 * v + 8.0);
@@ -330,6 +333,7 @@ impl Rail {
             let swing = now.struck.filter(|&u| u < TWANG.1).map_or(shake, |u| {
                 TWANG.0 * (1.0 - u / TWANG.1) * dmath::cos(2.0 * dmath::PI * TWANG.2 * u)
             });
+            let notches: Vec<i32> = notches((m.balls.len() / 2) as u8).map(part).collect();
             for j in 0..long {
                 let x = at(j);
                 let along = f64::from(j) / f64::from(long);
@@ -349,6 +353,11 @@ impl Rail {
                 } else {
                     (empty, 1.0)
                 };
+                // (a column of the slot's dark on either side of where a glass is empty)
+                if notches.iter().any(|&at| j == at || j + 1 == at) {
+                    rect(s, [x, y, x + 1, y + thick], SLOT);
+                    continue;
+                }
                 for r in 0..thick {
                     let c = match r {
                         0 if j < has => mix(col, [255.0; 3], 0.45),
@@ -473,6 +482,12 @@ fn board(lit: Option<usize>) -> Layer {
     let middle = (x0 + x1) / 2;
     line([middle - 1, y0 + 2, middle + 1, y1 - 24], BRASS[2]);
     on
+}
+
+/// Where a ball's string is notched with `balls` a side, shares of its HP: where one of its glasses is empty and bursts, as
+/// the band round its mat is ([`super::mat::Band`]).
+fn notches(balls: u8) -> impl Iterator<Item = f64> {
+    glass_ends(balls).iter().copied()
 }
 
 /// A string that snapped `u` seconds ago, on the row `y`, its pixel `j` in the column `at(j)`, in `col`: its two ends

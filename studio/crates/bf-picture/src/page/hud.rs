@@ -73,8 +73,9 @@ const NOTE: ((f64, f64), f64, f64) = ((5.2, 3.9), 12.0, 9.0);
 /// How long the third one's burst takes.
 const BURSTS: f64 = 0.25;
 
-/// K.O.!: its letters and its middle; from how much bigger it slams in (as wide as the frame, and no flash) and how long
-/// that takes; and its punch on every beat after the first.
+/// K.O.!: its letters and its middle; how many beats after the blow it comes, so that one sees the last ball burst, or the
+/// part of the time it has where that is short; from how much bigger it slams in (as wide as the frame, and no flash) and
+/// how long that takes; and its punch on every beat after the first.
 const KO: Poster = Poster {
     size: 113.0,
     wide: 0.86,
@@ -85,6 +86,7 @@ const KO: Poster = Poster {
     tones: KO_GOLD,
 };
 const KO_AT: (f64, f64) = (175.0, 230.0);
+const KO_WAITS: (f64, f64) = (0.5, 0.125);
 const KO_SLAMS: (f64, f64) = (0.55, 0.10);
 const KO_PUNCH: (f64, f64) = (0.05, 0.07);
 /// Over how many frames its gold comes up as it slams in: so much of it in one frame would be a flash.
@@ -579,7 +581,8 @@ impl Hud {
         } else {
             0.0
         };
-        let v = u - F;
+        let waits = KO_WAITS.0.min(KO_WAITS.1 * long) * beat;
+        let v = u - waits;
         if v >= 0.0 {
             let slam = if v < KO_SLAMS.1 {
                 KO_SLAMS.0 * dmath::pow(1.0 - v / KO_SLAMS.1, 1.4)
@@ -615,8 +618,12 @@ impl Hud {
                 note(log, on, &format!("K.O. {text}"));
             }
         }
-        let (dx, dy) = paint::shake(u, KO_SHAKE, 3);
-        paint::jolt(img, (dx.round() as i32, dy.round() as i32));
+        // the blow shakes the picture, and the word a little as it lands
+        let (blow, word) = (paint::shake(u, KO_SHAKE, 3), paint::shake(u - waits, 0.6 * KO_SHAKE, 4));
+        paint::jolt(
+            img,
+            ((blow.0 + word.0).round() as i32, (blow.1 + word.1).round() as i32),
+        );
     }
 }
 
