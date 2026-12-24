@@ -656,7 +656,7 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let u = seg(b, PAYS[i] - 0.52, PAYS[i]);
             let place = Throw::new(stands(i - 1), stands(i), 84.0).in_view(s, 60.0).at(u);
             let press = 0.26 * hop(b, PAYS[i] - 0.66, PAYS[i] - 0.48);
-            (place, 0.35 * at[i].1 * bump(u) * -1.0, press)
+            (place, -0.35 * at[i].1 * bump(u), press)
         }
         None => {
             let up_there = PAYS[n - 1] + 0.48;

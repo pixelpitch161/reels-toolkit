@@ -601,7 +601,8 @@ fn card(fx: &mut Fx, at: P3, (roll, turn): (f64, f64), k: f64, col: V3) {
         return;
     }
     let sheet = |w: f64, h: f64, r: f64| {
-        let round = |(x, y, a): (f64, f64, f64)| (0..4).map(move |i| polar((x, y), a + 0.5236 * f64::from(i), r));
+        let step = dmath::PI / 6.0;
+        let round = |(x, y, a): (f64, f64, f64)| (0..4).map(move |i| polar((x, y), a + step * f64::from(i), r));
         let q = 0.5 * dmath::PI;
         let all = [(w, h, 0.0), (-w, h, q), (-w, -h, 2.0 * q), (w, -h, 3.0 * q)];
         all.into_iter().flat_map(round).collect::<Vec<(f64, f64)>>()
@@ -838,12 +839,12 @@ fn foul_play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 size: 1.05,
             },
         ];
-        for i in 0..2 {
+        for (i, up) in up.into_iter().enumerate() {
             let foot = &mut legs.feet[i];
             *foot = Foot {
-                at: between(foot.at, up[i].at, k),
-                tip: lerp(foot.tip, up[i].tip, k),
-                size: lerp(foot.size, up[i].size, k),
+                at: between(foot.at, up.at, k),
+                tip: lerp(foot.tip, up.tip, k),
+                size: lerp(foot.size, up.size, k),
             };
             legs.hips[i] = between(
                 legs.hips[i],

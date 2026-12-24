@@ -259,7 +259,7 @@ fn wax(own: V3) -> V3 {
 
 /// What a child draws of `who`: a wobbly ball with arms and legs as thin as sticks. `u` (0 to 1) of the ball is drawn, by a
 /// crayon that goes once round, then `limbs` (0 to 1) of the rest. It stands on `foot` and wobbles by the beat `b`.
-pub fn child_draws(fx: &mut Fx, s: &Scene, who: usize, foot: P3, u: f64, limbs: f64, b: f64, seed: u32) -> P3 {
+pub fn child_draws(fx: &mut Fx, s: &Scene, who: usize, foot: P3, (u, limbs): (f64, f64), b: f64, seed: u32) -> P3 {
     let walks = seg(limbs, 0.8, 1.0);
     let sway = wave(b) * walks;
     let mid = up((foot.0, foot.1), foot.2 + MID + 24.0 * limbs + 7.0 * sway.abs());

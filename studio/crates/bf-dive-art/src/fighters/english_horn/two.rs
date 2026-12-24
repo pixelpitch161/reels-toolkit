@@ -346,16 +346,16 @@ pub fn rise(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         p.told(name).and_then(|t| t.who.first().copied()).or(p.foe())
     };
     if b < 0.0 {
-        for which in 0..2 {
+        for (which, up) in RISES.into_iter().enumerate() {
             let (n, swell) = stands(s, p.who, which, foe(which), b);
-            let dries = lerp(1.0, LEFT, seg(b, RISES[which] + 0.35, RISES[which] + 0.95));
-            let wet = dries * eo(seg(b, RISES[which] - 1.0, RISES[which] - 0.3));
+            let dries = lerp(1.0, LEFT, seg(b, up + 0.35, up + 0.95));
+            let wet = dries * eo(seg(b, up - 1.0, up - 0.3));
             stand_in(fx, s, p.who, which, n, (wet, swell), b);
         }
     }
-    for which in 0..2 {
+    for (which, up) in RISES.into_iter().enumerate() {
         let at = beside(s, p.who, which);
-        if let Some(u) = after(b, RISES[which] - 0.05, 0.8) {
+        if let Some(u) = after(b, up - 0.05, 0.8) {
             crown(fx, at, 52.0, 74.0, u, SHEEN, 33 + which as u32);
         }
     }

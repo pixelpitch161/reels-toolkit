@@ -103,10 +103,12 @@ fn off_beat(m: &Match, turn: &Turn, tune: &DiveTurn, cues: &Cues) -> Option<Stri
                     at(big)
                 ));
             }
-            What::Hurt { by, from, .. } if by == turn.who && from == Cause::Hit => {
-                if !act.does.iter().any(|h| same(h.t, t)) || !among(t, &tune.hits) {
-                    return Some(format!("a hit of turn {n} at {} isn't drawn and played there", at(t)));
-                }
+            What::Hurt { by, from, .. }
+                if by == turn.who
+                    && from == Cause::Hit
+                    && (!act.does.iter().any(|h| same(h.t, t)) || !among(t, &tune.hits)) =>
+            {
+                return Some(format!("a hit of turn {n} at {} isn't drawn and played there", at(t)));
             }
             _ => {}
         }

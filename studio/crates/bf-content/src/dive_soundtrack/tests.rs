@@ -604,7 +604,9 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
 
 /// Whether each instrument of `m` stands where boxing's master aims it over the band: within 1.5 dB of its own aim,
 /// [`polish::OVER_BAND`] less [`polish::MEET`] of what its lows add on full-range speakers ([`heard::low_lift`]), so a
-/// low instrument such as a tuba aims lower, as in boxing. Each instrument's figure and its aim are printed.
+/// low instrument such as a tuba aims lower, as in boxing. A drum kit is nothing but hits, and they are the peaks the
+/// limiter at the very end presses: it takes about 2 dB off them in a Free For All of six, so a kit may stand 2.5 dB
+/// under its aim. Each instrument's figure and its aim are printed.
 fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLevels) {
     let buses = dive_buses(m, ff).expect("the buses");
     let sound = DiveSound::of(m).expect("the sound");
@@ -618,8 +620,10 @@ fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLev
             .unwrap_or(0.0);
         let target = polish::OVER_BAND - polish::MEET * lift.max(0.0);
         println!("{name}: {over:.1} dB over the band, its aim {target:.1}");
+        let kit = sheet(name).expect("its sheet").kit().is_some();
+        let under = if kit { 2.5 } else { 1.5 };
         assert!(
-            (over - target).abs() <= 1.5,
+            (-under..=1.5).contains(&(over - target)),
             "{name}: {over:.1} dB over the band, its place {target:.1}: {levels:?}"
         );
     }

@@ -514,7 +514,7 @@ fn scribble(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let (x, y, h) = s.mid(foe);
         let limbs = spring(seg(b, draws + DRAWS, draws + DRAWS + LIMBS));
         let u = seg(b, draws, draws + DRAWS);
-        let mid = child_draws(fx, s, foe, (x, y, h - MID), u, limbs, b, seed);
+        let mid = child_draws(fx, s, foe, (x, y, h - MID), (u, limbs), b, seed);
         let y = mid.2 + 1.9 * MID;
         fx.bar(Bar::of(s, foe, (mid.0 - 30.0, mid.1, y), (mid.0 + 30.0, mid.1, y)));
         return;

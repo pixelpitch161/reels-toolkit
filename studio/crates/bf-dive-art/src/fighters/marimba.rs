@@ -1087,8 +1087,8 @@ fn slipper(fx: &mut Fx, at: P3, roll: f64, side: f64, size: f64) {
     const SOLE: V3 = [132.0, 22.0, 44.0];
     const INSIDE: V3 = [255.0, 158.0, 168.0];
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    t.taper(&[(0.0, -2.0), (-1.0 * side, 16.0), (0.0, 33.0)], 9.5, 14.0, SOLE)
-        .taper(&[(0.0, -1.0), (-1.0 * side, 16.0)], 6.0, 8.0, INSIDE)
+    t.taper(&[(0.0, -2.0), (-side, 16.0), (0.0, 33.0)], 9.5, 14.0, SOLE)
+        .taper(&[(0.0, -1.0), (-side, 16.0)], 6.0, 8.0, INSIDE)
         .flat()
         .taper(&[(0.0, 25.0), (0.5 * side, 34.0)], 13.5, 13.0, CLOTH)
         .taper(&[(-12.0, 17.0), (0.0, 20.5), (12.0, 17.0)], 4.6, 4.6, WHITE)
@@ -1358,7 +1358,7 @@ fn hat(fx: &mut Fx, at: P3, roll: f64, size: f64, i: usize) {
     }
     const WIDE: f64 = 25.0;
     const HIGH: f64 = 67.0;
-    let (col, other) = (PARTY[i % 5], if i % 2 == 0 { WHITE } else { PINK });
+    let (col, other) = (PARTY[i % 5], if i.is_multiple_of(2) { WHITE } else { PINK });
     let mut t = Tool::sized(Place::facing(at, roll), size);
     for (k, x) in [-15.0, 15.0, -8.0, 8.0, 0.0].into_iter().enumerate() {
         let strip = PARTY[(i + 1 + k) % 5];

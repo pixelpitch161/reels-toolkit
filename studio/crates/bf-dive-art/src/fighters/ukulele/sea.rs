@@ -64,8 +64,10 @@ const SHADE: [(f64, f64); 8] = [
     (62.0, 90.0),
     (84.0, 78.0),
 ];
-/// The bands of light that are drawn up its back and over: each a line, its width at both ends, how light it is.
-const LIGHTS: [(&[(f64, f64)], (f64, f64), f64); 4] = [
+/// A band of light: a line, its width at both ends, how light it is.
+type Light = (&'static [(f64, f64)], (f64, f64), f64);
+/// The bands of light that are drawn up its back and over.
+const LIGHTS: [Light; 4] = [
     (
         &[
             (-120.0, 0.0),
