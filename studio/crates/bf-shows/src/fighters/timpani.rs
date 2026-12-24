@@ -10,7 +10,8 @@
 //! - LV3 [`crop_circle`]: wheat comes up round the enemy, the light drags it round the field as the pen of a landing pad,
 //!   and the ship parks on it: askew, then once more properly; and locks itself.
 //! - LOW [`mothership`]: the little one calls, and a ship as big as the page comes with a giant cow at the wheel. She takes
-//!   every enemy away and leaves her calf; they fall out of the sky, and the light comes back for the right one.
+//!   every enemy away and leaves her calf; they fall out of the sky, each with a piece of a cow on it now (horns and ears,
+//!   a bell on its strap, a tail), and the light comes back for the right one.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg,
@@ -1603,11 +1604,11 @@ fn grazes(fx: &mut Fx, s: &Strike, c: P, foe: P) {
     cow.draw(fx);
 }
 
-/// The field is green, so that what is pressed into it shows in every light the room has.
-const EAR: Col = hex(0x9cc046);
-const STRAW: Col = hex(0x4f8030);
-const EARTH: Col = hex(0x27431f);
-const LAID: Col = hex(0xfff3c4);
+/// The wheat is ripe: a gold field with pale ears, which shows in every light the room has; what is trodden into it is dark.
+const EAR: Col = hex(0xfff0b4);
+const STRAW: Col = hex(0xe6ae3a);
+const EARTH: Col = hex(0xb27a20);
+const LAID: Col = hex(0x52300f);
 
 /// The wheat: it comes up out of the page round the enemy's mat, is trodden flat where the enemy is dragged and where
 /// the mallets stamp, and once the ship is gone it is stubble, with the picture in it to the end.
@@ -1627,8 +1628,8 @@ fn crop(fx: &mut Fx, s: &Strike) {
     let flat = 5.2 * eo(seg(n, PARKS.1, PARKS.1 + 0.3));
     let mut pen = fx.paper();
     pen.poly(&blob(c, r, 0.35, s.seed), EARTH, 0.9 - 0.5 * cut);
-    // (pale all through where it is trodden)
-    let bare = mix(LAID, STRAW, 0.14 * (1.0 - cut));
+    // (dark all through where it is trodden)
+    let bare = mix(LAID, STRAW, 0.08 * (1.0 - cut));
     let trail = (gone * (line.len() - 1) as f64) as usize;
     if flat <= 0.0 {
         let trail: Vec<P> = line[..=trail].iter().map(|&q| at(q)).collect();
@@ -1653,7 +1654,7 @@ fn crop(fx: &mut Fx, s: &Strike) {
         pen.poly(&head, bare, 1.0);
         if flat > 4.0 {
             // what stands: her patch, her eyes, her nostrils, her mouth
-            let dark = mix(EARTH, INK, 0.35);
+            let dark = mix(STRAW, EAR, 0.25);
             pen.oval(at((2.05, -0.55)), 0.95, 1.25, 0.15, dark, 1.0)
                 .oval(at(EYES), 0.6, 0.68, 0.0, bare, 1.0);
             for side in [-1.0, 1.0] {
@@ -1735,7 +1736,11 @@ fn crop(fx: &mut Fx, s: &Strike) {
             }
             let tone = rnd(s.seed, one + 13);
             if let Some(way) = laid(q) {
-                let col = if tone < 0.3 { mix(LAID, STRAW, 0.55) } else { LAID };
+                let col = if tone < 0.3 {
+                    mix(LAID, STRAW, 0.35)
+                } else {
+                    mix(LAID, STRAW, 0.12)
+                };
                 pen.line(polar(q, way, -0.24), polar(q, way, 0.24), 0.13, col, 1.0 - cut);
             } else {
                 let tall = 0.52 * lerp(up_now, 0.22, cut);
@@ -1871,8 +1876,127 @@ fn mothership(fx: &mut Fx, s: &Strike) {
             fx.tool(t);
         }
         slam(fx, s, foe.at, 2.7, s.since(lands), s.seed + 20 * i as u64);
+        if u > 0.0 {
+            let popped = s.blows.iter().any(|b| b.ball == foe.ball && b.popped && b.landed());
+            souvenir(fx, s, foe.at, i, lands, popped);
+        }
     }
     calf(fx, s, last.0);
+}
+
+/// What the ball that stood at `c` has brought back from up there, the `i`th of them: a piece of a cow. It has it on as it
+/// falls, and for the rest of the turn; where the ball bursts (`popped`), that is all that lies on its mat.
+fn souvenir(fx: &mut Fx, s: &Strike, c: P, i: usize, lands: f64, popped: bool) {
+    let u = s.on(lands - PLUNGE, lands);
+    let up_there = 1.0 - u * u;
+    let since = s.since(lands);
+    let lies = if popped { eo(seg(since, 0.0, 0.3)) } else { 0.0 };
+    let at = (c.0, c.1 - 3.4 * up_there + 0.35 * lies - 1.1 * bump(lies));
+    let turn = 240.0 / 360.0 * TAU * up_there * s.dir();
+    // it still swings from the fall
+    let swing = 0.5 * ring(since, 2.2, 1.1) + 0.1 * sin(s.t * 5.0);
+    let stand = |h: f64| Place::facing(up(at, MID + 9.0 * up_there + h), turn).scaled(1.0, 1.0 - 0.3 * lies);
+    match i % 3 {
+        0 => {
+            // her horns, and an ear to each side
+            let mut t = Tool::new(stand(0.25));
+            for x in [-1.0, 1.0] {
+                t.slab(
+                    &[
+                        (0.72 * x, 0.52),
+                        (1.3 * x, 0.72 + 0.3 * swing * x),
+                        (1.72 * x, 0.42 + 0.5 * swing * x),
+                        (1.34 * x, 0.2 + 0.4 * swing * x),
+                        (0.92 * x, 0.18),
+                    ],
+                    MILK,
+                );
+                t.slab(
+                    &[
+                        (0.98 * x, 0.46),
+                        (1.3 * x, 0.56 + 0.3 * swing * x),
+                        (1.5 * x, 0.42 + 0.45 * swing * x),
+                        (1.26 * x, 0.32 + 0.35 * swing * x),
+                    ],
+                    PINK,
+                )
+                .flat();
+                t.slab(
+                    &[
+                        (0.2 * x, 0.94),
+                        (0.3 * x, 1.3),
+                        (0.62 * x, 1.52),
+                        (0.72 * x, 1.98),
+                        (0.98 * x, 1.6),
+                        (0.92 * x, 1.12),
+                        (0.6 * x, 0.76),
+                    ],
+                    HORN,
+                );
+            }
+            t.oval((0.0, 0.95), 0.36, 0.2, PATCH);
+            fx.tool(t);
+        }
+        1 => {
+            // her bell on its red strap
+            let mut t = Tool::new(stand(0.25));
+            let strap: Vec<P> = (0..=8)
+                .map(|j| polar((0.0, 0.25), PI + 0.3 + (PI - 0.6) * f64::from(j) / 8.0, 1.04))
+                .collect();
+            t.taper(&strap, 0.17, 0.17, STRAP);
+            fx.tool(t);
+            let hang = stand(0.3);
+            let q = hang.point((0.0, -0.8));
+            let mut t = Tool::new(Place::facing(up(q, MID + 9.0 * up_there + 0.35), turn + 1.1 * swing));
+            t.dot((0.0, -0.98), 0.17, PATCH);
+            t.slab(
+                &[
+                    (-0.24, 0.05),
+                    (0.24, 0.05),
+                    (0.36, -0.5),
+                    (0.56, -0.92),
+                    (-0.56, -0.92),
+                    (-0.36, -0.5),
+                ],
+                BELL,
+            )
+            .metal();
+            t.rod((-0.16, 0.12), (0.16, 0.12), 0.1, STRAP);
+            fx.tool(t);
+        }
+        _ => {
+            // her tail, which goes on swishing
+            let swish = swing + 0.35 * sin(s.t * 7.0);
+            let place = stand(-0.2);
+            let line = [
+                (0.85, -0.3),
+                (1.35, -0.1),
+                (1.6, 0.5 + 0.3 * swish),
+                (1.95 + 0.2 * swish, 1.05 + 0.5 * swish),
+            ];
+            let line: Vec<(P, f64)> = smooth(&line, 4).iter().map(|&p| (place.point(p), 0.13)).collect();
+            fx.pipe(MID + 9.0 * up_there + 0.1, &line, MILK, 0.0);
+            let mut t = Tool::new(stand(0.2));
+            let end = (1.95 + 0.2 * swish, 1.05 + 0.5 * swish);
+            t.slab(
+                &[
+                    (end.0 - 0.2, end.1 - 0.1),
+                    (end.0 - 0.25, end.1 + 0.35),
+                    (end.0 + 0.1, end.1 + 0.85),
+                    (end.0 + 0.4, end.1 + 0.3),
+                    (end.0 + 0.2, end.1 - 0.1),
+                ],
+                PATCH,
+            );
+            // (and a patch of her hide)
+            t.slab(
+                &[(-0.75, 0.55), (-0.35, 0.86), (0.05, 0.7), (-0.05, 0.3), (-0.5, 0.15)],
+                PATCH,
+            )
+            .flat();
+            fx.tool(t);
+        }
+    }
 }
 
 /// Her calf stood in the middle of them all the time, grazing by the ball at `by`. It looks after the big one, it
