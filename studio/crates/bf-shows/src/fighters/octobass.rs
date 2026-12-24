@@ -280,7 +280,7 @@ fn gleam(fx: &mut Fx, at: P, t: f64) {
             polar(
                 (0.0, 0.0),
                 PI * f64::from(i) / 4.0,
-                if i % 2 == 0 { 1.15 } else { 0.24 },
+                if i % 2 == 0 { 0.85 } else { 0.18 },
             )
         })
         .collect();
@@ -1672,30 +1672,27 @@ fn spins(fx: &mut Fx, s: &Strike, b: &Blow) {
     }
 }
 
-/// What stays: the coins lie about, flat on the paper.
+/// What stays: nobody gets to keep the money, but every coin has left its print, as when one rubs a coin through paper.
 fn loose_change(fx: &mut Fx, s: &Strike) {
-    let k = s.on(3.7, 4.0);
+    let k = 0.62 * s.on(3.6, 3.9);
     if k <= 0.02 {
         return;
     }
-    let coins = paid(s);
-    let rests = lie(s, &coins);
-    let mut pen = fx.paper();
-    for c in rests {
-        pen.disc((c.0 + 0.05, c.1 + 0.08), COIN + 0.07, INK, 0.9 * k)
-            .disc(c, COIN, hex(0xe0a93a), k)
-            .disc(c, 0.84 * COIN, hex(0x9a5c18), k)
-            .disc(c, 0.76 * COIN, hex(0xd9992c), k);
-        let star: Vec<P> = (0..10)
-            .map(|i| {
-                polar(
-                    c,
-                    -PI / 2.0 + PI * f64::from(i) / 5.0,
-                    COIN * if i % 2 == 0 { 0.54 } else { 0.24 },
-                )
-            })
-            .collect();
-        pen.poly(&star, hex(0xf2cf74), k);
+    let lead = hex(0x6a4a2c);
+    let mut pen = fx.stain();
+    for (n, c) in lie(s, &paid(s)).into_iter().enumerate() {
+        let turned = 1.3 * rnd2(s.seed, 90 + n as u64);
+        let at = |a: f64, r: f64| polar(c, turned + a, r * COIN);
+        pen.ring(c, 0.96 * COIN, 0.10, lead, k)
+            .ring(c, 0.76 * COIN, 0.05, lead, k);
+        for i in 0..20 {
+            let a = TAU * f64::from(i) / 20.0;
+            pen.line(at(a, 0.84), at(a, 0.93), 0.06, lead, k);
+        }
+        let point = |i: i32| at(PI * f64::from(i) / 5.0, if i % 2 == 0 { 0.56 } else { 0.25 });
+        for i in 0..10 {
+            pen.line(point(i), point(i + 1), 0.08, lead, k);
+        }
     }
 }
 
