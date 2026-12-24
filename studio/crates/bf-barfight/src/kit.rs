@@ -478,20 +478,20 @@ mod tests {
         let want = [
             (Form::TwoShots, 24),
             (Form::Wave, 15),
-            (Form::Fan, 11),
+            (Form::Fan, 10),
             (Form::ThreeShots, 15),
             (Form::Crash, 11),
             (Form::BigRing, 10),
             (Form::Trap, 10),
             (Form::Shield, 9),
-            (Form::Giant, 8),
+            (Form::Giant, 7),
             (Form::Beam, 6),
             (Form::Freeze, 7),
-            (Form::EveryBall, 7),
+            (Form::EveryBall, 8),
             (Form::Swarm, 5),
             (Form::Trick, 5),
             (Form::ManyShots, 3),
-            (Form::Chain, 3),
+            (Form::Chain, 4),
             (Form::Cover, 1),
         ];
         for (form, n) in want {
@@ -612,7 +612,6 @@ mod tests {
         assert_eq!(
             others,
             [
-                "TAKE WING",
                 "SHIELD CHARGE",
                 "LIGHTS OUT",
                 "33 CENTIMETRES",

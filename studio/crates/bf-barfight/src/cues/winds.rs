@@ -37,14 +37,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "FLUGELHORN",
         winds: [
-            // Wingbeat
-            Wind::from(&[A1N], A2),
-            // FLANKING CALL
-            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4N),
-            // FEATHER SHOWER
-            Wind::from(&[A1N, A2, A2N, A3], A3N),
-            // TAKE WING
-            Wind::from(&[A1], A4N),
+            // Lamp: the click, and three wiggles
+            Wind::from(&[A1N, A2, A2N, A3], A3),
+            // LOOSE THREAD: three jumpers, the thread found, and pulled
+            Wind::from(&[A1, A1N, A2, A3N, A4], A2N),
+            // GLOW UP: round and round with its silk
+            Wind::from(&[A1N, A2N, A3N, A4N], A2),
+            // BIG LAMP: it sees it, it goes, it is there
+            Wind::from(&[A1, A2, A4], A4N),
         ],
     },
     Row {
