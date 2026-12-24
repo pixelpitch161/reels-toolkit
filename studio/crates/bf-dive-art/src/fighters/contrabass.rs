@@ -890,7 +890,7 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
     let side = ((pts[4].0 - pts[0].0) / (20.0 * k)).clamp(-1.0, 1.0);
     // The more of them there are, the tighter it is: thinner, and each of them smaller, with less room, and nearer to its tip.
     let many = knots.iter().map(|k| k.room).sum::<f64>().max(1.0);
-    let tight = seg(many, 2.0, 5.0);
+    let tight = seg(many, 1.0, 5.0);
     let fat = |u: f64| thick(u) * lerp(1.0, 0.64, tight);
     let tail = 15.0 + 17.0 * (3.0 - many).clamp(0.0, 2.0);
     // (and they all fit on it, also when it only reaches to somebody right beside it)
@@ -899,7 +899,7 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
     let r = (133.0 / (many * lerp(3.0, 2.2, tight)))
         .min(R)
         .min(room / (2.0 * LEAST));
-    let half = (0.5 * room / r).clamp(LEAST, lerp(1.5, 1.1, tight));
+    let half = (0.5 * room / r).clamp(LEAST, lerp(1.5, 1.1, seg(many, 1.0, 2.0)));
     let mut turn = LOOP;
     (turn[0].0, turn[10].0) = (-half, half);
     let shape = smooth(&turn, 3);
@@ -927,19 +927,21 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
         }
         from = mid + half * r;
         let over = side * if i % 2 == 0 { 1.0 } else { -1.0 };
+        let (foot, way) = line.at(mid);
         for (j, q) in shape.iter().enumerate() {
             let even = lerp(-half, half, j as f64 / (shape.len() - 1) as f64);
             let d = mid + r * lerp(even, q.0, knot.tied);
-            let (p, _) = line.at(d);
-            let p = polar(p, line.at(mid).1 + dmath::PI / 2.0, over * r * knot.tied * q.1);
+            // (a loop is as round where the trunk bends)
+            let own = knot.tied * (1.0 - seg((even / half).abs(), 0.6, 1.0));
+            let p = along(line.at(d).0, polar(foot, way, d - mid), own);
+            let p = polar(p, way + dmath::PI / 2.0, over * r * knot.tied * q.1);
             let last = strands.len() - 1;
             strands[last].push((p, d / long));
             if j == shape.len() / 2 {
                 strands.push(vec![(p, d / long)]);
             }
         }
-        let (p, way) = line.at(mid);
-        ties[i] = world(polar(p, way + dmath::PI / 2.0, 0.35 * over * r * knot.tied));
+        ties[i] = world(polar(foot, way + dmath::PI / 2.0, 0.35 * over * r * knot.tied));
     }
     if long > from {
         let last = strands.len() - 1;
