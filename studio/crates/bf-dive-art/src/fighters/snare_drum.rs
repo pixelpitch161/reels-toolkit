@@ -912,8 +912,8 @@ fn drum_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let falls = 1.0 - ei(seg(b, -3.6, -3.2));
         let lands = hop(b, -3.21, -2.9);
         let at = up(tub, 260.0 * falls);
-        washtub(fx, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, false);
-        washtub(fx, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, true);
+        washtub(fx, s, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, false);
+        washtub(fx, s, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, true);
         fx.dust(tub, 70.0, seg(b, -3.2, -2.5), u64::from(p.sn) + 4);
     }
     if b < 0.0 {
@@ -1030,8 +1030,21 @@ fn spotlight(fx: &mut Fx, on: (f64, f64), k: f64) {
     );
 }
 
+/// The page at `at` that is `by` farther from the camera, and how much bigger things on it have to be: it is seen at the same
+/// place and in the same size. (Without this what lies nearer moves away from the middle of the picture: two halves of one
+/// thing come apart.)
+fn layer(s: &Scene, at: P3, by: f64, roll: f64) -> (Place, f64) {
+    let whole = s.geo.whole();
+    let view = s.geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+    let to = behind(at, by);
+    let (p, q) = (view.to_screen(at.0, at.1, at.2), view.to_screen(to.0, to.1, to.2));
+    let (near, far) = (view.px_per_unit(at.0, at.1, at.2), view.px_per_unit(to.0, to.1, to.2));
+    let back = Place::facing(to, 0.0).point(((p.0 - q.0) / far, (q.1 - p.1) / far));
+    (Place::facing(back, roll), near / far)
+}
+
 /// A little blue tub full of water with its foot at `at`: the back of it, or its front, which hides whoever sits in it.
-fn washtub(fx: &mut Fx, at: P3, squash: (f64, f64), roll: f64, front: bool) {
+fn washtub(fx: &mut Fx, s: &Scene, at: P3, squash: (f64, f64), roll: f64, front: bool) {
     let (w, h) = (58.0 * squash.0, 34.0 * squash.1);
     const FLAT: f64 = 24.0;
     let arc = |k: f64, y: f64| -> Vec<(f64, f64)> {
@@ -1041,16 +1054,18 @@ fn washtub(fx: &mut Fx, at: P3, squash: (f64, f64), roll: f64, front: bool) {
             .collect()
     };
     if !front {
-        let mut t = Tool::new(Place::facing(behind(at, 40.0), roll));
+        let (page, k) = layer(s, at, 30.0, roll);
+        let mut t = Tool::sized(page, k);
         t.oval((0.0, h), w + 4.0, FLAT + 4.0, mix(TUB, WHITE, 0.45))
             .oval((0.0, h), w - 5.0, FLAT - 4.0, WATER)
             .oval((-16.0, h + 6.0), 14.0, 4.0, WHITE);
         fx.tool(t);
         return;
     }
-    let mut t = Tool::new(Place::facing(behind(at, -56.0), roll));
+    let (page, k) = layer(s, at, -30.0, roll);
+    let mut t = Tool::sized(page, k);
     let mut shell = arc(1.0, h);
-    shell.extend(arc(0.86, 0.0).into_iter().rev());
+    shell.extend(arc(0.86, -4.0).into_iter().rev());
     t.slab(&shell, TUB);
     let mut band = arc(0.965, 0.66 * h);
     band.extend(arc(0.925, 0.36 * h).into_iter().rev());
@@ -1066,7 +1081,8 @@ fn sits_in_it(it: &Stay, b: f64) -> Body {
     }
     let dips = hop(b, 0.0, 0.7);
     Body {
-        by: (0.0, 0.0, -20.0 - 40.0 * dips + 5.0 * wave(0.5 * b)),
+        // (never so deep that it is seen under the tub)
+        by: (0.0, 0.0, -13.0 - 22.0 * dips + 4.0 * wave(0.5 * b)),
         roll: 180.0 * (1.0 - spring(seg(b, 0.7, 1.5))) + 5.0 * wave(0.5 * b),
         ring: 0.0,
         ..Body::SAME
@@ -1082,8 +1098,8 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if gone < 0.0 {
         // it slops with every beat
         let k = 0.05 * bump(b.rem_euclid(1.0)) + 0.2 * hop(b, 0.0, 0.5);
-        washtub(fx, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, false);
-        washtub(fx, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, true);
+        washtub(fx, s, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, false);
+        washtub(fx, s, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, true);
         for i in 0..3u32 {
             // drops over the edge now and then
             let t = (b - 1.0 - f64::from(i) / 3.0).rem_euclid(1.0);
@@ -1101,8 +1117,8 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let tips = eo(seg(gone, 0.0, 0.5));
         let left = 1.0 - ei(seg(gone, 0.6, 1.1));
         let at3 = up((at.0 + 24.0 * tips, at.1), 16.0 * bump(tips));
-        washtub(fx, at3, (left, left), 0.9 * tips, false);
-        washtub(fx, at3, (left, left), 0.9 * tips, true);
+        washtub(fx, s, at3, (left, left), 0.9 * tips, false);
+        washtub(fx, s, at3, (left, left), 0.9 * tips, true);
         crown(fx, (at.0 + 50.0 * tips, at.1 + 10.0), seg(gone, 0.1, 0.8), 0.4, it.id);
         fx.splash(up(at, 30.0), gone * s.beat, 0.6, 9, 260.0, WATER, seed);
     }
