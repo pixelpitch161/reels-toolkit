@@ -408,6 +408,7 @@ impl Fight {
             }
             self.now.path.push(q);
             self.now.steps += 1;
+            self.now.stepped = t - time;
             self.note(|f| What::Move {
                 who: me,
                 to: f.sq(q),
