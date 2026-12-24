@@ -357,6 +357,34 @@ impl Sheet {
         }
     }
 
+    /// [`Sheet::fill`] for a stage that is tipped or turned: each pixel by itself, the mean of the box round its middle.
+    pub(super) fn fill_moved(&self, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>, wide: f64) {
+        let (w, h) = (self.alb.w, self.alb.h);
+        for j in 0..px.x.len() {
+            let (x0, x1) = span(px.x[j], wide, w);
+            let (y0, y1) = span(px.y[j], wide * TALL, h);
+            let mut sum = [0.0f64; 8];
+            for ty in y0 as usize..(y1.ceil() as usize).min(h) {
+                let high = y1.min(ty as f64 + 1.0) - y0.max(ty as f64);
+                for tx in x0 as usize..(x1.ceil() as usize).min(w) {
+                    let part = high * (x1.min(tx as f64 + 1.0) - x0.max(tx as f64));
+                    let i = ty * w + tx;
+                    for c in 0..3 {
+                        sum[c] += part * f64::from(self.alb.data[3 * i + c]);
+                        sum[3 + c] += part * f64::from(self.light.data[3 * i + c]);
+                    }
+                    sum[6] += part * f64::from(self.gloss.data[2 * i]);
+                    sum[7] += part * f64::from(self.gloss.data[2 * i + 1]);
+                }
+            }
+            let by = 1.0 / ((x1 - x0) * (y1 - y0));
+            out.alb[j] = [sum[0] * by, sum[1] * by, sum[2] * by];
+            out.emit[j] = [sum[3] * by, sum[4] * by, sum[5] * by];
+            out.spec[j] = sum[6] * by / 255.0;
+            out.exponent[j] = (sum[7] * by * EXP_STEP).round().max(1.0);
+        }
+    }
+
     /// Adds up in `rows` the texels between the sheet's rows `y0` and `y1`, each row by how much of it lies there, in the
     /// columns from floor `x0` to `x1`.
     fn add_rows(&self, rows: &mut Rows, (y0, y1): (f64, f64), (x0, x1): (f64, f64)) {

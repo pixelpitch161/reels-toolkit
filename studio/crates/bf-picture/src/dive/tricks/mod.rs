@@ -6,6 +6,7 @@
 //! - [`Viewer`] and [`Crack`]: a fighter that flies at whoever watches, and the cracks in the glass before the picture.
 //! - [`Tear`] and the other things done to the whole picture ([`whole`]).
 //! - [`Bar`]: a health bar as a thing.
+//! - [`Moved`]: the stage, or a piece cut out of it, tipped, dropped, lifted or turned.
 //! - [`Lamps`]: what a move shows on the LED wall, and the big sun behind it.
 //!
 //! Nothing here is drawn unless a move asks for it, and a frame without any of it is the frame it always was.
@@ -21,6 +22,7 @@ pub use self::bar::Bar;
 pub use self::card::{Card, Dot, Sparks};
 pub use self::inside::Filling;
 pub use self::lamps::Lamps;
+pub use self::piece::Moved;
 pub use self::whole::{Crack, Tear, Viewer};
 
 use super::air::P3;
@@ -70,6 +72,10 @@ pub struct Tricks {
     pub(super) cracks: Vec<Crack>,
     pub(super) bars: Vec<Bar>,
     pub(super) lamps: Lamps,
+    /// How the stage has moved, the pieces cut out of it, and the points of what goes along with neither.
+    pub(super) stage: Option<Moved>,
+    pub(super) pieces: Vec<piece::Piece>,
+    pub(super) loose: Vec<P3>,
 }
 
 impl Tricks {
@@ -88,5 +94,8 @@ impl Tricks {
         self.cracks.extend(o.cracks);
         self.bars.extend(o.bars);
         self.lamps.join(o.lamps);
+        self.stage = o.stage.or(self.stage);
+        self.pieces.extend(o.pieces);
+        self.loose.extend(o.loose);
     }
 }

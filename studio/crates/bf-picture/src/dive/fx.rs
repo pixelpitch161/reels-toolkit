@@ -51,6 +51,7 @@ use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
+use super::tricks::piece::Parts;
 use super::tricks::{Pictures, Tricks};
 use crate::bold::px::rnd;
 use crate::boxlook::{Ball, DrawnBall, Rig, Solid, View, fx::Spray};
@@ -457,7 +458,16 @@ impl Struck {
     /// Adds the glows to the painted world `arr`, `depth` deep, on which the balls in `drawn` stand: each is kept off their
     /// middles, where it would bleach who stands there (one beside a ball ends at its middle, and one set on a ball goes
     /// round it instead), and little of it falls on the `rings` where they show, which say whose side that one is on.
-    pub fn draw_glows(&self, arr: &mut Img<f32>, depth: &Img<f32>, view: &View, drawn: &[DrawnBall], rings: &[RingAt]) {
+    /// (`parts` are the cameras of a stage that has moved.)
+    pub(super) fn draw_glows(
+        &self,
+        arr: &mut Img<f32>,
+        depth: &Img<f32>,
+        view: &View,
+        parts: Option<&Parts>,
+        drawn: &[DrawnBall],
+        rings: &[RingAt],
+    ) {
         if self.glows.is_empty() {
             return;
         }
@@ -467,6 +477,7 @@ impl Struck {
             .map(|(x, y)| ((x, y), std::array::from_fn(|c| f64::from(arr.px(x, y)[c]))))
             .collect();
         for g in &self.glows {
+            let view = parts.and_then(|p| p.air(g.at)).unwrap_or(view);
             let k = view.px_per_unit(g.at.0, g.at.1, g.at.2);
             let s = view.to_screen(g.at.0, g.at.1, g.at.2);
             if g.k > 0.0 && k > 0.0 && s.0.is_finite() && s.1.is_finite() {
@@ -1540,7 +1551,7 @@ mod tests {
         let side = [160.0, 40.0, 220.0];
         let mut arr = Img::filled(360, 640, &side);
         let depth = Img::filled(360, 640, &[1e6]);
-        struck.draw_glows(&mut arr, &depth, &view, &[], &[ring]);
+        struck.draw_glows(&mut arr, &depth, &view, None, &[], &[ring]);
         let brighter = |(x, y): (usize, usize)| arr.px(x, y)[1] - side[1];
         assert!(brighter(near(1.08)) < 30.0, "{} on the ring", brighter(near(1.08)));
         assert!(brighter(near(1.4)) > 60.0, "{} beside it", brighter(near(1.4)));

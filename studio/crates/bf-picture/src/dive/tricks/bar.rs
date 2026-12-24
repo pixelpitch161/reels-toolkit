@@ -57,6 +57,11 @@ impl Bar {
         Bar { thick, ..self }
     }
 
+    /// The floor point under its middle.
+    pub(in super::super) fn middle(&self) -> (f64, f64) {
+        (0.5 * (self.from.0 + self.to.0), 0.5 * (self.from.1 + self.to.1))
+    }
+
     /// Draws it through `view`.
     pub(in super::super) fn draw(&self, s: &mut dyn Surface, view: &View) {
         let on = |p: P3| view.to_screen(p.0, p.1, p.2);

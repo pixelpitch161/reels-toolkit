@@ -3809,7 +3809,7 @@ fn a_ball_on_a_picture_is_draws_ball_to_the_byte() {
                 glow,
                 roll,
                 tint,
-                alpha: 1.0,
+                ..BallOn::default()
             };
             f.ball_on(&mut img, 3, d.s, d.rp, &look);
             assert!(img.data.iter().any(|&b| b > 0));

@@ -153,7 +153,7 @@ fn mean_at(img: &Rgb8, (x, y): (f64, f64), reach: i32) -> V3 {
 fn log_of(pic: &DivePicture, f: usize) -> DrawLog {
     let now = pic.now(f as f64 / f64::from(pic.fps()), [0.0; 3]);
     let mut log = DrawLog::new();
-    pic.screen(&mut Img::new(W, H, 3), &mut log, &now);
+    pic.screen(&mut Img::new(W, H, 3), &mut log, &now, &now, &Tricks::default(), None);
     log
 }
 
@@ -272,6 +272,11 @@ fn empty_shot(now: &Now) -> Shot<'_> {
     }
 }
 
+/// The world of `pic` at the moment `now`, with nothing done to the picture as a whole.
+fn painted(pic: &DivePicture, now: &Now, led: &Led) -> Rgb8 {
+    pic.world(now, led, &pic.sheet(now), &Tricks::default(), None).0
+}
+
 /// The stage's top of `pic` as a frame at rest shows it, with `rings` under the fighters or with nothing on it: no ball,
 /// no card, no bar.
 pub(crate) fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) {
@@ -285,6 +290,7 @@ pub(crate) fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) 
     let scene = Scene {
         glints: Vec::new(),
         grey: None,
+        parts: None,
         pics: pic.pictures(),
         place: &pic.place,
         sheet: &sheet,
@@ -460,7 +466,7 @@ fn a_strikers_ring_keeps_its_colour() {
                     continue;
                 }
                 let others = others(pic, who, &now);
-                let img = pic.world(&now, &pic.led(t));
+                let img = painted(&pic, &now, &pic.led(t));
                 // the ring's near half, a line of pixels across its width at each of eleven places
                 let (mut own, mut white, mut all) = (0, 0, 0);
                 for k in 1..12 {
@@ -616,7 +622,7 @@ fn whole_stage(m: &Match, stage: StageMap, t: f64) -> (DivePicture, Now, Rgb8) {
     pic.people.all.clear();
     let mut now = pic.now(t, [40.0, 20.0, 90.0]);
     now.view = pic.geo.view(pic.geo.whole(), (0.0, 0.0));
-    let img = pic.world(&now, &pic.led(t));
+    let img = painted(&pic, &now, &pic.led(t));
     (pic, now, img)
 }
 
@@ -734,9 +740,9 @@ fn things_are_seen_on_the_finished_picture() {
         let (s, t, thing) = with.unwrap_or_else(|| panic!("{name} in the fights"));
         let mut pic = picture(s.m, art(s.m));
         let now = pic.now(t, [0.0; 3]);
-        let a = pic.world(&now, &pic.led(t));
+        let a = painted(&pic, &now, &pic.led(t));
         Arc::make_mut(&mut pic.cues).extras.things.retain(|o| *o != thing);
-        let b = pic.world(&now, &pic.led(t));
+        let b = painted(&pic, &now, &pic.led(t));
         let other = a.data.chunks(3).zip(b.data.chunks(3)).filter(|(a, b)| a != b).count();
         assert!(other > 40, "{name}: {other} pixels at {t:.2}");
     }

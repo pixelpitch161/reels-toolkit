@@ -98,6 +98,7 @@ use self::powers::Powers;
 use self::scene::{Keeps, Scene};
 use self::sheet::Sheet;
 use self::show::ShowNow;
+use self::tricks::piece::Parts;
 use self::tricks::whole::Shown;
 use self::tricks::{Pictures, Tricks};
 use self::victory::Victory;
@@ -316,7 +317,8 @@ impl DivePicture {
             .lamps
             .page(&mut led, &now.view, &self.geo, &self.pictures(), name);
         let shown = shown.as_ref().unwrap_or(&now);
-        let (mut img, kept) = self.world(shown, &led, &top, &tricks);
+        let mut parts = Parts::new(&tricks, &self.geo, &now.view);
+        let (mut img, kept) = self.world(shown, &led, &top, &tricks, parts.as_mut());
         tricks.over(
             &mut img,
             &Shown {
@@ -328,7 +330,7 @@ impl DivePicture {
             },
         );
         let mut log = DrawLog::new();
-        self.screen(&mut img, &mut log, &now, shown, &tricks);
+        self.screen(&mut img, &mut log, &now, shown, &tricks, parts.as_ref());
         (img, log)
     }
 
@@ -468,20 +470,38 @@ impl DivePicture {
     }
 
     /// The world through the camera: the place, the stage with the top `(sheet, struck)`, the walls, the crowd and the balls;
-    /// and which of its pixels keep their colour while `tricks` turn it grey.
-    fn world(&self, now: &Now, led: &Led, (sheet, struck): &(Sheet, Struck), tricks: &Tricks) -> (Rgb8, Vec<bool>) {
+    /// and which of its pixels keep their colour while `tricks` turn it grey. `parts` are the cameras of a stage that has
+    /// moved.
+    fn world(
+        &self,
+        now: &Now,
+        led: &Led,
+        (sheet, struck): &(Sheet, Struck),
+        tricks: &Tricks,
+        mut parts: Option<&mut Parts>,
+    ) -> (Rgb8, Vec<bool>) {
         // (copied only while there are walls between squares)
         let walls = self.floor.walls(now.tp);
         let solids = match walls.is_empty() && struck.solids.is_empty() {
             true => Cow::Borrowed(self.place.solids()),
             false => Cow::Owned([self.place.solids(), &walls, &struck.solids].concat()),
         };
+        let mut surfaces = self.place.surfaces();
+        let solids = match &mut parts {
+            Some(parts) => {
+                surfaces = parts.cut(surfaces);
+                Cow::Owned(parts.solids(self.place.solids(), self.place.body(), &walls, &struck.solids))
+            }
+            None => solids,
+        };
+        let parts = parts.as_deref();
+        let ring = |at: (f64, f64)| air::RingAt::new(parts.and_then(|p| p.at(at)).unwrap_or(&now.view), at);
         let on_stage = self.fighters.balls(now.tp, now.t);
         let grey = (tricks.grey > 0.0).then(|| Keeps {
             balls: on_stage.iter().map(|b| tricks.keeps.contains(&b.0)).collect(),
             air: &tricks.kept,
             rings: (tricks.keeps.iter())
-                .filter_map(|&f| Some(air::RingAt::new(&now.view, self.fighters.ball(f, now.tp)?.0)))
+                .filter_map(|&f| Some(ring(self.fighters.ball(f, now.tp)?.0)))
                 .collect(),
             noted: Default::default(),
             left: Default::default(),
@@ -518,15 +538,15 @@ impl DivePicture {
                     .audience(now, &self.people, &self.fighters, &self.colors, &self.rings, sign),
             ),
             struck,
-            rings: self.ringed(now.tp).map(|at| air::RingAt::new(&now.view, at)).collect(),
+            rings: self.ringed(now.tp).map(ring).collect(),
             balls: &balls,
             open: 1.0 - self.top_bar.shown(now.t),
             heat,
             hold,
             glints: self.victory.as_ref().map_or(Vec::new(), |v| v.glints(now.tp)),
             grey,
+            parts,
         };
-        let surfaces = self.place.surfaces();
         let shot = Shot {
             t: now.t,
             view: now.view.clone(),
@@ -551,7 +571,15 @@ impl DivePicture {
 
     /// What stands on the finished picture `img`: the bars over the balls and the numbers of the moment `shown`, the wall's
     /// words, the side banner, the cards and the top bar.
-    fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now, shown: &Now, tricks: &Tricks) {
+    fn screen(
+        &self,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        now: &Now,
+        shown: &Now,
+        tricks: &Tricks,
+        parts: Option<&Parts>,
+    ) {
         let (t, view) = (now.t, &now.view);
         self.banners.note_wall_name(log, view, t);
         self.cards.note_wall_name(log, view, t);
@@ -561,7 +589,12 @@ impl DivePicture {
             kit: Some(&self.kit),
             stands: &self.stands,
         };
-        let ball = |f: usize, tp: f64| ball_on(&self.fighters, view, f, tp);
+        // (on a stage that has moved, where it has gone with it)
+        let of = |at: (f64, f64)| parts.and_then(|p| p.at(at)).unwrap_or(view);
+        let ball = |f: usize, tp: f64| {
+            let at = self.fighters.drawn3(f, tp)?.0;
+            ball_on(&self.fighters, of((at.0, at.1)), f, tp)
+        };
         let size = (img.w, img.h);
         // (none over a ball that is right before whoever watches)
         let over: Vec<_> = (tricks.viewers.iter()).filter_map(|v| v.covers(view, size)).collect();
@@ -580,7 +613,7 @@ impl DivePicture {
         self.numbers
             .draw_bars(img, shown.t, &balls, self.banners.name_at(view, t), &paint, &look);
         for bar in &tricks.bars {
-            bar.draw(img, view);
+            bar.draw(img, of(bar.middle()));
         }
         self.numbers
             .draw(img, log, shown.t, |f, then, _| ball(f, picture_time(&self.cues, then)));

@@ -222,6 +222,24 @@ impl View {
         self.cam.depth(&[p])[0]
     }
 
+    /// The view through which whatever rests on the floor is seen as if it had moved: turned by `r` (rows; the world's axes:
+    /// to the right, up, toward the camera) about floor point `about`, and then moved by `by` (floor units). Its depths are
+    /// those of the moved things before this view, so both can be drawn into one frame.
+    pub fn moved(&self, r: &[V3; 3], about: (f64, f64, f64), by: (f64, f64, f64)) -> View {
+        // a point p goes to r (p - c) + c + t: before the camera (m, pos) that is p before (m r, c - r' (c + t - pos))
+        let zero = self.floor.to_world(0.0, 0.0, 0.0);
+        let c = self.floor.to_world(about.0, about.1, about.2);
+        let t = v3::sub(self.floor.to_world(by.0, by.1, by.2), zero);
+        let to = v3::sub(v3::add(c, t), self.cam.pos);
+        let back: V3 = std::array::from_fn(|j| (0..3).map(|i| r[i][j] * to[i]).sum());
+        let mut view = self.clone();
+        view.cam.pos = v3::sub(c, back);
+        for (row, own) in view.cam.m.iter_mut().zip(&self.cam.m) {
+            *row = std::array::from_fn(|j| (0..3).map(|k| own[k] * r[k][j]).sum());
+        }
+        view
+    }
+
     /// Screen pixels per world unit at camera depth `z` (`cam.f / z`; the ortho view's scale at any depth).
     pub(super) fn px_per_world(&self, z: f64) -> f64 {
         match self.ortho {

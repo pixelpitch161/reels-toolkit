@@ -11,9 +11,10 @@ use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
 use super::tricks::Pictures;
+use super::tricks::piece::Parts;
 use super::tricks::whole::Kept;
 use super::victory::Glint;
-use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
+use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, Thing, View};
 use crate::camera::V3;
 use crate::img::Img;
 use crate::look::Pic;
@@ -75,6 +76,8 @@ pub struct Scene<'a> {
     pub glints: Vec<Glint>,
     /// What keeps its colour while the picture turns grey (none: it does not).
     pub(super) grey: Option<Keeps<'a>>,
+    /// The cameras of a stage that has moved (none: it has not).
+    pub(super) parts: Option<&'a Parts>,
 }
 
 /// What of a frame keeps its colour while the rest turns grey ([`super::fx::Fx::grey`]).
@@ -95,12 +98,30 @@ pub(super) struct Keeps<'a> {
 const AIR: u64 = 1 << 32;
 
 impl Hooks for Scene<'_> {
+    fn seen(&self, what: Thing<'_>) -> Option<&View> {
+        let parts = self.parts?;
+        match what {
+            Thing::Surface(i) => parts.surface(i),
+            Thing::Solid(i) => parts.solid(i),
+            Thing::Ball(k) => parts.at((self.balls[k].at.0, self.balls[k].at.1)),
+            Thing::Item(item) if item.key >= AIR => parts.air(item.at),
+            Thing::Item(item) if Festival::of_stage(item.key) => parts.stage(),
+            Thing::Item(_) => None,
+        }
+    }
+
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View) {
         self.place.backdrop(arr, view);
     }
 
     fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
         match key {
+            festival::STAGE if self.parts.is_some() => {
+                let mid = self.place.middle();
+                let view = &self.now.view;
+                self.sheet
+                    .fill_moved(px, out, 1.0 / view.px_per_unit(mid.0, mid.1, 0.0));
+            }
             festival::STAGE => self.sheet.fill(px, out),
             festival::FOG => self.place.fog(px, out, self.now.t, self.now.pulse()),
             _ => self.place.field(px, out),
@@ -160,10 +181,10 @@ impl Hooks for Scene<'_> {
 
     fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View, drawn: &[DrawnBall]) {
         if let Some(keeps) = &self.grey {
-            keeps.settle(depth, view, self.balls);
+            keeps.settle(depth, |k| self.view_of(k, view), self.balls);
         }
         for (d, k) in self.hot(drawn) {
-            hot_rim(arr, depth, view, &self.balls[d.k], d, k);
+            hot_rim(arr, depth, self.view_of(d.k, view), &self.balls[d.k], d, k);
         }
         if let Some(crowd) = &self.crowd {
             crowd.over_world(arr, view);
@@ -178,10 +199,10 @@ impl Hooks for Scene<'_> {
                 sparkle(arr, s, g.r, g.col, g.k);
             }
         }
-        self.struck.draw_glows(arr, depth, view, drawn, &self.rings);
+        self.struck.draw_glows(arr, depth, view, self.parts, drawn, &self.rings);
         for d in drawn {
             if let Some(&(k, col)) = self.hold.get(d.k).filter(|h| h.0 > 0.0) {
-                hold_colour(arr, depth, view, &self.balls[d.k], d, (col, k));
+                hold_colour(arr, depth, self.view_of(d.k, view), &self.balls[d.k], d, (col, k));
             }
         }
     }
@@ -196,7 +217,8 @@ impl Hooks for Scene<'_> {
                 fr.glow(x, y, 0.42 * d.rp, [255.0, 232.0, 206.0], 0.24 * k);
             }
         }
-        self.place.glows(fr, view, self.now.pulse());
+        let stage = self.parts.and_then(Parts::stage).unwrap_or(view);
+        self.place.glows(fr, view, stage, self.now.pulse());
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {
@@ -210,14 +232,14 @@ impl Hooks for Scene<'_> {
 
 impl Keeps<'_> {
     /// The world is painted, `depth` deep: which pixels show what keeps its colour.
-    fn settle(&self, depth: &Img<f32>, view: &View, balls: &[Ball]) {
+    fn settle<'v>(&self, depth: &Img<f32>, view: impl Fn(usize) -> &'v View, balls: &[Ball]) {
         let mut on = match self.noted.lock() {
             Ok(noted) => noted.left(depth),
             Err(_) => return,
         };
-        let own: Vec<f32> = (balls.iter().zip(&self.balls))
-            .filter(|b| *b.1)
-            .map(|(b, _)| view.depth(b.at.0, b.at.1, b.at.2) as f32)
+        let own: Vec<f32> = (balls.iter().zip(&self.balls).enumerate())
+            .filter(|b| *b.1.1)
+            .map(|(k, (b, _))| view(k).depth(b.at.0, b.at.1, b.at.2) as f32)
             .collect();
         for (on, z) in on.iter_mut().zip(&depth.data) {
             *on |= own.contains(z);
@@ -232,6 +254,11 @@ impl Keeps<'_> {
 }
 
 impl Scene<'_> {
+    /// The view ball `k` is seen through, in a frame of `view`.
+    fn view_of<'v>(&'v self, k: usize, view: &'v View) -> &'v View {
+        self.seen(Thing::Ball(k)).unwrap_or(view)
+    }
+
     /// The drawn balls whose rims are hot, and how hot.
     fn hot<'b>(&'b self, drawn: &'b [DrawnBall]) -> impl Iterator<Item = (&'b DrawnBall, f64)> + 'b {
         drawn
