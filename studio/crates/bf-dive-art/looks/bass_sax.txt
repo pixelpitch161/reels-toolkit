@@ -1,0 +1,24 @@
+# Pad bumpers: ding, ding, ding, ding, out, and it runs into one again on its own turn
+* pad bumpers; BASS SAX:a>1,3 | TUBA:>3,2; plain 0,4 | 3,2; 1: -2.25..4.5 /0.25
+bumpers at once; BASS SAX:a | TUBA; plain 1,2 | 3,2; 1: -1.25..1.25 /0.125
+bumpers in the corner; BASS SAX:a | FLUTE; plain 1,1 | 0,0; 1: -1.25..1.5 /0.25
+bumpers in front and behind; BASS SAX:a>1,2 | TUBA:>3,1; plain 0,2 | 4,2; 1: -1.25..4.5 /0.25
+the next pair of bumpers; BASS SAX:a,a | TUBA:-,-; twin 1,2 | 2,2; 1: 6.5..9.25 /0.25
+# MULTIBALL: three balls out, on and on in everybody's turns, and what becomes of them
+* multiball; BASS SAX:2>1,3,- | TUBA:-,-; plain 0,4 | 3,1; 1: -3.25..9 /0.5
+multiball in small steps; BASS SAX:2>0,2 | TUBA; plain 0,3 | 3,2; 1: -0.375..2.25 /0.125
+multiball for four; BASS SAX:2 + HARP | TUBA:- + FLUTE:>1,2; plain 2,3 0,0 | 5,1 1,5; 1: 0..16 /1
+multiball by the gap; BASS SAX:2,- | TUBA:-,-; twin 1,2 | 1,7; 1: -2..9.5 /0.5
+# TILT: right, front and left; four of them; against a bumper; and round a gap
+* tilt; BASS SAX:3 | TUBA; plain 2,3 | 1,1; 1: -3.25..2 /0.25
+tilt in small steps; BASS SAX:3 | TUBA; plain 2,3 | 1,1; 1: -1..1.75 /0.125
+tilt for four; BASS SAX:3 + HARP | TUBA:- + FLUTE:-; plain 2,4 0,1 | 4,1 3,3; 1: -3.25..2 /0.25
+tilt at the pit; BASS SAX:3 + HARP | TUBA:- + FLUTE:-; pit 1,1 0,5 | 5,5 3,1; 1: -3..2 /0.5
+tilt with bumpers; BASS SAX:a,3 | TUBA:-,-; plain 0,2 | 3,2; 3: -3..2 /0.25
+# EXTRA BALL: one down and up again; and when it is knocked out, they shoot it back in
+* extra ball; BASS SAX:-,-,-,-,-,-,-,-,-,low,- | TUBA:a,a,a,a,a,a,a,a,a,a; plain 0,2 | 3,2; 19: -3.25..7 /0.5
+extra ball saves; BASS SAX:-,-,-,-,-,-,-,-,-,low,- | TUBA:a,a,a,a,a,a,a,a,a,a; plain 0,2 | 3,2; 20: -0.25..2.5 /0.125
+extra ball in small steps; BASS SAX:low | TUBA; plain 0,3 | 3,2; 1: -1..1.75 /0.125
+extra ball for four; BASS SAX:low + HARP | TUBA:- + FLUTE:-; plain 0,3 5,0 | 4,2 2,0; 1: -3.25..2 /0.5
+extra ball in the corners; BASS SAX:low + HARP | TUBA:- + FLUTE:-; corners; 1: -3.25..2 /0.5
+extra ball at the back; BASS SAX:low | TUBA; club 1,1 | 0,0; 1: -3.25..4.5 /0.5

@@ -74,3 +74,16 @@ fn nothing_goes_before_the_last_thing_it_did_however_many_turns_are_missed() {
     let goes = beat(&|what| matches!(what, What::Goes { id, .. } if *id == it.id));
     assert!(goes >= late, "it is gone at {goes}, and does something at {late}");
 }
+
+#[test]
+fn who_is_out_leaves_nothing_there_any_more() {
+    let who = [("FLUTE", (0, 3)), ("HARP", (0, 0)), ("TUBA", (4, 3)), ("CELLO", (6, 6))];
+    let mut fight = on_stage(&who);
+    // (as if something had knocked it out in the middle of its move)
+    fight.of_mut(0).hp = 1;
+    fight.hit(2, 0, 1.0);
+    let here = q(&fight, 3, 3);
+    fight.play(0, Slot::Lv2, Aim::Square(here));
+    assert!(!fight.alive(0) && fight.stays.is_empty());
+    assert!(!log(&fight).iter().any(|e| matches!(e.what, What::Comes { .. })));
+}

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::clock::{Clock, hit_beat};
+use crate::fighters::testing::play_at;
 use crate::kit::KITS;
 use crate::lineup::{Kind, Start, dice};
 use crate::record::{Cause, How, Light, Plant, Sign, Stop};
@@ -662,4 +663,30 @@ fn a_seed_is_a_fight() {
         setup.seed += 1000;
         assert_ne!(run(&setup).log, m.log);
     }
+}
+
+/// Whoever something else has made walk is not taken along by its own move before it has got there.
+#[test]
+fn a_forced_walk_comes_to_its_end() {
+    let names = ["CELLO", "BASS SAX"].map(|key| vec![key.to_string()]);
+    let clock = Clock::of_tempo(118.0);
+    let setup = Setup::new(Kind::Duel, &names, Pick::Plain, Start::Line, None, clock, 1).unwrap();
+    let mut game = begin(&setup);
+    game.order = vec![1, 0];
+    // It loves a cactus that it isn't standing at any more, and it is told to tip the stage.
+    let fight = &mut game.fight;
+    let at = fight.at(1);
+    let aim = fight.act(0, Slot::Lv2).aims(fight, 0)[0];
+    play_at(fight, 0, Slot::Lv2, aim);
+    fight.put(1, at, How::Push);
+    game.parts[1].push_back(Given::Move(Slot::Lv3, None));
+    game.parts[0].push_back(Given::Nothing);
+    assert!(game.next_turn());
+    let turn = game.turns.last().unwrap();
+    assert!(turn.who == 1 && turn.steps > 0, "it runs back to the cactus");
+    assert_eq!(turn.play, Play::Walk);
+    // There is time for it on its next turn.
+    assert!(game.next_turn() && game.next_turn());
+    let turn = game.turns.last().unwrap();
+    assert_eq!((turn.who, turn.play), (1, Play::Move(Slot::Lv3)));
 }

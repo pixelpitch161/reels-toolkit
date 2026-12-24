@@ -104,7 +104,7 @@ fn lands_in(fight: &Fight, who: usize) -> f64 {
         .tape
         .as_ref()
         .map_or(0.0, |t| 1.0 + fight.now.hit - (t.beat() - CARD));
-    fight.still_flies(who).min(left).max(0.0)
+    fight.still_comes(who).min(left).max(0.0)
 }
 
 // ---- Shadow boxing
