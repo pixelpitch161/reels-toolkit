@@ -7,7 +7,7 @@ use bf_picture::dive::air::P3;
 use bf_picture::dive::fx::{Fx, Place, Tool, WHITE, lerp, seg};
 use bf_picture::dive::pen::mix;
 
-use super::{dice, wave};
+use super::wave;
 
 /// How much the picture shows of a height, and of a way toward the viewer: a little more from the front than the
 /// stage, so that a face can be seen.
@@ -151,8 +151,7 @@ impl Critter {
     /// Two eyes, `r` in radius, at `p` and on the other side of its face, that look at the point `at` of the world
     /// and blink now and then as the beats `b` go by.
     pub fn eyes(&mut self, p: P3, r: f64, at: P3, b: f64) -> &mut Critter {
-        let blink = b + 1.7 * dice((self.at.0 * 3.0) as u32, 5);
-        let open = if blink.rem_euclid(4.3) < 0.16 { 0.0 } else { 1.0 };
+        let open = if (b + 1.1).rem_euclid(4.3) < 0.16 { 0.0 } else { 1.0 };
         self.eyes_open(p, r, at, open)
     }
 

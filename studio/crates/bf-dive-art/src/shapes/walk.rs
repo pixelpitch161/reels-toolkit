@@ -88,7 +88,7 @@ pub fn walks(s: &Scene, told: &[Told], name: &str, start: Sq, b: f64, gait: &Gai
     let far = |t: &Told| t.sq.windows(2).filter(|l| l[0] != l[1]).count() as f64;
     let mut done: f64 = steps().take_while(|t| t.b <= b + 1e-6).map(far).sum();
     let high = |p: (f64, f64)| if gait.heads { footing(s, p) } else { 0.0 };
-    let next = steps().find(|t| t.b > b + 1e-6 && t.sq[0] != t.sq[t.sq.len() - 1]);
+    let next = steps().find(|t| t.b > b + 1e-6 && far(t) > 0.0);
     if let Some(next) = next {
         let legs = next.sq.len() - 1;
         let u = legs as f64 * seg(b, next.b - gait.takes * legs as f64, next.b);
