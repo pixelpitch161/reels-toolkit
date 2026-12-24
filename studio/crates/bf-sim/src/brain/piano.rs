@@ -55,8 +55,8 @@ pub const X: V2 = [S2, -S2];
 pub const Z: V2 = [S2, S2];
 
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it.
-pub(crate) const TUNE: f64 = 3.0;
-const FRAIL: f64 = 1.15;
+pub(crate) const TUNE: f64 = 3.3;
+const FRAIL: f64 = 1.22;
 /// Some beats a knock dents it more than others: by up to this share either way.
 const DENT: f64 = 0.25;
 /// One roll of the dice for a whole tune, and one for a big blow: the least and the most of its share it does.
@@ -351,9 +351,24 @@ fn footloose(f: &Fight, o: usize) -> bool {
     b.air || b.walking || b.rolling || b.anc.is_some()
 }
 
-/// Whether fighter `o` can be taken hold of.
+/// Whether fighter `o` can be taken hold of. In the middle of a big move of its own it can't: that is seen through first.
 fn free(f: &Fight, o: usize) -> bool {
-    !gripped(f, o) && !f.balls[o].carried
+    !gripped(f, o) && !f.balls[o].carried && !moving(f, o)
+}
+
+/// Whether a special of fighter `o` that takes its body along is under way.
+fn moving(f: &Fight, o: usize) -> bool {
+    super::harp::moving(f, o)
+        || super::cfagott::special(f, o)
+        || super::cello::busy(f, o)
+        || super::bdrum::special(f, o)
+        || super::baritone::holds(f, o)
+        || super::tenor::holds(f, o)
+        || super::timpani::busy(f, o)
+        || super::acoustic::holds(f, o)
+        || super::trombone::busy(f, o)
+        || super::cbclar::special(f, o)
+        || super::drumkit::special(f, o)
 }
 
 /// Whether something else has it: held, grabbed, pinned, in pieces, rewinding.
@@ -598,18 +613,14 @@ fn cramped(f: &Fight, k: usize) -> bool {
 
 /// Whether the special of slot `slot` (none: its last one) may start on this beat, as far as the tune is not in its way.
 fn open_for(f: &Fight, k: usize, slot: Option<usize>) -> bool {
+    let ready = free(f, 1 - k) && !hindered(f, k) && f.balls[k].boost <= super::STAGGER;
+    ready && turn_of(f, k, slot)
+}
+
+/// Whether it is that one's turn, whatever anybody is in the middle of on this beat.
+fn turn_of(f: &Fight, k: usize, slot: Option<usize>) -> bool {
     let s = &f.brain.piano[k];
-    let o = 1 - k;
-    if over(f)
-        || special(f, k)
-        || hindered(f, k)
-        || cramped(f, k)
-        || s.zero.is_none()
-        || s.rounds == 0
-        || !free(f, o)
-        || s.foe.is_some()
-        || f.balls[k].boost > super::STAGGER
-    {
+    if over(f) || special(f, k) || cramped(f, k) || s.zero.is_none() || s.rounds == 0 || s.foe.is_some() {
         return false;
     }
     let Some(slot) = slot else { return true };
@@ -630,13 +641,13 @@ fn ripe(f: &Fight, k: usize, slot: usize) -> bool {
     f.balls[k].ready[slot].is_some_and(|at| f.t >= at - 1e-6)
 }
 
-/// Whether one of its specials is due and could start on this beat.
+/// Whether one of its specials is due.
 fn due(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
     if !b.low_done && b.hp < f.rules.low_hp {
-        return open_for(f, k, None);
+        return turn_of(f, k, None);
     }
-    (0..2).any(|slot| ripe(f, k, slot) && open_for(f, k, Some(slot)))
+    (0..2).any(|slot| ripe(f, k, slot) && turn_of(f, k, Some(slot)))
 }
 
 /// Whether its special `ab` must wait for a later beat: they start between two tunes, on every other beat.

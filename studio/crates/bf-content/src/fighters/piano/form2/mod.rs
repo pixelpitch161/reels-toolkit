@@ -149,6 +149,12 @@ impl Elise {
         t >= p.t_hs && p.win != self.k && t < p.show.grid.t_glide && p.looks[p.win].takes_ko()
     }
 
+    /// Whether there is anything of it to be seen. (An ACCORDION that has it folded makes its ball too small for that, and
+    /// draws it itself.)
+    fn seen(&self, p: &PictureCtx, me: &BallState, t: f64) -> bool {
+        me.vis && !me.shattered && me.scale > 0.05 && !self.taken(p, t)
+    }
+
     /// Where it is after the K.O., and how high; `gl`: how far on the way home.
     fn ends(&self, p: &PictureCtx, st: &mut BallState, t: f64, gl: f64) {
         let away = 1.0 - gl;
@@ -390,7 +396,7 @@ impl Hooks for Elise {
         let s = self.scene(p, f);
         items.push((f64::MAX, Box::new(Item::Floor)));
         let me = &f.fs[self.k];
-        if me.vis && !me.shattered && !self.taken(p, f.t) {
+        if self.seen(p, me, f.t) {
             let d = Self::depth(f.cam, me);
             if self.d.grand(s.t).is_some() {
                 let back = [me.p[0] - 0.707 * Grand::BACK, me.p[1] - 0.707 * Grand::BACK];
@@ -537,7 +543,7 @@ impl Hooks for Elise {
             })
         };
         let me = &f.fs[self.k];
-        let own = (me.vis && !me.shattered).then(|| self.own(&s));
+        let own = self.seen(p, me, f.t).then(|| self.own(&s));
         let mine = |x: i32, y: i32| {
             near(x, y, self.k)
                 || own.as_ref().is_some_and(|(a, b)| {
@@ -677,7 +683,7 @@ impl Hooks for Elise {
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
         let me = &f.fs[self.k];
-        if !me.vis || me.shattered {
+        if !self.seen(p, me, f.t) {
             return Vec::new();
         }
         let s = self.scene(p, f);

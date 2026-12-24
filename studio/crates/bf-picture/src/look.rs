@@ -453,6 +453,11 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The way its instrument is turned on the VS card (opt-in), in degrees; `yaw` is the roster's.
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        yaw
+    }
+
     /// `extra_sprites()`: `[(side, yaw centre, yaw swing, roll)]`, more views for Python's sprite precompute.
     /// Nothing calls it here (sprites are drawn on demand).
     fn extra_sprites(&self) -> Vec<(usize, f64, f64, f64)> {
@@ -810,6 +815,19 @@ pub trait Look: Send + Sync {
         Vec::new()
     }
 
+    /// Opt-in: the ring is in two halves at `t`, torn from one side post to the other: how many pixels its far half is
+    /// drawn higher and its near half lower. The look tears what is there when the painter begins (floor, back ropes)
+    /// itself; the frame puts what comes after that where it belongs: the front ropes and the front post go down with
+    /// the near half, and each half has its own two side posts. ELECTRIC: GUITAR SMASH.
+    fn ring_split(&self, p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Opt-in: whether ball `kk` casts no shadow of the engine's at `t` ([`Look::shadeless`] by the clock).
+    fn shadow_off(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        false
+    }
+
     /// Opt-in `after_post(img, F, drawn)`: the frame in bytes after the post effects, before the count-in; what it
     /// notes goes to the frame's draw log (`ui._note`). TURNTABLES: the VHS rewind and its glyph; VIOLA: the rests.
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
@@ -858,6 +876,9 @@ pub trait Look: Send + Sync {
     /// Opt-in: the frame in bytes with the count-in, the HUD and the captions on it, before the VS card. TENOR SAX: the
     /// goose's neck, over the words and the score board.
     fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
+
+    /// Opt-in: the finished frame with the VS card on it. ACCORDION: it folds the other fighter's half of the card.
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {}
 
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default

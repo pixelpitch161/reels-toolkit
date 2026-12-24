@@ -350,7 +350,7 @@ pub(crate) fn driven(f: &Fight, o: usize) -> bool {
 
 /// Whether nothing drives or holds fighter `o` now: the light can lift it.
 pub(crate) fn free(f: &Fight, o: usize) -> bool {
-    !f.balls[o].held && !driven(f, o)
+    !f.balls[o].held && !driven(f, o) && !super::piano::special(f, o)
 }
 
 /// Whether something else has hold of the saucer, or it is out of its senses.

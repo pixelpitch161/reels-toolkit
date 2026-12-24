@@ -277,7 +277,7 @@ fn driven(f: &Fight, o: usize) -> bool {
 
 /// Whether nothing else drives fighter `o` and nobody holds it.
 fn free(f: &Fight, o: usize) -> bool {
-    !f.balls[o].held && !driven(f, o)
+    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o) && !super::piano::special(f, o)
 }
 
 /// Whether the enemy has hold of fighter `k` itself: it can do nothing.

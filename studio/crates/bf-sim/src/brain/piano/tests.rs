@@ -273,10 +273,34 @@ fn nobody_jumps() {
     }
 }
 
-/// Over many fights: nobody is left in its hands, the enemy is not held for long, and it plays its specials.
+/// Its specials are seen through: no opponent, in its newest form, picks it up in the middle of one.
+#[test]
+fn nobody_takes_it_out_of_a_special() {
+    let mut others = parse_roster(include_str!("../../../../bf-content/data/roster.json")).expect("the roster loads");
+    others.extend(parse_roster(include_str!("../../../../bf-content/data/roster_new.json")).expect("the roster loads"));
+    let mut wrong: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, FighterCfg { name: other, .. }) in others.iter().filter(|c| c.name != NAME).enumerate() {
+        let p = pair(other);
+        for seed in 1..=2 {
+            let mut f = testing::fight(&rework(&p, seed + i as u64, FORM, 0.02), false);
+            let mut sched = Schedule::new(&mut f);
+            f.balls[0].ready[seed as usize % 2] = Some(0.0);
+            while f.t < 40.0 {
+                sched.step(&mut f);
+                if special(&f, 0) && snatched(&f, 0) {
+                    *wrong.entry(other.to_string()).or_default() += 1;
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Over many fights as long as the app's: nobody is left in its hands, the enemy is not held for long, and it plays its specials.
 #[test]
 fn whole_fights_hold_together() {
     let (mut all, mut sticks, mut jobs, mut rights) = (0, 0, 0, 0);
+    let (mut without, mut no_job) = (Vec::new(), Vec::new());
     for (i, other) in [
         "CLARINET",
         "TRUMPET",
@@ -299,7 +323,7 @@ fn whole_fights_hold_together() {
     .enumerate()
     {
         let p = pair(other);
-        let mut f = testing::fight(&rework(&p, 10 + i as u64, FORM, 0.45), false);
+        let mut f = testing::fight(&rework(&p, 10 + i as u64, FORM, 0.33), false);
         let mut sched = Schedule::new(&mut f);
         while f.t < 55.0 && f.balls.iter().all(|b| b.hp > 0.0) {
             sched.step(&mut f);
@@ -318,12 +342,18 @@ fn whole_fights_hold_together() {
                 "it still has {other} after the end"
             );
         }
+        if of_kind(&f.events, "pnc_grip").is_empty() {
+            without.push(format!("{other} {:.0} s, {} tries", f.t, of_kind(&f.events, "pnc_start").len()));
+        }
         all += 1;
         sticks += usize::from(!of_kind(&f.events, "pnc_grip").is_empty());
         jobs += usize::from(!of_kind(&f.events, "pnj_pop").is_empty());
+        if of_kind(&f.events, "pnj_start").is_empty() {
+            no_job.push(format!("{other} {:.0} s", f.t));
+        }
         rights += usize::from(!of_kind(&f.events, "pn_a").is_empty());
     }
-    assert!(sticks * 10 >= all * 7, "{sticks} of {all} fights have CHOPSTICKS");
-    assert!(jobs * 10 >= all * 4, "{jobs} of {all} fights have INSIDE JOB");
+    assert!(sticks * 10 >= all * 7, "{sticks} of {all} fights have CHOPSTICKS: {without:?}");
+    assert!(jobs * 10 >= all * 4, "{jobs} of {all} fights have INSIDE JOB: {no_job:?}");
     assert!(rights >= 3, "{rights} of {all} fights have RIGHT NOTE");
 }
