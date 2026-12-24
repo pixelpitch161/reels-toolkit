@@ -271,7 +271,9 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
         if strength(force) > strength(b.force) {
             (b.force, b.by) = (force, blow.by);
         }
-        b.pops += u8::from(h.popped);
+        // (a ball that is knocked out of its burst glass to another place sounds as one that goes)
+        let knocked = t.knocks.iter().any(|k| k.ball == h.ball && same(k.t, h.t));
+        b.pops += u8::from(h.popped || knocked);
         b.dome &= h.shielded;
         *worth = worth.max(h.full);
     }

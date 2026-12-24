@@ -402,7 +402,10 @@ impl Hud {
         let m = &pic.m;
         let view = pic.camera(n.t);
         let r = drawn_r(view.2);
-        let on_screen = |i: usize| to_screen(view, m.balls[i].x, m.balls[i].y);
+        let on_screen = |i: usize| {
+            let (x, y) = pic.scene.lives.place(i, n.t);
+            to_screen(view, x, y)
+        };
         let (c, from) = (on_screen(n.ball), on_screen(n.by));
         let half = half_box(n, pic.art.number_size);
         // the way the blow went, turned up out of what spills along it
@@ -451,8 +454,9 @@ impl Hud {
             if a <= 0.0 {
                 continue;
             }
-            let ball = &pic.m.balls[n.ball];
-            let c = to_screen(view, ball.x, ball.y);
+            // (it goes along with a ball that is knocked away)
+            let (x, y) = pic.scene.lives.place(n.ball, t);
+            let c = to_screen(view, x, y);
             let by = self.places(pic)[k];
             let half = half_box(n, pic.art.number_size);
             let (from, far, takes) = CLIMBS;
@@ -525,7 +529,8 @@ impl Hud {
                 continue;
             }
             let info = &m.balls[ball];
-            let (x, y) = to_screen(view, info.x, info.y);
+            let (x, y) = pic.scene.lives.place(ball, t);
+            let (x, y) = to_screen(view, x, y);
             // on the side the shots come from: its number stands on the other
             let out = if info.side == Side::A { 1.0 } else { -1.0 };
             let ((rx, ry), apart, off) = NOTE;

@@ -10,7 +10,7 @@ use bf_barfight::page::BALL_R;
 use bf_core::dmath;
 
 use super::Draw;
-use super::balls::{Lives, Took, drawn_r};
+use super::balls::{Lives, Slid, Took, drawn_r};
 use super::glass::{drink, grain};
 use super::strike::geom::{TAU, eo, rnd};
 use super::strike::{Size, mix};
@@ -109,8 +109,12 @@ impl Spills {
     pub(crate) fn new(m: &Match, lives: &Lives) -> Spills {
         let mut out = [Vec::new(), Vec::new()];
         for (ball, b) in m.balls.iter().enumerate() {
+            let out = &mut out[b.side.index()];
             for took in lives.took(ball) {
-                blots((b.x, b.y), took, &mut out[b.side.index()]);
+                blots(took.at, took, out);
+            }
+            for (i, slid) in lives.slides(ball).iter().enumerate() {
+                streak(slid, m.seed ^ (ball as u64 * 389 + i as u64 * 53 + 11), out);
             }
         }
         for side in &mut out {
@@ -176,6 +180,37 @@ impl Spills {
                 }
             }
         }
+    }
+}
+
+/// The wet streak behind a ball that slides to where it was knocked: how far apart its spots lie, how big the first ones
+/// are, how far beside its way they lie at the most (balls), from which share of its way on it breaks up into drops, and
+/// how many of those are left out.
+const STREAK: (f64, f64, f64, f64, f64) = (0.30, 0.50, 0.17, 0.40, 0.45);
+
+/// The streak of what was left in the glass that burst under the ball sliding the way `slid`, with the chance `seed`: broad
+/// where it starts, a few drops at its end; added to `out`.
+fn streak(slid: &Slid, seed: u64, out: &mut Vec<Blot>) {
+    let (step, wide, aside, breaks, gaps) = STREAK;
+    let (dx, dy) = (slid.to.0 - slid.from.0, slid.to.1 - slid.from.1);
+    let far = (dx * dx + dy * dy).sqrt();
+    let n = (far / (step * BALL_R)) as u64;
+    for i in 1..n {
+        let r = |k: u64| rnd(seed, 8 * i + k);
+        let k = i as f64 / n as f64;
+        if k > breaks && r(0) < gaps {
+            continue;
+        }
+        let (x, y) = slid.at(k);
+        let off = (2.0 * r(1) - 1.0) * aside * BALL_R / far;
+        let at = (x - off * dy, y + off * dx);
+        out.push(Blot {
+            from: at,
+            to: at,
+            r: (wide * (1.0 - k) * (0.75 + 0.5 * r(2))).max(0.07) * BALL_R,
+            t: slid.when(k),
+            grows: 0.08,
+        });
     }
 }
 

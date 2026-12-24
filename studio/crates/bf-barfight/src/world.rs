@@ -18,7 +18,8 @@ const BACK_AFTER: u8 = 2;
 /// The least that is left over of a blow that pops a ball and still flies on, in HP.
 const FLIES_ON: f64 = 15.0;
 
-/// A ball as the match stands: where it floats (balls never move), its HP and what is on it.
+/// A ball as the match stands: where it floats (it stays there until a blow that bursts one of its glasses knocks it to
+/// another place: [`crate::record::Knock`]), its HP and what is on it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BallState {
     /// Its side.
@@ -52,14 +53,33 @@ impl BallState {
     }
 }
 
-/// How many shells a ball wears besides its own glass with `balls` a side: two alone, one of two, none of three or four.
-/// They break as its HP pass even shares of what it started with: 2/3 and 1/3, or 1/2.
-pub fn shells(balls: u8) -> u8 {
+/// Where each glass of a ball but its last is empty, shares of the HP it started with, with `balls` a side: alone it has
+/// three, which hold a quarter, a third and the rest, so that the first one breaks early and the last one is a fight of its
+/// own; of two each has two, a third and the rest; of three or four each has one. This is the one table of it: the rules
+/// break the glasses by it, the drink, the notches on the mats and the size of a blow go by it.
+pub fn glass_ends(balls: u8) -> &'static [f64] {
+    const ALONE: [f64; 2] = [3.0 / 4.0, 5.0 / 12.0];
+    const OF_TWO: [f64; 1] = [2.0 / 3.0];
     match balls {
-        0 | 1 => 2,
-        2 => 1,
-        _ => 0,
+        0 | 1 => &ALONE,
+        2 => &OF_TWO,
+        _ => &[],
     }
+}
+
+/// What the glass holds that a ball with `spare` more of them stands in, with `balls` a side: from which share of its HP up
+/// to which.
+pub fn glass(balls: u8, spare: usize) -> [f64; 2] {
+    let ends = glass_ends(balls);
+    let gone = ends.len().saturating_sub(spare);
+    let top = gone.checked_sub(1).map_or(1.0, |i| ends[i]);
+    [ends.get(gone).copied().unwrap_or(0.0), top]
+}
+
+/// How many shells a ball wears besides its own glass with `balls` a side: two alone, one of two, none of three or four.
+/// They break as its HP pass [`glass_ends`].
+pub fn shells(balls: u8) -> u8 {
+    glass_ends(balls).len() as u8
 }
 
 /// Damage left on a ball to go off later: a sticky shot's or a trap's goes off at the next turn's aim, as
@@ -312,9 +332,8 @@ fn land_hits(world: &mut World, p: &Planned, done: &mut Applied, shielded: &mut 
             shielded: false,
             popped,
         });
-        // a shell breaks where the HP pass the share of `hp0` it stands for
-        let all = f64::from(shells(per_side as u8)) + 1.0;
-        while !popped && ball.shells > 0 && ball.hp <= ball.hp0 * f64::from(ball.shells) / all {
+        // a shell breaks where the HP pass the share of `hp0` its glass is empty at
+        while !popped && ball.shells > 0 && ball.hp <= ball.hp0 * glass(per_side as u8, ball.shells.into())[0] {
             ball.shells -= 1;
             done.status.push((i, StatusKind::Shell, hit.slot));
         }
@@ -492,21 +511,30 @@ mod tests {
         assert_eq!((done.ko, done.landed[1].hit.damage), (Some((Side::A, 2)), 65.0));
     }
 
-    /// One or two balls a side wear shells: two alone, one of two. One breaks as the ball's HP pass each even share of what it
-    /// started with, two at once where a blow takes it past both.
+    /// One or two balls a side wear shells: two alone, one of two. One breaks as each glass is empty ([`glass_ends`]), two at
+    /// once where a blow takes the ball past both. The glasses hold all of the HP between them, the last the most.
     #[test]
-    fn shells_break_at_even_shares() {
+    fn shells_break_as_a_glass_is_empty() {
         assert_eq!([1, 2, 3, 4].map(shells), [2, 1, 0, 0]);
+        for balls in 1..=4 {
+            let all: Vec<[f64; 2]> = (0..=shells(balls).into())
+                .rev()
+                .map(|spare| glass(balls, spare))
+                .collect();
+            assert!(all[0][1] == 1.0 && all[all.len() - 1][0] == 0.0, "{all:?}");
+            assert!(all.windows(2).all(|w| w[0][0] == w[1][1]), "{all:?}");
+            assert!(all.windows(2).all(|w| w[0][1] - w[0][0] < w[1][1] - w[1][0]), "{all:?}");
+        }
         let mut w = duel(&[[400.0, 321.0]], &[]);
         let b = &mut w.balls[1];
         (b.hp, b.hp0, b.shells) = (1000.0, 1000.0, 2);
         let shells_in = |done: &Applied| done.status.iter().filter(|s| s.1 == StatusKind::Shell).count();
         let mut hard = w.clone();
-        for (damage, broke, left) in [(330.0, 0, 2), (10.0, 1, 1), (320.0, 0, 1), (10.0, 1, 0), (320.0, 0, 0)] {
+        for (damage, broke, left) in [(240.0, 0, 2), (20.0, 1, 1), (310.0, 0, 1), (20.0, 1, 0), (400.0, 0, 0)] {
             let done = apply(&mut w, &plan(&[hit(0, 1, damage)]), OWNER);
             assert_eq!((shells_in(&done), w.balls[1].shells), (broke, left), "{damage}");
         }
-        assert_eq!(shells_in(&apply(&mut hard, &plan(&[hit(2, 1, 700.0)]), OWNER)), 2);
+        assert_eq!(shells_in(&apply(&mut hard, &plan(&[hit(2, 1, 600.0)]), OWNER)), 2);
     }
 
     /// The states a plan sets: domes go up before the hits land; what it gives back goes up to what the ball started with,

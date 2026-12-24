@@ -185,12 +185,15 @@ pub struct Blow {
     pub glass: V3,
     /// Whether it hits a ball of the shooter's own side: what it draws is red.
     pub friendly: bool,
-    /// Whether it pops the ball: from then on the ball is gone and its glass flies. And whether that is the match's last
-    /// pop.
+    /// Whether the ball is gone from here with it, and its glass flies: it pops, or it is knocked to another place of the
+    /// page ([`Blow::knocked`]). And whether that is the match's last pop.
     pub popped: bool,
     pub last: bool,
-    /// Whether the glass it hits bursts and the ball goes on in the next one: with one or two balls a side each has more
-    /// than one glass. The ball stays; what its glass does is drawn by the page.
+    /// Whether it knocks the ball away, mat and all: with one or two balls a side each has more than one glass, and one
+    /// whose glass a turn has burst goes on in the next one at another place, a beat after the turn's last blow on it. To
+    /// a show that is a ball that is gone ([`Blow::popped`]); the page draws the way it goes.
+    pub knocked: bool,
+    /// Whether the glass it hits bursts and the ball goes on in the next one. What its glass does is drawn by the page.
     pub shell: bool,
     /// Whether a dome took it whole, and broke.
     pub shielded: bool,
@@ -202,6 +205,11 @@ impl Blow {
     /// Whether it has landed.
     pub fn landed(&self) -> bool {
         self.age >= 0.0
+    }
+
+    /// Whether the glass it hits bursts: the ball pops, or goes on in its next one.
+    pub fn bursts(&self) -> bool {
+        self.shell || self.popped && !self.knocked
     }
 }
 
@@ -417,7 +425,11 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         return None;
     }
     let to_p = |x: f64, y: f64| (x / u, y / u);
-    let ball = |i: usize| to_p(m.balls[i].x, m.balls[i].y);
+    // (where each stands as the turn's shot lands)
+    let ball = |i: usize| {
+        let [x, y] = m.place(i, turn.t_one);
+        to_p(x, y)
+    };
     let (age, beat) = (d.p - turn.t_one, d.bar() / 4.0);
     let side = turn.side.index();
     let me = ball(who);
@@ -483,9 +495,10 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         given: (turn.status.iter())
             .filter_map(|st| {
                 let what = wear(st.what)?;
+                let (x, y) = d.pic.scene.lives.place(st.ball, now);
                 Some(Given {
                     ball: st.ball,
-                    at: ball(st.ball),
+                    at: to_p(x, y),
                     what,
                     age: d.p - st.t,
                     ended: (ends(m, k, st.ball, what, st.t))
@@ -528,8 +541,11 @@ fn wear(what: StatusKind) -> Option<Wear> {
 /// flew at the ball over the page. What lands with a blast is driven out from its middle; a chord's note comes out of
 /// the glass itself.
 pub(crate) fn driven(m: &Match, turn: &Turn, h: &Landed) -> (f64, bool) {
-    let b = &m.balls[h.ball];
-    let (at, on) = ((b.x, b.y), (h.x, h.y));
+    let place = |ball: usize, t: f64| {
+        let [x, y] = m.place(ball, t);
+        (x, y)
+    };
+    let (at, on) = (place(h.ball, h.t), (h.x, h.y));
     if matches!(h.kind, HitKind::Chord(_)) {
         return (angle(on, at), true);
     }
@@ -539,16 +555,16 @@ pub(crate) fn driven(m: &Match, turn: &Turn, h: &Landed) -> (f64, bool) {
     let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
         .map(|mk| (mk.x, mk.y))
         .next();
-    let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
+    let me = turn.ball.map(|i| place(i, turn.t_one));
     let from = (blast.filter(|&c| dist(c, at) > 0.5)).or(me.filter(|&c| dist(c, at) > 1e-6));
     (from.map_or(0.0, |c| angle(c, at)), true)
 }
 
 /// How big the hit `h` of the turn `turn`'s shot is to a glass of `all` HP: by the share of it that it takes, and a size
-/// up for the last of three or more. A special's is never small.
-pub(crate) fn size_of(turn: &Turn, h: &Landed, all: f64) -> Size {
+/// up for the last of three or more. A special's is never small, and one that knocks its ball away (`knocks`) is big.
+pub(crate) fn size_of(turn: &Turn, h: &Landed, all: f64, knocks: bool) -> Size {
     let share = match h.damage / all.max(1.0) {
-        _ if h.popped => Size::Big,
+        _ if h.popped || knocks => Size::Big,
         share if share < 0.15 => Size::Small,
         share if share < 0.35 => Size::Middle,
         _ => Size::Big,
@@ -568,9 +584,13 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], u: f64) -> Vec<Bl
     let eighth = d.bar() / 8.0;
     (hits.iter().enumerate())
         .map(|(i, h)| {
-            let b = &m.balls[h.ball];
-            let at = (b.x / u, b.y / u);
+            let at = m.place(h.ball, h.t);
+            let at = (at[0] / u, at[1] / u);
             let (way, above) = driven(m, turn, h);
+            let lives = &d.pic.scene.lives;
+            let spare = lives.spare(h.ball, h.t - 1e-6);
+            let took = || lives.took(h.ball).iter().filter(|b| b.t == h.t);
+            let knocked = took().any(|b| b.knocked);
             Blow {
                 i,
                 of: hits.len(),
@@ -588,12 +608,13 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], u: f64) -> Vec<Bl
                 },
                 slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
                 force: (h.damage / 110.0).clamp(0.5, 1.6),
-                size: size_of(turn, h, a_glass(m, h.ball)),
-                glass: lifted(d.color(b.side)),
+                size: size_of(turn, h, a_glass(m, h.ball, spare), knocked),
+                glass: lifted(d.color(m.balls[h.ball].side)),
                 friendly: h.friendly,
-                popped: h.popped,
+                popped: h.popped || knocked,
                 last: h.popped && m.t_ko == Some(h.t),
-                shell: (d.pic.scene.lives.took(h.ball).iter()).any(|b| b.broke > 0 && b.t == h.t),
+                knocked,
+                shell: took().any(|b| b.broke > 0),
                 shielded: h.shielded,
                 kind: h.kind,
             }
@@ -700,19 +721,22 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
             if ended.is_some_and(|s| s > ENDS_S) {
                 return None;
             }
-            let b = &m.balls[st.ball];
+            let place = |ball: usize| {
+                let (x, y) = d.pic.scene.lives.place(ball, now);
+                (x / u, y / u)
+            };
             let w = Worn {
                 what,
                 level,
                 ball: st.ball,
-                at: (b.x / u, b.y / u),
+                at: place(st.ball),
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
                 left: end.map(|(t, _)| t - d.p).filter(|&s| s > 0.0),
                 balls: (m.balls.iter().enumerate())
                     .filter(|(i, _)| d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one))
-                    .map(|(_, b)| (b.x / u, b.y / u))
+                    .map(|(i, _)| place(i))
                     .collect(),
                 page: (PAGE_W / u, PAGE_H / u),
                 t: now,
@@ -746,8 +770,8 @@ pub(super) fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Opt
         (m.turns[k..].iter().flat_map(|turn| &turn.hits)).find(|h| h.ball == ball && h.t >= t0 && pick(h))
     };
     let way = |h: &Landed| {
-        let b = &m.balls[h.ball];
-        let (on, at) = ((h.x, h.y), (b.x, b.y));
+        let [x, y] = m.place(h.ball, h.t);
+        let (on, at) = ((h.x, h.y), (x, y));
         (dist(on, at) > 3.0).then(|| angle(on, at))
     };
     let n = m.turns[k].n;

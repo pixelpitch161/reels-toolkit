@@ -105,6 +105,17 @@ impl Match {
             })
     }
 
+    /// The middle of the ball `ball` at the time `t`: where the match put it, or where the last blow before then knocked it
+    /// ([`crate::record::Knock`]). A blow that knocks it still lands at the old place.
+    pub fn place(&self, ball: usize, t: f64) -> [f64; 2] {
+        let start = &self.balls[ball];
+        (self.turns.iter().flat_map(|turn| &turn.knocks))
+            .take_while(|k| k.t < t)
+            .filter(|k| k.ball == ball)
+            .last()
+            .map_or([start.x, start.y], |k| [k.x, k.y])
+    }
+
     /// The special `turn` used up, as its own fighter's kit has it: for a copy, the copying one.
     fn own_special(&self, turn: &Turn) -> Option<&'static Special> {
         let Play::Special { level, .. } = &turn.play else {
@@ -143,7 +154,7 @@ impl Match {
                 .filter(|c| dist(c.at, at) < SAME && c.t <= t + SAME)
                 .max_by(|a, b| a.t.total_cmp(&b.t))
         };
-        let middle = |b: usize| [self.balls[b].x, self.balls[b].y];
+        let middle = |b: usize, t: f64| self.place(b, t);
         let form = self.fired(k).map(|f| f.special.form);
         let mut blows: Vec<Blow> = Vec::with_capacity(turn.hits.len());
         for (i, h) in turn.hits.iter().enumerate() {
@@ -157,11 +168,11 @@ impl Match {
                 // its ring goes out from the ball it was left on
                 let bomb = (turn.hits.iter())
                     .find(|b| h.kind == HitKind::Ring && b.kind == HitKind::GoesOff && b.from_turn == h.from_turn);
-                bomb.map_or(([0.0, 0.0], How::LeftBefore), |b| through_the_air(middle(b.ball)))
+                bomb.map_or(([0.0, 0.0], How::LeftBefore), |b| through_the_air(middle(b.ball, h.t)))
             } else if let HitKind::FlyOn(popped) = h.kind {
-                through_the_air(middle(popped))
+                through_the_air(middle(popped, h.t))
             } else if h.kind == HitKind::ThrownBack {
-                through_the_air(middle(h.by))
+                through_the_air(middle(h.by, h.t))
             } else if let (HitKind::Chord(_), Some(b)) = (
                 h.kind,
                 blows.iter().rfind(|b| {
@@ -177,7 +188,7 @@ impl Match {
                 (c.way, How::Direct { trace: c.trace })
             } else if own && form == Some(Form::Wave) {
                 // (it strikes a ball on the edge it comes from)
-                (unit(sub(middle(h.ball), at)).unwrap_or([0.0, 0.0]), How::Rolled)
+                (unit(sub(middle(h.ball, h.t), at)).unwrap_or([0.0, 0.0]), How::Rolled)
             } else if own && matches!(form, Some(Form::EveryBall | Form::Crash)) {
                 ([0.0, 1.0], How::FromAbove)
             } else {

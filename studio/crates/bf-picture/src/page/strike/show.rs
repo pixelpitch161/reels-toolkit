@@ -202,6 +202,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             let seed = m.seed ^ (k as u64 * 6961 + i as u64 * 83 + 5);
             hit::tears(&mut fx, (at.0 / u, at.1 / u), way, age, &act.hit, seed);
         }
+        let posed = fx.out.poses.len();
         // (a blow plays to its end, also past the turn's; a shot that a note takes lands within the bar)
         let blows = now >= turn.t_one && now < turn.t_one + d.bar() + hit::LASTS_S;
         if (live.is_some() || marks.is_some() || blows)
@@ -251,6 +252,13 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 }
             }
         }
+        // (a ball that the turn knocks to another place is out of its act's hands from then on)
+        let away = |ball: usize| {
+            let slid = d.pic.scene.lives.slid(ball, now);
+            (turn.knocks.iter()).any(|knock| knock.ball == ball && slid.is_some_and(|s| s.t >= knock.t))
+        };
+        let poses = fx.out.poses.split_off(posed);
+        (fx.out.poses).extend(poses.into_iter().filter(|(ball, _)| !away(*ball)));
         if let Some(wears) = show.wears.filter(|_| act.drawn()) {
             leaves.push((k, level, wears, fx.out.air.len()));
         }

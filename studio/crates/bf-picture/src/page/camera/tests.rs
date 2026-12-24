@@ -121,7 +121,10 @@ impl Seen {
             }
             .push(by);
         }
-        let ball = |b: usize, r: f64| [m.balls[b].x, m.balls[b].y, r];
+        let ball = |t: f64, b: usize, r: f64| {
+            let [x, y] = m.place(b, t);
+            [x, y, r]
+        };
         let mut last: Option<f64> = None;
         for f in &framed {
             let turn = &m.turns[f.turn];
@@ -136,13 +139,16 @@ impl Seen {
             last = Some(hit.2);
             // the shooter and the ring round its target as it aims, every ball it strikes as it strikes
             let on = struck(blows(turn));
-            let me = ball(turn.ball.expect("a shooter"), BALL_R);
+            let me = ball(turn.t_one, turn.ball.expect("a shooter"), BALL_R);
             let mut whole = vec![(aim, me, "its shooter")];
             if Filmed::of(&turn.play) != Filmed::Home {
                 whole.extend(ring(m, turn).map(|ring| (aim, ring, "its ring")));
             }
             if !ko {
-                whole.extend(on.iter().map(|&b| (hit, ball(b, BALL_R), "a ball it strikes")));
+                whole.extend(
+                    on.iter()
+                        .map(|&b| (hit, ball(turn.t_one, b, BALL_R), "a ball it strikes")),
+                );
             }
             let far = whole
                 .iter()
@@ -155,7 +161,7 @@ impl Seen {
             }
             // (an attack with a second act shares its picture with that)
             if let ([one], false, None) = (&on[..], ko, acts::of(m, f.turn)) {
-                self.off.push(off(hit, [m.balls[*one].x, m.balls[*one].y]));
+                self.off.push(off(hit, m.place(*one, turn.t_one)));
             }
             let start = cam_at(&keys, turn.t_aim);
             let (x, y) = to_screen(start, me[0], me[1]);
@@ -174,7 +180,7 @@ impl Seen {
         if let Some(Ko { t, last, .. }) = ko(m) {
             // (the picture of the K.O. once it is there: after a blow on the last ball but one the camera may come in on
             // the last one's empty place only under K.O.!, within three beats)
-            let at = [m.balls[last].x, m.balls[last].y];
+            let at = m.place(last, t);
             let seen = frames(&keys, t, t + 6.0 / 8.0 * m.clock.bar + 0.05);
             let (size, far) = seen.fold((0.0, f64::INFINITY), |(size, far): (f64, f64), (_, v)| {
                 (size.max(BALL_R * v.2), far.min(off(v, at)))
@@ -291,6 +297,36 @@ fn it_glides_on_the_grid_and_never_whips() {
 /// corner cannot come farther in.
 const A_HAIR: f64 = 6.0;
 
+/// The camera goes along with a ball that a blow knocks to another place: soon after it has come to rest there it is whole in
+/// the free part of the screen, but where its attack's second act has the picture.
+#[test]
+fn the_camera_goes_along_with_a_knocked_ball() {
+    let (mut lost, mut all) = (Vec::new(), 0);
+    for m in many() {
+        let (keys, beat) = (cam_plan(&m), m.clock.bar / 4.0);
+        for (k, turn) in m.turns.iter().enumerate().filter(|&(k, _)| acts::of(&m, k).is_none()) {
+            let last = turn.knocks.last().filter(|n| n.t >= turn.t_one);
+            if let Some(n) = last.filter(|n| n.t + 1.5 * beat < turn.t_end) {
+                all += 1;
+                let far = out(cam_at(&keys, n.t + 1.5 * beat), [n.x, n.y, BALL_R]);
+                if far > A_HAIR {
+                    let slot = (n.t - turn.t_one) / beat * 2.0;
+                    lost.push(format!(
+                        "{}, turn {k}, knocked on the eighth {slot:.0}: {far:.0} px out",
+                        name(&m)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        all > 20 && lost.is_empty(),
+        "{} of {all} are lost:\n{}",
+        lost.len(),
+        lost.join("\n")
+    );
+}
+
 /// No blow lands where nobody sees it: every ball a hit lands on is whole in the free part of the screen as it lands and
 /// for an eighth after it (or until the K.O.), whichever turn's shot it was and however late in its turn.
 #[test]
@@ -302,7 +338,8 @@ fn no_blow_lands_out_of_sight() {
         for turn in &m.turns {
             for h in &turn.hits {
                 blows += 1;
-                let ball = [m.balls[h.ball].x, m.balls[h.ball].y, BALL_R];
+                let [x, y] = m.place(h.ball, h.t);
+                let ball = [x, y, BALL_R];
                 let until = m.t_ko.unwrap_or(f64::INFINITY);
                 let far = [0.0, 0.5, 1.0].map(|k| out(cam_at(&keys, (h.t + k * m.clock.bar / 8.0).min(until)), ball));
                 let far = far.into_iter().fold(0.0, f64::max);
@@ -365,15 +402,15 @@ fn every_second_act_is_seen() {
                     continue;
                 }
                 turns += 1;
-                let b = &m.balls[turn.ball.expect("a shooter")];
+                let [bx, by] = m.place(turn.ball.expect("a shooter"), turn.t_one);
                 let blow = blows(turn).map(|h| h.t).fold(turn.t_one, f64::max);
                 for (t, view) in frames(&keys, turn.t_one + act.from * beat, turn.t_one + act.to * beat) {
-                    let there = match act.round([b.x, b.y]) {
+                    let there = match act.round([bx, by]) {
                         Some([x, y, r]) => {
                             let (x, y) = to_screen(view, x, y);
                             clear(x, y, r * view.2)
                         }
-                        None => to_screen(view, b.x, PAGE_H).1 <= FREE[3] + 14.0,
+                        None => to_screen(view, bx, PAGE_H).1 <= FREE[3] + 14.0,
                     };
                     // (a blow in that time has the picture first, and the camera needs a beat to come)
                     let free = t < turn.t_one || act.from < 1.0 || t > blow + 1.5 * beat;

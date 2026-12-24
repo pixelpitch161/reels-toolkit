@@ -169,7 +169,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     let free = b.now - b.held;
     if let HitKind::Chord(notes) = b.kind {
         chord(fx, b, notes, hit, &heat);
-        if b.popped || b.shell {
+        if b.bursts() {
             rings(fx, s, b, k, &heat, free);
             burst_open(fx, b, free, seed);
         }
@@ -177,7 +177,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
     // (what comes later in the bar has no standstill: its star starts on its second drawing)
     let t = if b.held > 0.0 { b.now } else { b.now + burst::DRAWN[0] };
-    let bursts = b.popped || b.shell;
+    let bursts = b.bursts();
     let plain = match (bursts, b.last) {
         (true, true) => POPS.1,
         (true, false) => POPS.0,
@@ -269,7 +269,7 @@ pub(crate) fn ring_reach(size: Size, bursts: bool, last: bool) -> f64 {
 /// paper shivers under it.
 fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let own = heats(b.glass);
-    let bursts = b.popped || b.shell;
+    let bursts = b.bursts();
     let reach = ring_reach(b.size, bursts, b.last);
     let (runs, reach, wide, heat, inner) = match (bursts, b.last) {
         (true, true) => (RUNS.2, reach, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
@@ -619,7 +619,7 @@ pub fn jolt(b: &Blow, k: f64) -> Pose {
     let k = k.max(0.0);
     if b.now < b.held {
         let odd = if frame % 2 == 1 { 1.0 } else { -1.0 };
-        let bursts = b.popped || b.shell;
+        let bursts = b.bursts();
         let shiver = TREMBLE[frame] * k.min(1.2) * if bursts { 1.25 } else { 1.0 };
         // (a glass about to burst stays white to the end of it)
         let white = if bursts { [1.0, 0.75, 0.75, 0.90][frame] } else { white };
