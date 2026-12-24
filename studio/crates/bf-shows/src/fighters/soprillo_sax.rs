@@ -1449,7 +1449,10 @@ fn snow_globe(fx: &mut Fx, s: &Strike) {
     flakes(fx, s, at, MID + 2.4, k);
     globe(fx, at, MID + 2.6, k, tip, true);
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped) {
-        // whoever is in it tumbles about with the snow
+        // whoever is in it tumbles about with the snow (once, however often it was hit)
+        if s.blows[..b.i].iter().any(|x| x.ball == b.ball && x.landed()) {
+            continue;
+        }
         let wild = eo(s.on(0.9, 1.1)) * (1.0 - eio(s.on(2.7, 3.2)));
         let own = 2.0 * b.i as f64;
         let tumble = (
@@ -1665,6 +1668,10 @@ fn ruler(fx: &mut Fx, s: &Strike) {
         fx.ripple(c, 9.0 * eo(s.now / 0.8), 0.9, 5.0, 0.35 * hum);
     }
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped) {
+        // (once a ball, however often it was hit)
+        if s.blows[..b.i].iter().any(|x| x.ball == b.ball && x.landed()) {
+            continue;
+        }
         let away = way - side * PI / 2.0;
         let shiver = 0.3 * hum * sin(TAU * 13.0 * s.age);
         fx.pose(
