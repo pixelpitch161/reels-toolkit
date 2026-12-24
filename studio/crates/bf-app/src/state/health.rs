@@ -5,8 +5,9 @@
 //!   the draft that starting its request makes (`request_draft`), so the handicap found is the one the desk starts
 //!   from. Every listed pair is checked in the game its request asks for, the one it starts in
 //!   (`RequestRow::asked_game`), then in Bar Fight when the desk is in Bar Fight, then in boxing (ruling R52); a pair the
-//!   autopilot's plan has set to Bar Fight is checked in Bar Fight before them all, as the owner asked for it. A Bar Fight
-//!   is checked at its default settings (3 a side, the default cover and mix), a rematch on the first video's page. The
+//!   autopilot's plan makes as a Bar Fight is checked in Bar Fight before them all, as the owner asked for it. A Bar Fight
+//!   is checked with the balls a side and on the page it would start with (`AppState::plan_bar`: Settings', a rematch's
+//!   first video's, or the plan's own menus), and again when that changes: its numbers say nothing of another page. The
 //!   count the status bar shows (`HealthView::done` of `total`) is of the requests' own checks, the ones their health is
 //!   read from.
 //! - A pair that a game has no moves for (`ViewModel::no_moves`) is never checked in it, nor counted: its health there
@@ -26,12 +27,12 @@
 //!   are a weapon), so the search starts at once (`start_request`, `adopt_numbers`). `NextRequest` passes over pairs
 //!   that can't be made in the game they are asked for.
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 
 use super::{AppState, Effect};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
-use crate::model::health::{Health, HealthBook, HealthRow, health_in};
+use crate::model::health::{Health, HealthBook, HealthRow, health_in, page_words};
 use crate::model::requests::{Pair, RequestRow};
 use crate::model::shortlist::SearchState;
 use crate::seam::Command;
@@ -137,7 +138,10 @@ impl AppState {
         let checks = self.wanted_checks();
         let version = self.vm.health.version.as_str();
         let book = &self.vm.health.book;
-        let checked = |(pair, game): &([String; 2], Game)| book.get_in(pair, *game, version).is_some();
+        // (one row a pair and game, and one page wanted of it, so no two wants can take turns for ever)
+        let checked = |(pair, game): &([String; 2], Game)| {
+            (book.get_in(pair, *game, version)).is_some_and(|row| row.is_of(self.plan_bar(pair)))
+        };
         let next = checks.iter().find(|c| !checked(c)).cloned();
         // the status bar counts what the requests' health is read from
         let own: Vec<([String; 2], Game)> = self.own_checks().collect();
@@ -157,7 +161,10 @@ impl AppState {
         let Some((pair, game)) = next else {
             return;
         };
-        let draft = self.request_draft(&pair, game);
+        let mut draft = self.request_draft(&pair, game);
+        if game == Game::BarFight {
+            draft.bar = self.plan_bar(&pair);
+        }
         self.health.running = Some(Running {
             pair: pair.clone(),
             game,
@@ -234,10 +241,7 @@ impl AppState {
             None => format!("{} bars", key.bars),
         };
         match key.bar {
-            Some(bar) => format!(
-                "Bar Fight, {} a side, cover {}, mix {}, {fed}",
-                bar.balls, bar.cover, bar.mix
-            ),
+            Some(bar) => format!("{}, {fed}", page_words(bar)),
             None => fed,
         }
     }
@@ -267,8 +271,18 @@ impl super::ViewModel {
     }
 
     /// A request's health in `game`: Can't make, and who is left out, when the game has no moves for its pair; else
-    /// this version's check of the pair in that game, Checking while it runs.
+    /// this version's check of the pair in that game, Checking while it runs. A Bar Fight's is of the page a new one of
+    /// the pair starts with ([`Self::start_bar`]).
     pub fn health_in(&self, row: &RequestRow, game: Game) -> Health {
+        let bar = match &row.pair {
+            Pair::Fighters(pair) => self.start_bar(pair),
+            Pair::Missing(_) => self.settings.bar,
+        };
+        self.health_on(row, game, bar)
+    }
+
+    /// [`Self::health_in`] for a Bar Fight with `bar`'s balls a side on its page.
+    pub fn health_on(&self, row: &RequestRow, game: Game, bar: BarSettings) -> Health {
         if let Pair::Fighters(pair) = &row.pair
             && let Some(reason) = self.left_out(pair, game)
         {
@@ -276,6 +290,6 @@ impl super::ViewModel {
         }
         let h = &self.health;
         let running = h.running.as_ref().map(|pair| (pair, h.running_game));
-        health_in(row, &h.book, running, &h.version, game)
+        health_in(row, &h.book, running, &h.version, game, bar)
     }
 }

@@ -133,7 +133,12 @@ pub fn folder_words(vm: &ViewModel) -> Option<String> {
 /// ffmpeg not answered yet, not found, or the app's own copy broken (its own sentence).
 pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(problem) = &vm.fight_problem {
-        return Some(problem.clone());
+        let game = crate::model::draft::game_name(vm.draft.game);
+        return Some(if vm.pair_has_no_moves() {
+            format!("Not in {game} yet.")
+        } else {
+            problem.clone()
+        });
     }
     let Some(seed) = vm.draft.seed else {
         return Some("Pick a seed first.".to_string());
@@ -272,6 +277,11 @@ impl AppState {
                 self.vm.settings.number_size = crate::model::fit_number_size(pct);
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 self.redraw_card(fx);
+            }
+            // The fight on the desk, and those in the queue, keep theirs; the next new Bar Fight takes this.
+            Action::SetBarStart(bar) if crate::model::fit_bar(bar) != self.vm.settings.bar => {
+                self.vm.settings.bar = crate::model::fit_bar(bar);
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
             }
             // A video already rendering keeps the opening it started with; the next one takes this.
             Action::SetIntroCard(card) if card != self.vm.settings.intro => {

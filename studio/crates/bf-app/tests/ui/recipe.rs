@@ -372,8 +372,13 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
                     the Mode to Boxing.";
     let at: Vec<Rect> = harness.query_all_by_label(sentence).map(|n| n.rect()).collect();
     assert!(
-        at.iter().any(|r| r.min.x < 330.0) && at.iter().any(|r| r.min.x >= 330.0),
-        "in the recipe and in the fights' place: {at:?}"
+        at.len() == 1 && at[0].min.x >= 330.0,
+        "once, in the fights' place: {at:?}"
+    );
+    assert!(has(&harness, "Not in Bar Fight yet."), "the foot is short");
+    assert!(
+        !has(&harness, "All 0") && !has(&harness, "Starred 0"),
+        "no chips without fights"
     );
     assert!(has(&harness, "Flute vs Trombone · 3 a side"));
     let add = harness
@@ -381,9 +386,17 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
         .find(|n| n.accesskit_node().role() == Role::Button)
         .expect("Add to queue");
     assert!(add.accesskit_node().is_disabled());
-    harness.get_by_label("Boxing").click();
+    // nothing to balance either: the Balance row says why and has no controls
+    open(&mut harness, RecipeRow::Balance);
+    assert!(!has(&harness, "More"), "no controls for a pair that cannot fight");
+    open(&mut harness, RecipeRow::Mode);
+    // the way out that keeps the pair
+    harness.get_by_label("Make it Boxing").click();
     harness.run();
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
     assert!(!has(&harness, sentence));
+    // back in Boxing the Mode row says who the other game leaves out
+    assert!(has(&harness, "Trombone is Boxing only for now.") && !has(&harness, recipe_screen::MODE_LINE));
     let vm = &harness.state().state.vm;
     assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
 }
@@ -522,6 +535,30 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         harness.state().log
     );
     assert!(has(&harness, "Cover 100% · Note heads 45%"), "the row's line");
+    // what Boxing's Show row has for this video stands under the page's own controls, and nothing starts over for it
+    assert!(has(&harness, recipe_screen::FOR_THIS_VIDEO));
+    let page = harness.state().state.vm.draft.bar;
+    harness.get_by_label("60 fps").click();
+    harness.run();
+    let numbers = harness
+        .query_all_by_label("Damage numbers")
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Damage numbers slider");
+    numbers.focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let vm = &harness.state().state.vm;
+    let show = vm.draft.show.expect("this video's own choices");
+    assert_eq!(
+        (show.frame_rate, show.number_size),
+        (bf_app::model::FrameRate::Fps60, 105)
+    );
+    assert_eq!(
+        (vm.settings.number_size, vm.draft.bar),
+        (100, page),
+        "Settings keep the defaults"
+    );
 }
 
 #[test]

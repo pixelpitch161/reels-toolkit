@@ -1,8 +1,10 @@
-//! The Balance row's More panel: one column 780 wide, centred, 28 above and below, 22 between its four blocks. The
+//! The Balance row's More panel: one column 780 wide, centred, 28 above and below, at least 12 at its sides, 22 between
+//! its four blocks. The
 //! recipe's Balance row shows the first block too (`win_split`).
 //!
 //! 1. The win split: who wins how often, a bar split at the left fighter's share with marks at 40 and 60 %, and
-//!    under it whether that is in range. While a balance runs the bar is a progress bar; with no numbers and nothing
+//!    under it whether that is in range: "In range" between the marks, or "Flute wins too often" under the half it speaks
+//!    of. While a balance runs the bar is a progress bar; with no numbers and nothing
 //!    running it is a line saying what to do.
 //! 2. The damage handicap: "Reset both to ×1.00", "Auto-balance" (or "Stop balancing" while one runs) and a slider
 //!    and value field for each fighter. The sliders run from 0.05 to 3.00 in steps of 0.01 (a handicap above 3 pins
@@ -29,6 +31,7 @@ use bf_core::fightfile::Game;
 use crate::model::balance::BalanceStats;
 use crate::model::bar;
 use crate::model::draft::Draft;
+use crate::model::shortlist::ko_window;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     BAR_DIM, CONTROL_H, FAINT, LINE, LINE_SOFT, MUTED, RADIUS, TEXT, TEXT_STRONG, VALUE_W, body, large_fill, rgb,
@@ -56,8 +59,7 @@ pub const MEASURING: &str = "Measuring 3,000 fights";
 /// Under the two rows, in Boxing and in a Bar Fight.
 pub const NOTE: &str =
     "Damage is the only thing you can change here. Reach, timing and abilities stay exactly as each fighter was built.";
-pub const BAR_NOTE: &str =
-    "Damage is the only thing you can change here. Every fighter keeps its shot and its three specials.";
+pub const BAR_NOTE: &str = "Damage is all you can change here. Every fighter keeps its shot and its three specials.";
 /// The turn chart's accessible name.
 pub const TURN_CHART: &str = "K.O.s, turn by turn";
 /// What hovering the reset says while a balance runs.
@@ -79,6 +81,8 @@ pub fn series_words(series: [f64; 2]) -> String {
 /// The column's width and the padding above and below it.
 const COLUMN_W: f32 = 780.0;
 const PAD_Y: f32 = 28.0;
+/// The least room at the column's sides: a narrow panel's divider and scroll bar stay clear of the words.
+const PAD_X: f32 = 12.0;
 /// The gap between blocks.
 const BLOCK_GAP: f32 = 22.0;
 /// Heights: a line of `section` or `body`, of `small`, and of `title`.
@@ -133,7 +137,7 @@ const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLO
 /// The full controls, in one column: the win split, the handicap, the numbers and the K.O. times.
 pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ui.max_rect();
-    let w = COLUMN_W.min(area.width()).max(0.0).floor();
+    let w = COLUMN_W.min(area.width() - 2.0 * PAD_X).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
     // A kit pair's series line gets a row of its own in the handicap block, clear of the numbers (US1).
     let series = vm.series_handicap().is_some();
@@ -301,9 +305,13 @@ pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
         let room = (centre - row.min.x - width_of(ui, &left_words, section()))
             .min(row.max.x - centre - width_of(ui, &right_words, section()))
             - GAP;
-        if room > 0.0 {
-            let fights = wording::plural(u64::from(stats.fights), "fight", "fights");
-            let words = format!("{fights}, on seeds the search never uses");
+        // as much of it as stands there whole: the recipe's narrow row has no room for the end of it
+        let fights = wording::plural(u64::from(stats.fights), "fight", "fights");
+        let whole = [format!("{fights}, on seeds the search never uses"), fights];
+        if let Some(words) = whole
+            .into_iter()
+            .find(|words| width_of(ui, words, small()) <= 2.0 * room)
+        {
             text_in(
                 ui,
                 span(centre - room, centre + room, row.min.y, row.max.y),
@@ -373,35 +381,44 @@ pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
         }
     }
 
-    // Under it: the two ends of the range on their marks, and the verdict between them.
-    let label_w = (HIGH - LOW) * w / 2.0;
-    for (mark, words) in [(LOW, "40%"), (HIGH, "60%")] {
-        let x = at(mark);
-        text_in(
-            ui,
-            span(x - label_w / 2.0, x + label_w / 2.0, under.min.y, under.max.y),
-            Align::Center,
-            words,
-            small(),
-            MUTED,
-        );
-    }
-    // `in_range()` decides; outside it the left fighter is above 60 % or the right one is.
-    let verdict = if stats.in_range() {
-        "In range".to_string()
+    // Under it: the two ends of the range on their marks, and the verdict: in range between them, else under the half it
+    // speaks of (`in_range()` decides; outside it the left fighter is above 60 % or the right one is).
+    let beside = width_of(ui, "40%", small()) / 2.0 + SMALL_GAP;
+    let (low, high) = (at(LOW), at(HIGH));
+    // the verdict, its place, a wider place over its half's mark, and how it stands there
+    let (words, place, wider, align) = if stats.in_range() {
+        let between = (low + beside, high - beside);
+        ("In range".to_string(), between, None, Align::Center)
     } else if left_share > WIN_RANGE.1 {
-        format!("{left_name} wins too often")
+        let words = format!("{left_name} wins too often");
+        let over = (bar.min.x, high - beside);
+        (words, (bar.min.x, low - beside), Some((LOW, over)), Align::Min)
     } else {
-        format!("{right_name} wins too often")
+        let words = format!("{right_name} wins too often");
+        let over = (low + beside, bar.max.x);
+        (words, (high + beside, bar.max.x), Some((HIGH, over)), Align::Max)
     };
-    {
-        let half = label_w - width_of(ui, "40%", small()) / 2.0 - SMALL_GAP;
-        let x = at(0.5);
+    // whole or not at all: the recipe's narrow row says it in the line above
+    let needs = width_of(ui, &words, small());
+    let fits = |(from, to): (f32, f32)| needs <= to - from;
+    let (place, hidden) = match wider {
+        _ if fits(place) => (Some(place), None),
+        Some((mark, over)) if fits(over) => (Some(over), Some(mark)),
+        _ => (None, None),
+    };
+    for (mark, words) in [(LOW, "40%"), (HIGH, "60%")] {
+        if hidden != Some(mark) {
+            let x = at(mark);
+            let rect = span(x - beside, x + beside, under.min.y, under.max.y);
+            text_in(ui, rect, Align::Center, words, small(), MUTED);
+        }
+    }
+    if let Some((from, to)) = place {
         text_in(
             ui,
-            span(x - half, x + half, under.min.y, under.max.y),
-            Align::Center,
-            verdict,
+            span(from, to, under.min.y, under.max.y),
+            align,
+            words,
             small(),
             TEXT,
         );
@@ -642,7 +659,7 @@ fn bar_numbers(draft: &Draft, stats: Option<&BalanceStats>) -> Numbers {
         (
             "No K.O.",
             stats.map_or_else(|| NO_VALUE.to_string(), |s| share(s.no_ko_share)),
-            "The turns run out. These never reach the list.".to_string(),
+            "The turns run out. Not listed.".to_string(),
         ),
         (
             "Fit the beat sheet",
@@ -720,17 +737,16 @@ fn line_of(ui: &mut Ui, words: impl Into<String>, font: FontId, colour: Color32,
 // 4. When the K.O. lands
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The seconds whose bars are lighter in Boxing: the beat sheet's window, 49 to 53 s.
-const WINDOW: std::ops::RangeInclusive<u32> = 49..=52;
-
+/// Boxing's chart: one bar a second, those whole seconds inside the beat sheet's window lighter.
 fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
+    let (from, to) = ko_window(Game::Boxing);
     let row = take(ui, w, LINE_H);
     let mut heading = child(ui, row, Layout::left_to_right(Align::Center));
     text(&mut heading, "When the K.O. lands", section(), TEXT);
     heading.add_space(2.0);
     text(
         &mut heading,
-        "Lighter bars are inside the beat sheet's window, 49 to 53 s",
+        format!("Lighter bars are inside the beat sheet's window, {from} to {to} s"),
         small(),
         MUTED,
     );
@@ -755,8 +771,9 @@ fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
                 }
                 let height = (count as f32 / most as f32 * hist_h).round().max(1.0);
                 let x0 = rect.min.x + i as f32 * (bar_w + HIST_GAP);
-                let second = FIRST_SECOND + i as u32;
-                let colour = if WINDOW.contains(&second) { TEXT } else { BAR_DIM };
+                let second = f64::from(FIRST_SECOND + i as u32);
+                let light = second >= from && second + 1.0 <= to;
+                let colour = if light { TEXT } else { BAR_DIM };
                 painter.rect_filled(span(x0, x0 + bar_w, rect.max.y - height, rect.max.y), 0.0, colour);
             }
         }
@@ -791,9 +808,9 @@ fn ko_by_turn_chart(ui: &mut Ui, draft: &Draft, stats: Option<&BalanceStats>, w:
     let light = ko_turns(&clock_of(draft.game_bars()));
     let window = bar::window_words();
     let words = if light.len() == 1 {
-        format!("The light bar is the turn that lands between {window}.")
+        format!("The light bar lands between {window}.")
     } else {
-        format!("The light bars are the turns that land between {window}.")
+        format!("The light bars land between {window}.")
     };
     text(&mut heading, words, small(), MUTED);
     ui.add_space(SPLIT_GAP);

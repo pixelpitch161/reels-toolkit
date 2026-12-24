@@ -24,6 +24,7 @@
 //! Inside a disabled parent the small ribbon draws both fills and the bar `FAINT` at full strength (not faded by
 //! egui), and still takes no input.
 
+use bf_core::fightfile::Game;
 use egui::{Color32, Mesh, Painter, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 
 use crate::model::story::StoryView;
@@ -31,8 +32,6 @@ use crate::theme::{FAINT, LINE, RAISED, TEXT_STRONG, rgb};
 
 /// The video's length in seconds: the ribbon's time runs from 0 to this, left to right.
 pub const DUR: f32 = 61.0;
-/// The K.O. window, in seconds.
-const KO_WINDOW: (f32, f32) = (49.0, 53.0);
 /// The lead, in engine HP, that fills a side until the pair has 20 fits.
 const FULL_LEAD: f32 = 42.0;
 /// How many fits the pair's own scale waits for.
@@ -262,7 +261,9 @@ fn paint_in(
     let painter = painter.with_clip_rect(rect);
     let x = |t: f32| x_of(t, rect.min.x, rect.width()).round();
     if ko_window {
-        let window = Rect::from_x_y_ranges(x(KO_WINDOW.0)..=x(KO_WINDOW.1), rect.y_range());
+        // (a ribbon is boxing's: a Bar Fight has its turn strip)
+        let (from, to) = crate::model::shortlist::ko_window(Game::Boxing);
+        let window = Rect::from_x_y_ranges(x(from as f32)..=x(to as f32), rect.y_range());
         painter.rect_filled(window.intersect(rect), 0.0, RAISED);
     }
     let line_top = line_top(rect);

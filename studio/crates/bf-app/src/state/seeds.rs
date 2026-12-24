@@ -84,6 +84,8 @@ impl AppState {
             return;
         }
         self.vm.draft.seed = Some(seed);
+        // a fight of the new page is picked: it stays (`kept.rs`)
+        self.vm.desk.page_before = None;
         self.ask_take(fx);
     }
 

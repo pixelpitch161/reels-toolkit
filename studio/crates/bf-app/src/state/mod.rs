@@ -13,6 +13,7 @@ pub mod events;
 pub mod fight;
 pub mod health;
 pub mod history;
+mod kept;
 pub mod pictures;
 pub mod post;
 pub mod queue_run;
@@ -169,6 +170,12 @@ impl ViewModel {
     pub fn no_moves(&self, fighters: &[String; 2], game: Game) -> Option<String> {
         let lacking = self.roster.as_ref()?.without_moves(fighters, game);
         lacking.first().map(|f| wording::no_moves(game, &f.name))
+    }
+
+    /// Whether the draft's game has no moves for one of its pair. The fights panel says why, once on the screen, with the
+    /// way out; everything else is short or silent.
+    pub fn pair_has_no_moves(&self) -> bool {
+        self.no_moves(&self.draft.fighters, self.draft.game).is_some()
     }
 
     /// [`Self::no_moves`] in a few words, for a line of a list and a switch that cannot turn: who of `fighters` `game`
@@ -463,6 +470,8 @@ pub enum Action {
         bar: BarSettings,
         released: bool,
     },
+    /// The fights panel's "Undo" after a change of a Bar Fight's page: the page before it, with all that was found on it.
+    UndoPage,
     SetHandicap {
         side: usize,
         value: f64,
@@ -560,6 +569,9 @@ pub enum Action {
     SetIntroCard(crate::model::IntroCard),
     /// Settings' "Damage numbers", in percent (50 to 150, steps of 5), for the next video that starts and the preview.
     SetNumberSize(u32),
+    /// Settings' "Bar Fight": the balls a side and the page a new Bar Fight starts with (`ViewModel::start_bar`). The
+    /// fight on the desk keeps its own.
+    SetBarStart(BarSettings),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -752,10 +764,9 @@ pub struct AppState {
     fighters_known: bool,
     /// The draft's handicap was set by hand: measured, never balanced away.
     by_hand: bool,
-    /// The pair's fights in the games the Mode row left, one a game: a fight file that was opened (ruling R56), and a
-    /// fight whose pair the next game had no moves for (ruling R94). The Mode row flipping back opens it again as it
-    /// was (`set_game`); a new match-up (a fighter picked, another draft opened) forgets them.
-    kept: Vec<fight::KeptFight>,
+    /// What the pair on the desk had in the game the Mode row left and on the pages it left (`kept.rs`): put back when
+    /// they come again; a new match-up (a fighter picked, another draft opened) forgets it.
+    kept: kept::Kept,
     /// A control that feeds the fight is held (a handicap slider or field, a Bar Fight's Cover or Mix slider): nothing
     /// starts by itself until it is let go.
     held: bool,
@@ -897,7 +908,7 @@ impl AppState {
             balance_failed: false,
             fighters_known: false,
             by_hand: false,
-            kept: Vec::new(),
+            kept: kept::Kept::default(),
             held: false,
             ribbon_fixed: false,
             previews_asked: false,
@@ -948,7 +959,8 @@ impl AppState {
             }
             Action::SetBars(bars) => self.set_bars(bars),
             Action::SetGame(game) => self.set_game(game, &mut fx),
-            Action::SetBarSettings { bar, released } => self.set_bar_settings(bar, released),
+            Action::SetBarSettings { bar, released } => self.set_bar_settings(bar, released, &mut fx),
+            Action::UndoPage => self.undo_page(&mut fx),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),
             Action::UseSeriesHandicap => self.use_series_handicap(&mut fx),
@@ -1049,6 +1061,7 @@ impl AppState {
                 self.queue_action(a, &mut fx)
             }
             a @ (Action::SetIntroCard(_) | Action::SetNumberSize(_)) => self.queue_action(a, &mut fx),
+            a @ Action::SetBarStart(_) => self.queue_action(a, &mut fx),
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),
@@ -1180,7 +1193,8 @@ impl AppState {
     /// 7. a take is loaded: "Seed {n} is ready";
     /// 8. there are balance numbers: "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n} fights in {s} s"
     ///    (without the time when it is not a real one, widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet".
+    /// 9. "{Left} vs {Right}, not balanced yet", or the names alone for a pair the game has no moves for
+    ///    ([`ViewModel::pair_has_no_moves`]).
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1188,7 +1202,10 @@ impl AppState {
             return String::new();
         }
         let vm = &self.vm;
-        if let Some(problem) = vm.fight_problem.as_ref().or(vm.take.problem.as_ref()) {
+        // (why a game has no moves for the pair stands in the fights panel, once)
+        let no_moves = vm.pair_has_no_moves();
+        let problem = vm.fight_problem.as_ref().filter(|_| !no_moves);
+        if let Some(problem) = problem.or(vm.take.problem.as_ref()) {
             return problem.clone();
         }
         if let Some(f) = self.failed_frame {
@@ -1226,6 +1243,9 @@ impl AppState {
             };
         }
         let [left, right] = vm.names();
+        if no_moves {
+            return format!("{left} vs {right}");
+        }
         format!("{left} vs {right}, not balanced yet")
     }
 }
@@ -1289,6 +1309,8 @@ mod desk_tests;
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]

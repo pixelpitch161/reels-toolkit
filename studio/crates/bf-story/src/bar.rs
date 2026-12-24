@@ -28,7 +28,8 @@ use std::mem;
 
 use bf_barfight::kit::Level;
 use bf_barfight::time::{Clock, HP_SIDE, KO_WINDOW, ko_mean, ko_turns};
-use bf_barfight::{Match, Moments, Play, Setup, Side};
+use bf_barfight::world::StatusKind;
+use bf_barfight::{Match, Moments, Play, Setup, Side, Status};
 use bf_core::py::round_nd;
 
 use crate::balance::{BalanceTarget, KoBy, Pick};
@@ -92,6 +93,9 @@ pub struct TurnMark {
     pub pops: u8,
     /// Of `pops`, its own side's balls.
     pub own_pops: u8,
+    /// The glasses its hits broke and left the ball in: with one or two balls a side a ball wears more than one, and the
+    /// blow that breaks one knocks it to another place. None of them is a pop.
+    pub glasses: u8,
     /// The ball its hardest hit fell on: its side (0 for A, 1 for B) and its place among its side's balls, from 0. `None`
     /// where no hit took anything off a ball.
     pub struck: Option<(u8, u8)>,
@@ -174,6 +178,8 @@ struct Tally {
     pops: u8,
     /// Of `pops`, its own side's.
     own_pops: u8,
+    /// The glasses they broke and left the ball in.
+    glasses: u8,
     /// The hardest of them that took something off a ball: the HP and the ball, its place in the match's list.
     hardest: Option<(f64, usize)>,
 }
@@ -236,6 +242,9 @@ pub fn bar_story(m: &Match) -> Story {
                     t.own_pops = t.own_pops.saturating_add(1);
                 }
             }
+            let broke = |s: &&Status| s.what == StatusKind::Shell && s.ball == h.ball && s.t == h.t;
+            let glasses = turn.status.iter().filter(broke).count();
+            t.glasses = t.glasses.saturating_add(u8::try_from(glasses).unwrap_or(u8::MAX));
         }
         // what the turn gave back (a rewind) counts from its end, where the record has every ball's HP
         if turn.hp.len() == hp.len() {
@@ -275,6 +284,7 @@ pub fn bar_story(m: &Match) -> Story {
             friendly: t.friendly,
             pops: t.pops,
             own_pops: t.own_pops,
+            glasses: t.glasses,
             struck: t
                 .hardest
                 .map(|(_, b)| (u8::from(m.balls[b].side == Side::B), m.balls[b].idx)),

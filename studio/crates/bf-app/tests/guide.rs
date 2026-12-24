@@ -99,6 +99,11 @@ fn desk_states() -> Vec<ViewModel> {
             }
         }
     }
+    // a Bar Fight whose page was just changed: "Undo"
+    let mut new_page = recipe::cards();
+    new_page.draft.game = bf_core::fightfile::Game::BarFight;
+    new_page.desk.page_before = Some(new_page.draft.bar);
+    all.push(new_page);
     for row in [
         RecipeRow::Balance,
         RecipeRow::Fighters,

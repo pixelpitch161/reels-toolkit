@@ -206,6 +206,38 @@ fn the_encode_segments_push() {
     assert_eq!(harness.state().log.last(), Some(&Action::SetEncode(EncodeChoice::Best)));
 }
 
+/// "Bar Fight": the balls a side, the cover and the note heads a new one starts with, each change saved, in twentieths.
+#[test]
+fn a_new_bar_fights_start_is_set_here() {
+    let _gpu = gpu();
+    let mut harness = showing(REF, settings::vm());
+    assert!(has(&harness, bf_app::screens::settings::BAR_START_NOTE));
+    let value = |harness: &Harness<'_, BfApp>, name: &str| control(harness, name, Role::SpinButton).value();
+    assert_eq!(value(&harness, "Cover value").as_deref(), Some("50%"));
+    control(&harness, "3", Role::RadioButton).click();
+    harness.run();
+    assert!(harness.state().log.is_empty(), "the chosen one pushes nothing");
+    control(&harness, "2", Role::RadioButton).click();
+    harness.run();
+    control(&harness, "Cover", Role::Slider).focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    control(&harness, "Note heads", Role::Slider).focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    let bar = harness.state().state.vm.settings.bar;
+    assert_eq!((bar.balls, bar.cover, bar.mix), (2, 0.55, 0.45));
+    assert_eq!(harness.state().log.last(), Some(&Action::SetBarStart(bar)));
+    assert_eq!(harness.state().log.len(), 3, "{:?}", harness.state().log);
+    assert_eq!(
+        value(&harness, "Cover value").as_deref(),
+        Some("55%"),
+        "the value field follows"
+    );
+}
+
 #[test]
 fn the_worker_slider_stops_at_the_cores() {
     let _gpu = gpu();
@@ -634,7 +666,7 @@ fn ring_sides(harness: &mut Harness<'_, BfApp>, rect: Rect, inside: i32) -> [boo
 
 /// The controls of the plain fixture in reading order, with their roles and how far inside their rect the ring may
 /// lie (the slider paints its ring inside its 26 tall row).
-const CONTROLS: [(&str, Role, i32); 19] = [
+const CONTROLS: [(&str, Role, i32); 27] = [
     ("Change folder", Role::Button, 2),
     ("Worker threads", Role::Slider, 5),
     ("Worker threads value", Role::SpinButton, 2),
@@ -648,6 +680,14 @@ const CONTROLS: [(&str, Role, i32); 19] = [
     ("Records", Role::Switch, 2),
     ("Damage numbers", Role::Slider, 5),
     ("Damage numbers value", Role::SpinButton, 2),
+    ("1", Role::RadioButton, 2),
+    ("2", Role::RadioButton, 2),
+    ("3", Role::RadioButton, 2),
+    ("4", Role::RadioButton, 2),
+    ("Cover", Role::Slider, 5),
+    ("Cover value", Role::SpinButton, 2),
+    ("Note heads", Role::Slider, 5),
+    ("Note heads value", Role::SpinButton, 2),
     ("200 fits", Role::RadioButton, 2),
     ("1,000 fits", Role::RadioButton, 2),
     ("5,000 fits", Role::RadioButton, 2),

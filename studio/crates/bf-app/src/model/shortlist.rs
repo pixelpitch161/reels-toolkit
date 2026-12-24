@@ -29,12 +29,20 @@ pub struct FilterSpec {
     pub show_outside: bool,
 }
 
+/// The seconds the K.O. of a fight of `game` lands between to fit its story, both included: the game's own.
+pub fn ko_window(game: Game) -> (f64, f64) {
+    match game {
+        Game::Boxing => bf_core::turns::KO_WINDOW,
+        Game::BarFight => bf_barfight::time::KO_WINDOW,
+    }
+}
+
 impl Default for FilterSpec {
-    /// The beat sheet's own wishes: a K.O. between 49 and 53 s and at least two lead changes.
+    /// Boxing's beat sheet's own wishes: a K.O. in its window ([`ko_window`]) and at least two lead changes.
     fn default() -> Self {
         FilterSpec {
             winner: None,
-            ko: (49.0, 53.0),
+            ko: ko_window(Game::Boxing),
             min_lead_changes: 2,
             finish: Finish::Any,
             ability: None,
@@ -49,7 +57,7 @@ impl FilterSpec {
     pub fn ko_window(&self, game: Game) -> (f64, f64) {
         match game {
             Game::Boxing => self.ko,
-            Game::BarFight => bf_barfight::time::KO_WINDOW,
+            Game::BarFight => ko_window(game),
         }
     }
 
@@ -113,6 +121,17 @@ mod tests {
         };
         assert_eq!(spec.ko_window(Game::Boxing), (50.0, 51.0));
         assert_eq!(spec.ko_window(Game::BarFight), bf_barfight::time::KO_WINDOW);
+        // the window the screens name is the one the fights are judged by
+        let [a, b, ..] = bf_content::roster() else {
+            panic!("a roster");
+        };
+        let sheets = [
+            (Game::Boxing, bf_story::BeatSheet::series([a, b]).t_ko),
+            (Game::BarFight, bf_story::BarSheet::new().t_ko),
+        ];
+        for (game, t_ko) in sheets {
+            assert_eq!(ko_window(game), t_ko, "{game:?}");
+        }
     }
 
     #[test]

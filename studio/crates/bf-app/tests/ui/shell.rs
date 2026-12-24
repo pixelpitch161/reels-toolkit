@@ -67,6 +67,7 @@ fn boot(engine: EngineHandle) -> Boot {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         },
         queue: Queue::new(),
         notices: Vec::new(),
@@ -640,6 +641,7 @@ fn starting_installs_the_theme_and_loads_what_was_saved() {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     };
     save_settings(&paths.settings(), &saved).unwrap();
     std::fs::write(paths.queue(), b"{ this is not a queue").unwrap();

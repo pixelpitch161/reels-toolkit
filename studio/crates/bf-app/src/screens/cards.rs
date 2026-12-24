@@ -12,9 +12,10 @@
 //! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
 //! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
 //! cards in view are drawn. Before the search starts the panel says what it waits for: the balance, the owner
-//! (the pair the app opened with), or that the pair cannot fight, and why.
+//! (the pair the app opened with), or that the pair cannot fight, and why. After a change of a Bar Fight's page a line
+//! under the header says that everything starts over, with "Undo" until a fight of the new page is picked.
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 use egui::accesskit::Role;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
@@ -22,9 +23,11 @@ use egui::{
     UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use crate::model::draft::GAMES;
 use crate::model::shortlist::SearchState;
 use crate::model::story::{self, StoryTag, StoryView};
 use crate::model::take::CardPics;
+use crate::screens::requests::make_it_words;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, PANEL, RADIUS, RAISED, SELECTED, TEXT, TEXT_STRONG, body,
@@ -67,6 +70,9 @@ pub const FIND_FIGHTS: &str = "Find fights";
 /// The header's search button: while the search runs, and once it was stopped and could go on.
 pub const STOP_SEARCH: &str = "Stop search";
 pub const KEEP_SEARCHING: &str = "Keep searching";
+/// After a change of a Bar Fight's page, and the button that puts the page before it back.
+pub const NEW_PAGE: &str = "New page: balance and fights start over.";
+pub const UNDO: &str = "Undo";
 /// The heading of the fights outside the beat sheet.
 pub const OUTSIDE: &str = "Outside the beat sheet";
 
@@ -164,7 +170,11 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let header_bottom = (c.min_rect().max.y + HEADER_PAD_Y).max(full.min.y + HEADER_H);
     ui.painter()
         .hline(full.x_range(), header_bottom - 0.5, Stroke::new(1.0, LINE_SOFT));
-    let list = Rect::from_min_max(pos2(full.min.x, header_bottom), full.max);
+    let mut top = header_bottom;
+    if let Some(before) = vm.desk.page_before.filter(|_| vm.draft.game == Game::BarFight) {
+        top += new_page_line(ui, pos2(full.min.x + PAD, top), header.width(), before, out);
+    }
+    let list = Rect::from_min_max(pos2(full.min.x, top), full.max);
     let mut c = ui.new_child(
         UiBuilder::new()
             .id_salt("cards list")
@@ -172,6 +182,10 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .layout(Layout::top_down(Align::Min)),
     );
     c.set_clip_rect(list.intersect(ui.clip_rect()));
+    if let Some(problem) = vm.fight_problem.as_ref().filter(|_| vm.pair_has_no_moves()) {
+        without_moves(&mut c, vm, list, problem, out);
+        return;
+    }
     let (fits, outside) = shown(vm);
     let before_the_search = vm.shortlist.state == SearchState::Idle && vm.shortlist.rows.is_empty();
     if vm.balance.running.is_some() || before_the_search {
@@ -220,6 +234,51 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     }
 }
 
+/// In the fights' place for a pair the game has no moves for: why (the one place on the screen that says it whole) and
+/// the same two in the other game.
+fn without_moves(ui: &mut Ui, vm: &ViewModel, list: Rect, problem: &str, out: &mut Vec<Action>) {
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .max_rect(list.shrink(PAD))
+            .layout(Layout::top_down(Align::Min)),
+    );
+    c.spacing_mut().item_spacing.y = 12.0;
+    c.add(Label::new(RichText::new(problem).font(body()).color(TEXT)).selectable(false));
+    let has_moves = |game: &Game| vm.no_moves(&vm.draft.fighters, *game).is_none();
+    if let Some(game) = GAMES.into_iter().find(has_moves)
+        && buttons::boxed(&mut c, make_it_words(game)).clicked()
+    {
+        out.push(Action::SetGame(game));
+    }
+}
+
+/// What a change of a Bar Fight's page did, from `at` across `width`, with "Undo", which puts the page `before` it back;
+/// gives its height. It stands while nothing was picked on the new page (`DeskView::page_before`).
+fn new_page_line(ui: &mut Ui, at: egui::Pos2, width: f32, before: BarSettings, out: &mut Vec<Action>) -> f32 {
+    let line = Rect::from_min_size(pos2(at.x, at.y + HEADER_PAD_Y), vec2(width, CONTROL_H));
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt("new page")
+            .max_rect(line)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    let back = format!(
+        "Back to {} a side, cover {} and note heads {}",
+        before.balls,
+        wording::percent(before.cover),
+        wording::percent(before.mix)
+    );
+    let undo = buttons::flat(&mut c, UNDO).on_hover_text(back);
+    if undo.clicked() {
+        out.push(Action::UndoPage);
+    }
+    c.with_layout(Layout::left_to_right(Align::Center), |ui| {
+        let words = RichText::new(NEW_PAGE).font(body()).color(TEXT);
+        ui.add(Label::new(words).selectable(false).truncate());
+    });
+    CONTROL_H + HEADER_PAD_Y
+}
+
 /// How rare each tag is among the pair's fights that fit: how many have it, and how many there are ([`story::telling`]).
 struct Rare {
     counts: Vec<(StoryTag, usize)>,
@@ -231,6 +290,9 @@ struct Rare {
 fn header_row(ui: &mut Ui, vm: &ViewModel, rare: &Rare, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
     ui.add(Label::new(RichText::new("Fights").font(section()).color(TEXT)).selectable(false));
+    if vm.pair_has_no_moves() {
+        return;
+    }
     let count = format!(
         "{} fit of {} checked",
         wording::thousands(u64::from(vm.shortlist.fits_total)),
@@ -255,6 +317,10 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, rare: &Rare, out: &mut Vec<Action>) {
             }
         }
         SearchState::Idle | SearchState::Full => {}
+    }
+    // (a Bar Fight's chips come with its fights)
+    if rare.all == 0 && vm.draft.game == Game::BarFight {
+        return;
     }
     ui.add_space(6.0);
     let all_on = vm.desk.tag.is_none() && !vm.desk.starred_only;

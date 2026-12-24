@@ -7,13 +7,15 @@ use std::path::PathBuf;
 
 use bf_app::app::BfApp;
 use bf_app::fixtures::{autopilot, balance, desk, drawers, music, recipe, render, settings};
-use bf_app::model::autopilot::Stage;
+use bf_app::model::autopilot::{MakeAs, Stage};
 use bf_app::model::desk::{RecipeRow, RightPanel};
+use bf_app::screens::autopilot::MENUS_NOTE_BAR;
 use bf_app::seam::sample;
 use bf_app::state::autopilot::AutopilotAction;
 use bf_app::state::{Action, ViewModel};
 use bf_core::fightfile::{BarSettings, Game};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 
 use crate::common::{MIN, REF, app_harness, gpu};
 
@@ -41,6 +43,38 @@ fn more(mut vm: ViewModel, row: RecipeRow) -> ViewModel {
     vm.desk.open = Some(row);
     vm.desk.right = RightPanel::More(row);
     bar(vm)
+}
+
+/// The page was changed after fights were found: the pair is balanced for the new one, and "Undo" waits.
+fn new_page() -> ViewModel {
+    let mut vm = cards(Some(RecipeRow::Page));
+    vm.desk.page_before = Some(vm.draft.bar);
+    vm.draft.bar.cover = 0.8;
+    vm.draft.seed = None;
+    vm.take = Default::default();
+    vm.shortlist.rows.clear();
+    (vm.shortlist.checked, vm.shortlist.fits_total) = (0, 0);
+    vm.shortlist.state = bf_app::model::shortlist::SearchState::Idle;
+    vm.balance.stats = None;
+    vm.balance.running = Some((3, 10));
+    vm
+}
+
+/// A pair of which one has no moves for this game, as a flip of the Mode leaves it: the fights panel says why.
+fn without_moves() -> ViewModel {
+    let mut vm = desk::without_moves();
+    vm.desk.open = Some(RecipeRow::Balance);
+    vm.desk.right = RightPanel::Cards;
+    vm
+}
+
+/// The Balance panel of a pair the left fighter wins too often.
+fn uneven() -> ViewModel {
+    let mut vm = more(balance::vm(), RecipeRow::Balance);
+    if let Some(stats) = &mut vm.balance.stats {
+        stats.win_share = 0.83;
+    }
+    vm
 }
 
 /// Row `id` of `vm`'s history as a Bar Fight, 3 a side with a full page.
@@ -71,7 +105,10 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("balance_more", more(balance::vm(), RecipeRow::Balance)),
         ("music", cards(Some(RecipeRow::Music))),
         ("music_more", more(music::composed(), RecipeRow::Music)),
-        ("without_moves", desk::without_moves()),
+        ("new_page", new_page()),
+        ("picker", desk::without_moves()),
+        ("without_moves", without_moves()),
+        ("uneven", uneven()),
         ("settings", settings::vm()),
     ];
     // the picked fight while its picture is drawn: the card's story stands in the timeline
@@ -131,6 +168,8 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
     }
     all.push(("wall", wall));
     all.push(("plan", autopilot::plan()));
+    all.push(("plan_bar", autopilot::plan()));
+    all.push(("plan_bar_rows", autopilot::plan()));
     all
 }
 
@@ -154,6 +193,15 @@ fn app<'a>(size: (f32, f32), name: &str, vm: ViewModel) -> Harness<'a, BfApp> {
                 game: Game::BarFight,
             }));
         }
+    }
+    if name.starts_with("plan_bar") {
+        let make_as = AutopilotAction::MakeAs(MakeAs::BarFight);
+        harness.state_mut().act(Action::Autopilot(make_as));
+    }
+    if name == "plan_bar_rows" {
+        // the run plan's table, below the fold
+        harness.run();
+        harness.get_by_label(MENUS_NOTE_BAR).scroll_to_me();
     }
     harness.run();
     harness

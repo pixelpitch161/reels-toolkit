@@ -176,8 +176,8 @@ const GAME_LETTERS: usize = 3;
 
 /// Whether `row` matches the search `needle` (any case): a part of a fighter's roster or shown name or of the
 /// title, the seed's digits, the game as the Mode column names it ("bar fight", from three letters on, so that "bar"
-/// finds it and "b" does not), or a part of a handle that asked for it (with or without its "@"). An empty search
-/// matches every row.
+/// finds it and "b" does not), a part of the name of a move of a Bar Fight's fighters ("oompah"), or a part of a handle
+/// that asked for it (with or without its "@"). An empty search matches every row.
 pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
@@ -197,6 +197,13 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
     }
     if needle.len() >= GAME_LETTERS && game_name(row.game).to_lowercase().starts_with(&needle) {
         return true;
+    }
+    if needle.len() >= GAME_LETTERS && row.game == Game::BarFight {
+        let kits = row.fighters.iter().filter_map(|name| bf_barfight::kit::kit(name));
+        let mut moves = kits.flat_map(|kit| kit.specials.iter().map(|s| s.name).chain([kit.attack.name]));
+        if moves.any(|name| name.to_lowercase().contains(&needle)) {
+            return true;
+        }
     }
     let handles = row
         .id
@@ -286,8 +293,13 @@ mod tests {
         }
         let found = |s: &str| listed(&rows, EpisodeFilter::All, None, s, &vm.history, NOW).len();
         assert_eq!(found("bar fight"), 1, "its whole name");
-        assert_eq!(found("Bar"), 1, "its first letters");
+        assert_eq!(found("Bar"), 3, "its first letters, and the two with a bari sax");
         assert_eq!(found("boxing"), rows.len() - 1);
         assert_eq!(found("fight"), 0, "both games are fights: the word finds neither");
+        // a Bar Fight is found by its fighters' moves too, a boxing fight is not
+        let kit = bf_barfight::kit::kit(&rows[0].fighters[0]).expect("its moves");
+        for name in kit.specials.iter().map(|s| s.name).chain([kit.attack.name]) {
+            assert_eq!(found(name), 1, "{name}");
+        }
     }
 }
