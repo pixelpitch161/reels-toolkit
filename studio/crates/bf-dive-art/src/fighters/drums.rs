@@ -611,7 +611,8 @@ fn banana(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         monkey.draw(fx);
         return;
     };
-    let (me, to) = (s.foot(p.who), s.foot(foe));
+    // (from the square it plays on, so that the banana doesn't change hands while it walks there)
+    let (me, to) = (s.at(p.at), s.foot(foe));
     let side = if to.0 >= me.0 { 1.0 } else { -1.0 };
     let bites = [-3.0, -2.0, -1.0];
     let bite = bites.iter().map(|&t| hop(b, t - 0.35, t)).fold(0.0, f64::max);
@@ -791,7 +792,9 @@ fn peel_on_it(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
                 1.0 - 0.7 * ei(u),
             );
             for (x, y) in [(-34.0, -6.0), (34.0, -6.0), (-18.0, -16.0), (18.0, -16.0)] {
-                old.taper(&[(0.0, 3.0), (0.6 * x, 6.0), (x, y)], 8.0, 4.0, [128.0, 92.0, 44.0]);
+                // (or whoever had it is out, and it is as fresh as ever)
+                let col = if it.goes < 0.5 { BANANA } else { [128.0, 92.0, 44.0] };
+                old.taper(&[(0.0, 3.0), (0.6 * x, 6.0), (x, y)], 8.0, 4.0, col);
             }
             fx.tool(old);
         }

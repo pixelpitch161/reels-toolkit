@@ -128,14 +128,24 @@ fn next_to_it(fight: &Fight, me: usize) -> Heads {
     obey(fight, me, 1)
 }
 
-/// Tells of the `bounces`: who, on which square the drum stands, and where it steps.
+/// Tells of the `bounces`: who, on which square the drum stands, and where it steps. n is how often it comes down: three times
+/// on the skin and once on the floor, unless one of them already throws it out.
 fn bounce_roll(fight: &mut Fight, me: usize, foe: usize) {
     let (drum, aside) = (fight.at(me), fight.at(foe));
-    fight.tell(me, say("bounces").on(foe).at(drum).at(aside));
+    let mut down = 0.0;
     for b in BOUNCES {
-        fight.later(b, |fight| {
-            fight.hit(me, foe, 0.1);
-        });
+        if fight.alive(foe) {
+            down += 1.0;
+            fight.later(b, |fight| {
+                fight.hit(me, foe, 0.1);
+            });
+        }
+    }
+    let falls = fight.alive(foe);
+    let down = if falls { down + 1.0 } else { down };
+    fight.tell(me, say("bounces").on(foe).at(drum).at(aside).n(down));
+    if !falls {
+        return;
     }
     fight.later(ASIDE, |fight| {
         fight.send_all(&[(me, aside, Way::AT_ONCE), (foe, drum, Way::AT_ONCE)]);
@@ -308,8 +318,10 @@ fn drum_roll(fight: &mut Fight, me: usize, aim: Aim) {
     for v in wet {
         fight.hit(me, v, 0.6);
     }
-    if fight.alive(foe) && fight.at(foe) == tub {
-        fight.comes_to_stay(me, Own::Tub { on: foe as u8 }, Span::Open, say("tub").at(tub).on(foe));
+    // (who is thrown out by the splash leaves an empty tub behind, and that is gone at once)
+    let it = fight.comes_to_stay(me, Own::Tub { on: foe as u8 }, Span::Open, say("tub").at(tub).on(foe));
+    if fight.at(foe) != tub {
+        fight.end(it);
     }
 }
 
@@ -333,6 +345,12 @@ mod tests {
         let all = shares(&fight, 1);
         assert_eq!(all.len(), 4);
         assert!(all[..3].iter().all(|&s| 4.0 * s < all[3]), "{all:?}");
+        // Whom the first bounce throws out doesn't come down any more, and the drum stays where it is.
+        let mut fight = on_stage(&[("SNARE DRUM", (2, 3)), ("TUBA", (3, 3))]);
+        fight.of_mut(1).hp = 1;
+        play_at(&mut fight, 0, Slot::Ability, Aim::Foe(1));
+        assert!(!fight.alive(1));
+        assert_eq!((sq(&fight, 0), losses(&fight, 1).len()), ((2, 3), 1));
     }
 
     #[test]

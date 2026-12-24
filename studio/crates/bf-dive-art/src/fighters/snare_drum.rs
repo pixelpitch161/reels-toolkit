@@ -246,9 +246,9 @@ fn marches(s: &Scene, p: &Played, b: f64) -> Body {
         && let Some(told) = p.told("bounces")
         && let &[here, aside] = told.sq.as_slice()
     {
-        let kick = BOUNCES.iter().map(|&t| hop(b, t - 0.01, t + 0.2)).fold(0.0, f64::max);
+        let kick = skin(told).map(|t| hop(b, t - 0.01, t + 0.2)).fold(0.0, f64::max);
         its.squash = (its.squash.0 + 0.14 * kick, its.squash.1 - 0.2 * kick);
-        if b > BOUNCES[2] && b < 1.0 {
+        if b > BOUNCES[2] && b < 1.0 && falls(told) {
             let u = eo(seg(b, ASIDE.0, ASIDE.1));
             let (at, now) = (along(s.at(here), s.at(aside), u), s.foot(p.who));
             its.by = (at.0 - now.0, at.1 - now.1, 34.0 * bump(u));
@@ -267,6 +267,16 @@ const ASIDE: (f64, f64) = (-0.3, -0.08);
 /// How high the middle of a ball on the hat is over where it usually is, floor units.
 const ON_THE_HAT: f64 = 168.0;
 
+/// When it comes down on the skin.
+fn skin(told: &Told) -> impl Iterator<Item = f64> {
+    BOUNCES.into_iter().take(told.n as usize)
+}
+
+/// Whether it comes down on the floor at last: not if a bounce has thrown it out.
+fn falls(told: &Told) -> bool {
+    told.n > BOUNCES.len() as f64
+}
+
 /// How high it goes over the hat with each bounce, floor units: less where the picture ends.
 fn bouncy(s: &Scene, at: (f64, f64)) -> f64 {
     (headroom(s, up(at, 0.0)) - ON_THE_HAT - 66.0).clamp(26.0, 120.0)
@@ -283,6 +293,16 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         return Body::SAME;
     }
     let (here, home, now) = (s.at(here), s.at(home), s.foot(who));
+    let last = skin(told).last().unwrap_or(BOUNCES[0]);
+    if !falls(told) && b >= last {
+        // off the skin, and out
+        let k = 1.0 - eo(seg(b, last, last + 0.5));
+        return Body {
+            by: (k * (here.0 - home.0), k * (here.1 - home.1), k * ON_THE_HAT),
+            ring: 0.0,
+            ..Body::SAME
+        };
+    }
     let high = bouncy(s, here);
     let pressed = BOUNCES
         .iter()
@@ -326,22 +346,27 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 fn bounce_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let mut it = Sergeant::on(s, p.who, b, -3.95, 1.9);
     it.hands = [Hand::holds_the_hat(-1.0), Hand::holds_the_hat(1.0)];
-    let kicks = BOUNCES.iter().map(|&t| hop(b, t - 0.02, t + 0.16)).fold(0.0, f64::max);
-    it.press = kicks;
+    let Some(told) = p.told("bounces") else {
+        it.draw(fx);
+        return;
+    };
+    it.press = skin(told).map(|t| hop(b, t - 0.02, t + 0.16)).fold(0.0, f64::max);
     if b > 0.35 {
         // it beats the dust off its hat
         it.drums(b, 4.0);
     }
     it.draw(fx);
-    let Some(told) = p.told("bounces") else { return };
     let &[here, _] = told.sq.as_slice() else { return };
     let here = s.at(here);
     let seed = u64::from(p.sn);
-    for (i, &t) in BOUNCES.iter().enumerate() {
+    for (i, t) in skin(told).enumerate() {
         if let Some(u) = after(b, t, 0.45) {
             let skin = up((here.0, here.1 + 6.0), ON_THE_HAT - 6.0);
             fx.ring3(skin, 40.0 + 46.0 * eo(u), 9.0, [GOLD, WHITE, GOLD][i], 1.0 - u);
         }
+    }
+    if !falls(told) {
+        return;
     }
     if let Some(u) = after(b, ASIDE.0, 0.6) {
         fx.dust(here, 50.0, u, seed + 5);
@@ -374,10 +399,10 @@ const TAKES_OVER: f64 = 0.55;
 /// The big stick over the enemy points down at it with every beat, and on the big one it is down on the floor.
 fn down_with_you(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(foe) = p.foe() else { return };
-    // (as long as the enemy is there, what stays goes on from here)
-    let stays = s.there(foe);
-    let mut it = Sergeant::on(s, p.who, b, -3.95, if stays { 9.0 } else { 2.0 });
-    let side = if s.foot(foe).0 >= it.mid.0 { 1.0 } else { -1.0 };
+    let mut it = Sergeant::on(s, p.who, b, -3.95, 9.0);
+    // (from the square it plays on, so that nothing changes sides while it walks there)
+    let plays = s.at(p.at);
+    let side = if s.foot(foe).0 >= plays.0 { 1.0 } else { -1.0 };
     let points = [-3.0, -2.0, -1.0]
         .iter()
         .map(|&t| hop(b, t - 0.3, t + 0.3))
@@ -396,10 +421,12 @@ fn down_with_you(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         ),
     };
     it.lean += 0.12 * side * seg(b, -0.3, 0.0);
-    if !stays || b < TAKES_OVER {
+    // (what stays goes on from there)
+    if b < TAKES_OVER {
         it.draw(fx);
     }
-    // the same hand once more over the enemy, as big as that
+    // the same hand once more over the enemy, as big as that: from its own side, or from the other one if they stand so close
+    // that it would hide the sergeant
     let k = spring(seg(b, -3.4, -2.9)) * (1.0 - ei(seg(b, 0.55, 0.95)));
     if k > 0.05 && s.there(foe) {
         let (x, y, h) = s.mid(foe);
@@ -407,11 +434,12 @@ fn down_with_you(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let over = lerp(over, -30.0, seg(b, -0.1, 0.0)) + 70.0 * seg(b, 0.55, 0.95);
         let tip = Place::facing(behind((x, y, h), -70.0), 0.0).point((0.0, 42.0 + over));
         let mut t = Tool::sized(Place::facing(tip, 0.0), k);
-        let hand = (-92.0 * side, 56.0);
-        let end = (-116.0 * side, 70.0);
+        let from = if dist(plays, (x, y)) < 190.0 { side } else { -side };
+        let hand = (92.0 * from, 56.0);
+        let end = (116.0 * from, 70.0);
         t.taper(&[end, (0.0, 10.0)], 13.0, 9.5, STICK)
             .dot((0.0, 8.0), 15.0, STICK);
-        fist(&mut t, hand, 27.0, if side > 0.0 { 2.65 } else { 0.49 });
+        fist(&mut t, hand, 27.0, if from < 0.0 { 2.65 } else { 0.49 });
         fx.tool(t);
     }
     if b >= 0.0 {
@@ -479,12 +507,13 @@ fn beats_time(it: &Stay, b: f64) -> Body {
 
 fn push_ups(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&foe) = it.came.who.first() else { return };
-    if !s.there(foe) {
-        return;
-    }
     let (x, y, h) = s.mid(foe);
     let seed = u64::from(it.id) * 11;
     beats_the_time(fx, s, it, b, if x >= s.foot(it.by).0 { 1.0 } else { -1.0 });
+    // (the order alone was too much for it)
+    if !s.there(foe) || it.goes < 0.5 {
+        return;
+    }
     // two gloves on the floor, two arms up to the ball
     let gone = b - it.goes;
     let size = spring(seg(b, 0.1, 0.5)) * (1.0 - ei(seg(gone, 0.35, 0.7)));
@@ -1048,7 +1077,8 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&q) = it.came.sq.first() else { return };
     let at = s.at(q);
     let seed = u64::from(it.id) * 13;
-    let gone = b - it.goes;
+    // (who went out over the splash leaves it empty: it stands there for a moment more)
+    let gone = b - if it.goes < 0.5 { 0.9 } else { it.goes };
     if gone < 0.0 {
         // it slops with every beat
         let k = 0.05 * bump(b.rem_euclid(1.0)) + 0.2 * hop(b, 0.0, 0.5);
@@ -1067,9 +1097,9 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     // out it climbs: the tub tips over, empty
-    if gone < 1.2 {
+    if gone < 1.1 {
         let tips = eo(seg(gone, 0.0, 0.5));
-        let left = 1.0 - ei(seg(gone, 0.7, 1.2));
+        let left = 1.0 - ei(seg(gone, 0.6, 1.1));
         let at3 = up((at.0 + 24.0 * tips, at.1), 16.0 * bump(tips));
         washtub(fx, at3, (left, left), 0.9 * tips, false);
         washtub(fx, at3, (left, left), 0.9 * tips, true);
