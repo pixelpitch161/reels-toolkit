@@ -7,8 +7,9 @@
 //!   their hat. The third time it wears spectacles as big as plates, and they stay on whom it has bitten.
 //! - LV2, FLUTTER TONGUE (2 shots): Boxing's blowpipe. The first snake sticks in the ball like a dart; the second one
 //!   misses and bites the first one's tail, and that makes it bite down.
-//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, stand round their balls as clefs, and pull
-//!   themselves tight, until they break.
+//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, take a rose between their teeth, stand round their
+//!   balls as clefs, and ask them for a tango: a long step to this side, a long step to that, and they whirl them till they
+//!   do not know where they are. The rose is for the partner. (Whom nobody can dance with is held till the clef breaks.)
 //! - LOW, PICCOLO (wave): out of the basket comes a cobra as small as a finger in a crown far too big for it. Behind it,
 //!   without a sound, the right king rises, takes back its crown and bites one after another; with every bite the small
 //!   one bites, too.
@@ -18,8 +19,8 @@ use bf_picture::page::strike::geom::{
     sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SILVER, SILVER_HI, SILVER_LO, Shot, Show, Strike, Tool,
-    WHITE, blob, hex, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SILVER, SILVER_HI, SILVER_LO, Shot, Show, Strike,
+    Tool, WHITE, blob, hex, mix, up,
 };
 
 /// The show.
@@ -1601,6 +1602,11 @@ fn clef(shape: &[P], c: P, k: f64, lean: f64) -> Vec<P> {
         .collect()
 }
 
+/// A clef's points as a line.
+fn clef_line(pts: &[P]) -> Vec<P> {
+    smooth(pts, 5)
+}
+
 /// A line of [`M`] points as far apart from each other along `pts`.
 fn even(pts: &[P]) -> Vec<P> {
     let track = Track::new(pts.to_vec());
@@ -1608,11 +1614,19 @@ fn even(pts: &[P]) -> Vec<P> {
     (0..M).map(|i| track.0.at(i as f64 * step).0).collect()
 }
 
+/// The blow the shot `shot` lands with: the one at its end, at its time.
+fn blow_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let (end, _) = shot.at(1.0);
+    (s.blows.iter())
+        .filter(|b| (b.age - shot.age).abs() < 0.05 && dist(b.at, end) < 2.4)
+        .min_by(|a, b| dist(a.at, end).total_cmp(&dist(b.at, end)))
+}
+
 /// Where the curl of the clef closes at the end of the shot `shot`, and how big that clef is: round the ball it
 /// strikes, or round what stops it.
 fn curl(s: &Strike, shot: &Shot) -> (P, f64) {
     let (end, way) = shot.at(1.0);
-    match s.blows.iter().find(|b| b.of == shot.i) {
+    match blow_of(s, shot) {
         Some(b) if b.shielded => (b.at, 1.45),
         Some(b) => (b.at, 1.0),
         None => (polar(end, way, 0.6), 0.8),
@@ -1635,8 +1649,42 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             continue;
         };
         let clear = s.shots.get(i).map_or(s.me, |t| curl(s, t).0);
-        if breaks < 0.0 {
-            sn.draw(fx, &line, 0.0);
+        let partner = s.shots.get(i).and_then(|t| partner(s, t));
+        if breaks < 0.0 || partner.is_some() {
+            if s.b < GONE {
+                sn.draw(fx, &line, 0.0);
+            }
+            // a rose between its teeth, till it throws it to its partner
+            let (p, a) = Spine::new(&line).at(0.0);
+            let way = a + sn.nod;
+            let mouth = off(p, way, 0.78 * sn.head, 0.0);
+            let k = pop(s.on(-2.2, -2.0));
+            let thrown = if partner.is_some() {
+                s.on(LEAVES, LEAVES + 0.35)
+            } else {
+                0.0
+            };
+            if let Some(b) = partner {
+                dances(fx, s, b, i);
+            }
+            if thrown > 0.0 {
+                let lies = (clear.0 - 0.85 * s.dir(), clear.1 + 0.8);
+                let at = along(swung(s, i, LEAVES), lies, eo(thrown));
+                let k = 1.1 * (1.0 - ei(s.on(3.3, 3.6)));
+                rose(
+                    fx,
+                    up(at, MID + 0.5 + 1.8 * bump(thrown)),
+                    0.5 + 6.0 * (1.0 - thrown),
+                    k,
+                );
+            } else {
+                rose(
+                    fx,
+                    up(mouth, if s.b > 0.0 { MID + 0.4 } else { sn.h + 0.2 }),
+                    way + PI / 2.0,
+                    k,
+                );
+            }
         } else {
             shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
         }
@@ -1653,6 +1701,96 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
+}
+
+/// When the dance is over and they go, and when they are out of sight.
+const LEAVES: f64 = 2.8;
+const GONE: f64 = 3.55;
+
+/// Whom the snake of `shot` has asked to dance: the ball it struck, if that is still there.
+fn partner<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let b = blow_of(s, shot)?;
+    let gone = s.blows.iter().any(|x| x.ball == b.ball && x.popped);
+    (!b.shielded && !gone && b.landed()).then_some(b)
+}
+
+/// How far the couple `i` has turned by the beat `b`: half round on 1, half round on 1.5, and then they whirl.
+fn turned(i: usize, b: f64) -> f64 {
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let half = |b0: f64| 0.5 * eio(seg(b, b0, b0 + 0.4));
+    side * TAU * (half(1.0) + half(1.5) + 2.0 * eio(seg(b, 1.95, LEAVES)))
+}
+
+/// How far the couple `i` stands from the mat at the beat `b`: a long step to this side, a long step to that, and then
+/// round it in a circle as they whirl. (The other couple does the same to the other side: they never meet.)
+fn steps(i: usize, b: f64) -> P {
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let to = |b0: f64| eio(seg(b, b0, b0 + 0.35));
+    let u = seg(b, 1.95, LEAVES);
+    let round = polar((0.0, 0.0), TAU * eio(u), 0.7 * bump(u));
+    (
+        side * (1.15 * (to(1.0) - 2.0 * to(1.5) + to(1.9)) + round.0),
+        0.5 * round.1 - 0.25 * (bump(seg(b, 1.0, 1.35)) + bump(seg(b, 1.5, 1.85))),
+    )
+}
+
+/// Where the head of dancer `i` is at the beat `b`, cheek to cheek with its partner.
+fn swung(s: &Strike, i: usize, b: f64) -> P {
+    let c = s.shots.get(i).map_or(s.to, |t| curl(s, t).0);
+    let (o, a) = (steps(i, b), turned(i, b));
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    polar((c.0 + o.0, c.1 + o.1), a + side * 0.55 - PI / 2.0, 2.5)
+}
+
+/// Dancer `i` wound round its partner at the beat `b`: its body once and a bit round it, its neck up beside it.
+fn embraces(s: &Strike, i: usize, b: f64) -> Vec<P> {
+    let c = s.shots.get(i).map_or(s.to, |t| curl(s, t).0);
+    let (o, a) = (steps(i, b), turned(i, b) - PI / 2.0);
+    let c = (c.0 + o.0, c.1 + o.1);
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let mut pts: Vec<P> = (0..=22)
+        .map(|j| f64::from(j) / 22.0)
+        .map(|v| polar(c, a - side * (0.75 + 1.2 * TAU * (1.0 - v)), lerp(2.15, 1.36, eo(v))))
+        .collect();
+    pts.push(polar(c, a - side * 0.3, 1.62));
+    pts.push(polar(c, a + side * 0.12, 2.2));
+    pts.push(swung(s, i, b));
+    smooth(&pts, 3)
+}
+
+/// The partner of dancer `i` is danced with: led to this side and to that, and whirled till it does not know where it is.
+fn dances(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
+    let o = steps(i, s.b);
+    let whirls = bump(s.on(1.95, LEAVES));
+    let giddy = s.on(LEAVES, LEAVES + 0.1) * (1.0 - s.on(3.4, 3.8));
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (o.0 + 0.16 * giddy * sin(TAU * 1.5 * s.b), o.1),
+            roll: 57.3 * turned(i, s.b) + 14.0 * giddy * sin(TAU * s.b),
+            lift: 0.7 * whirls,
+            squash: 0.12 * whirls,
+            ..Pose::REST
+        },
+    );
+}
+
+/// A red rose at `at`, its stem along `way`, `k` its size.
+fn rose(fx: &mut Fx, at: P3, way: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    const RED: Col = hex(0xe8203c);
+    const GREEN: Col = hex(0x3fae4a);
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    t.rod((-0.95, 0.0), (0.5, 0.0), 0.075 * k, GREEN);
+    t.slab(&[(-0.6, 0.0), (-0.42, 0.34), (-0.06, 0.38), (-0.2, 0.06)], GREEN);
+    for (x, y, r) in [(0.62, 0.24, 0.34), (0.62, -0.24, 0.34), (0.94, 0.0, 0.34)] {
+        t.oval((x, y), r, r, RED);
+    }
+    t.oval((0.7, 0.0), 0.3, 0.3, hex(0xff5a68)).flat();
+    t.oval((0.74, 0.02), 0.16, 0.16, hex(0xa3102a)).flat();
+    fx.tool(t);
 }
 
 /// Dancer `i` now: its line from the tail to the head, and how it is. Beside `home` it dances and snaps into a clef;
@@ -1722,7 +1860,7 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     let from = clef(&TREBLE, home, 0.84, 0.0);
     // (on the beat its curl snaps tight round what is in it)
     let land = lands(s, shot);
-    let tight = match s.blows.iter().find(|b| b.of == shot.i) {
+    let tight = match blow_of(s, shot) {
         Some(b) if b.popped => 0.55,
         Some(b) if b.shielded => 0.94,
         _ => 0.74,
@@ -1753,6 +1891,31 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     pts.extend(&mid[5..mid.len() - 5]);
     pts.extend(round);
     let track = Track::new(pts);
+    // it asks for a dance
+    if s.b > land + 0.3 && partner(s, shot).is_some() {
+        let held = even(&clef_line(&to));
+        let now = even(&embraces(s, i, s.b.min(LEAVES)));
+        let mut line = blend(&held, &now, eio(seg(s.b, land + 0.3, land + 0.72)));
+        if s.b > LEAVES {
+            // and home, its head first
+            let (own, end) = (Track::new(now.clone()).long(), now[now.len() - 1]);
+            let mut way = now;
+            way.extend(
+                curve(end, off(along(end, me, 0.5), angle(end, me), 0.0, side * 2.0), me, 12)
+                    .into_iter()
+                    .skip(1),
+            );
+            let track = Track::new(way);
+            let head = lerp(own, track.long() + own, ei(seg(s.b, LEAVES, GONE)));
+            line = track.piece((head - own).min(track.long() - 0.4), head.min(track.long()));
+        }
+        let looks = Spine::new(&line).at(0.0).1;
+        let at_it = 1.0 - seg(s.b, LEAVES, LEAVES + 0.1);
+        sn.long = STUMP * Spine::new(&line).long();
+        sn.nod = turn(0.0, angle(line[line.len() - 1], c) - looks, 0.85 * at_it);
+        sn.head = 1.2;
+        return Some((line, sn));
+    }
     // it rushes round the ball; then it looks at what it has caught, and at us
     let u = seg(s.b, runs, land - 0.2);
     let head = lerp(own, track.long(), 0.25 * u * u + 0.75 * u);
