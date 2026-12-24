@@ -486,7 +486,7 @@ mod tests {
             (Form::Shield, 8),
             (Form::Giant, 8),
             (Form::Beam, 5),
-            (Form::Freeze, 8),
+            (Form::Freeze, 9),
             (Form::EveryBall, 8),
             (Form::Swarm, 5),
             (Form::Trick, 5),
