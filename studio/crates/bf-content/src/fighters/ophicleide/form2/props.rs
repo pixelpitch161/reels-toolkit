@@ -585,36 +585,6 @@ pub(super) fn chips(c: &mut Canvas, at: Pt, k: i32) {
     }
 }
 
-/// The rattle: two arcs on either side of the ball whose middle is `at`.
-pub(super) fn shake(c: &mut Canvas, at: Pt) {
-    for s in [-1, 1] {
-        for (col, w, less) in [(K, 4, 0), (BRASS[7], 2, 1)] {
-            for (r, h) in [(33, 9 - less), (39, 13 - less)] {
-                let arc = (-h..=h).map(|t| (at.0 + s * (r - t * t * 3 / 100), at.1 + t));
-                c.path(&arc.collect::<Vec<_>>(), col, w);
-            }
-        }
-    }
-}
-
-/// A tear, 7 x 11 px, its round bottom at `at`.
-pub(super) fn drop(c: &mut Canvas, at: Pt) {
-    let (x, y) = at;
-    c.disc(x, y, 3, TEAR_EDGE);
-    c.line((x, y - 2), (x, y - 6), TEAR_EDGE, 3);
-    c.disc(x, y, 2, TEAR);
-    c.line((x, y - 2), (x, y - 5), TEAR, 1);
-    c.px(x - 1, y - 1, WHITE);
-}
-
-/// A tear that has only just begun, 4 x 5 px, its bottom at `at`: it stands in the corner of an eye.
-pub(super) fn small_tear(c: &mut Canvas, at: Pt) {
-    let (x, y) = at;
-    c.rect(x - 1, y - 3, x + 2, y + 1, TEAR_EDGE);
-    c.rect(x, y - 2, x + 1, y, TEAR);
-    c.px(x, y - 2, WHITE);
-}
-
 /// Two yellow eyes in the dark, 25 x 9 px, the middle between them at `at`. `open`: 0 shut (nothing), 1 a slit, 2 open.
 pub(super) fn night_eyes(c: &mut Canvas, at: Pt, open: u8) {
     const YELLOW: Rgb = [255, 206, 40];
@@ -633,36 +603,4 @@ pub(super) fn night_eyes(c: &mut Canvas, at: Pt, open: u8) {
             }
         }
     }
-}
-
-/// A spectator turned to stone with the arms up, about 19 x 24 px, from the middle of its hem `at`. Three `kind`s.
-pub(super) fn stone_fan(c: &mut Canvas, at: Pt, kind: usize) {
-    let (x, y) = at;
-    // the elbow and the hand of the left and the right arm; how the head sits
-    let (left, right, lean): ([Pt; 2], [Pt; 2], i32) = [
-        ([(-9, -12), (-8, -21)], ([(9, -12), (8, -21)]), 0),
-        ([(-9, -13), (-7, -23)], ([(10, -10), (11, -17)]), 1),
-        ([(-10, -10), (-12, -16)], ([(9, -13), (6, -23)]), -1),
-    ][kind % 3];
-    let arms = [(left, (-5, -7)), (right, (5, -7))].map(|([elbow, hand], shoulder)| off(at, &[shoulder, elbow, hand]));
-    for a in &arms {
-        c.path(a, STONE[0], 4);
-    }
-    c.mass(
-        &off(
-            at,
-            &[(-7, 0), (-7, -5), (-5, -8), (-2, -9), (2, -9), (5, -8), (7, -5), (7, 0)],
-        ),
-        STONE[3],
-        STONE[0],
-    );
-    c.poly(&off(at, &[(-6, 0), (-6, -5), (-4, -7), (-2, -7), (-3, 0)]), STONE[5]);
-    for a in &arms {
-        c.path(a, STONE[4], 2);
-        c.rect(a[2].0 - 1, a[2].1 - 1, a[2].0, a[2].1, STONE[7]);
-    }
-    c.puff(x + lean, y - 14, 5, STONE[0]);
-    c.puff(x + lean, y - 14, 4, STONE[4]);
-    c.puff(x + lean - 1, y - 15, 2, STONE[6]);
-    c.rect(x + lean, y - 13, x + lean + 1, y - 12, STONE[0]); // the mouth, still cheering
 }

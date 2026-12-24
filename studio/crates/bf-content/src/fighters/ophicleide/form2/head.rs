@@ -85,6 +85,7 @@ impl Pose {
         ..Pose::RIGHT
     };
     /// From the side, looking straight up.
+    #[cfg(test)]
     pub const UP: Pose = Pose {
         turn: true,
         ..Pose::LEFT

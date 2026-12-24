@@ -66,7 +66,6 @@ pub(super) struct Apple {
     pub first: bool,
     pub foot: W2,
     pub hangs: W2,
-    pub ball: W2,
     pub side: f64,
     /// Who did it (0 not yet, 1 the enemy bit, 2 the snake, 3 it is thrown at the enemy), when.
     pub crime: (i64, f64),
@@ -248,7 +247,6 @@ impl Show {
                     first: e.i(4) == 1,
                     foot: Show::at(e, 5),
                     hangs: Show::at(e, 7),
-                    ball: Show::at(e, 9),
                     side: e.i(11) as f64,
                     crime: (0, 0.0),
                     point: None,
@@ -273,7 +271,9 @@ impl Show {
                     route: e
                         .s(6)
                         .as_bytes()
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|c| (i32::from(c[0] - b'0'), i32::from(c[1] - b'0')))
                         .collect(),
                     steps: Vec::new(),

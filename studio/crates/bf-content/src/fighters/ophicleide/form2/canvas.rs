@@ -121,20 +121,10 @@ impl Canvas {
         Canvas::new(0, 0, SCREEN.0, SCREEN.1)
     }
 
-    /// An empty one round the box from `a` to `b` (both included), grown by `m`.
-    pub fn round(a: Pt, b: Pt, m: i32) -> Canvas {
-        Canvas::new(a.0 - m, a.1 - m, b.0 - a.0 + 2 * m + 1, b.1 - a.1 + 2 * m + 1)
-    }
-
     #[inline]
     fn at(&self, x: i32, y: i32) -> Option<usize> {
         let (i, j) = (x - self.x0, y - self.y0);
         (i >= 0 && j >= 0 && i < self.w && j < self.h).then(|| (j * self.w + i) as usize)
-    }
-
-    /// Whether the pixel lies in the window.
-    pub fn holds(&self, x: i32, y: i32) -> bool {
-        self.at(x, y).is_some()
     }
 
     /// A pixel's colour, if something is on it.
@@ -330,23 +320,6 @@ impl Canvas {
         }
     }
 
-    /// Puts an outline of one pixel round everything drawn so far.
-    pub fn outline(&mut self, c: Rgb) {
-        let was = self.clone();
-        for y in self.y0..self.y0 + self.h {
-            for x in self.x0..self.x0 + self.w {
-                let beside = || {
-                    [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                        .iter()
-                        .any(|(i, j)| was.amount(x + i, y + j) > 0)
-                };
-                if was.amount(x, y) == 0 && beside() {
-                    self.px(x, y, c);
-                }
-            }
-        }
-    }
-
     /// Empties every drawn pixel for which `f` (its place and its colour) says so.
     pub fn clear_where(&mut self, f: impl Fn(i32, i32, Rgb) -> bool) {
         let (x0, y0, w) = (self.x0, self.y0, self.w);
@@ -367,6 +340,7 @@ impl Canvas {
     }
 
     /// The smallest box round everything drawn: left, top, right, bottom, all included.
+    #[cfg(test)]
     pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
         let mut b: Option<(i32, i32, i32, i32)> = None;
         self.each(|x, y, _, _| {

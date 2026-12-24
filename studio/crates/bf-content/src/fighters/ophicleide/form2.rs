@@ -357,7 +357,6 @@ impl Second {
             t: Second::clock(p, f.t),
             me: mid(me),
             foe: mid(foe),
-            me_floor: px(f.cam, me.p, 0.0),
             foe_floor: px(f.cam, foe.p, 0.0),
             foe_size: scale(f.cam, foe.p) * foe.scale,
             joint,

@@ -15,6 +15,9 @@ use super::spine::P2;
 pub(in crate::fighters::ophicleide) const FRAMES: usize = 45;
 const STILL: usize = 32;
 
+/// Draws one pair of the eyes: the canvas, how big its pixels are, where, how far open, which pair.
+type Draws<'a> = &'a mut dyn FnMut(&mut Canvas, i32, (i32, i32), u8, usize);
+
 /// The eyes: where, how big, the picture they open in. The first five are on the top left half, where the name and the ball
 /// leave room, the others on the bottom right one.
 const EYES: [(i32, i32, i32, usize); 20] = [
@@ -75,7 +78,7 @@ pub(in crate::fighters::ophicleide) fn panel(base: &mut RgbF, i: usize) {
             }
         }
     }
-    let heads = |f: &mut dyn FnMut(&mut Canvas, i32, (i32, i32), u8, usize)| {
+    let heads = |f: Draws<'_>| {
         let mut c = [Canvas::screen(), Canvas::screen()];
         for (n, &(x, y, k, from)) in EYES.iter().enumerate() {
             f(&mut c[(k - 1) as usize], k, (x / k, y / k), open(i, from), n);

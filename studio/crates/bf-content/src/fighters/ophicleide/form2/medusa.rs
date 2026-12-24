@@ -687,6 +687,7 @@ impl Reach {
     }
 
     /// Where its mouth is.
+    #[cfg(test)]
     pub fn mouth(&self) -> Pt {
         let m = self.head.pose.mouth(self.head.jaw);
         (self.joint.0 + m.0, self.joint.1 + m.1)

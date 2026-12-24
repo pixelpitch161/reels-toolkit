@@ -394,7 +394,7 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Hair) -> Option<Goal> {
             brow: x < LETS_GO,
             ..CALM
         };
-        a.body.holds = held || x >= OURS && x < LETS_GO + 0.05;
+        a.body.holds = held || (OURS..LETS_GO + 0.05).contains(&x);
         if held {
             a.body.lit = u32::MAX;
         }

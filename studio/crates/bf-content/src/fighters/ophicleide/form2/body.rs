@@ -527,6 +527,7 @@ fn plate(arc: f64, v: f64, lev: i32) -> i32 {
 
 impl Tube {
     /// The body's length on the screen.
+    #[cfg(test)]
     pub fn length(&self) -> f64 {
         self.slices.length()
     }
@@ -654,12 +655,6 @@ pub(super) fn snake(c: &mut Canvas, p: &[Node], state: &[Key], how: &Paint<'_>) 
     }
     collar(c, &t.slices, how.skin);
     t
-}
-
-/// How far the key `i` of `of` (from the ball) is from the ball on a body `length` px long: where the hump is when it claps.
-pub(super) fn key_arc(length: f64, i: usize, of: usize) -> f64 {
-    let (n, band) = fit_keys(length, of);
-    FIRST_KEY + i.saturating_sub(of - n) as f64 * band
 }
 
 /// The empty skin it leaves on the floor, without its head and still solid: pale, holes where the `n` keys were, a slack bag at the

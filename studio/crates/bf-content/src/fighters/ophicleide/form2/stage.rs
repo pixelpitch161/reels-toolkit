@@ -23,7 +23,6 @@ pub(super) struct Shot<'a> {
     /// The middles of both balls, where they stand on the floor, how big they are drawn (1: as in the middle of the ring).
     pub me: P2,
     pub foe: P2,
-    pub me_floor: P2,
     pub foe_floor: P2,
     pub foe_size: f64,
     /// Where the joint of its neck is.

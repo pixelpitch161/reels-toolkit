@@ -89,7 +89,8 @@ fn wins(a: &mut Actor, p: &PictureCtx, s: &Scene<'_>) -> Goal {
     let v = ending::win(&p.show).beats(s.t);
     a.turn = if v < -1.2 { a.turn } else { -1.0 };
     let us = |lid, lips| Face { lid, lips, ..CALM };
-    let (mut pose, mut face) = (Pose::AT_US, us(2, Lips::Line));
+    let mut pose = Pose::AT_US;
+    let mut face;
     // its neck, and the place the head comes down to
     let mut at: P2 = (46.0, -74.0);
     let mut head = 0.05;

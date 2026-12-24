@@ -39,6 +39,7 @@ pub(super) struct Grid {
 
 impl Grid {
     /// The board of a full ring, seen as usual, counted from the back corner.
+    #[cfg(test)]
     pub const USUAL: Grid = Grid {
         back: (177.0, 177.0),
         u: (30.0, 23.0),
@@ -50,11 +51,6 @@ impl Grid {
     pub fn at(&self, u: f64, v: f64, h: i32) -> Pt {
         let (x, y) = (self.u.0 * u + self.v.0 * v, self.u.1 * u + self.v.1 * v);
         (whole(self.back.0) + whole(x), whole(self.back.1) + whole(y) - h)
-    }
-
-    /// The middle of a square.
-    pub fn centre(&self, (u, v): Sq) -> Pt {
-        self.at(f64::from(u) + 0.5, f64::from(v) + 0.5, 0)
     }
 
     /// How big its squares are; 1 on the usual board.
