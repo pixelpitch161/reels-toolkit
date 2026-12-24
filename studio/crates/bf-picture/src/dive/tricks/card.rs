@@ -239,7 +239,7 @@ impl Card {
     }
 
     /// Its picture, `r` pixels to a ball's radius, its middle where `at` lies between the pixels.
-    fn face(&self, pics: &Pictures, yaw: f64, at: (f64, f64), r: f64) -> Option<Face> {
+    fn face(&self, pics: &Pictures, yaw: f64, at: (f64, f64), r: f64, behind: bool) -> Option<Face> {
         let art = pics.art(self.who);
         let ball = |empty: bool| {
             let look = BallOn {
@@ -268,7 +268,7 @@ impl Card {
                     img: Img::clone(&spr),
                 })
             }
-            Shows::Paper => paper(pics, art, yaw, self.roll, at, r),
+            Shows::Paper => paper(pics, art, yaw, self.roll, at, r, behind),
             Shows::Crayon(seed) => crayon(pics, self.who, yaw, self.roll, at, r, seed),
         }
     }
@@ -301,7 +301,10 @@ impl Card {
         let r = r.min(MOST);
         let s = view.to_screen(at.0, at.1, at.2);
         let yaw = self.yaw.unwrap_or_else(|| pics.kit.yaw_at(pics.art(self.who), at));
-        let (Some(page), Some(face)) = (Page::new(view, at, x, y), self.face(pics, yaw, s, r)) else {
+        let Some(page) = Page::new(view, at, x, y) else {
+            return;
+        };
+        let Some(face) = self.face(pics, yaw, s, r, page.behind) else {
             return;
         };
         let rim = self.edge.map_or(0.0, |e| (e.1 * k).clamp(1.0, 8.0));
@@ -336,7 +339,23 @@ impl Card {
             }
         };
         let line = self.cut() || rim > 0.0;
-        let reach = if line { rim.ceil() as i32 + 1 } else { 0 };
+        // how far off it each pixel round it is, squared: told by the pixels along its edge
+        let mut near = vec![f64::INFINITY; if line { w * h } else { 0 }];
+        let reach = rim.ceil() as i32 + 1;
+        for py in 0..if line { h as i32 } else { 0 } {
+            for px in 0..w as i32 {
+                let round = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+                if !solid(px, py) || round.iter().all(|d| solid(px + d.0, py + d.1)) {
+                    continue;
+                }
+                for y in (py - reach).max(0)..(py + reach + 1).min(h as i32) {
+                    for x in (px - reach).max(0)..(px + reach + 1).min(w as i32) {
+                        let v = &mut near[y as usize * w + x as usize];
+                        *v = v.min(f64::from((x - px) * (x - px) + (y - py) * (y - py)));
+                    }
+                }
+            }
+        }
         for py in 0..h as i32 {
             for px in 0..w as i32 {
                 let (sx, sy) = (x0 + px, y0 + py);
@@ -349,16 +368,7 @@ impl Card {
                 if !line {
                     continue;
                 }
-                // how far off it is
-                let mut near = f64::INFINITY;
-                for dy in -reach..=reach {
-                    for dx in -reach..=reach {
-                        if solid(px + dx, py + dy) {
-                            near = near.min(f64::from(dx * dx + dy * dy));
-                        }
-                    }
-                }
-                let near = near.sqrt();
+                let near = near[py as usize * w + px as usize].sqrt();
                 if near <= rim + 0.01 {
                     let col = self.edge.map_or(INK, |e| e.0);
                     // (lit from above)
@@ -431,7 +441,8 @@ fn blank(at: (f64, f64), r: f64) -> (Img<u8>, (f64, f64)) {
 }
 
 /// The round of white paper with the instrument printed on it.
-fn paper(pics: &Pictures, art: usize, yaw: f64, roll: f64, at: (f64, f64), r: f64) -> Option<Face> {
+/// Seen from `behind` it is blank.
+fn paper(pics: &Pictures, art: usize, yaw: f64, roll: f64, at: (f64, f64), r: f64, behind: bool) -> Option<Face> {
     let (mut img, c) = blank(at, r);
     let s = &mut Rgba(&mut img);
     px::disc(s, c, r + 1.3, INK, 1.0);
@@ -455,7 +466,7 @@ fn paper(pics: &Pictures, art: usize, yaw: f64, roll: f64, at: (f64, f64), r: f6
             }
         }
     }
-    if let Some(spr) = pics.kit.instrument(art, 0.92 * r, yaw, roll) {
+    if let Some(spr) = pics.kit.instrument(art, 0.92 * r, yaw, roll).filter(|_| !behind) {
         let (x0, y0) = (
             c.0.floor() as i32 - spr.w as i32 / 2,
             c.1.floor() as i32 - spr.h as i32 / 2,
@@ -536,10 +547,11 @@ fn crayon(pics: &Pictures, who: usize, yaw: f64, roll: f64, at: (f64, f64), r: f
 
 /// A page as the screen shows it: from a pixel to the page's point under it.
 struct Page {
-    pos: V3,
     m: [V3; 3],
     f: f64,
     c: (f64, f64),
+    /// Whether it is seen from behind.
+    behind: bool,
     /// Its middle from the camera, its normal, and what gives `u` and `v`.
     at: V3,
     n: V3,
@@ -585,10 +597,10 @@ impl Page {
             return None;
         }
         Some(Page {
-            pos: cam.pos,
             m: cam.m,
             f: cam.f,
             c: (cam.cx, cam.cy),
+            behind: dot(n, from) > 0.0,
             at: from,
             n,
             xs: a.map(|v| v / ka),
@@ -606,7 +618,6 @@ impl Page {
             return None;
         }
         let p: V3 = std::array::from_fn(|i| t * d[i] - self.at[i]);
-        debug_assert!(self.pos[0].is_finite());
         Some((dot(p, self.xs), dot(p, self.ys)))
     }
 
@@ -782,7 +793,7 @@ impl Fx<'_> {
         let r = Geo::BALL_R * card.size;
         let (at, x, y) = (card.place.at, card.place.x, card.place.y);
         let yaw = card.yaw.unwrap_or_else(|| pics.kit.yaw_at(pics.art(card.who), at));
-        let Some(face) = card.face(&pics, yaw, (0.0, 0.0), r.min(MOST)) else {
+        let Some(face) = card.face(&pics, yaw, (0.0, 0.0), r.min(MOST), false) else {
             return;
         };
         let geo = *self.geo();

@@ -209,7 +209,7 @@ impl Lamps {
                     let c = (c.0 - f64::from(px0), c.1 - f64::from(py0));
                     // dead lamps round where it was struck
                     for i in 0..9u32 {
-                        let r = |n: u64| px::rnd(u64::from(seed * 41 + i), n);
+                        let r = |n: u64| px::rnd(u64::from(*seed) * 41 + u64::from(i), n);
                         let (ang, d) = (r(1) * dmath::TAU, 0.42 * far * k * u * r(2));
                         let cell = (4.0 + 7.0 * r(3)) * k / 0.4;
                         let p = (c.0 + d * dmath::cos(ang), c.1 + d * dmath::sin(ang));
