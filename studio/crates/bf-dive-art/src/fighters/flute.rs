@@ -259,14 +259,25 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let way = angle(q, foot);
         let since = b - t.b;
         let back = hop(since, -REARS, -REACHES);
+        // (she holds on for a moment)
         let out = if since < 0.0 {
             ei(seg(since, -REACHES, 0.0))
         } else {
-            1.0 - eo(seg(since, 0.16, 0.8))
+            1.0 - eo(seg(since, 0.34, 0.88))
         };
-        let on = up(polar(foot, way, -0.62 * MID), MID + 10.0);
-        // (her head's length before it)
-        let head = up(polar((on.0, on.1), way, -34.0), on.2 + 6.0);
+        // she comes from the side, a little from above: over it stands its number, which would cover her head
+        let (co, si) = (dmath::cos(way), dmath::sin(way));
+        let side = if co.abs() > 0.1 {
+            co.signum()
+        } else {
+            // (right before or behind her: from the stage's middle)
+            (foot.0 - 0.5 * (s.geo.x0 + s.geo.x1())).signum()
+        };
+        let aim = up(foot, MID);
+        let steep = lerp(0.15, 0.35, seg(si, -0.8, 0.0));
+        let (dx, dy) = (74.0 * side * dmath::cos(steep), 0.7 * 74.0 * dmath::sin(steep));
+        let head = moved(aim, (-dx, -dy, dy));
+        (she.aim, she.side) = (aim, side);
         she.way = turned(she.way, way, seg(since, -REARS, -0.2) * (1.0 - seg(since, 0.5, 0.9)));
         let rest = moved(
             she.head,
@@ -278,8 +289,8 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
         she.head = between(rest, head, out);
         she.thrust = out;
-        she.hood *= (1.0 + 0.16 * back) * lerp(1.0, 0.5, out);
-        she.jaw = (0.7 * back).max(if since < 0.0 { out } else { 0.35 * out });
+        she.hood *= (1.0 + 0.16 * back) * lerp(1.0, 0.8, out);
+        she.jaw = (0.7 * back).max(if since < 0.0 { out } else { 0.8 * out });
         she.anger = 1.0 - seg(since, 0.5, 0.9);
         she.lean *= 1.0 - out;
         she.tongue *= 1.0 - out.max(back);
@@ -291,17 +302,12 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let foot = s.foot_at(who, it.from + t.b * s.beat);
         let (way, age) = (angle(q, foot), (b - t.b) * s.beat);
         let at = up(polar(foot, way, -0.8 * MID), MID + 10.0);
-        fx.blow(
-            at,
-            Some(way),
-            MINT,
-            0.85,
-            age,
-            u64::from(it.id) * 3 + (t.b * 4.0) as u64,
-        );
-        // one long white lunge
+        let seed = u64::from(it.id) * 3 + (t.b * 4.0) as u64;
+        fx.blow(at, Some(way), MINT, 0.85, age, seed);
+        // one long white lunge at whoever else she gets with it
+        let hers = bite.is_some_and(|x| x.b == t.b && x.who == t.who);
         let k = 1.0 - seg(b, t.b + 0.02, t.b + 0.4);
-        if b >= t.b - 0.06 && k > 0.0 {
+        if b >= t.b - 0.06 && k > 0.0 && !hers {
             let from = up(q, 86.0);
             let pts: Vec<P3> = (0..=8).map(|i| between(from, at, f64::from(i) / 8.0)).collect();
             fx.trail(&pts, 30.0 * k, WHITE, 0.8 * k);
@@ -355,7 +361,8 @@ fn basket(fx: &mut Fx, at: P3, size: f64, roll: f64, off: f64, tall: f64) {
     if (0.001..1.0).contains(&off) {
         // it flies off, spinning, and is gone
         let far = (52.0 * off, -20.0 * off, 0.7 * top + 120.0 * off * (1.6 - off));
-        let mut lid = Tool::sized(Place::facing(moved(at, far), 7.0 * off), size * (1.0 - ei(off)));
+        let place = Place::facing(behind(moved(at, far), 90.0 * off.min(0.5)), 7.0 * off);
+        let mut lid = Tool::sized(place, size * (1.0 - ei(off)));
         lid.oval((0.0, 0.0), 34.0, 19.0, CANE)
             .oval((0.0, 4.0), 24.0, 13.0, mix(CANE, WHITE, 0.3))
             .dot((0.0, 12.0), 5.5, DARK);
@@ -402,12 +409,17 @@ fn turned(a: f64, b: f64, k: f64) -> f64 {
     a + k * ((b - a + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI)
 }
 
+/// How high she stands over the rim of the basket at floor point `q`: as high as there is room.
+fn tall(s: &Scene, q: (f64, f64)) -> f64 {
+    128.0f64.min(headroom(s, up(q, 0.0)) - 26.0)
+}
+
 /// She sways upright out of the basket at floor point `q`, `k` of her height, looking `way`.
 fn rears(s: &Scene, q: (f64, f64), k: f64, way: f64, b: f64) -> cobra::Pose {
     let sway = wave(0.5 * b);
     // (its mouth is drawn so far up the page)
     let rim = RIM * std::f64::consts::FRAC_1_SQRT_2;
-    let tall = 128.0f64.min(headroom(s, up(q, 0.0)) - 26.0);
+    let tall = tall(s, q);
     let tick = b.rem_euclid(1.0);
     // she leans aside for whoever stands right behind her
     let spot = (q.0, q.1 - 100.0);
@@ -426,6 +438,8 @@ fn rears(s: &Scene, q: (f64, f64), k: f64, way: f64, b: f64) -> cobra::Pose {
         way,
         hood: 1.0 + 0.09 * (1.0 - seg(tick, 0.0, 0.5)),
         thrust: 0.0,
+        aim: up(q, 0.0),
+        side: 1.0,
         jaw: 0.0,
         anger: 0.0,
         lean: 0.1 * sway + 0.2 * k * aside,
@@ -852,11 +866,24 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&q) = it.came.sq.first() else { return };
     let at = s.at(q);
     // the bottle drops far away and glows; whoever gets there drinks it
+    let size = (headroom(s, up(at, 0.0)) * std::f64::consts::FRAC_1_SQRT_2 / 78.0).clamp(0.88, 1.15);
+    // (it stands a step aside, to the stage's middle, for whoever stands right before it)
+    let spot = (at.0, at.1 + 100.0);
+    let hidden = s.nearest(spot, 90.0, |_| false).map_or(0.0, |f| {
+        let near = 1.0 - dist(s.foot(f), spot) / 90.0;
+        eo((2.0 * near).min(1.0))
+    });
+    let inner = if at.0 > 0.5 * (s.geo.x0 + s.geo.x1()) {
+        -1.0
+    } else {
+        1.0
+    };
+    let stands = (at.0 + 50.0 * hidden * inner, at.1);
     let falls = seg(b, 0.6, 1.3);
     if b < 0.6 {
         return;
     }
-    fx.dust(at, 46.0, seg(b, 1.3, 2.1), u64::from(it.id));
+    fx.dust(stands, 46.0, seg(b, 1.3, 2.1), u64::from(it.id));
     let drinker = drinks.and_then(|t| t.who.first().copied()).filter(|_| out > 0.0);
     let pulse = 0.75 + 0.25 * wave(b);
     let left = 1.0 - seg(out, 0.6, 0.9);
@@ -877,11 +904,34 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         Some(who) => {
             let (x, y, top) = s.top(who);
             let u = eo(seg(out, 0.0, 0.3));
-            (between(up(at, h), (x + 34.0, y, top + 8.0), u), -2.1 * u)
+            (between(up(stands, h), (x + 40.0, y, top + 20.0), u), -2.1 * u)
         }
-        None => (up(at, h), 0.0),
+        None => (up(stands, h), 0.0),
     };
-    bottle(fx, foot, 1.15 * left, roll);
+    let shut = drinker.is_none() || out < 0.08;
+    if !shut {
+        // glug, glug, glug out of its neck into the glass
+        let far = 62.0 * size * left;
+        let (x, y) = (
+            far * dmath::sin(roll),
+            far * dmath::cos(roll) * std::f64::consts::FRAC_1_SQRT_2,
+        );
+        let mouth = behind(moved(foot, (x, -y, y)), -4.0);
+        for i in 0..3 {
+            let k = seg(out, 0.18 + 0.12 * f64::from(i), 0.42 + 0.12 * f64::from(i));
+            if k > 0.0 && k < 1.0 {
+                let fall = 0.707 * (4.0 + 34.0 * k * k);
+                let mut t = Tool::sized(
+                    Place::facing(moved(mouth, (-3.0, fall, -fall)), 0.0),
+                    bump(0.25 + 0.6 * k),
+                );
+                t.slab(&[(-6.0, 1.0), (0.0, 14.0), (6.0, 1.0)], BREW)
+                    .dot((0.0, 0.0), 6.5, BREW);
+                fx.tool(t);
+            }
+        }
+    }
+    bottle(fx, foot, size * left, roll, shut);
 }
 
 /// A bubble of the poison.
@@ -893,27 +943,52 @@ fn bubble(fx: &mut Fx, at: P3, r: f64) {
     fx.tool(t);
 }
 
-/// The antidote: a fat green bottle with a cork and a white label.
-fn bottle(fx: &mut Fx, at: P3, size: f64, roll: f64) {
+/// What is in the bottle.
+const BREW: V3 = [132.0, 236.0, 150.0];
+
+/// The antidote: a fat green bottle with a red cross on its white label, and with its cork if it is `shut`.
+fn bottle(fx: &mut Fx, at: P3, size: f64, roll: f64, shut: bool) {
     if size < 0.05 {
         return;
     }
-    const GLASS: V3 = [40.0, 168.0, 84.0];
+    const GLASS: V3 = [48.0, 184.0, 92.0];
+    const DEEP: V3 = [22.0, 118.0, 70.0];
+    const RED: V3 = [228.0, 40.0, 54.0];
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    t.oval((0.0, 23.0), 25.0, 23.0, GLASS)
-        .slab(&[(-10.0, 40.0), (-7.5, 60.0), (7.5, 60.0), (10.0, 40.0)], GLASS)
-        .rod((-8.0, 60.0), (8.0, 60.0), 3.0, mix(GLASS, WHITE, 0.35))
+    if shut {
+        t.slab(
+            &[(-7.0, 60.0), (-8.5, 76.0), (8.5, 76.0), (7.0, 60.0)],
+            [206.0, 150.0, 92.0],
+        );
+    }
+    t.slab(&[(-13.0, 38.0), (-9.0, 60.0), (9.0, 60.0), (13.0, 38.0)], GLASS)
+        .slab(&[(2.0, 40.0), (2.0, 60.0), (9.0, 60.0), (12.0, 40.0)], DEEP)
+        .flat()
+        .rod((-10.0, 60.5), (10.0, 60.5), 3.6, BREW)
+        .oval((0.0, 24.0), 28.0, 25.0, GLASS);
+    // its dark side
+    let round = |r: f64, a: f64| (r * 28.0 * dmath::cos(a), 24.0 + r * 25.0 * dmath::sin(a));
+    let mut side: Vec<(f64, f64)> = (0..=8).map(|i| round(0.98, -1.9 + 2.6 * f64::from(i) / 8.0)).collect();
+    side.push((10.0, 24.0));
+    t.slab(&side, DEEP)
+        .flat()
         .slab(
-            &[(-6.0, 62.0), (-7.0, 73.0), (7.0, 73.0), (6.0, 62.0)],
-            [198.0, 144.0, 90.0],
+            &[
+                (-20.0, 9.0),
+                (-22.0, 23.0),
+                (-20.0, 37.0),
+                (20.0, 37.0),
+                (22.0, 23.0),
+                (20.0, 9.0),
+            ],
+            [255.0, 253.0, 244.0],
         )
-        .slab(
-            &[(-15.0, 12.0), (-15.0, 31.0), (15.0, 31.0), (15.0, 12.0)],
-            [250.0, 250.0, 240.0],
-        )
-        .rod((-7.0, 21.5), (7.0, 21.5), 2.8, [226.0, 52.0, 60.0])
-        .rod((0.0, 14.5), (0.0, 28.5), 2.8, [226.0, 52.0, 60.0])
-        .taper(&[(-17.0, 34.0), (-20.0, 24.0)], 2.6, 2.0, WHITE)
+        .flat()
+        .rod((-9.0, 23.0), (9.0, 23.0), 3.8, RED)
+        .flat()
+        .rod((0.0, 14.0), (0.0, 32.0), 3.8, RED)
+        .flat()
+        .taper(&[(-14.0, 42.0), (-7.5, 47.0), (-6.0, 56.0)], 2.6, 1.8, WHITE)
         .hot();
     fx.tool(t);
 }

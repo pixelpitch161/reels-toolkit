@@ -2,7 +2,7 @@
 //! about, a mole with two cards, somebody flat on the glass, and a penalty with a golden boot.
 
 use bf_picture::dive::air::Band;
-use bf_picture::dive::tricks::{Crack, Viewer};
+use bf_picture::dive::tricks::{Card, Crack, Viewer};
 
 use super::prelude::*;
 
@@ -51,8 +51,6 @@ const BLACK: V3 = [30.0, 26.0, 40.0];
 struct Leather(V3, V3, V3);
 
 const ORANGE: Leather = Leather([255.0, 104.0, 40.0], [168.0, 48.0, 28.0], [255.0, 214.0, 150.0]);
-
-const GOLDEN: Leather = Leather([246.0, 172.0, 14.0], [150.0, 82.0, 8.0], [255.0, 240.0, 150.0]);
 
 /// How high its legs hold its ball.
 const TALL: f64 = 76.0;
@@ -113,24 +111,10 @@ fn boot(t: &mut Tool, at: (f64, f64), side: f64, tip: f64, k: f64, of: &Leather)
         (-30.0, 14.0),
     ];
     t.slab(&upper.map(p), of.0);
-    if k > 3.0 {
-        // (so big a thing would be bleached by the light: it has its own)
-        let shade = [(-28.0, 4.0), (30.0, 4.0), (27.0, 11.0), (12.0, 13.0), (-29.0, 13.0)];
-        let shine = [(-24.0, 34.0), (-19.0, 34.0), (-20.0, 19.0), (-25.0, 17.0)];
-        t.flat().slab(&shade.map(p), mix(of.0, of.1, 0.55)).flat();
-        t.slab(&shine.map(p), of.2).flat();
-    }
     t.slab(&[(-29.0, 6.0), (32.0, 6.0), (29.0, -2.0), (-26.0, -2.0)].map(p), of.1);
     t.slab(&[(-17.0, 7.0), (-9.0, 7.0), (1.0, 21.0), (-5.0, 23.0)].map(p), of.2)
         .flat();
     t.slab(&[(-29.0, 33.0), (0.0, 34.0), (0.0, 42.0), (-29.0, 41.0)].map(p), SOCK);
-    if k > 3.0 {
-        // (as big as that it has laces)
-        for i in 0..3 {
-            let (x, y) = (1.0 + 6.5 * f64::from(i), 25.0 - 3.0 * f64::from(i));
-            t.rod(p((x - 2.5, y - 5.0)), p((x + 3.5, y + 0.5)), 1.3 * k, SOCK);
-        }
-    }
 }
 
 /// A leg in a striped sock from `hip` by `knee` to `foot`, `r` in radius.
@@ -307,67 +291,101 @@ fn kicked(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     Body::SAME
 }
 
-/// The black patches and the seams of a football on a ball round `mid`, `r` in radius, that has rolled so many `units` towards
-/// `way`; `k`: how much of them there is.
-fn football(fx: &mut Fx, mid: P3, r: f64, way: f64, units: f64, k: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let turned = |v: P3| {
-        let (a, (c, si)) = ((-dmath::sin(way), dmath::cos(way)), {
-            let by = units / 42.0 + 0.5;
-            (dmath::cos(by), dmath::sin(by))
-        });
-        let dot = (a.0 * v.0 + a.1 * v.1) * (1.0 - c);
-        (
-            v.0 * c + a.1 * v.2 * si + a.0 * dot,
-            v.1 * c - a.0 * v.2 * si + a.1 * dot,
-            v.2 * c + (a.0 * v.1 - a.1 * v.0) * si,
-        )
-    };
+/// Makes a football of somebody, `k` of it: a white ball with black patches round its instrument and seams between them.
+/// `body` is how its ball is held now, and it has rolled so many `units` towards `way`.
+fn football(fx: &mut Fx, s: &Scene, who: usize, body: &Body, (way, units): (f64, f64), k: f64) {
     const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
-    let near = |p: P3| H * (p.1 + p.2);
+    const PANEL: V3 = [250.0, 250.0, 255.0];
+    const DIM: V3 = [196.0, 198.0, 222.0];
+    const SEAM: V3 = [146.0, 146.0, 172.0];
+    let Some((_, r)) = s.ball(who).filter(|_| k > 0.05) else {
+        return;
+    };
+    // (the rim of its glass stays, and a ball that is pressed flat still stands on its foot)
+    let (wide, high) = body.squash;
+    let page = s.inside(who);
+    let mid = page.point((0.0, -r * (1.0 - high)));
+    let page = page.moved(behind(mid, -2.0));
+    let r = 0.93 * r;
+    let dot = |p: P3, q: P3| p.0 * q.0 + p.1 * q.1 + p.2 * q.2;
     let unit = |p: P3| {
-        let l = (p.0 * p.0 + p.1 * p.1 + p.2 * p.2).sqrt();
+        let l = dot(p, p).sqrt().max(1e-6);
         (p.0 / l, p.1 / l, p.2 / l)
     };
-    let on = behind(mid, -40.0);
+    // rolled about the way across `way`
+    let (c, si) = (dmath::cos(units / MID), dmath::sin(units / MID));
+    let across = (-dmath::sin(way), dmath::cos(way));
+    let turned = |v: P3| {
+        let along = (across.0 * v.0 + across.1 * v.1) * (1.0 - c);
+        (
+            v.0 * c + across.1 * v.2 * si + across.0 * along,
+            v.1 * c - across.0 * v.2 * si + across.1 * along,
+            v.2 * c + (across.0 * v.1 - across.1 * v.0) * si,
+        )
+    };
+    // a point of the ball on the page, and how far on this side of its edge it is
+    let near = |p: P3| H * (p.1 + p.2);
     let seen = |p: P3| {
-        // (what is just round the edge is on it)
         let n = near(p).min(0.0);
         let p = unit((p.0, p.1 - H * n, p.2 - H * n));
-        page(mid, (mid.0 + r * p.0, mid.1 + r * p.1, mid.2 + r * p.2))
+        (wide * r * p.0, high * r * H * (p.2 - p.1))
     };
-    let phi = 1.618_034;
-    let mut tips: Vec<P3> = Vec::new();
-    for (x, y) in [(1.0, phi), (1.0, -phi), (-1.0, phi), (-1.0, -phi)] {
-        tips.extend([(0.0, x, y), (x, y, 0.0), (y, 0.0, x)].map(unit).map(turned));
+    // its twelve patches: at rest one of them looks at us, and that one is left out for the instrument
+    let mut tips: Vec<P3> = vec![(0.0, H, H)];
+    for i in 0..5 {
+        let a = dmath::PI * (0.5 + 0.4 * f64::from(i));
+        let (x, y) = (0.894_427 * dmath::cos(a), 0.894_427 * dmath::sin(a));
+        tips.push((x, H * (0.447_214 - y), H * (0.447_214 + y)));
     }
-    let dot = |p: P3, q: P3| p.0 * q.0 + p.1 * q.1 + p.2 * q.2;
-    let mut t = Tool::new(Place::facing(on, 0.0));
-    for &c in tips.iter().filter(|&&c| near(c) > -0.1) {
+    let others: Vec<P3> = tips.iter().map(|p| (-p.0, -p.1, -p.2)).collect();
+    tips.extend(others);
+    let tips: Vec<P3> = tips.into_iter().map(turned).collect();
+    let mut t = Tool::new(page);
+    let full = k.min(1.0);
+    t.oval((0.0, 0.0), full * wide * r, full * high * r, DIM).flat();
+    t.oval(
+        (-0.07 * r * full, 0.09 * r * full),
+        0.93 * full * wide * r,
+        0.91 * full * high * r,
+        PANEL,
+    )
+    .flat();
+    for (i, &c) in tips.iter().enumerate().filter(|(_, c)| near(**c) > -0.35) {
         let mut round: Vec<P3> = tips
             .iter()
             .copied()
             .filter(|&n| dot(c, n) > 0.2 && dot(c, n) < 0.9)
             .collect();
-        for &n in &round {
-            let (p, q) = (unit(between(c, n, 0.25)), unit(between(c, n, 0.5)));
-            if near(q) > 0.0 && k > 0.6 {
-                t.rod(seen(p), seen(q), 0.5, BLACK).flat();
-            }
-        }
         // the five round it, in order
-        let u = unit((round[0].0 - c.0, round[0].1 - c.1, round[0].2 - c.2));
+        let u = unit(moved(round[0], (-0.447 * c.0, -0.447 * c.1, -0.447 * c.2)));
         let v = (c.1 * u.2 - c.2 * u.1, c.2 * u.0 - c.0 * u.2, c.0 * u.1 - c.1 * u.0);
         let turn = |n: &P3| dmath::atan2(dot(*n, v), dot(*n, u));
         round.sort_by(|p, q| turn(p).total_cmp(&turn(q)));
-        let patch: Vec<(f64, f64)> = round.iter().map(|&n| seen(unit(between(c, n, 0.25 * k)))).collect();
-        if near(c) > 0.05 {
+        let corner = |n: P3, far: f64| unit(between(c, n, far));
+        if k > 0.7 {
+            for &n in &round {
+                let (p, q) = (corner(n, 0.31), corner(n, 0.5));
+                if near(p) > 0.0 && near(q) > 0.0 {
+                    t.rod(seen(p), seen(q), 0.4, SEAM).flat();
+                }
+            }
+        }
+        let patch: Vec<(f64, f64)> = round.iter().map(|&n| seen(corner(n, 0.31 * k))).collect();
+        if i == 0 {
+            for (p, q) in patch.iter().zip(patch.iter().cycle().skip(1)) {
+                t.rod(*p, *q, 0.4, SEAM).flat();
+            }
+        } else {
             t.slab(&patch, BLACK).flat();
         }
     }
     fx.tool(t);
+    // (a tool lies 8 nearer than its place)
+    fx.card(
+        Card::instrument(who, page.moved(behind(mid, -16.0)))
+            .roll(body.roll)
+            .squash(wide, high),
+    );
 }
 
 /// A red and white board that pops up out of the floor at `at`, across the way `way`, `k` of it.
@@ -474,10 +492,9 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.dust(s.at(step.1), 52.0, seg(b, step.0.1, step.0.1 + 0.7), one);
     }
     // whom it kicks is a football now
-    let mid = s.mid(kick.foe);
     if s.there(kick.foe) {
-        let r = s.ball(kick.foe).map_or(42.0, |b| b.1);
-        football(fx, mid, r, kick.way, kick.rolled(b), Kick::patched(b));
+        let held = kicked(s, p, b, kick.foe);
+        football(fx, s, kick.foe, &held, (kick.way, kick.rolled(b)), Kick::patched(b));
     }
     // BOOM, and off it flies with a white tail
     let age = b * s.beat;
@@ -530,8 +547,10 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 const TEARS: V3 = [96.0, 190.0, 255.0];
 const YELLOW: V3 = [255.0, 220.0, 40.0];
 const EARTH: V3 = [150.0, 102.0, 66.0];
-const FUR: V3 = [228.0, 204.0, 190.0];
+const FUR: V3 = [142.0, 104.0, 92.0];
+const MUZZLE: V3 = [232.0, 204.0, 184.0];
 const PINK: V3 = [255.0, 134.0, 164.0];
+const CLAW: V3 = [255.0, 246.0, 226.0];
 const LENS: V3 = [206.0, 240.0, 255.0];
 const SHIRT: V3 = [48.0, 44.0, 66.0];
 
@@ -606,69 +625,140 @@ fn card(fx: &mut Fx, at: P3, (roll, turn): (f64, f64), k: f64, col: V3) {
 }
 
 /// The referee, a mole that hardly sees anything, in its hill at `at`: `out` of it, looking to the side `side` (1 right). Its arm
-/// is `swung`: -1 far back, 0 straight up, 1 right in front of it; it `blows` into its whistle. Where its hand is.
-fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64) -> P3 {
+/// is `swung`: -1 far back, 0 straight up, 1 right in front of it; it `blows` into its whistle. Where its hand is, and its whistle.
+fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64) -> (P3, P3) {
     let k = 1.22 * out.max(0.0);
-    let way = if side > 0.0 { 0.24 } else { 0.76 } * dmath::PI;
+    let way = if side > 0.0 { 0.17 } else { 0.83 } * dmath::PI;
     let mut c = Critter::new(up(at, 0.0), way, k);
     // its arm swings over its head to the front
     let turn = 0.5 * dmath::PI * (1.0 - swung);
-    let hand = (40.0 * dmath::cos(turn), side * 20.0, 44.0 + 52.0 * dmath::sin(turn));
-    c.limb((0.0, 0.0, 2.0), (0.0, 0.0, 34.0), 24.0, 19.0, SHIRT)
-        .limb((1.0, 0.0, 41.0), (2.0, 0.0, 44.0), 16.0, 15.0, WHITE)
-        .limb((8.0, -side * 20.0, 32.0), (18.0, -side * 27.0, 16.0), 7.5, 7.0, SHIRT)
-        .ball((20.0, -side * 28.0, 12.0), 9.0, PINK)
+    let (co, si) = (dmath::cos(turn), dmath::sin(turn));
+    let hand = (40.0 * co, side * 22.0, 44.0 + 52.0 * si);
+    c.limb((0.0, 0.0, 2.0), (-2.0, 0.0, 34.0), 24.0, 19.0, SHIRT)
+        .limb((-3.0, 0.0, 42.0), (-2.0, 0.0, 45.0), 16.0, 15.0, WHITE)
         .bend(
             &[
-                (0.0, side * 18.0, 36.0),
-                (0.5 * hand.0, side * 25.0, 0.5 * (hand.2 + 36.0)),
+                (-8.0, side * 18.0, 36.0),
+                (0.4 * hand.0 - 6.0, side * 31.0, 0.5 * (hand.2 + 36.0)),
                 hand,
             ],
             7.5,
-            7.0,
+            6.5,
             SHIRT,
-        )
-        .ball(hand, 10.0, PINK)
-        .from((2.0, 0.0, 66.0), 0.0, -0.12 * blows)
-        .ball((0.0, 0.0, 0.0), 23.0, FUR)
-        .ears((-6.0, 16.0, 12.0), 8.0, (8.0, 8.0), 0.8, FUR, PINK)
-        .limb((14.0, 0.0, -6.0), (33.0, 0.0, -6.0), 13.0, 7.5, mix(FUR, WHITE, 0.35))
-        .ball((40.0, 0.0, -4.0), 7.5, PINK)
-        .disc((17.0, 12.5, 7.0), (1.0, 0.35, 0.25), 14.0, BLACK)
-        .disc((19.0, 12.5, 7.2), (1.0, 0.35, 0.25), 11.0, LENS)
-        .disc((17.0, -12.5, 7.0), (1.0, -0.35, 0.25), 14.0, BLACK)
-        .disc((19.0, -12.5, 7.2), (1.0, -0.35, 0.25), 11.0, LENS)
-        .patch((27.0, 12.0, 7.0), 3.2, BLACK)
-        .patch((27.0, -12.0, 7.0), 3.2, BLACK)
-        .limb((28.0, 0.0, -16.0), (38.0, 0.0, -17.0), 4.0, 4.0, RED)
-        .ball((41.0, 0.0, -21.0), 8.5 + 1.5 * blows, RED)
-        .patch((44.0, 0.0, -18.0), 2.6, BLACK);
-    let spot = {
+        );
+    // a digger's hand: broad and pink, with long claws
+    for i in 0..4 {
+        let a = turn + 0.52 * (f64::from(i) - 1.5);
+        let tip = |far: f64| (hand.0 + far * dmath::cos(a), hand.1, hand.2 + far * dmath::sin(a));
+        c.limb(tip(9.0), tip(22.0), 3.2, 1.4, CLAW).nearer(-1.0);
+    }
+    c.ball(hand, 12.5, PINK);
+    // its head runs out into a long snout with a big pink nose; ears it has none
+    c.from((-6.0, 0.0, 69.0), side * 0.2, -0.06 - 0.12 * blows)
+        .limb((-3.0, 0.0, 1.0), (30.0, 0.0, -9.0), 25.0, 10.5, FUR)
+        .limb((28.0, 0.0, -11.0), (41.0, 0.0, -10.0), 9.5, 6.5, MUZZLE)
+        .nearer(2.0)
+        .ball((48.0, 0.0, -6.0), 8.5, PINK)
+        .patch((50.0, side * 2.0, -2.0), 2.4, mix(PINK, WHITE, 0.7))
+        .nearer(6.0);
+    // its thick glasses, with a pinprick of an eye in each
+    c.limb((8.0, side * 21.0, 8.0), (-10.0, side * 24.0, 7.0), 2.0, 2.0, BLACK)
+        .nearer(9.0);
+    for y in [-10.5, 10.5] {
+        let face = (1.0, 0.04 * y, 0.3);
+        c.disc((19.0, y, 7.0), face, 11.0, BLACK)
+            .nearer(4.0)
+            .disc((21.0, y, 7.4), face, 8.6, LENS)
+            .nearer(4.0)
+            .patch((25.0, y, 6.0), 2.8, BLACK)
+            .nearer(4.0);
+    }
+    // the whistle in its mouth, on a red cord round its neck
+    c.limb((27.0, 0.0, -19.0), (41.0, 0.0, -24.0), 3.6, 3.6, STUD)
+        .nearer(4.0)
+        .disc((41.0, side * 2.0, -30.0), (0.1, side, 0.3), 9.0 + blows, STUD)
+        .nearer(5.0)
+        .patch((36.0, side * 5.0, -23.0), 2.2, BLACK)
+        .nearer(8.0)
+        .limb((41.0, side * 6.0, -38.0), (8.0, side * 13.0, -31.0), 1.8, 1.8, RED)
+        .nearer(6.0);
+    let (hand, whistle) = {
         let mut body = c.clone();
-        body.from((0.0, 0.0, 0.0), 0.0, 0.0).spot(hand)
+        let whistle = body.spot((52.0, 0.0, -27.0));
+        (body.from((0.0, 0.0, 0.0), 0.0, 0.0).spot(hand), whistle)
     };
     // its hill: a dark hole behind it, and the earth it has thrown up before it
     let e = out.clamp(0.0, 1.0);
-    fx.floor().disc(at, 46.0 * e, EARTH.map(|v| 0.45 * v), 1.0);
-    let mut back = Tool::new(Place::facing((at.0, at.1 - 16.0, 6.0), 0.0));
-    for x in [-30.0, -12.0, 10.0, 29.0] {
-        back.dot((x * e, 0.0), 12.0 * e, mix(EARTH, BLACK, 0.25));
-    }
-    fx.tool(back);
+    let (light, dark) = (mix(EARTH, WHITE, 0.2), mix(EARTH, BLACK, 0.34));
+    fx.floor().disc(at, 40.0 * e, EARTH.map(|v| 0.45 * v), 1.0);
+    let hill = |fx: &mut Fx, on: P3, rim: &[(f64, f64)], clods: &[(f64, f64, f64, V3)]| {
+        let mut t = Tool::sized(Place::facing(on, 0.0), (HEAP / 60.0 * e).max(0.02));
+        t.slab(rim, EARTH);
+        for &(x, y, r, col) in clods {
+            t.dot((x, y), r, col).flat();
+        }
+        fx.tool(t);
+    };
+    hill(
+        fx,
+        (at.0, at.1 - 20.0, 6.0),
+        &[
+            (-44.0, -10.0),
+            (-36.0, 8.0),
+            (-20.0, 14.0),
+            (2.0, 11.0),
+            (22.0, 15.0),
+            (37.0, 7.0),
+            (44.0, -10.0),
+        ],
+        &[(-28.0, 3.0, 5.0, dark), (24.0, 4.0, 5.0, dark)],
+    );
     c.draw(fx);
-    let mut heap = Tool::new(Place::facing((at.0, at.1 + 24.0, 6.0), 0.0));
-    for (x, y, r) in [
-        (-37.0, 6.0, 12.0),
-        (36.0, 5.0, 13.0),
-        (-20.0, -2.0, 15.0),
-        (20.0, -3.0, 15.0),
-        (0.0, -5.0, 16.0),
-    ] {
-        heap.dot((x * e, y * e), r * e, EARTH);
+    hill(
+        fx,
+        (at.0, at.1 + 26.0, 6.0),
+        &[
+            (-60.0, -13.0),
+            (-52.0, 1.0),
+            (-43.0, 11.0),
+            (-31.0, 9.0),
+            (-21.0, 15.0),
+            (-8.0, 10.0),
+            (6.0, 14.0),
+            (18.0, 9.0),
+            (31.0, 13.0),
+            (43.0, 9.0),
+            (52.0, 0.0),
+            (60.0, -13.0),
+            (38.0, -21.0),
+            (0.0, -24.0),
+            (-38.0, -21.0),
+        ],
+        &[
+            (-40.0, 1.0, 4.5, light),
+            (-26.0, 4.0, 5.5, light),
+            (-31.0, -11.0, 4.5, dark),
+            (-12.0, -5.0, 4.5, dark),
+            (-3.0, 4.0, 5.0, light),
+            (8.0, -14.0, 5.0, dark),
+            (17.0, 1.0, 4.0, light),
+            (28.0, -13.0, 4.5, dark),
+            (43.0, -9.0, 4.0, dark),
+        ],
+    );
+    // the other hand lies on the edge of the hole
+    let mut paw = Tool::sized(Place::facing((at.0 + 28.0 * side, at.1 + 32.0, 13.0), 0.0), e.max(0.02));
+    for i in 0..4 {
+        let x = side * (-9.0 + 6.4 * f64::from(i));
+        paw.taper(&[(x, -4.0), (1.35 * x, -17.0)], 4.0, 2.0, CLAW);
     }
-    fx.tool(heap);
-    spot
+    paw.oval((0.0, 2.0), 15.0, 9.5, PINK);
+    fx.tool(paw);
+    (hand, whistle)
 }
+
+/// Half as wide as its hill is.
+const HEAP: f64 = 48.0;
 
 /// Where the hill of the mole is that comes up beside `who`, as `told`, and to which side it looks from there.
 fn hill(s: &Scene, told: &Told, who: usize) -> ((f64, f64), f64) {
@@ -676,9 +766,9 @@ fn hill(s: &Scene, told: &Told, who: usize) -> ((f64, f64), f64) {
     let (to, on) = (s.at(q), s.foot(who));
     let side = if to.0 > on.0 + 1.0 { -1.0 } else { 1.0 };
     // (right beside it, a little in front; or before it, but not right in its way)
-    let at = along(on, to, 0.86);
+    let at = along(on, to, if to.1 > on.1 + 1.0 { 1.15 } else { 0.96 });
     let aside = 46.0 * (1.0 - seg((to.0 - on.0).abs(), 0.0, 60.0));
-    let x = (at.0 - side * aside).clamp(30.0, s.geo.side() - 30.0);
+    let x = (at.0 - side * aside).clamp(HEAP, s.geo.side() - HEAP);
     ((x, at.1 + 14.0), side)
 }
 
@@ -691,13 +781,13 @@ fn books(fx: &mut Fx, s: &Scene, told: &Told, who: usize, b: f64, (col, size): (
         let swung = if b < 0.0 {
             lerp(lerp(-0.2, -0.75, eo(seg(b, -0.55, -0.2))), 1.0, ei(seg(b, -0.16, 0.0)))
         } else {
-            lerp(1.0, 0.2, eo(seg(b, 0.3, 0.8)))
+            lerp(1.0, 1.35, eo(seg(b, 0.3, 0.8)))
         };
         let blows = there(b, -0.72, -0.2, 0.08);
-        let hand = mole(fx, at, side, out, swung, blows);
+        let (hand, whistle) = mole(fx, at, side, out, swung, blows);
         if blows > 0.0 {
             for (i, r) in [16.0, 28.0].into_iter().enumerate() {
-                let from = (at.0 + side * 52.0, at.1 + 18.0, 62.0);
+                let from = behind(whistle, -30.0);
                 let way = if side > 0.0 { 0.0 } else { dmath::PI };
                 let u = (6.0 * b + 0.5 * i as f64).rem_euclid(1.0);
                 fx.arc3(from, r + 10.0 * u, way - 0.6, way + 0.6, 5.0, WHITE, blows * (1.0 - u));
@@ -1536,6 +1626,167 @@ fn pouch(fx: &mut Fx, s: &Scene, who: usize, pitch: &Pitch, k: f64) {
     fx.tool(t);
 }
 
+/// The golden boot on a page as [`boot`] is, but as big as a stage: a round toe with a cap, laces with a bow, a white sole with
+/// its studs. (So big a thing would be bleached by the light: all of it has its own light and shade.)
+fn golden(t: &mut Tool, at: (f64, f64), tip: f64, k: f64) {
+    const GOLD_OF: [V3; 5] = [
+        [120.0, 62.0, 6.0],
+        [196.0, 116.0, 8.0],
+        [246.0, 172.0, 14.0],
+        [255.0, 214.0, 70.0],
+        [255.0, 246.0, 178.0],
+    ];
+    const SOLE: [V3; 2] = [[246.0, 244.0, 250.0], [176.0, 172.0, 200.0]];
+    let (co, si) = (dmath::cos(tip), dmath::sin(tip));
+    let p = |(x, y): (f64, f64)| {
+        let (x, y) = (k * (x * co - y * si), k * (x * si + y * co));
+        (at.0 - x, at.1 + y)
+    };
+    let mut piece = |pts: &[(f64, f64)], col: V3| {
+        let pts: Vec<(f64, f64)> = pts.iter().map(|&q| p(q)).collect();
+        t.slab(&pts, col).flat();
+    };
+    // the studs, their far side in the shade
+    for x in [-23.5, -13.0, 5.0, 14.5, 24.0] {
+        piece(
+            &[(x - 3.6, 0.0), (x + 3.6, 0.0), (x + 2.2, -9.0), (x - 2.2, -9.0)],
+            STUD,
+        );
+        piece(
+            &[(x - 3.6, 0.0), (x - 0.6, 0.0), (x - 0.4, -9.0), (x - 2.2, -9.0)],
+            SOLE[1],
+        );
+        piece(
+            &[(x - 2.3, -7.2), (x + 2.3, -7.2), (x + 2.0, -9.6), (x - 2.0, -9.6)],
+            HOOP,
+        );
+    }
+    // the leather: all of it, its foot and its heel in the shade, and the light on its toe
+    let upper = [
+        (-28.0, 38.0),
+        (-21.0, 35.0),
+        (-13.0, 34.5),
+        (-6.0, 38.0),
+        (0.0, 42.0),
+        (1.5, 35.0),
+        (5.0, 28.5),
+        (11.0, 24.5),
+        (18.0, 21.5),
+        (24.0, 18.0),
+        (28.5, 13.5),
+        (31.0, 8.5),
+        (31.0, 3.0),
+        (-28.0, 3.0),
+        (-30.5, 10.0),
+        (-30.0, 22.0),
+    ];
+    piece(&upper, GOLD_OF[2]);
+    piece(
+        &[
+            (-30.4, 14.0),
+            (-14.0, 9.5),
+            (4.0, 8.0),
+            (20.0, 9.0),
+            (30.6, 9.8),
+            (31.0, 3.0),
+            (-28.0, 3.0),
+            (-30.5, 10.0),
+        ],
+        GOLD_OF[1],
+    );
+    piece(
+        &[
+            (-30.0, 24.0),
+            (-23.0, 23.0),
+            (-18.0, 14.0),
+            (-17.0, 3.0),
+            (-28.0, 3.0),
+            (-30.5, 10.0),
+        ],
+        GOLD_OF[1],
+    );
+    piece(
+        &[
+            (13.0, 22.0),
+            (18.0, 20.0),
+            (23.5, 16.8),
+            (27.0, 13.0),
+            (23.0, 13.6),
+            (17.0, 16.8),
+            (12.0, 19.0),
+        ],
+        GOLD_OF[4],
+    );
+    // two bright bands down its side
+    piece(&[(-15.0, 31.0), (-10.0, 31.0), (-1.0, 9.0), (-7.5, 9.5)], GOLD_OF[4]);
+    piece(&[(-5.5, 29.0), (-1.5, 27.5), (6.0, 9.0), (1.0, 9.0)], GOLD_OF[4]);
+    // the sole
+    piece(
+        &[
+            (-29.0, 4.0),
+            (-2.0, 4.6),
+            (31.4, 4.6),
+            (33.0, 2.5),
+            (30.0, -1.4),
+            (7.0, -1.4),
+            (-2.0, 0.8),
+            (-10.0, -1.4),
+            (-28.0, -1.4),
+            (-30.5, 1.0),
+        ],
+        SOLE[0],
+    );
+    piece(
+        &[
+            (-30.0, 1.0),
+            (-2.0, 1.8),
+            (32.0, 1.2),
+            (30.0, -1.4),
+            (7.0, -1.4),
+            (-2.0, 0.8),
+            (-10.0, -1.4),
+            (-28.0, -1.4),
+        ],
+        SOLE[1],
+    );
+    let mut line = |pts: &[(f64, f64)], r: f64, col: V3| {
+        let pts: Vec<(f64, f64)> = pts.iter().map(|&q| p(q)).collect();
+        t.taper(&pts, r * k, r * k, col).flat();
+    };
+    // the seam of the cap on its toe, and the one round its heel
+    line(
+        &[(17.5, 21.0), (20.0, 16.0), (20.5, 10.5), (19.0, 5.0)],
+        0.45,
+        GOLD_OF[0],
+    );
+    line(
+        &[(-29.8, 24.0), (-23.0, 23.0), (-18.0, 14.0), (-17.0, 5.0)],
+        0.45,
+        GOLD_OF[0],
+    );
+    // dark under the laces, and the laces with their bow
+    line(&[(1.0, 34.0), (4.5, 28.0), (10.0, 24.3), (15.5, 21.8)], 1.5, GOLD_OF[0]);
+    for (x, y, dx, dy) in [
+        (2.0, 32.5, 3.0, 1.0),
+        (4.6, 28.2, 2.6, 2.0),
+        (8.6, 25.0, 1.8, 2.8),
+        (13.2, 22.6, 1.2, 3.0),
+    ] {
+        line(&[(x - dx, y - dy), (x + 0.5 * dx, y + 0.6 * dy)], 1.05, SOCK);
+    }
+    line(
+        &[(1.5, 36.5), (8.0, 42.5), (13.0, 39.0), (8.0, 35.5), (1.5, 36.5)],
+        0.95,
+        SOCK,
+    );
+    line(
+        &[(1.0, 36.5), (-5.0, 30.5), (-10.0, 32.0), (-6.5, 36.0), (1.0, 36.5)],
+        0.95,
+        SOCK,
+    );
+    line(&[(1.5, 36.5), (7.5, 32.0), (9.0, 28.5)], 0.8, SOCK);
+}
+
 /// The golden boot, as long as the stage: it hangs from somewhere far up on the right, `back` radians behind the ball at `spot`.
 fn golden_boot(fx: &mut Fx, s: &Scene, spot: (f64, f64), back: f64) {
     let k = 0.60 * (s.geo.side() / 58.0).clamp(7.0, 11.0);
@@ -1560,7 +1811,7 @@ fn golden_boot(fx: &mut Fx, s: &Scene, spot: (f64, f64), back: f64) {
         let p = |i: i32| along(a, h, f64::from(i) / 7.0);
         t.rod(p(i), p(i + 1), 11.5 * k, if i % 2 == 0 { SOCK } else { HOOP });
     }
-    boot(&mut t, turned(sole), -1.0, TOE - back, k, &GOLDEN);
+    golden(&mut t, turned(sole), TOE - back, k);
     fx.tool(t);
     // it glints before it comes
     let toe = turned(local(20.0, 16.0));
@@ -1612,14 +1863,8 @@ fn sudden_death(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if s.there(pitch.ball) {
         let k = spring(seg(b, -1.95, -1.4)) * (1.0 - seg(b, IN + 0.05, IN + 0.25));
         let rolls = 260.0 * seg(b, 0.0, IN);
-        football(
-            fx,
-            s.mid(pitch.ball),
-            s.ball(pitch.ball).map_or(MID, |b| b.1),
-            -0.5 * dmath::PI,
-            rolls,
-            k,
-        );
+        let held = on_the_pitch(s, p, b, pitch.ball);
+        football(fx, s, pitch.ball, &held, (-0.5 * dmath::PI, rolls), k);
     }
     if let Some(v) = pitch.keeper.filter(|&v| s.there(v)) {
         let k = spring(seg(b, -1.95, -1.45)) * (1.0 - seg(b, 1.2, 1.5));

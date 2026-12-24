@@ -542,19 +542,55 @@ fn marshmallow(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         .min_by(|p, q| (p.1 - me.1).abs().total_cmp(&(q.1 - me.1).abs()));
     let side = to.map_or(1.0, |q| (q.0 - me.0).signum());
     let from = (me.0 + 0.6 * MID * side, me.1 + 30.0, 40.0);
-    let bob = 4.0 * wave(0.5 * b);
+    let tip = (94.0 * side * k, 38.0 * k + 4.0 * wave(0.5 * b));
+    let toast = seg(b, TIME.0 + 0.5, TIME.1 - 0.7);
+    // along the stick, and up from it
+    let long = dmath::hypot(tip.0, tip.1).max(1.0);
+    let (dx, dy) = (tip.0 / long, tip.1 / long);
+    let at = |a: f64, u: f64| (tip.0 + a * dx - u * side * dy, tip.1 + a * dy + u * side * dx);
+    const STICK: V3 = [128.0, 80.0, 46.0];
+    const SOFT: V3 = [255.0, 250.0, 246.0];
+    const CRUST: V3 = [178.0, 100.0, 44.0];
     let mut t = Tool::new(Place::facing(from, 0.0));
-    let tip = (92.0 * side * k, 26.0 + bob);
-    let toast = seg(b, TIME.0 + 0.6, TIME.1 - 0.6);
-    let col = mix([255.0, 250.0, 244.0], [196.0, 120.0, 52.0], toast);
-    t.rod((0.0, 0.0), tip, 3.4, [112.0, 72.0, 44.0])
-        .rod((tip.0 - 9.0, tip.1), (tip.0 + 9.0, tip.1), 14.5, col)
-        .rod(
-            (tip.0 + 9.0 * side, tip.1),
-            (tip.0 + 20.0 * side, tip.1 + 3.0),
-            3.0,
-            [112.0, 72.0, 44.0],
-        );
+    t.rod((0.0, 0.0), at(0.0, 0.0), 3.4, STICK);
+    // a fat white barrel with round corners, brown below, where the fire is
+    let barrel = [
+        (12.0, 19.0),
+        (-10.0, 20.0),
+        (-17.0, 16.0),
+        (-19.0, 8.0),
+        (-19.0, -8.0),
+        (-17.0, -16.0),
+        (-10.0, -20.0),
+        (12.0, -19.0),
+    ];
+    t.slab(
+        &barrel.map(|(a, u)| at(a, u)),
+        mix(SOFT, [250.0, 206.0, 140.0], 0.8 * toast),
+    )
+    .flat();
+    let below = [
+        (12.0, -19.0),
+        (12.0, -7.0),
+        (-4.0, -8.0),
+        (-19.0, -6.0),
+        (-17.0, -16.0),
+        (-10.0, -20.0),
+    ];
+    t.slab(&below.map(|(a, u)| at(a, u)), mix([226.0, 208.0, 222.0], CRUST, toast))
+        .flat();
+    // its end, with a toasted edge, and the stick's point out of it
+    let end = |r: f64| -> Vec<(f64, f64)> {
+        let round = |i: i32| dmath::TAU * f64::from(i) / 14.0;
+        (0..14)
+            .map(|i| at(12.0 + 7.5 * r * dmath::cos(round(i)), 19.0 * r * dmath::sin(round(i))))
+            .collect()
+    };
+    t.slab(&end(1.0), mix([240.0, 226.0, 234.0], CRUST, toast))
+        .flat()
+        .slab(&end(0.78), mix(SOFT, [255.0, 226.0, 172.0], 0.7 * toast))
+        .flat()
+        .rod(at(12.0, 0.0), at(27.0, 0.0), 3.0, STICK);
     fx.tool(t);
 }
 
@@ -734,21 +770,23 @@ fn stopped_horn(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             u64::from(p.sn) + hit.who as u64,
         );
     }
-    // the last black ring of smoke
-    if let Some(u) = after(b, STOPS + 0.1, 1.9) {
-        let c = polar((from.0, from.1), ang, 20.0 + 110.0 * eo(u));
-        let c = up(c, from.2 + 26.0 * u);
-        let r = 15.0 + 30.0 * eo(u);
-        let thick = 8.5 * (1.0 - ei(u));
-        let side = polar((0.0, 0.0), ang + dmath::PI / 2.0, 1.0);
-        let ring: Vec<(P3, f64)> = (0..=18)
-            .map(|i| {
-                let a = f64::from(i % 18) * dmath::TAU / 18.0;
-                let (x, y) = (r * dmath::cos(a), r * dmath::sin(a));
-                ((c.0 + x * side.0 + 0.3 * y, c.1 + x * side.1, c.2 + y), thick)
-            })
-            .collect();
-        fx.pipe(&ring, BLACK, 0.0);
+    // the last ring of black smoke, puff by puff: it floats up and away, wider and thinner
+    if let Some(u) = after(b, STOPS + 0.1, 2.0) {
+        let c = polar((from.0, from.1), ang, 18.0 + 70.0 * eo(u));
+        let room = (headroom(s, up(c, 0.0)) - from.2 - 50.0).clamp(20.0, 120.0);
+        let c = behind(up(c, from.2 + room * (0.4 * u + 0.6 * u * u)), -46.0);
+        // (seen from the side it is narrow, from before or behind it is round)
+        let (co, si) = (dmath::cos(ang), dmath::sin(ang));
+        let wide = lerp(0.5, 1.0, si.abs());
+        let r = 17.0 + 30.0 * eo(u);
+        for i in 0..14u32 {
+            let a = dmath::TAU * f64::from(i) / 14.0 + 0.6 * u;
+            let (x, y) = (wide * r * dmath::cos(a), r * dmath::sin(a));
+            let (x, y) = (x * co + y * si, 0.707 * (y * co - x * si));
+            let puff = 15.0 + 4.0 * dice(p.sn, u64::from(300 + i));
+            let seed = u64::from(p.sn * 5 + i);
+            fx.puff(moved(c, (x, -y, y)), puff, BLACK, 0.1 + 0.6 * u + 0.28 * u * u, seed);
+        }
     }
 }
 

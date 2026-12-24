@@ -3,6 +3,10 @@
 
 use super::prelude::*;
 
+mod sea;
+
+use sea::{BODY, CREST, FOAM, PINK, SEA, board, breaker, feet};
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -40,12 +44,6 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 }
 
 /// What its things are made of.
-const SEA: V3 = [34.0, 116.0, 226.0];
-const DEEP: V3 = [20.0, 74.0, 172.0];
-const CREST: V3 = [118.0, 208.0, 255.0];
-const FOAM: V3 = [248.0, 252.0, 255.0];
-const PINK: V3 = [255.0, 104.0, 172.0];
-const SKIN: V3 = [255.0, 150.0, 164.0];
 const SHELL: V3 = [236.0, 54.0, 44.0];
 const DARK: V3 = [170.0, 26.0, 34.0];
 const GLOW: V3 = [255.0, 74.0, 10.0];
@@ -70,221 +68,70 @@ fn from_to(from: (f64, f64), to: P3) -> P3 {
     (to.0 - from.0, to.1 - from.1, to.2)
 }
 
-// ---- its board, its feet and its waves
-
-/// Its board, pink with a white stripe, its middle at `at` and its nose toward `dir`.
-fn board(fx: &mut Fx, at: P3, dir: P3, size: f64) {
-    if size < 0.05 {
-        return;
-    }
-    let mut t = Tool::sized(Place::axis(at, dir), size);
-    let edge = |k: f64| -> Vec<(f64, f64)> {
-        let half = [(80.0, 0.0), (62.0, 11.0), (26.0, 18.0), (-26.0, 18.0), (-62.0, 11.0)];
-        let back = half.iter().rev().map(|&(x, y)| (x, -y));
-        let all = half.iter().copied().chain([(-70.0, 5.0), (-70.0, -5.0)]).chain(back);
-        all.map(|(x, y)| (k * x, k * y)).collect()
-    };
-    t.slab(&edge(1.0), PINK)
-        .rod((-60.0, 0.0), (62.0, 0.0), 3.4, WHITE)
-        .flat()
-        .slab(
-            &[(80.0, 0.0), (62.0, 11.0), (50.0, 13.6), (50.0, -13.6), (62.0, -11.0)],
-            HOT,
-        )
-        .flat();
-    fx.tool(t);
-}
-
-/// Two bare pink feet on short legs, with all their toes: they stand on `at`, the toes toward the viewer, each lifted by
-/// `lift`.
-fn feet(fx: &mut Fx, at: P3, roll: f64, size: f64, lift: (f64, f64)) {
-    if size < 0.05 {
-        return;
-    }
-    let mut t = Tool::sized(Place::facing(at, roll), size);
-    for (side, lift) in [(-1.0, lift.0), (1.0, lift.1)] {
-        let x = 29.0 * side;
-        t.rod((0.5 * x, 56.0), (x - 4.0 * side, 26.0 + lift), 8.0, SKIN).slab(
-            &[
-                (-13.0, 30.0),
-                (9.0, 30.0),
-                (20.0, 14.0),
-                (27.0, -2.0),
-                (-20.0, -4.0),
-                (-17.0, 14.0),
-            ]
-            .map(|(out, y)| (x + side * out, y + lift)),
-            SKIN,
-        );
-        for (out, down, r) in [
-            (-14.0, 6.0, 10.4),
-            (1.6, 8.0, 7.6),
-            (13.2, 6.4, 6.6),
-            (22.6, 2.6, 5.8),
-            (30.0, -3.0, 5.0),
-        ] {
-            // (every toe with a rim of its own)
-            let toe = (x + side * out, -down + lift);
-            t.dot(toe, r + 2.0, INK)
-                .flat()
-                .dot(toe, r, SKIN)
-                .flat()
-                .rod(toe, (toe.0 - 0.18 * side * out, toe.1 + 1.5 * r), 0.72 * r, SKIN)
-                .flat();
-        }
-        t.oval((x - 14.6 * side, -7.0 + lift), 5.6, 4.6, [255.0, 226.0, 230.0])
-            .flat();
-    }
-    fx.tool(t);
-}
-
-/// A fat blue wave with white foam at floor point `at` that goes `way`, `size` of its size, standing `k` (0 to 1) high.
-fn breaker(fx: &mut Fx, at: P3, way: (f64, f64), size: f64, k: f64, b: f64) {
-    if k < 0.04 || size < 0.05 {
-        return;
-    }
-    let sideways = way.0.abs() > 0.5;
-    let sx = if way.0 < 0.0 { -1.0 } else { 1.0 };
-    let on = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> { pts.iter().map(|&(x, y)| (sx * x, y * k)).collect() };
-    let mut t = Tool::sized(Place::facing(at, 0.0), size);
-    let foam: &[(f64, f64, f64)] = if sideways {
-        t.slab(
-            &on(&[
-                (-122.0, -8.0),
-                (-98.0, 20.0),
-                (-70.0, 56.0),
-                (-36.0, 86.0),
-                (4.0, 100.0),
-                (38.0, 95.0),
-                (60.0, 78.0),
-                (68.0, 54.0),
-                (60.0, 42.0),
-                (50.0, 54.0),
-                (36.0, 60.0),
-                (22.0, 54.0),
-                (14.0, 38.0),
-                (14.0, 18.0),
-                (26.0, -8.0),
-            ]),
-            SEA,
-        )
-        .slab(
-            &on(&[
-                (-52.0, -8.0),
-                (-40.0, 22.0),
-                (-18.0, 52.0),
-                (8.0, 68.0),
-                (24.0, 62.0),
-                (12.0, 48.0),
-                (4.0, 22.0),
-                (12.0, -8.0),
-            ]),
-            DEEP,
-        )
-        .flat()
-        .taper(
-            &on(&[(-92.0, 10.0), (-62.0, 46.0), (-28.0, 74.0), (8.0, 86.0), (38.0, 80.0)]),
-            4.0,
-            4.0,
-            CREST,
-        )
-        .flat();
-        &[
-            (-66.0, 60.0, 9.0),
-            (-42.0, 82.0, 11.0),
-            (-12.0, 98.0, 13.0),
-            (20.0, 102.0, 15.0),
-            (50.0, 92.0, 15.0),
-            (68.0, 72.0, 13.0),
-            (66.0, 50.0, 9.0),
-            (34.0, 0.0, 12.0),
-            (16.0, -4.0, 10.0),
-            (-60.0, -4.0, 9.0),
-            (-104.0, -2.0, 10.0),
-            (-24.0, -5.0, 9.0),
-        ]
-    } else {
-        t.slab(
-            &on(&[
-                (-96.0, -8.0),
-                (-90.0, 34.0),
-                (-66.0, 68.0),
-                (-30.0, 88.0),
-                (10.0, 92.0),
-                (50.0, 80.0),
-                (80.0, 50.0),
-                (94.0, -8.0),
-            ]),
-            SEA,
-        );
-        for x in [-52.0, -14.0, 26.0, 62.0] {
-            t.taper(&on(&[(x, 4.0), (0.94 * x, 34.0), (0.84 * x, 62.0)]), 4.4, 3.0, CREST)
-                .flat();
-        }
-        &[
-            (-86.0, 46.0, 10.0),
-            (-66.0, 70.0, 13.0),
-            (-38.0, 86.0, 14.0),
-            (-6.0, 93.0, 15.0),
-            (26.0, 90.0, 15.0),
-            (56.0, 78.0, 13.0),
-            (80.0, 54.0, 11.0),
-            (-80.0, -4.0, 10.0),
-            (-42.0, -6.0, 11.0),
-            (0.0, -4.0, 12.0),
-            (42.0, -6.0, 11.0),
-            (80.0, -4.0, 10.0),
-        ]
-    };
-    for (i, &(x, y, r)) in foam.iter().enumerate() {
-        let r = r * (1.0 + 0.16 * wave(1.3 * b + 0.23 * i as f64)) * (0.4 + 0.6 * k);
-        t.dot((sx * x, y * k), r, FOAM).flat();
-    }
-    fx.tool(t);
-}
+// ---- the water
 
 /// Water that has come over the floor round `at` and runs off through the cracks between the squares, `u` (0 to 1) of that.
 fn runs_off(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, u: f64) {
     if u <= 0.0 || u >= 1.0 {
         return;
     }
-    let sheet = 1.0 - eo(seg(u, 0.1, 0.55));
     let wide = r * (0.5 + 0.5 * eo(seg(u, 0.0, 0.2)));
-    if sheet > 0.02 {
-        for k in 0..5u32 {
-            let a = f64::from(k) * dmath::TAU / 5.0 + 0.6;
-            let c = polar(at, a, 0.45 * wide);
-            if s.geo.holds(c) {
-                fx.floor()
-                    .ellipse(c, 0.55 * wide * sheet, 0.4 * wide * sheet, DEEP, 0.7);
-            }
-        }
-        fx.floor()
-            .ellipse(at, 0.7 * wide * sheet, 0.55 * wide * sheet, SEA, 0.75);
-    }
-    // what is left of it stands in the cracks
-    let left = 1.0 - ei(seg(u, 0.45, 1.0));
+    // what is left of it stands in the cracks, first as far as it came, then nearer and nearer
+    let far = 0.86 * wide * (1.0 - ei(seg(u, 0.35, 1.0)));
+    let (w, h) = {
+        let (_, _, w, h) = s.geo.sq_rect(0.0, 0.0, 0.0);
+        (w, h)
+    };
     let (c0, r0) = s.geo.square_at(at);
-    for dc in -1..=1 {
-        for dr in -1..=1 {
-            let (c, r) = (c0 + dc, r0 + dr);
-            if !s.geo.on(c, r) {
-                continue;
-            }
-            let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
-            // (its upper and its left side, and the others only where nothing comes after them)
-            let sides = [
-                (true, (x, y), (x + w, y)),
-                (true, (x, y), (x, y + h)),
-                (dr == 1 || !s.geo.on(c, r + 1), (x, y + h), (x + w, y + h)),
-                (dc == 1 || !s.geo.on(c + 1, r), (x + w, y), (x + w, y + h)),
-            ];
-            for (_, p, q) in sides.into_iter().filter(|side| side.0) {
-                fx.floor().line(p, q, 10.0 * left, SEA, 0.9 * left);
-                fx.light().line(p, q, 3.0 * left, CREST, 0.22 * left);
+    let (x0, y0, _, _) = s.geo.sq_rect(f64::from(c0), f64::from(r0), 0.0);
+    for i in -2..=3 {
+        let (x, y) = (x0 + f64::from(i) * w, y0 + f64::from(i) * h);
+        for (off, down) in [(x - at.0, true), (y - at.1, false)] {
+            let half = (far * far - off * off).max(0.0).sqrt();
+            let parts = 10;
+            for j in 0..parts {
+                let v = |j: i32| half * (2.0 * f64::from(j) / f64::from(parts) - 1.0);
+                let on = |v: f64| if down { (x, at.1 + v) } else { (at.0 + v, y) };
+                let (p, q) = (on(v(j)), on(v(j + 1)));
+                let mid = along(p, q, 0.5);
+                if half < 4.0 || !s.geo.holds((mid.0 - 4.0, mid.1 - 4.0)) || !s.geo.holds((mid.0 + 4.0, mid.1 + 4.0)) {
+                    continue;
+                }
+                // (thinner toward its ends)
+                let k = 1.0 - (2.0 * (f64::from(j) + 0.5) / f64::from(parts) - 1.0).abs();
+                fx.floor().line(p, q, 2.0 + 8.0 * k, SEA, 0.9);
             }
         }
     }
+    // a puddle with a rim of foam, that shrinks
+    let sheet = 1.0 - ei(seg(u, 0.12, 0.72));
+    if sheet < 0.04 {
+        return;
+    }
+    let spots: Vec<((f64, f64), f64)> = (0..8u32)
+        .map(|k| {
+            let d = dice(52, u64::from(k));
+            let a = f64::from(k) * dmath::TAU / 7.0 + 0.5 * d;
+            if k == 7 {
+                (at, 0.56 * wide * sheet)
+            } else {
+                (polar(at, a, (0.4 + 0.2 * d) * wide), (0.2 + 0.14 * d) * wide * sheet)
+            }
+        })
+        .filter(|(c, _)| s.geo.holds(*c))
+        .collect();
+    for (grown, col) in [(5.0 * sheet, FOAM), (0.0, BODY)] {
+        for &(c, r) in &spots {
+            fx.floor().ellipse(c, r + grown, 0.8 * r + grown, col, 0.92);
+        }
+    }
+    fx.floor().ellipse(
+        (at.0 - 0.12 * wide, at.1 - 0.12 * wide),
+        0.3 * wide * sheet,
+        0.09 * wide * sheet,
+        SEA,
+        0.9,
+    );
 }
 
 // ---- Surf's up
@@ -293,9 +140,9 @@ fn runs_off(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, u: f64) {
 const JUMPS: (f64, f64) = (-1.5, -0.95);
 const UP: f64 = -0.78;
 /// How far from the foe its wave is when the board's nose hits.
-const NOSE: f64 = 112.0;
-/// How high it stands on it.
-const HIGH: f64 = 82.0;
+const NOSE: f64 = 138.0;
+/// How high over its board its ball is: it stands on its two feet.
+const LEG: f64 = 38.0;
 
 /// How far from its square it goes under: at the sides the picture ends right behind the stage.
 fn far_out(out: (f64, f64)) -> f64 {
@@ -314,10 +161,27 @@ fn wave_at(s: &Scene, p: &Played, b: f64) -> Option<(Foot, Foot, f64)> {
     let ends = on_by(hit, way, -NOSE);
     let far = (over.0 - hit.0) * way.0 + (over.1 - hit.1) * way.1;
     let from = on_by(hit, way, far - 92.0);
-    let u = seg(b, -0.6, 0.0);
-    let on = along(from, ends, u * u * (1.6 - 0.6 * u));
+    let u = seg(b, -0.95, 0.0);
+    let on = along(from, ends, u * (0.5 + 0.5 * u));
     let k = spring(seg(b, -1.35, -0.75)) * (1.0 - ei(seg(b, 0.06, 0.5)));
     Some((on_by(on, way, 70.0 * eo(seg(b, 0.0, 0.5))), way, k))
+}
+
+/// To which side (1 right, -1 left) a wave that goes `way` curls over: straight up or down the stage it does so, too, as one has to
+/// see that it is a wave.
+fn curls(way: (f64, f64)) -> f64 {
+    if way.0 < -0.1 { -1.0 } else { 1.0 }
+}
+
+/// Where its board is on the wave (its middle) and which way its nose points: on the crest, and at the end down to its foe.
+/// (Straight up or down the stage it stands across, so that one sees all of it.)
+fn board_at(at: (f64, f64), way: (f64, f64), k: f64, b: f64) -> (P3, f64) {
+    let down = ei(seg(b, -0.45, 0.0));
+    let turn = way.1.abs() * lerp(1.1, 0.7, down);
+    let foot = on_by(at, way, lerp(-18.0, 16.0, down));
+    let foot = (foot.0 - 26.0 * way.1.abs() * down, foot.1);
+    let high = lerp(100.0, 62.0, down) + 4.0 * wave(1.6 * b) * (1.0 - down);
+    (up(foot, high * k), angle((0.0, 0.0), way) - turn * way.1.signum())
 }
 
 fn surfs_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -337,8 +201,8 @@ fn surfs_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             0.0,
             dmath::sin(lean),
         );
-        let at = moved(behind(mid, -30.0), (26.0 * (1.0 - fly), 0.0, -8.0 - 26.0 * fly));
-        board(fx, at, dir, 0.9 * k * (1.0 - 0.3 * fly));
+        let at = moved(behind(mid, -30.0), (38.0 * (1.0 - fly), 0.0, -4.0 - 26.0 * fly));
+        board(fx, at, dir, 0.84 * k * (1.0 - 0.3 * fly));
     }
     let sea = on_by(start, out, far_out(out));
     if let Some(u) = after(b, JUMPS.1 - 0.06, 0.8) {
@@ -352,12 +216,9 @@ fn surfs_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some((at, way, k)) = wave_at(s, p, b) else { return };
     let foe = t.who[0];
     if k > 0.0 {
-        breaker(fx, up(at, 0.0), way, 1.0, k, b);
-        if s.geo.holds(at) {
-            fx.floor().ellipse(at, 90.0, 46.0, SEA, 0.5 * k);
-        }
+        breaker(fx, up(at, 0.0), curls(way), 0.86, k, b);
         // (foam that it throws forward)
-        if (-0.6..0.0).contains(&b) {
+        if (-0.8..0.0).contains(&b) {
             for i in 0..5u32 {
                 let d = dice(p.sn, u64::from(i));
                 let u = (2.4 * b + d).rem_euclid(1.0);
@@ -372,13 +233,30 @@ fn surfs_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             }
         }
     }
-    let stands = 1.0 - ei(seg(b, 0.5, 0.95));
+    let stands = 1.0 - ei(seg(b, 0.3, 0.7));
     if b >= UP && stands > 0.0 {
-        let foot = s.foot(p.who);
-        let h = (s.mid(p.who).2 - MID).max(4.0);
-        let tilt = -0.12 + 0.4 * hop(b, -0.12, 0.5) + 0.06 * wave(1.6 * b);
-        let nose = on_by((foot.0, foot.1 + 8.0), way, 14.0);
-        board(fx, up(nose, h + 2.0), (way.0, way.1, tilt), stands);
+        let (deck, nose) = board_at(at, way, k, b.min(0.0));
+        // (it stays where it hit, and goes under there)
+        let kicks = 0.5 * hop(b, 0.0, 0.5);
+        let deck = moved(deck, (0.0, 0.0, 26.0 * hop(b, 0.0, 0.4)));
+        board(
+            fx,
+            deck,
+            (dmath::cos(nose), dmath::sin(nose), kicks - 0.1),
+            0.86 * stands,
+        );
+        // (its feet leave the board with it)
+        let mid = s.mid(p.who);
+        let soles = between(deck, moved(mid, (0.0, 0.0, -MID - LEG)), seg(b, 0.0, 0.12));
+        let side = if dmath::cos(nose) < 0.0 { -1.0 } else { 1.0 };
+        feet(
+            fx,
+            behind(soles, -6.0),
+            mid,
+            side,
+            0.8 * (1.0 - seg(b, 0.35, 0.6)),
+            (0.0, 0.0),
+        );
     }
     let hits = s.mid_at(foe, p.one);
     let ang = angle((0.0, 0.0), way);
@@ -434,7 +312,8 @@ fn on_the_wave(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let Some((at, way, k)) = wave_at(s, p, b.min(0.0)) else {
         return Body::SAME;
     };
-    let on = up(on_by(at, way, 4.0), HIGH * k);
+    let (deck, _) = board_at(at, way, k, b.min(0.0));
+    let on = moved(deck, (0.0, 0.0, LEG));
     let foot = if b < 0.0 {
         from_to(ends, on)
     } else {
@@ -1100,8 +979,9 @@ fn on_hot_feet(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 /// When its feet land on its foe, and when the ride is over.
 const FROM: f64 = -1.9;
 const UNTIL: f64 = -0.35;
-/// How high it stands on its feet.
-const LEGS: f64 = 32.0;
+/// How high it stands on its feet, and how flat it presses its foe: to a board.
+const LEGS: f64 = 44.0;
+const FLAT: f64 = 0.46;
 /// How high the wave lifts who it rides on.
 const LIFT: f64 = 56.0;
 
@@ -1135,6 +1015,14 @@ fn way_over(s: &Scene, p: &Played) -> Option<Vec<(f64, f64)>> {
     Some(t.sq[..n].iter().map(|&q| s.at(q)).collect())
 }
 
+/// To which side a ride over `pts` goes: 1 right, -1 left.
+fn goes_to(pts: &[(f64, f64)]) -> f64 {
+    match pts {
+        [a, .., z] if z.0 < a.0 => -1.0,
+        _ => 1.0,
+    }
+}
+
 /// How its foe is at beat `b`: where its foot is, and how far it has turned (degrees).
 fn foe_at(s: &Scene, pts: &[(f64, f64)], b: f64) -> (P3, f64) {
     let u = seg(b, FROM, UNTIL);
@@ -1142,11 +1030,7 @@ fn foe_at(s: &Scene, pts: &[(f64, f64)], b: f64) -> (P3, f64) {
     // (as high as it can without going behind the ribbon, the one on top of it too)
     let room = (headroom(s, up(at, 0.0)) - 3.4 * MID - LEGS - LIFT).clamp(0.0, 110.0);
     let lifted = LIFT * eo(seg(b, FROM, FROM + 0.35));
-    let side = if pts.last().map_or(0.0, |z| z.0 - pts[0].0) < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
+    let side = goes_to(pts);
     if b < UNTIL {
         let lean = 13.0 * way.0 * bump(u) + 9.0 * wave(1.5 * u + 0.25) * bump(u);
         return (up(at, lifted + 6.0 * wave(2.0 * b) * bump(u)), lean);
@@ -1156,6 +1040,12 @@ fn foe_at(s: &Scene, pts: &[(f64, f64)], b: f64) -> (P3, f64) {
     let back = seg(b, 0.95, 1.45);
     let h = if b > 0.0 { 34.0 * bump(back) } else { h };
     (up(at, h), side * (180.0 * ei(seg(v, 0.1, 1.0)) + 180.0 * eo(back)))
+}
+
+/// How wide and how high its foe is while it is ridden.
+fn board_of(b: f64) -> (f64, f64) {
+    let k = there(b, FROM - 0.1, UNTIL + 0.3, 0.16);
+    (1.0 + 0.42 * k, 1.0 - FLAT * k)
 }
 
 /// How flat its foe is at beat `b`, 0 to 1.
@@ -1172,62 +1062,67 @@ fn hang_ten(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(foe) = p.told("ride").and_then(|t| t.who.first().copied()) else {
         return;
     };
-    // the sky goes orange, and the sun goes down behind the stage
+    // the sky goes orange, the sun goes down behind the stage, and glitters on the boards
     let dusk = there(b, -3.4, 1.9, 0.9);
     if dusk > 0.0 {
         let (x, y) = (0.5 * (s.geo.x0 + s.geo.x1()), 0.5 * (s.geo.y0 + s.geo.front()));
+        fx.lamps()
+            .sun(lerp(0.8, 0.3, seg(b, -3.4, 1.4)), [255.0, 176.0, 60.0], dusk);
         fx.pool((x, y), 560.0, [255.0, 128.0, 40.0], 0.55 * dusk);
         fx.lit(up((x, y + 80.0), 120.0), [255.0, 140.0, 60.0], 0.9 * dusk, 520.0);
-        let set = (x, s.geo.y0 + 60.0 * (1.0 - dusk));
-        for (r, col) in [
-            (196.0, [214.0, 40.0, 82.0]),
-            (164.0, [240.0, 78.0, 54.0]),
-            (130.0, [248.0, 130.0, 40.0]),
-            (92.0, [255.0, 196.0, 64.0]),
-        ] {
-            fx.floor().ellipse(set, r * dusk, 0.74 * r * dusk, col, 0.9);
-        }
-        for i in 0..4 {
-            // (its light on the water)
+        for i in 0..6 {
             let k = f64::from(i);
             let (y, half) = (
-                s.geo.y0 + 72.0 + 26.0 * k,
-                150.0 - 34.0 * k + 12.0 * wave(0.6 * b + 0.3 * k),
+                s.geo.y0 + 12.0 + (17.0 + 3.0 * k) * k,
+                128.0 - 18.0 * k + 14.0 * wave(0.6 * b + 0.37 * k),
             );
-            fx.floor()
-                .line((x - half, y), (x + half, y), 7.0, [255.0, 96.0, 92.0], 0.85 * dusk);
+            let x = x + 9.0 * wave(0.4 * b + 0.61 * k);
+            fx.floor().line(
+                (x - half, y),
+                (x + half, y),
+                8.0 - 0.6 * k,
+                [255.0, 206.0, 96.0],
+                0.8 * dusk,
+            );
         }
     }
     let (at, _) = foe_at(s, &pts, b);
     let u = seg(b, FROM, UNTIL);
-    let (_, way) = swings(&pts, u);
+    let side = goes_to(&pts);
     // the wave below them, and its foam all along the way
     let rises = eo(seg(b, FROM - 0.05, FROM + 0.35)) * (1.0 - eo(seg(b, UNTIL, 0.05)));
     let wet = there(b, FROM, 1.4, 0.5);
     if wet > 0.0 {
-        let n = 14;
-        let spots: Vec<(f64, f64)> = (0..=n)
-            .map(|i| swings(&pts, u * f64::from(i) / f64::from(n)).0)
-            .collect();
-        for (w, col, a) in [(74.0, FOAM, 0.85), (58.0, SEA, 0.9), (20.0, CREST, 0.7)] {
-            for q in spots.windows(2).filter(|q| s.geo.holds(q[0]) && s.geo.holds(q[1])) {
-                fx.floor().line(q[0], q[1], w * wet, col, a * wet);
+        // (the older it is the narrower, and foam at both of its sides)
+        const N: u32 = 18;
+        let spots: Vec<((f64, f64), (f64, f64))> =
+            (0..=N).map(|i| swings(&pts, u * f64::from(i) / f64::from(N))).collect();
+        let new = |i: usize| i as f64 / f64::from(N);
+        for (i, q) in spots
+            .windows(2)
+            .enumerate()
+            .filter(|(_, q)| s.geo.holds(q[0].0) && s.geo.holds(q[1].0))
+        {
+            fx.floor().line(q[0].0, q[1].0, (30.0 + 34.0 * new(i)) * wet, SEA, 0.9);
+        }
+        for (i, &(at, way)) in spots.iter().enumerate() {
+            for (side, n) in [(-1.0, 0), (1.0, 1)] {
+                let d = dice(p.sn, 2 * i as u64 + n);
+                let out = side * (0.5 * (30.0 + 34.0 * new(i)) * wet + 4.0 * d);
+                let q = (at.0 - way.1 * out, at.1 + way.0 * out);
+                if s.geo.holds(q) {
+                    fx.floor().disc(q, (4.0 + 8.0 * d + 3.0 * new(i)) * wet, FOAM, 0.95);
+                }
             }
         }
     }
     if rises > 0.0 {
-        let face = if way.0.abs() > 0.4 {
-            (way.0.signum(), 0.0)
-        } else {
-            (0.0, way.1)
-        };
-        let foot = on_by((at.0, at.1), way, 12.0);
-        breaker(fx, behind(up(foot, 0.0), -26.0), face, 0.98, 0.92 * rises, b);
+        breaker(fx, up((at.0 + 26.0 * side, at.1), 0.0), side, 0.96, rises, b);
         if (FROM..0.0).contains(&b) {
             for i in 0..6u32 {
                 let d = dice(p.sn, u64::from(i));
                 let u = (2.2 * b + d).rem_euclid(1.0);
-                let q = on_by((at.0, at.1), way, 30.0 - 120.0 * u);
+                let q = (at.0 - side * (90.0 * u - 30.0), at.1);
                 fx.puff(
                     up((q.0, q.1 + 70.0 * (d - 0.5)), 14.0 + 90.0 * u * (1.0 - u)),
                     19.0,
@@ -1247,9 +1142,9 @@ fn hang_ten(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             9.0 * walks * wave(3.0 * b).max(0.0),
             9.0 * walks * wave(3.0 * b + 0.5).max(0.0),
         );
-        let slides = 16.0 * seg(b, -0.6, 0.0);
-        let at = moved(mid, (0.0, 0.0, -MID - LEGS - 6.0 - slides));
-        feet(fx, behind(at, -44.0), 0.08 * wave(1.5 * b), shows, lift);
+        // (at the end they go over the front of its foe, and push it down)
+        let soles = moved(mid, (0.0, 0.0, -MID - LEGS - 14.0 * seg(b, -0.6, 0.0)));
+        feet(fx, behind(soles, -8.0), mid, side, shows, lift);
     }
     for t in p.all("over") {
         let Some(&v) = t.who.first() else { continue };
@@ -1268,6 +1163,12 @@ fn hang_ten(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     fx.shock(end, 240.0, seg(b, 0.0, 0.9), CREST);
     fx.scorch(end, 62.0, 0.9 * there(b, 0.0, 2.6, 0.3), u64::from(p.sn));
     runs_off(fx, s, end, 210.0, seg(b, 0.02, 1.9));
+}
+
+/// How high over its foe's foot one stands on it, flat as it is at beat `b`.
+fn top_of(b: f64) -> f64 {
+    let high = if b < 0.0 { board_of(b).1 } else { 1.0 - 0.5 * flat_at(b) };
+    2.0 * MID * (1.3 * high - 0.3)
 }
 
 /// The one it rides on, itself on top, and the others, who fall like pins.
@@ -1295,9 +1196,8 @@ fn ridden(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     if t.who.first() == Some(&who) {
         let Some((z, _)) = lands else { return Body::SAME };
         if b < FROM {
-            let k = hop(b, FROM - 0.1, FROM + 0.1);
             return Body {
-                squash: (1.0 + 0.2 * k, 1.0 - 0.24 * k),
+                squash: board_of(b),
                 ..Body::SAME
             };
         }
@@ -1308,7 +1208,11 @@ fn ridden(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         return Body {
             by: from_to(base(pts[0], z), foe),
             roll,
-            squash: (1.0 + 0.42 * k, 1.0 - 0.5 * k),
+            squash: if b < 0.0 {
+                board_of(b)
+            } else {
+                (1.0 + 0.42 * k, 1.0 - 0.5 * k)
+            },
             ring: if b < 0.0 { 0.0 } else { 1.0 },
             ..Body::SAME
         };
@@ -1320,12 +1224,11 @@ fn ridden(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         return Body::SAME;
     };
     let start = s.at(jumps);
-    let ball = 2.0 * MID;
     if b < -2.4 || b > 0.95 {
         return Body::SAME;
     }
     if b < FROM {
-        let to = up(pts[0], ball - 4.0 + LEGS);
+        let to = up(pts[0], top_of(b) + LEGS);
         let fly = Throw::new(up(start, 0.0), to, 90.0).at(seg(b, -2.4, FROM));
         return Body {
             by: from_to(start, fly),
@@ -1334,7 +1237,7 @@ fn ridden(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     // (over the middle of its foe, however flat that one is)
-    let on = up((foe.0, foe.1), foe.2 + (ball - 4.0) * (1.0 - 0.5 * flat_at(b)) + LEGS);
+    let on = up((foe.0, foe.1), foe.2 + top_of(b) + LEGS);
     let off = seg(b, 0.35, 0.85);
     let foot = if off > 0.0 {
         Throw::new(on, up(z, 0.0), 70.0).at(off)
