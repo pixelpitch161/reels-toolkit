@@ -40,6 +40,7 @@ pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod marimba;
+pub mod ophi;
 pub mod pacing;
 pub mod piano;
 pub mod piccolo;
@@ -239,6 +240,8 @@ pub struct State {
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// What an OPHICLEIDE in its second form remembers, per fighter, with its specials.
+    pub ophi: [ophi::State; 2],
     /// What a CONTRABASS CLARINET in its second form remembers, per fighter, with its specials.
     pub cbclar: [cbclar::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
@@ -302,6 +305,7 @@ impl State {
             drumkit: [drumkit::State::default(), drumkit::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            ophi: [ophi::State::default(), ophi::State::default()],
             cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             piano: [piano::State::default(), piano::State::default()],

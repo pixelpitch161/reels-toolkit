@@ -37,6 +37,8 @@ const ROWS: (usize, usize) = (110, 470);
 const COLS: usize = 6;
 /// Hit kinds checked per fighter (the first ones to land).
 const MAX_HITS: usize = 4;
+/// How long the word FIGHT! covers the ring, in seconds: no moment is checked under it.
+const FIGHT_STANDS: f64 = 0.9;
 /// Seeds tried for a fight with a K.O. in `--roster`, at each of [`SCALES`].
 const SEEDS: u64 = 12;
 /// How hard the hits of a `--roster` fight are: the first ends nearly every pair in time, two light hitters
@@ -227,10 +229,17 @@ fn check_fight(
     let name = rec.names[k].clone();
     let mut tiles: Vec<(String, usize)> = Vec::new();
     let frame_of = |t: f64| (t * fps).round().max(0.0) as usize;
+    let rec = Arc::new(rec);
     if !a.only_at {
+        // (the word FIGHT! stands before the ring at first, larger in one arena than in the other)
+        let pic = bf_content::build_picture(Arc::clone(&rec), ff).map_err(|e| Fail(format!("{e}.")))?;
+        let clear = frame_of(pic.ctx().show.grid.t_fight + FIGHT_STANDS);
         for (label, t) in moments(&rec, k) {
             for off in &a.offsets {
                 let f = frame_of(t + off);
+                if f < clear {
+                    continue;
+                }
                 if !tiles.iter().any(|x| x.1 == f) {
                     tiles.push((format!("{label} {off:+.2}"), f));
                 }
@@ -246,7 +255,6 @@ fn check_fight(
         ));
     }
     let frames: Vec<usize> = tiles.iter().map(|t| t.1).collect();
-    let rec = Arc::new(rec);
     stopped(ctx, "the check")?;
     let drawn = arena_check::draw_all(&rec, ff, k, &frames, ctx.workers).map_err(|e| Fail(format!("{e}.")))?;
     for (j, (row, (label, f))) in arena_check::shares(&drawn).into_iter().zip(tiles).enumerate() {

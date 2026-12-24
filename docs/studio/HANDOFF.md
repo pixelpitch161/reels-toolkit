@@ -1909,6 +1909,49 @@ old Piano (PIANO ROLL), the same byte for byte.
 - **Checked.** `ballfight arenas` on the fight v the BASSOON: 21 frames, no moment that fails to read in any of the 17 arenas; `ballfight specials --only PIANO`: all three heard.
 - **Dev fights:** `fights/dev/bold_piano2.toml` (v the BASSOON: every move, won by the bomb) and `bold_piano2_lost.toml` (v the ELECTRIC GUITAR: RIGHT NOTE goes off early and it loses all the same).
 
+### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
+
+Design: `2026-12-23-ophicleide-rework-design.md` (five designers, three rounds, no pick rounds). "Ophicleide" is Greek for snake with keys and form 1
+was a serpent already, so it stays a snake and plays every famous part a snake ever had. The glass ball hangs on the end of its tail: it is its rattle.
+`latest_form("OPHICLEIDE")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the KEYED SERPENT it always
+was, byte for byte.
+
+- **The moves.** WHIPLASH (standard, one bar: it slides to your flank, rattles, bites, a hump runs down its keys, and it cracks you like a whip; close
+  up it winds round you and you leave as a spinning top; a miss ends flat in the ropes, which fire it back; from 8 keys on it can crack twice, into the
+  near ropes and then to the other side), FORBIDDEN FRUIT (LV2: the apple tree; you bite, the cloud comes for the snake,
+  and it points at you), SNAKE (LV3: the ring is the computer game of 5 x 5 squares, and you are the last one),
+  BAD HAIR DAY (low: it was one of Medusa's hairs all along). Every crack that lands adds one of its keys, 4 to 11: it is longer and reaches further.
+  Once a fight each: it grows out of its skin, and it plays dead.
+- **The engine** is `bf-sim/src/brain/ophi.rs` (its feet, who holds whom, the hooks) and `brain/ophi/{whip,fruit,board,hair,once}.rs`; tests in
+  `ophi/tests.rs` and `bf-sim/tests/ophicleide_fights.rs`. The enemy is taken in one place (`take`) and put down in one (`put_down`); one that cannot be
+  taken is bitten all the same. Events `op_*`, `opa_*`, `opb_*`, `opc_*`: the table is in the design's section 8. The body is in nobody's way except on
+  the board of SNAKE, where it is a wall.
+- **The names.** The specials show as FORBIDDEN FRUIT, SNAKE and BAD HAIR DAY from form 2 on (`bf_core::roster::shown_move`), in the places of SHED SKIN,
+  CONSTRICT and THE SERPENT; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/ophicleide/form2/`: `show.rs` reads the events, `actor.rs` works the snake out once for the whole fight
+  (`spine.rs` how it lies, `head.rs` its five views and its face, `body.rs` the tube and the keys), `fruit.rs`, `board.rs` + `game.rs`, `medusa.rs` + `gorgon.rs` the
+  specials, `props.rs` what they are played with, `ends.rs` both ends, `poster.rs` its half of the VS card, `canvas.rs` the pen. It is worked out in the pixels of
+  the usual, still ring and moved with the ring afterwards.
+- **Behind the ring.** Medusa stands between the arena and the ring, with hooks that were there already: `Look::behind_ring` draws her, `Look::away` says how much
+  of the arena's light goes meanwhile (both are the Ukulele's), and `Look::shadeless` takes the ball's own shadow away while it hangs in the air (the Harp's).
+- **An enemy close behind its own ball** is bitten from the side (`CLOSE` in `actor.rs`), or the ball would hide the snake's head.
+- **An enemy in front of the tree** stands on the snake's face: `clear` in `fruit.rs` keeps the head above it. Folded up by the ACCORDION (its ball's `scale` under 0.6)
+  the snake is not drawn, but on its tree and on its board.
+- **SNAKE's board** is a bright green because of the every-arena check: a dark one cannot be seen on a black canvas.
+- **The times of both ends** are in `ophicleide/ending.rs`, for the picture and the sound alike.
+- **The sound** is `sound_form2.rs` and `sound_form2/{horn,moves,noises,quiet}.rs`: the *Dies irae* (Berlioz wrote it for this very horn) through the whole fight,
+  Grieg's *Mountain King* a note a square, Haydn's surprise for the bolt. `quiet.rs` is where the band is out: "nothing" in the design means nothing.
+- **It never speaks**, and nothing is written but the banners.
+- **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, two doubles, K.O. by BAD HAIR DAY) and `ophicleide_snake_lost.toml` (v VIOLIN:
+  misses, the statue, and it plays dead once too often).
+- **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 59%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
+  CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; nine never do. Auto-balance evens the ten hardest pairs: CLARINET 52% (0.65 and
+  0.38), FLUTE 49%, VIOLIN 52%, CONTRABASS 46%, VIOLA 51%, PIANO 54%, TENOR SAX 52%, MELLOPHONE 54%, TURNTABLES 52% (0.83 and 1.52); the EUPHONIUM stays at
+  34% the first time (0.56 and 0.47) and is even when it is balanced again from there (55%, 0.59 and 0.45).
+- **The TURNTABLES** (form 1) only hurt who slides into the ropes when the floor jerks, and this snake is heavy: it won 99% whatever the handicap. So a jerk
+  of the floor moves it in full and half as much again (`SLIDES`, instead of `POISE`).
+- **Arenas.** `ballfight arenas` on two fights: no moment fails in any of the 17.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
@@ -1916,14 +1959,47 @@ Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (desi
 `2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
 (`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
 `picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
-classic_boxing). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+classic_boxing, winter_gala). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
 purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
 `bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
-`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer), `venue_main.rs` (the Main Event's
-board text, cold sparks, streamers); hooks in `ring/{mod,arena,canvas,state,frame}.rs` run only when the file
-names an arena. The Main Event never shows the app's name: its LED boards scroll the two fighters' names. The
-Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
-next run of the app's screen tests on the PC.
+`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer); hooks in
+`ring/{mod,arena,canvas,state,frame}.rs` run only when the file names an arena. The Main Event has a hall and a show of
+its own since Dec 23 (next section).
+
+## The Main Event: "The entrance" (Dec 23)
+
+Aedan's pick ME5 of six refinements of the old Main Event (design `2026-12-23-main-event-entrance-design.md`, plan
+`...-plan.md`; idea page https://claude.ai/artifact/FtnMZv18JJogi1ARi9L2Rf). Half the hall belongs to each fighter: an
+entrance with a ramp, banners, ring sides and a crowd in the fighter's colours and **the cloth of its own card pattern**.
+Six moods, each with its own sign frames, canvas print, clothes, fountains and lamps. Old fights in the Main Event get
+the new look too. The original arena and the other eleven venues are untouched, byte for byte.
+
+- **Code:** `bf-picture/src/ring/entrance/`. `mood.rs` (every colour and choice of a mood), `cloth.rs` (cloth cut from the
+  card's panels), `hall.rs` (the still hall, the crowd, the boards of those who asked), `gates.rs` (entrances and sign frames),
+  `people.rs` + `people/` (the crowd's pictures, baked by `studio/tools/entrance_people/bake.py`), `signs.rs` (the health
+  signs and the specials' cloths), `front.rs` (what stands before the signs), `show.rs` (fountains, weather, confetti,
+  the great cloths), `words.rs` (count, FIGHT!, K.O.), `walk.rs` (the card, the walk in, the way back), `under.rs`
+  (comment, WHO WINS?, CALLED IT). `Entrance` in `mod.rs` holds it all; `PictureCtx::entrance` is `None` elsewhere.
+- **The card** is the Main Event's own (no shatter): it folds up into the two entrances and the balls roll down the ramps
+  into the ring. `title/` still lays it out (names, balls, plates, opening) and the looks' `title_*` hooks all work in it;
+  `ball_picture` draws a ball with all it wears and with its stickers. `ring::main_event_cover` is the desk's preview.
+- **Health** is on two signs over the entrances (y 96 to 164), drawn on the finished picture so no dimming reaches them.
+  They hang at the back of the hall: what a fighter or an effect puts there passes **before** them. `front.rs` notes
+  which pixels the looks' hooks have painted (it compares the picture before and after them, and knows a dimmed, tinted or
+  grey hall from a thing), and lays these back over the signs. A look whose `canvas_overlay` paints the *hall* (the Bass
+  Flute's umbrellas over the crowd) says so with `Look::paints_hall`. Damage numbers keep below the signs (`NUMBER_ROOM`).
+- **The halves' light** follows the health on screen only (`Now::power`), never the result; no half is under .5.
+- **The card's cut** runs along another line than the classic divider: a look that works on the card itself (`Look::over_title`,
+  the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
+  thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- **What hangs before the signs the whole fight long hides the health.** Such a thing goes behind them
+  (`Look::before_signs`, the Contrabass Clarinet's fog bank) or between them (x 164 to 196, the Contrabassoon's chain).
+- **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
+- Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
+  on every thread, the names' room on the signs, the desk's preview).
+- **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
+  now, `matchup` and `shell` above all): look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 

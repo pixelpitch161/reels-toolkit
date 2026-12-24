@@ -618,6 +618,19 @@ pub fn dim_outside<S: Surface + ?Sized>(
     k: f64,
     dither: &dyn Fn(usize, usize) -> f64,
 ) {
+    dim_outside_by(s, c, r, soft, k, dither, &|_, _| 1.0);
+}
+
+/// [`dim_outside`], with only `share(x, y)` (0 to 1) of the dark on a pixel.
+pub fn dim_outside_by<S: Surface + ?Sized>(
+    s: &mut S,
+    c: (f64, f64),
+    r: f64,
+    soft: f64,
+    k: f64,
+    dither: &dyn Fn(usize, usize) -> f64,
+    share: &dyn Fn(usize, usize) -> f64,
+) {
     if bad(1.0 - k) {
         return;
     }
@@ -638,7 +651,7 @@ pub fn dim_outside<S: Surface + ?Sized>(
             // four steps, dithered
             u = ((u * 4.0 + dither(x, y) * 0.9).floor() / 4.0).min(1.0);
             if u > 0.0 {
-                s.dim(x as i32, y as i32, 1.0 - (1.0 - k) * u);
+                s.dim(x as i32, y as i32, 1.0 - (1.0 - k) * u * share(x, y));
             }
         }
     }

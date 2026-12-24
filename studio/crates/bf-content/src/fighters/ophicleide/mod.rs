@@ -4,8 +4,12 @@
 //! key cups clapping shut on every beat. SHED SKIN, CONSTRICT and THE SERPENT are its moves
 //! (`bf_sim::kinds::serpent`).
 //!
+//! From its second form on it is THE MOST FAMOUS SNAKE IN THE WORLD (`bf_sim::brain::ophi`,
+//! `docs/studio/2026-12-23-ophicleide-rework-design.md`): `form2.rs` draws that.
+//!
 //! `look.rs` is its `Look` (the model as the ball, the body, the husk, the coil, the great serpent, the pieces),
-//! `bold.rs` its bold effects, `sound.rs` its part in the score, `voice.rs` its keyed-brass voice, `card.rs` its
+//! `bold.rs` its bold effects, `sound.rs` its part in the score (`sound_form2.rs` its second form's, `ending.rs` when
+//! everything happens in how that one wins and loses), `voice.rs` its keyed-brass voice, `card.rs` its
 //! card, `state.rs` what the look and the part both read from the recording, `personality.rs` its musical
 //! personality. Its model was built from web photos of real ophicleides (`studio/reference/models/ophicleide/`).
 
@@ -17,9 +21,12 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+pub mod ending;
+mod form2;
 pub mod look;
 pub mod personality;
 pub mod sound;
+mod sound_form2;
 pub mod state;
 pub mod voice;
 

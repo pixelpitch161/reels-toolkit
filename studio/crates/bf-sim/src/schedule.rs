@@ -526,6 +526,9 @@ impl Schedule {
                 if crate::brain::piano::on(fight, k) {
                     crate::brain::piano::beat(fight, k, self.kb);
                 }
+                if crate::brain::ophi::on(fight, k) {
+                    crate::brain::ophi::beat(fight, k, self.kb);
+                }
                 if crate::brain::cbclar::on(fight, k) {
                     crate::brain::cbclar::beat(fight, k, self.kb);
                 }
@@ -1016,6 +1019,9 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::ophi::on(fight, k) {
+                crate::brain::ophi::step(fight, k, dt);
+            }
             if crate::brain::cbclar::on(fight, k) {
                 crate::brain::cbclar::step(fight, k, dt);
             }
@@ -1337,6 +1343,8 @@ impl Schedule {
         crate::brain::cfagott::keep(fight);
         // the same for a HARP's (form 2), and for the seal itself in a special of its own
         crate::brain::harp::keep(fight);
+        // and whoever a second form's OPHICLEIDE has in its jaws, throws or walls in, and its own ball in a special
+        crate::brain::ophi::keep(fight);
         // and for whoever is on the tyre of a second form's CONTRABASS CLARINET, or in what comes out of its fog
         crate::brain::cbclar::keep(fight);
 

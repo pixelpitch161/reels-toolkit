@@ -522,10 +522,17 @@ impl Act for Crowning {
         if let Some((at, k)) = self.moment(r, t) {
             // a shaft of light, and paper rain
             let (o, side) = (px(cam, at, 0.0), 1.9 * super::kit::ppu(cam, at, 0.0));
-            let top = px(cam, at, 9.0);
+            let mut top = px(cam, at, 9.0);
+            let mut half = 0.45 * side;
+            if top.1 > 0.0 && s.p.is_main_event() {
+                // (the Main Event's hall goes on up there, and so does the light)
+                let on = o.1 / (o.1 - top.1);
+                top = (lerp(o.0, top.0, on), 0.0);
+                half = lerp(side, half, on).max(0.2 * side);
+            }
             let shaft = [
-                (top.0 - 0.45 * side, top.1),
-                (top.0 + 0.45 * side, top.1),
+                (top.0 - half, top.1),
+                (top.0 + half, top.1),
                 (o.0 + side, o.1),
                 (o.0 - side, o.1),
             ];

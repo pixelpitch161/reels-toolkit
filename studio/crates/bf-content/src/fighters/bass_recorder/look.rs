@@ -50,6 +50,13 @@ pub struct BassRecorderLook {
 }
 
 impl BassRecorderLook {
+    /// Whether the REC in its name is lit: it blinks while it records.
+    fn rec_lit(&self, p: &PictureCtx, t: f64) -> bool {
+        let grid = &p.show.grid;
+        let on = t < p.t_ko && (hits::on(&self.hits, t) || self.play.recording(p, t));
+        on && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72
+    }
+
     /// The reel and the lamp, on its shoulders: outside the HP dial, so after the post.
     fn hat(&self, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, b: &DrawnBall) {
         let t = f.t;
@@ -211,13 +218,15 @@ impl Look for BassRecorderLook {
 
     /// While it records, the REC in its name lights up on the HUD.
     fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {
-        let grid = &p.show.grid;
-        let on = t < p.t_ko && (hits::on(&self.hits, t) || self.play.recording(p, t));
-        if on && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72 {
+        if self.rec_lit(p, t) {
             let x = at.0 + 5 * bf_picture::font::ADV;
             let c = (f64::from(x + 8), f64::from(at.1 + 3));
             tape::letters(img, "REC", c, 1, tape::REC, 1.0);
         }
+    }
+
+    fn hud_name_lit(&self, p: &PictureCtx, t: f64) -> Option<(usize, usize, [u8; 3])> {
+        self.rec_lit(p, t).then_some((5, 8, tape::REC.map(|v| v as u8)))
     }
 
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {

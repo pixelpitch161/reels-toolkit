@@ -546,6 +546,12 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the OPHICLEIDE's three specials are shown by from its second form on (its rework, Dec 23, 2026: the most
+/// famous snake in the world): the apple tree, the computer game and Medusa's hair took the places of SHED SKIN,
+/// CONSTRICT and THE SERPENT, whose roster names stay form 1's.
+pub const FORBIDDEN_FRUIT: &str = "FORBIDDEN FRUIT";
+pub const SNAKE: &str = "SNAKE";
+pub const BAD_HAIR_DAY: &str = "BAD HAIR DAY";
 /// The names the CONTRABASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
 /// tugboat): what hangs on its tow rope took the places of FOG BANK, MOTORBOAT and SHIP'S HORN, whose roster names stay
 /// form 1's.
@@ -641,6 +647,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("OPHICLEIDE", "SHED SKIN") if form >= 2 => FORBIDDEN_FRUIT,
+        ("OPHICLEIDE", "CONSTRICT") if form >= 2 => SNAKE,
+        ("OPHICLEIDE", "THE SERPENT") if form >= 2 => BAD_HAIR_DAY,
         ("CONTRABASS CLARINET", "FOG BANK") if form >= 2 => OH_BUOY,
         ("CONTRABASS CLARINET", "MOTORBOAT") if form >= 2 => SHIP_AHOY,
         ("CONTRABASS CLARINET", "SHIP'S HORN") if form >= 2 => BIGGER_BOAT,
