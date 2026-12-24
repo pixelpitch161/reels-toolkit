@@ -885,7 +885,7 @@ fn ends(kit: &Kit, board: &[Lamp]) -> Img<u8> {
             .filter(|p| (x0..x0 + END).contains(&p.0));
         let (top, foot) = rows.fold((HI, 0), |(a, b), p| (a.min(p.1), b.max(p.1)));
         paint(&mut a, Area::new(x0 - 1, top - 3, x0 + END + 1, foot + 2), |x, y| {
-            let (u, cap) = (x - x0, y <= top - 1);
+            let (u, cap) = (x - x0, y < top);
             Some(if !(0..END).contains(&u) || y == top - 3 || y == foot + 1 {
                 kit.look.hall[0]
             } else if cap {
