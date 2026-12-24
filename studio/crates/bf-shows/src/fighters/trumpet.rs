@@ -1582,7 +1582,7 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
             + 0.09 * f64::from(u8::from(i == 1)) * squeeze
             - 0.06 * f64::from(u8::from(i == 2)) * squeeze);
     let c = Crown {
-        at: (l.c.0, l.c.1 + 0.55 - 14.0 * (1.0 - falls)),
+        at: (l.c.0, l.c.1 + 0.55 - 15.5 * (1.0 - falls)),
         h: LOW + 0.2 + 5.0 * (1.0 - falls),
         w: w * (1.0 + shake),
         tall: tall * (1.0 - 2.0 * shake),
@@ -1705,11 +1705,11 @@ fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
         // each hangs over its side and comes down on its own beat; the last stroke comes from both sides at once
         // (they come and go one after the other: so much white in one frame would be a flash)
         let late = 0.2 * j as f64;
-        let hangs = eo(s.on(0.3 + late, 0.8 + late)) * (1.0 - eio(s.on(3.4 + late, 4.1 + late)));
+        let hangs = eio(s.on(0.28 + late, 0.85 + late)) * (1.0 - eio(s.on(3.45 + late, 4.2 + late)));
         if hangs < 0.02 {
             continue;
         }
-        let stroke = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.1, b + 0.45)));
+        let stroke = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.1, b + 0.6)));
         let down = stroke(HAMMERS[j]).max(stroke(HAMMERS[2]));
         let over = eio(s.on(HAMMERS[j] + 0.1, HAMMERS[j] + 0.6));
         let w = WIDTHS[j + 1];
@@ -1721,7 +1721,7 @@ fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
         );
         let quiver = 0.08 * sin(40.0 * s.t) * s.on(2.2, 2.75) * (1.0 - s.on(2.8, 2.85));
         let p = along(away, hit, down);
-        let at = (l.c.0 + p.0 + quiver, l.c.1 + p.1 - 9.0 * (1.0 - hangs));
+        let at = (l.c.0 + p.0 + quiver, l.c.1 + p.1 - 7.5 * (1.0 - hangs));
         let to = angle(away, hit);
         let way = lerp(PI / 2.0, to, 0.75);
         glove(fx, up(at, HIGH + 0.2), way, 1.35, 12.0);
