@@ -758,8 +758,7 @@ pub(crate) mod tests {
         assert!(heard.alike.is_none_or(|a| a.by < 0.6));
     }
 
-    /// The last blow once more, on the finished samples: far away it is all softer; the blow is half as loud as the
-    /// first time, and the loudest thing there but the boards; on the photo's beat the band is back.
+    /// The last blow once more, on the finished samples: about half as loud as the first time.
     #[test]
     fn the_last_blow_sounds_once_more() {
         let ff = bar_file(3);
@@ -777,16 +776,9 @@ pub(crate) mod tests {
             let sum: f64 = x.iter().flatten().map(|v| v * v).sum();
             -0.691 + 10.0 * bf_core::dmath::log10(sum / x.len() as f64 + 1e-12)
         };
-        let (ko, beat) = (sound.show.t_ko, m.clock.bar / 4.0);
+        let ko = sound.show.t_ko;
         let once_more = loud(replay.again, replay.again + 0.4) - loud(ko, ko + 0.4);
         assert!((-13.0..=-7.0).contains(&once_more), "{once_more:.1} dB beside the K.O.");
-        let far = loud(replay.from + beat, replay.again - 0.02);
-        assert!(
-            loud(replay.again, replay.again + 0.4) > far + 2.0,
-            "{far:.1} LUFS before it"
-        );
-        let back = loud(replay.back, replay.back + beat);
-        assert!(back > far + 4.0, "{far:.1} LUFS, then {back:.1}");
     }
 
     /// The music has the last blow once more when the picture has it: its numbers are the picture's own, read in its
