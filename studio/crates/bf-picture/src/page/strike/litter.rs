@@ -17,7 +17,7 @@ use super::hit::DOME;
 use super::plot::{self, Mask, S};
 use super::show;
 use crate::camera::V3;
-use crate::config::ss;
+use crate::config::{lerp, ss};
 use crate::img::Img;
 use crate::page::balls::{Burst, Took, drawn_r};
 use crate::page::glass::{self, NOMINAL};
@@ -45,6 +45,9 @@ struct Chip {
 /// match.
 const CHIPS: [u64; 3] = [0, 3, 7];
 const SHARDS: (u64, u64) = (14, 18);
+/// Glass that has lain on the page for some turns has lost its shine: from when to when that goes, in bars, and how much of
+/// its light is left. (All of it bright, a match's last turns would glitter all over the page and nobody would find the balls.)
+const DULLED: ((f64, f64), f64) = ((1.0, 3.5), 0.42);
 /// How long a popped ball's instrument is in the air, seconds, and when it starts to go.
 const THROWN: (f64, f64) = (0.95, 0.80);
 /// How many slabs a dome breaks into, and a block of ice; and their colour, dome's and ice's.
@@ -208,8 +211,17 @@ fn out(c: S, way: f64, far: f64, z: f64) -> S {
 
 /// What lies on the page by now and the chips flying low over it, drawn into `arr` under the balls of the world `w`.
 pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
-    let z = w.d.z();
+    let (z, bar) = (w.d.z(), w.d.bar());
+    // (how lit what has lain there for `free` seconds still is)
+    let dulled = |scale: Scale, free: f64| {
+        let ((from, to), left) = DULLED;
+        Scale {
+            room: scale.room * lerp(1.0, left, ss(from, to, free / bar)),
+            ..scale
+        }
+    };
     each(w, |_, b, c, free, col, scale| {
+        let scale = dulled(scale, free);
         for chip in chips(b) {
             glint(arr, &chip, c, free, mix(col, WHITE, 0.25), scale, z);
         }
@@ -220,7 +232,7 @@ pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
     let scale = Scale::of(w);
     burst(w, |b, c, free| {
         for slab in slabs(b).filter(|s| free >= s.flies) {
-            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z);
+            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], dulled(scale, free), z);
         }
     });
 }

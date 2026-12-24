@@ -31,6 +31,8 @@ const SHOOTER: (f64, f64) = (50.0, 0.22);
 /// The rest sign of a ball that popped: how long after it is written (beats), how long it grows (seconds) and from how
 /// big.
 const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
+/// From when to when its mat sinks into the dark, in beats after the pop.
+const DARKENS: (f64, f64) = (1.75, 3.75);
 
 /// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
 /// taken for one side at a glance.
@@ -561,6 +563,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     glasses: lives.glasses,
                 },
                 rest: lives.popped(i, now).map_or(0.0, |t| rest(now - t, beat)),
+                sunk: (lives.popped(i, now)).map_or(0.0, |t| ss(DARKENS.0, DARKENS.1, (now - t) / beat)),
             }
         })
         .collect()
