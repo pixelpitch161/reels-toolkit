@@ -1170,7 +1170,10 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
         for (i, &(px, stamps)) in PAIRS.iter().enumerate() {
             let own = 2 * i + usize::from(near);
             let boots = l.by(px, if near { NEAR } else { FAR });
-            one_guard(fx, s, &l, (own, boots, stamps), x, burst);
+            // (whose place is somebody else's mat stays at home; not the one whose hat the enemy gets)
+            if own == 0 || !stands_on_somebody(s, l.c, boots) {
+                one_guard(fx, s, &l, (own, boots, stamps), x, burst);
+            }
         }
     }
     // it bows before the enemy has got up again
@@ -1239,6 +1242,14 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
+}
+
+/// Whether a guard with its boots at `boots` would hide a ball that has nothing to do with it (the enemy is at `c`).
+fn stands_on_somebody(s: &Strike, c: P, boots: P) -> bool {
+    (s.foes.iter().chain(&s.mates))
+        .map(|o| o.at)
+        .filter(|&o| dist(o, c) > 0.5)
+        .any(|o| (o.0 - boots.0).abs() < 1.5 && (-3.2..0.9).contains(&(o.1 - boots.1)))
 }
 
 /// The glove at the other end of the way: it comes in, draws back while the enemy takes its breath, and TAAA, down the
