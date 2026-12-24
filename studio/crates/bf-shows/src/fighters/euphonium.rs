@@ -6,20 +6,24 @@
 //! - LOW, NOT A TUBA (fan): a barrage over the enemy side.
 //!
 //! What is drawn, out of its comic book (amber shells, crooked stars, dots of print), its circus, and its trouble that
-//! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape, and
-//! gives up with a white flag, or opens its parachute when it is far too late, or goes clean through the page; three bombs
+//! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape,
+//! three times: it goes off with a bang, sticks head down in the page and gives up with a white flag (or, when that comes
+//! round again, goes clean through the page, and leaves a hole in its own shape); or the enemy is the
+//! puck of a high striker, and up it goes, DING, while the parachute opens when it is far too late; or somebody has put the
+//! birthday cake into the same barrel, and the enemy wears it, a pair of legs in it, and at last the cherry; three bombs
 //! in the same helmet and cape who march up, bow and blow up, so that only their boots stay, and the capes, which come down
 //! last; black glasses, a pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a
 //! horn, shakes its head at, and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
 
 use super::horn::{drawing, flare, smoke};
+use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE,
-    Wants, hex, jagged, mix, thud, up,
+    Wants, blob, hex, jagged, mix, thud, up,
 };
 
 /// The show.
@@ -226,13 +230,17 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let touch = shot.at(1.0).0;
     let way = angle(s.me, touch);
+    let kind = s.nth % 3;
+    let c = s.blows.first().map_or(touch, |b| b.at);
     target(fx, s, touch);
     fx.no_ring();
     let gun = Gun::new(s);
     if gun.k > 0.05 {
         cannon(fx, s, &gun);
     }
-    if s.b < 0.0 {
+    if s.b >= THUMP && s.b < 0.0 && kind == 2 {
+        cake_flies(fx, s, shot, &gun);
+    } else if s.b < 0.0 {
         let (at, points, k) = flies(s, shot, &gun);
         daredevil(fx, at, points, k, s.t, 1.0);
         if s.b > -0.55 {
@@ -240,9 +248,22 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
             fx.streaks(at, points, 3.4 * left, 0.7, WHITE, 0.8 * left);
         }
     } else {
-        kaboom(fx, along(touch, s.aim.unwrap_or(touch), 0.4), 2.7, s.now, s.seed);
-        gives_up(fx, s, touch, way);
-        fx.scorch(touch, 1.7, 0.5 * (1.0 - s.on(2.4, 3.8)), s.seed);
+        match kind {
+            0 => {
+                kaboom(fx, along(touch, s.aim.unwrap_or(touch), 0.4), 2.7, s.now, s.seed);
+                fx.scorch(touch, 1.7, 0.5 * (1.0 - s.on(2.4, 3.8)), s.seed);
+            }
+            1 => fx.star(up(c, LOW), 2.5, AMBER, s.now, s.seed),
+            _ => {}
+        }
+        if kind == 2 {
+            splat(fx, s, c);
+        } else {
+            gives_up(fx, s, touch, way);
+        }
+    }
+    if kind == 1 {
+        striker(fx, s, c);
     }
     // the ball it is shot from: it ducks, is kicked flat, and jumps
     let kick = s.since(THUMP);
@@ -290,7 +311,7 @@ fn flies(s: &Strike, shot: &Shot, gun: &Gun) -> (P3, f64, f64) {
     }
     let x = seg(s.b, THUMP, 0.0);
     let w = 2.0 * x - 1.0;
-    let u = 0.5 + 0.5 * w.signum() * w.abs().powf(1.6);
+    let u = 0.5 + 0.5 * w.signum() * pow(w.abs(), 1.6);
     let (p, way) = shot.at(u);
     let rises = seg(x, 0.0, 0.28);
     let head = 0.66 * STANDS * seg(x, 0.8, 1.0);
@@ -484,15 +505,311 @@ fn target(fx: &mut Fx, s: &Strike, at: P) {
     }
 }
 
-/// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, and comes down, one of
-/// three ways: it sticks head down in the page, quivers, and waves a white flag; or it sticks there, and only then its
-/// parachute opens, and comes down over it like a tent; or it goes clean through the page.
+// ---- Human cannonball, the second time: a high striker
+
+/// The paint of a fairground, and its confetti.
+const FAIR: Col = hex(0xe0302a);
+const LAMP: Col = hex(0xfff27a);
+/// How high the ball goes up it, and when it rings the bell and is down again.
+const TOP: f64 = 2.75;
+const DING: f64 = 0.5;
+
+/// How high the ball is on the striker, balls.
+fn struck_up(s: &Strike) -> f64 {
+    TOP * if s.b < DING {
+        eo(s.on(0.02, DING))
+    } else {
+        1.0 - ei(s.on(DING + 0.06, 1.0))
+    }
+}
+
+/// A high striker behind the ball at `c`: a board with its scale and a bell on top. Its lamps come on as the ball goes past.
+fn striker(fx: &mut Fx, s: &Strike, c: P) {
+    let k = pop(s.on(-1.5, -1.0)) * (1.0 - ei(s.on(3.1, 3.5)));
+    if k < 0.04 {
+        return;
+    }
+    let rings = s.since(DING);
+    let sways = 0.05 * ring(rings, 5.0, 0.8) + 0.03 * ring(s.since(-1.0), 3.0, 0.4);
+    let foot = (c.0, c.1 + 1.3);
+    let high = struck_up(s);
+    let place = Place::facing(up(foot, LOW), sways).scaled(1.0, k);
+    let mut t = Tool::new(place);
+    t.slab(&[(-1.75, -0.5), (1.75, -0.5), (1.3, 0.12), (-1.3, 0.12)], FAIR);
+    let long = TOP + 2.1;
+    t.bar(-0.78, 0.0, 0.78, long, FAIR);
+    t.bar(-0.55, 0.1, 0.55, long - 0.1, CREAM).flat();
+    for i in 0..5 {
+        let y = 1.75 + 0.56 * f64::from(i);
+        let on = s.age > 0.0 && s.b < 1.9 && (s.b > DING || high + 1.3 > y);
+        let w = 0.2 + 0.055 * f64::from(i);
+        t.bar(-w, y, w, y + 0.34, if on { LAMP } else { hex(0xc79a6b) }).flat();
+        for x in [-0.66, 0.66] {
+            t.dot((x, y + 0.17), 0.11, if on { LAMP } else { AMBER_LO }).flat();
+        }
+    }
+    fx.tool(t);
+    // the bell: its mouth down, where the ball comes from
+    let hangs = place.point((0.0, long + 1.05));
+    let swing = 0.5 * ring(rings, 5.0, 1.1);
+    let mut b = Tool::new(Place::facing(up(hangs, LOW + 0.5), swing).scaled(k, k));
+    b.dot((0.0, -1.0), 0.24, AMBER_LO);
+    b.slab(
+        &[
+            (-1.05, -0.98),
+            (-0.72, -0.62),
+            (-0.6, -0.1),
+            (-0.34, 0.16),
+            (0.34, 0.16),
+            (0.6, -0.1),
+            (0.72, -0.62),
+            (1.05, -0.98),
+        ],
+        AMBER,
+    )
+    .metal();
+    b.dot((0.0, 0.26), 0.2, AMBER).metal();
+    fx.tool(b);
+    if rings >= 0.0 {
+        let at = (hangs.0, hangs.1 + 0.5);
+        fx.star(up(at, LOW + 0.3), 2.1, LAMP, rings, s.seed + 5);
+        for i in 0..3 {
+            let u = seg(rings, 0.09 * f64::from(i), 0.45 + 0.09 * f64::from(i));
+            for a in [0.0, PI] {
+                if u > 0.0 && u < 1.0 {
+                    let line: Vec<(P, f64)> = (-4..=4)
+                        .map(|j| a + 0.13 * f64::from(j))
+                        .map(|a| (polar(at, a, 1.5 + 2.6 * u), 0.13 * (1.0 - u) + 0.02))
+                        .collect();
+                    fx.band(MID + 1.2, line, WHITE, 0.4, true, 1.0);
+                }
+            }
+        }
+        fx.scraps(up(at, MID + 2.0), rings, 1.3, 9, 5.0, FAIR, s.seed + 6);
+        fx.scraps(up(at, MID + 2.0), rings, 1.4, 9, 6.0, CREAM, s.seed + 7);
+        fx.dust(c, 2.6, s.on(1.0, 1.6), s.seed + 8);
+    }
+    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped) else {
+        return;
+    };
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (sin(sways) * high, -high),
+            lift: 0.35 * high,
+            squash: 0.22 * bump(s.on(0.0, 0.4)) - 0.26 * fade(rings, 0.12) - 0.3 * fade(s.since(1.0), 0.16),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+}
+
+// ---- Human cannonball, the third time: somebody has put the cake into the same barrel
+
+const ICING: Col = hex(0xfff8ee);
+const PINK: Col = hex(0xff7fb0);
+const SPONGE: Col = hex(0xf0bd58);
+const CHERRY: Col = hex(0xe5173c);
+/// When the cherry comes.
+const PLOP: f64 = 1.5;
+
+/// One layer of it on the page of `t`: `w` to each side, from `y0` up to `y1`, and icing that runs down from its top.
+fn layer(t: &mut Tool, w: f64, y0: f64, y1: f64, col: Col, runs: Col) {
+    t.slab(&[(-w, y0), (w, y0), (0.97 * w, y1), (-0.97 * w, y1)], col);
+    let mut drip = vec![
+        (-1.03 * w, y1 - 0.12),
+        (-0.9 * w, y1 + 0.14),
+        (0.9 * w, y1 + 0.14),
+        (1.03 * w, y1 - 0.12),
+    ];
+    for i in 0..=8 {
+        let x = w * (1.0 - 0.25 * f64::from(i));
+        let deep = if i % 2 == 0 { 0.52 } else { 0.2 };
+        drip.push((x, y1 - deep * (y1 - y0).min(1.0)));
+    }
+    t.slab(&drip, runs);
+}
+
+/// A cherry on its stalk at `c`.
+fn cherry(t: &mut Tool, c: P, r: f64) {
+    t.taper(
+        &[(c.0, c.1 + 0.7 * r), (c.0 + 0.5 * r, c.1 + 2.0 * r)],
+        0.13 * r,
+        0.09 * r,
+        hex(0x4a8f2a),
+    )
+    .flat();
+    t.dot(c, r, CHERRY);
+    t.oval((c.0 - 0.35 * r, c.1 + 0.35 * r), 0.26 * r, 0.18 * r, WHITE)
+        .flat();
+}
+
+/// The cake in the air: three storeys of it, two candles alight, and the note looking out at the top, who had not expected company.
+fn cake_flies(fx: &mut Fx, s: &Strike, shot: &Shot, gun: &Gun) {
+    let x = seg(s.b, THUMP, 0.0);
+    let w = 2.0 * x - 1.0;
+    let u = 0.5 + 0.5 * w.signum() * pow(w.abs(), 1.6);
+    let (p, way) = shot.at(u);
+    let rises = seg(x, 0.0, 0.3);
+    let p = off(along(gun.mouth(), p, rises), way, -1.3 * seg(x, 0.75, 1.0), 0.0);
+    let k = lerp(0.35, 0.92, eo(rises)) * (1.0 + 0.28 * sin(PI * x));
+    let h = lerp(MID + 0.8, 6.0, sin(PI * x).max(0.0));
+    let tips = 0.2 * sin(TAU * 1.3 * x) - 0.45 * gun.dir * seg(x, 0.72, 1.0);
+    let place = Place::facing(up(p, h), tips).scaled(k, k);
+    daredevil(
+        fx,
+        up(place.point((0.0, 2.05)), h - 0.1),
+        -PI / 2.0 + tips + 0.12 * sin(s.t * 21.0),
+        0.72 * k,
+        s.t,
+        0.8,
+    );
+    let mut t = Tool::new(place);
+    t.oval((0.0, -1.45), 2.15, 0.26, hex(0xdfe7f2)).metal();
+    layer(&mut t, 1.8, -1.4, -0.4, PINK, ICING);
+    layer(&mut t, 1.25, -0.4, 0.5, ICING, PINK);
+    layer(&mut t, 0.78, 0.5, 1.25, PINK, ICING);
+    for x in [-1.0, 1.0] {
+        // the candles
+        t.bar(x * 1.02 - 0.1, 0.55, x * 1.02 + 0.1, 1.15, ICING);
+        t.oval((x * 1.02, 1.38 + 0.05 * sin(s.t * 40.0 + x)), 0.15, 0.25, MOLTEN)
+            .hot();
+        cherry(&mut t, (x * 1.5, -0.2), 0.2);
+    }
+    fx.tool(t);
+    fx.streaks(up(p, h - 0.3), way, 4.0 * bump(x), 1.6, WHITE, 0.8 * bump(x));
+}
+
+/// SPLAT, on the ball at `c`: cream in all directions, slices that land on their backs, blobs of it for whoever else is hit; the ball
+/// wears the top storey, in which somebody kicks with his legs; and when all is quiet the cherry comes down.
+fn splat(fx: &mut Fx, s: &Strike, c: P) {
+    let gone = 1.0 - ei(s.on(3.3, 3.75));
+    let d = s.dir();
+    let grown = 0.55 + 0.45 * pop(seg(s.now, 0.0, 0.12));
+    // what lies round it
+    if gone > 0.05 {
+        let mut t = Tool::new(Place::page(LOW - 0.3));
+        for i in 0..11u64 {
+            let a = TAU * (i as f64 + 0.35 * rnd(s.seed, 30 + i)) / 11.0;
+            let big = (0.62 + 0.2 * rnd(s.seed, 50 + i)) * gone;
+            let col = if i % 2 == 0 { ICING } else { PINK };
+            t.dot(
+                polar(c, a, (1.45 + 0.45 * rnd(s.seed, 70 + i)) * grown * gone),
+                big,
+                col,
+            );
+        }
+        fx.tool(t);
+    }
+    let u = 0.16 + 0.84 * seg(s.now, 0.0, 0.75);
+    fx.crown(up(c, LOW - 0.2), 4.0, u, PINK, s.seed);
+    fx.crown(up(c, LOW - 0.1), 3.1, u, ICING, s.seed + 1);
+    fx.splash(up(c, MID), None, s.age, 0.9, 12, 9.0, ICING, s.seed);
+    fx.chips(up(c, MID), None, s.age, 1.0, 9, 7.0, SPONGE, s.seed + 2);
+    // three slices of it
+    for i in 0..3u64 {
+        let a = PI / 2.0 + d * (0.75 + 0.85 * i as f64) + 0.2 * rnd2(s.seed, i);
+        let v = seg(s.age, 0.0, 0.5 + 0.06 * i as f64);
+        let p = polar(c, a, 2.0 + 1.5 * eo(v));
+        let mut t = Tool::new(
+            Place::facing(
+                up(p, MID + 0.2 + 2.6 * bump(v) - 1.4 * v),
+                9.0 * d * (1.0 - v) + 0.5 * rnd2(s.seed, 10 + i),
+            )
+            .scaled(gone, gone),
+        );
+        t.slab(&[(-0.85, -0.5), (0.8, -0.5), (0.8, 0.45), (-0.85, 0.3)], SPONGE);
+        t.bar(-0.85, -0.14, 0.8, 0.08, PINK).flat();
+        t.slab(&[(-0.92, 0.26), (0.86, 0.38), (0.86, 0.68), (-0.8, 0.52)], ICING);
+        fx.tool(t);
+    }
+    // a blob for everybody else who is hit
+    for b in s.blows.iter().filter(|b| b.slot > 0) {
+        let since = b.age;
+        let flown = seg(since, -0.24, 0.0);
+        if flown <= 0.0 || (b.popped && b.landed()) {
+            continue;
+        }
+        let on = (b.at.0, b.at.1 - 0.72);
+        let p = along(c, on, flown);
+        let flat = 0.5 * pop(seg(since, 0.0, 0.12)) * if b.landed() { 1.0 } else { 0.0 };
+        let mut t = Tool::new(
+            Place::facing(up(p, MID + 0.6 + 2.2 * bump(flown)), 0.0)
+                .scaled(gone * (1.0 + 0.7 * flat), gone * (1.0 - 0.25 * flat)),
+        );
+        t.slab(&blob((0.0, 0.0), 0.62, 0.3, s.seed + b.slot as u64), ICING);
+        if b.landed() {
+            t.slab(
+                &[
+                    (-0.5, -0.1),
+                    (-0.35, -0.75),
+                    (-0.2, -0.2),
+                    (0.1, -0.95),
+                    (0.3, -0.2),
+                    (0.42, -0.6),
+                    (0.55, 0.0),
+                ],
+                ICING,
+            )
+            .flat();
+        }
+        cherry(&mut t, (0.02, 0.36), 0.26);
+        fx.tool(t);
+    }
+    // its new hat
+    let gone_ball = s.blows.first().is_none_or(|b| b.popped);
+    let sinks = if gone_ball { 0.9 * ei(s.on(0.3, 0.7)) } else { 0.0 };
+    let wobble = 0.14 * ring(s.age, 4.0, 0.7) + 0.12 * ring(s.since(PLOP), 5.0, 0.6);
+    let hat = (c.0, c.1 - 0.78 + sinks);
+    let place = Place::facing(up(hat, MID + 0.7), wobble).scaled(gone, gone * (0.8 + 0.2 * grown));
+    // (head first in it, and he kicks: less and less, and once more when the cherry comes)
+    let kicks = 0.42 * sin(s.t * 23.0) * (1.0 - 0.75 * s.on(1.0, 1.4) + 0.75 * fade(s.since(PLOP), 0.5));
+    daredevil(
+        fx,
+        up(place.point((0.1 * d, 0.95)), MID + 0.6),
+        PI / 2.0 + 0.2 * d + kicks,
+        0.66 * gone * grown,
+        s.t,
+        0.5,
+    );
+    let mut t = Tool::new(place);
+    layer(&mut t, 1.1, -0.05, 0.85, PINK, ICING);
+    t.slab(
+        &[
+            (-1.12, 0.12),
+            (-0.8, -0.42),
+            (-0.5, 0.0),
+            (-0.12, -0.5),
+            (0.2, 0.0),
+            (0.62, -0.36),
+            (1.12, 0.12),
+        ],
+        ICING,
+    );
+    fx.tool(t);
+    let falls = s.on(PLOP - 0.4, PLOP);
+    if falls > 0.0 && gone > 0.05 {
+        let on = place.point((-0.62 * d, 1.22));
+        let hops = 0.35 * bump(s.on(PLOP, PLOP + 0.3));
+        let mut t = Tool::new(
+            Place::facing(up((on.0, on.1 - hops), MID + 0.9 + 7.0 * (1.0 - ei(falls))), wobble).scaled(gone, gone),
+        );
+        cherry(&mut t, (0.0, 0.0), 0.42);
+        fx.tool(t);
+        fx.splash(up(on, MID + 1.0), None, s.since(PLOP), 0.45, 7, 4.0, ICING, s.seed + 9);
+    }
+}
+
+/// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, and sticks head down in the
+/// page and quivers; it waves a white flag, or only then its parachute opens, and comes down over it like a tent; or it goes
+/// clean through the page.
 fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     const K: f64 = 0.72;
     // where it is on which beat: its hops, and its grave
     let mut hops = vec![(0.0, off(touch, way, -0.5, 0.0))];
     let mut last = s.aim.unwrap_or(touch);
-    let mut later: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0).collect();
+    // (beside the striker he is only in the way)
+    let mut later: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0 && s.nth % 3 != 1).collect();
     later.sort_by_key(|b| b.slot);
     for b in later {
         let (left, from) = hops[hops.len() - 1];
@@ -503,7 +820,12 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         }
     }
     let sticks = hops[hops.len() - 1].0 + STICKS;
-    let which = s.nth % 3;
+    // (with the bang the flag, and when that comes again the hole; the parachute beside the striker)
+    let which = match s.nth % 6 {
+        0 => 0,
+        3 => 2,
+        _ => 1,
+    };
     // (the parachute and the hole need room: they are back beside the one it hit)
     let (by, far) = if which == 0 {
         (last, 2.7)
@@ -808,7 +1130,7 @@ fn marching_orders(fx: &mut Fx, s: &Strike) {
         let ahead = 3.7 - 1.75 * (bomb.i as f64 - left);
         let waits = off(s.me, s.way, ahead, 0.0);
         let waits = (waits.0, waits.1 + 1.02 * bomb.k);
-        let u = eio(seg(s.b, leaves, there)).powf(0.9);
+        let u = pow(eio(seg(s.b, leaves, there)), 0.9);
         let q = bomb.shot.at(u).0;
         let on_way = (q.0, q.1 + 1.02 * bomb.k);
         let p = along(
