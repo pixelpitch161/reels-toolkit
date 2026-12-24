@@ -363,20 +363,27 @@ fn mirrored(way: Dir, kept: Dir) -> Dir {
     }
 }
 
-/// Three of them, one straight on and one to either side. Each is a `ball` that stays (n: -1, 0 and 1 from the left to the
-/// right as it rolls off).
+/// Three of them, one straight on and one to either side. Each is a `ball` that stays, one more on every beat of the walk (its
+/// squares: where it rolls off, and the first one it gets to).
 fn multiball(fight: &mut Fight, me: usize, dir: Dir) {
     let from = fight.at(me);
-    for k in [-1, 0, 1] {
+    let mut balls = Vec::new();
+    for (i, k) in [0, -1, 1].into_iter().enumerate() {
         let way = dir.turned(k);
-        let ball = Own::Ball { at: from as u8, way };
-        let it = fight.comes_to_stay(me, ball, Span::Rounds(2), say("ball").at(from).n(k.into()));
-        fight.later(0.5, |fight| {
+        let first = next_square(fight, me, (from, way)).0;
+        fight.later(i as f64 - 3.0, |fight| {
+            let ball = Own::Ball { at: from as u8, way };
+            let said = say("ball").at(from).at(first);
+            balls.push(fight.comes_to_stay(me, ball, Span::Rounds(2), said));
+        });
+    }
+    fight.later(0.5, |fight| {
+        for it in balls {
             if let Some(own) = as_it_is(fight, it) {
                 rolls_on(fight, it, own);
             }
-        });
-    }
+        }
+    });
 }
 
 /// What `it` is just now.
@@ -633,16 +640,16 @@ mod tests {
             });
             at.map(|s| (s.c, s.r)).collect()
         };
-        assert_eq!(balls(&fight), [(1, 0), (1, 1), (0, 1)]);
+        assert_eq!(balls(&fight), [(1, 1), (1, 0), (0, 1)]);
         walks(&mut fight, 1, &[(6, 5)]);
-        assert_eq!(balls(&fight), [(3, 0), (3, 3), (0, 3)]);
+        assert_eq!(balls(&fight), [(3, 3), (3, 0), (0, 3)]);
         walks(&mut fight, 0, &[]);
-        assert_eq!(balls(&fight), [(5, 0), (5, 5), (0, 5)]);
+        assert_eq!(balls(&fight), [(5, 5), (5, 0), (0, 5)]);
         walks(&mut fight, 1, &[]);
         assert_eq!(losses(&fight, 1).len(), 0);
         assert_eq!(
             balls(&fight),
-            [(5, 0), (5, 5), (0, 5)],
+            [(5, 5), (5, 0), (0, 5)],
             "all of them turned round at the edge"
         );
         walks(&mut fight, 0, &[]);

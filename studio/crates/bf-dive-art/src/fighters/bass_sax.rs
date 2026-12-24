@@ -12,14 +12,17 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 }
 
 fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    if it.came.name == "bumpers" {
-        bumpers(fx, s, it, b);
+    match it.came.name.as_str() {
+        "bumpers" => bumpers(fx, s, it, b),
+        "ball" => ball_rolls(fx, s, it, b),
+        _ => {}
     }
 }
 
 fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => works_the_buttons(b),
+        Slot::Lv2 if who == p.who => serves(b),
         _ => Body::SAME,
     }
 }
@@ -27,6 +30,7 @@ fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
 fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "bumpers" => bumped(s, it, b, who),
+        "ball" => clonked(it, b, who),
         _ => Body::SAME,
     }
 }
@@ -268,4 +272,253 @@ fn rattles(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let age = (b - POPS) * s.beat;
     fx.shock(foot, 130.0, seg(age, 0.0, 0.35), GOLD);
     fx.dust(foot, 66.0, seg(b, POPS, POPS + 0.8), p.sn.into());
+}
+
+// ---- MULTIBALL
+
+/// A steel ball, half as big as a fighter; how far from the Bass Sax they go round it before they are off; and how far one is
+/// from the middle of a fighter that it touches.
+const BALL: f64 = 23.0;
+const ROUND: f64 = 66.0;
+const MEETS: f64 = MID + 0.6 * BALL;
+/// The part of a leg that it takes to the edge and back, before it goes the new way.
+const BOUNCES: f64 = 0.24;
+const STEEL: V3 = [168.0, 178.0, 204.0];
+/// The light each of the three draws behind it.
+const LIGHTS: [V3; 3] = [[70.0, 226.0, 255.0], [255.0, 92.0, 190.0], [255.0, 206.0, 60.0]];
+
+/// It serves one ball a beat, and lets go of all three on the big one.
+fn serves(b: f64) -> Body {
+    let pops: f64 = (0..3).map(|i| hop(b, f64::from(i) - 3.12, f64::from(i) - 2.6)).sum();
+    let (down, off) = (seg(b, -0.6, -0.05) * (1.0 - seg(b, -0.05, 0.05)), hop(b, -0.05, 0.5));
+    Body {
+        squash: (
+            1.0 + 0.06 * pops + 0.16 * down - 0.10 * off,
+            1.0 - 0.10 * pops - 0.22 * down + 0.16 * off,
+        ),
+        by: (0.0, 0.0, 16.0 * off),
+        ..Body::SAME
+    }
+}
+
+/// The way of a ball over the boards.
+struct Rolls {
+    /// When it is off, in its own beats.
+    off: f64,
+    /// Its places and when it gets to each: first where it is let go, then the middles of its squares.
+    on: Vec<(f64, (f64, f64))>,
+    /// When it has found somebody, where that one stands, and where it touches it.
+    hits: Option<(f64, usize, (f64, f64))>,
+}
+
+impl Rolls {
+    fn new(s: &Scene, it: &Stay) -> Rolls {
+        let (from, first) = (s.at(it.came.sq[0]), s.at(*it.came.sq.last().unwrap_or(&it.came.sq[0])));
+        let off = it.all("rolls").next().map_or(3.0, |t| t.b - 0.5);
+        let mut on = vec![(off, polar(from, angle(from, first), ROUND))];
+        on.extend(it.all("rolls").filter_map(|t| Some((t.b, s.at(*t.sq.get(1)?)))));
+        let mut rolls = Rolls { off, on, hits: None };
+        if let Some((t, &foe)) = it.all("clonk").next().and_then(|t| Some((t, t.who.first()?))) {
+            let foot = s.foot_at(foe, it.from + t.b * s.beat);
+            let n = rolls.on.len();
+            let there = rolls.at(t.b).0;
+            if n > 1 && (rolls.on[n - 1].0 - t.b).abs() < 0.01 {
+                // it is there as it gets to the square
+                let to = polar(foot, angle(foot, rolls.on[n - 2].1), MEETS);
+                rolls.on[n - 1].1 = to;
+                rolls.hits = Some((t.b, foe, to));
+            } else {
+                rolls.hits = Some((t.b, foe, polar(foot, angle(foot, there), MEETS)));
+            }
+        }
+        rolls
+    }
+
+    /// What is in its way at the end of leg `i`: which way it goes on from there to touch it, if it turns there.
+    fn wall(&self, i: usize) -> Option<(f64, f64)> {
+        let (a, b, c) = (
+            self.on.get(i.checked_sub(1)?)?.1,
+            self.on.get(i)?.1,
+            self.on.get(i + 1)?.1,
+        );
+        let turns = |a: f64, b: f64, c: f64| {
+            if (b - a) * (c - b) < -1.0 {
+                (b - a).signum()
+            } else {
+                0.0
+            }
+        };
+        let off = (turns(a.0, b.0, c.0), turns(a.1, b.1, c.1));
+        (off != (0.0, 0.0)).then_some(off)
+    }
+
+    /// Where it is at beat `b` from when it is off, and which way it rolls.
+    fn at(&self, b: f64) -> ((f64, f64), f64) {
+        let on = self.on.partition_point(|x| x.0 <= b).max(1) - 1;
+        let (t, p) = self.on[on];
+        let Some(&(z, q)) = self.on.get(on + 1) else {
+            let before = self.on[on.saturating_sub(1)].1;
+            return (p, angle(before, p));
+        };
+        let u = seg(b, t, z);
+        // a push on the beat, and on; the first long leg takes over from the shot
+        let (s0, s1) = if on == 0 {
+            (1.0, 1.0)
+        } else if z - t > 1.0 && t - self.off < 1.1 {
+            (2.6, 0.7)
+        } else {
+            (1.5, 0.7)
+        };
+        let glides = |u: f64| u * (1.0 - u) * (1.0 - u) * s0 + u * u * (3.0 - 2.0 * u) - u * u * (1.0 - u) * s1;
+        let Some(off) = self.wall(on) else {
+            return (along(p, q, glides(u)), angle(p, q));
+        };
+        let far = 50.0 - BALL;
+        let k = 1.0 - (2.0 * seg(u, 0.0, BOUNCES) - 1.0).abs();
+        let u = glides(seg(u, 0.4 * BOUNCES, 1.0));
+        let (x, y) = along(p, q, u);
+        ((x + off.0 * far * k, y + off.1 * far * k), angle(p, q))
+    }
+}
+
+fn ball_rolls(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let rolls = Rolls::new(s, it);
+    let (seed, light) = (it.id * 13, LIGHTS[it.id as usize % 3]);
+    let out = b - it.goes;
+    if b < rolls.off {
+        // out of its bell, and round and round it, faster and faster
+        let foot = s.foot(it.by);
+        let left = rolls.off - b;
+        let spread = (3.0 - rolls.off) * dmath::TAU / 3.0 * eo(seg(left, 0.0, 1.2));
+        let turns = |left: f64| 1.15 * left - 0.11 * left * left;
+        let way = angle(rolls.on[0].1, s.at(it.came.sq[0])) + dmath::PI;
+        let spot = |left: f64| polar(foot, way + spread - dmath::TAU * turns(left), ROUND);
+        let on = spot(left);
+        let served = seg(b, 0.0, 0.42);
+        let from = up(foot, 2.0 * MID + 4.0);
+        let at = if served < 1.0 {
+            Throw::new(from, up(on, BALL), 52.0).at(served)
+        } else {
+            up(on, BALL)
+        };
+        if served >= 1.0 {
+            let long = 0.12 + 0.2 * seg(left, 1.5, 0.0);
+            let pts: Vec<P3> = (0..=6)
+                .map(|i| up(spot(left + long * (1.0 - f64::from(i) / 6.0)), BALL))
+                .collect();
+            fx.trail(&pts, 26.0, light, 0.55);
+        }
+        steel_ball(fx, at, 0.35 + 0.65 * eo(served), light);
+        fx.star(from, 30.0, light, b * s.beat, seed.into());
+        fx.star(up(on, 8.0), 26.0, light, (b - 0.42) * s.beat, seed.into());
+        return;
+    }
+    // clack: off it goes
+    let start = rolls.on[0].1;
+    let since = (b - rolls.off) * s.beat;
+    fx.star(up(start, BALL), 40.0, light, since, seed.into());
+    fx.flash(up(start, 40.0), light, 1.0, 90.0, since);
+    // ping: it turns round at an edge, or off somebody
+    for i in 1..rolls.on.len() {
+        let Some(off) = rolls.wall(i) else { continue };
+        let ((t, p), z) = (rolls.on[i], rolls.on[i + 1].0);
+        let ping = t + 0.5 * BOUNCES * (z - t);
+        let on = (p.0 + 50.0 * off.0, p.1 + 50.0 * off.1);
+        let age = (b - ping) * s.beat;
+        fx.star(up(on, BALL), 30.0, WHITE, age, u64::from(seed) + i as u64);
+        fx.flash(up(on, 40.0), light, 0.8, 70.0, age);
+        if let Some(u) = after(b, ping, 0.6) {
+            fx.ring3(up(on, BALL), 12.0 + 34.0 * eo(u), 8.0 * (1.0 - u), light, 1.0 - u);
+        }
+    }
+    if let Some((t, _, to)) = rolls.hits {
+        clonk(fx, s, up(to, BALL + 6.0), light, b - t, seed);
+    }
+    let last = rolls.hits.map_or(it.goes, |h| h.0);
+    let place = |b: f64| {
+        let (at, _) = rolls.at(b.min(last));
+        // (somebody has run into it: it is thrown at that one)
+        let pull = rolls.hits.map_or(0.0, |(t, ..)| ei(seg(b, t - 0.3, t)));
+        rolls.hits.map_or(at, |h| along(at, h.2, pull))
+    };
+    if b < last {
+        let at = place(b);
+        let trail: Vec<P3> = (0..=14)
+            .map(|i| up(place((b - 0.1 * f64::from(14 - i)).max(rolls.off)), BALL))
+            .collect();
+        fx.trail(&trail, 1.8 * BALL, light, 0.75);
+        fx.pool(at, 52.0, light, 0.55);
+        steel_ball(fx, up(at, BALL), 1.0, light);
+    } else if rolls.hits.is_none() && out < 1.0 {
+        // its time is over: a hole opens under it, and that was that
+        let at = place(last);
+        let open = seg(out, 0.0, 0.25) * (1.0 - seg(out, 0.6, 0.85));
+        Hole::round(s, at, (BALL + 9.0) * open).draw(fx);
+        let sinks = ei(seg(out, 0.2, 0.55));
+        if sinks < 1.0 {
+            steel_ball(fx, up(at, BALL - 46.0 * sinks), 1.0 - 0.75 * sinks, light);
+        }
+    }
+}
+
+/// A polished steel ball with its middle at `at`, in the glow of its `light`.
+fn steel_ball(fx: &mut Fx, at: P3, size: f64, light: V3) {
+    let mut t = Tool::sized(Place::facing(at, 0.0), size);
+    let r = BALL;
+    t.dot((0.0, 0.0), r, [66.0, 72.0, 104.0])
+        .dot((0.05 * r, -0.62 * r), 0.3 * r, light)
+        .dot((-0.05 * r, 0.12 * r), 0.8 * r, STEEL)
+        .dot((-0.12 * r, 0.24 * r), 0.6 * r, [222.0, 230.0, 246.0])
+        .dot((-0.3 * r, 0.42 * r), 0.24 * r, WHITE)
+        .hot();
+    fx.tool(t);
+}
+
+/// It bursts on whoever it has found: sparks, and little balls out of it that hop over the boards.
+fn clonk(fx: &mut Fx, s: &Scene, at: P3, light: V3, b: f64, seed: u32) {
+    if !(0.0..1.6).contains(&b) {
+        return;
+    }
+    let age = b * s.beat;
+    fx.blow(at, None, light, 1.25, age, seed.into());
+    fx.sparks(at, WHITE, 18, age, seed.into());
+    if let Some(u) = after(b, 0.0, 0.7) {
+        fx.ring3(at, 20.0 + 74.0 * eo(u), 14.0 * (1.0 - 0.7 * u), light, 1.0 - u);
+    }
+    for i in 0..7u32 {
+        let d = |k: u64| dice(seed, 8 * u64::from(i) + k);
+        let way = (f64::from(i) + 0.8 * d(0)) * dmath::TAU / 7.0;
+        let far = 46.0 + 60.0 * d(1);
+        let to = polar((at.0, at.1), way, far);
+        let u = seg(b, 0.0, 1.1 + 0.4 * d(2));
+        if u >= 1.0 || !s.geo.holds(to) {
+            continue;
+        }
+        // one high hop, and a low one
+        let (hops, k) = if u < 0.62 {
+            (62.0, u / 0.62)
+        } else {
+            (18.0, (u - 0.62) / 0.38)
+        };
+        let on = along((at.0, at.1), to, eo(u));
+        let h = 6.0 + (at.2 - 6.0) * (1.0 - seg(u, 0.0, 0.62)) + hops * 4.0 * k * (1.0 - k) * (0.6 + 0.6 * d(3));
+        steel_ball(fx, up(on, h), 0.34 * (1.0 - seg(u, 0.8, 1.0)), light);
+    }
+}
+
+/// Clonk: whoever it finds spins round like a top.
+fn clonked(it: &Stay, b: f64, who: usize) -> Body {
+    let Some(t) = it.all("clonk").next().filter(|t| t.who.first() == Some(&who)) else {
+        return Body::SAME;
+    };
+    let u = seg(b, t.b, t.b + 0.9);
+    if u <= 0.0 || u >= 1.0 {
+        return Body::SAME;
+    }
+    Body {
+        turn: 720.0 * eo(u),
+        by: (0.0, 0.0, 30.0 * hop(b, t.b, t.b + 0.5)),
+        roll: 12.0 * wave(1.5 * u) * (1.0 - u),
+        ..Body::SAME
+    }
 }
