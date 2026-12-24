@@ -1664,7 +1664,7 @@ fn regal(s: &Strike, c: P, all: &[Bite], then: &After) -> Option<Regal> {
     let gone = f64::from(end.gone);
     let age = s.b - end.b;
     let shut = if end.gone {
-        pop(seg(age, 0.06, 0.2))
+        pop(seg(age, 0.08, 0.36))
     } else {
         eo(seg(age, 0.2, 0.4))
     };
