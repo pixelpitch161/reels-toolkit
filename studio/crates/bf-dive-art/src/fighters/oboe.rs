@@ -159,13 +159,32 @@ fn feathers(fx: &mut Fx, at: P3, n: u32, far: f64, u: f64, cols: &[V3], seed: u3
 
 // ---- Pecking order
 
-/// When the head comes up out of the Oboe's ball, when it has seen whom it means, when it draws back, and when it is in again.
+/// When the head comes up out of the Oboe's ball.
 const OUT: f64 = -3.2;
-const SEES: f64 = -1.3;
-const DRAWS: f64 = -0.6;
-const IN: f64 = 0.95;
-/// When the bills fall off after the last one has pecked, and how long that takes.
-const FALLS: f64 = 0.55;
+/// How long after it has pecked itself the last one's head goes in again.
+const ENDS: f64 = 0.75;
+
+/// A mallard's head on its neck out of somebody's ball: whose, how big, and its beats.
+struct Neck {
+    who: usize,
+    size: f64,
+    /// When it comes out, and how long that takes.
+    out: (f64, f64),
+    /// When it has seen whom it means, when it draws back, when it darts, and when it pecks.
+    sees: f64,
+    draws: f64,
+    darts: f64,
+    pecks: f64,
+    /// When it goes in again, and how long that takes.
+    goes: (f64, f64),
+}
+
+impl Neck {
+    /// Whether it is the first one. (The others' are smaller.)
+    fn is_oboe(&self) -> bool {
+        self.size > 1.0
+    }
+}
 
 /// Who pecks when, and whom: those who pass it on, and the last one who has nobody left.
 fn pecks(p: &Played) -> impl Iterator<Item = (f64, usize, Option<usize>)> + '_ {
@@ -177,45 +196,74 @@ fn pecking_order(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(&foe) = p.told("peck").and_then(|t| t.who.first()) else {
         return;
     };
-    long_neck(fx, s, p, foe, b);
-    // the bills that the others have got
-    let last = pecks(p).map(|t| t.0).last().unwrap_or(0.0);
+    let first = Neck {
+        who: p.who,
+        size: 1.12,
+        out: (OUT, 0.6),
+        sees: -1.3,
+        draws: -0.6,
+        darts: -0.24,
+        pecks: 0.0,
+        goes: (0.55, 0.4),
+    };
+    // whoever is pecked grows such a head itself, half a beat later it pecks the next one, and in it goes again
     let mut got = 0.0;
     for (i, (at, v, w)) in pecks(p).enumerate() {
-        let (when, seed) = ((got, at, last + FALLS), p.sn + i as u32);
+        let seed = p.sn + 1 + i as u32;
         match w {
-            Some(w) => wears_a_bill(fx, s, (v, w), when, b, seed),
-            None => pecks_itself(fx, s, v, when, b, seed),
+            Some(w) => {
+                let neck = Neck {
+                    who: v,
+                    size: 0.86,
+                    out: (got + 0.05, 0.22),
+                    sees: got + 0.24,
+                    draws: at - 0.24,
+                    darts: at - 0.13,
+                    pecks: at,
+                    goes: (at + 0.2, 0.3),
+                };
+                if s.there(v) {
+                    long_neck(fx, s, &neck, w, b, seed);
+                }
+            }
+            None => pecks_itself(fx, s, v, (got, at, at + ENDS), b, seed),
         }
         got = at;
     }
+    long_neck(fx, s, &first, foe, b, p.sn);
 }
 
-/// The last one, `v`, has nobody left: the bill it gets at beat `from` comes out of its ball on a neck, with a whole duck's
-/// head, looks round, and pecks its own ball at beat `at`, and once more. At beat `to` it is in again.
+/// The last one, `v`, has nobody left: the head that comes out of its ball at beat `from` looks round, bends down and pecks its
+/// own ball at beat `at`, and once more. At beat `to` it goes in again.
 fn pecks_itself(fx: &mut Fx, s: &Scene, v: usize, (from, at, to): (f64, f64, f64), b: f64, seed: u32) {
     const SIZE: f64 = 0.84;
     if b < from + 0.04 || !s.there(v) {
         return;
     }
     let mid = s.mid(v);
+    // on the side where nobody stands
+    let free = |side: f64| {
+        let q = (mid.0 + 110.0 * side, mid.1);
+        s.geo.holds(q) && s.nearest(q, 75.0, |u| u == v).is_none()
+    };
     let side = inward(s, mid);
+    let side = if !free(side) && free(-side) { -side } else { side };
     let k = eo(seg(b, from + 0.04, at - 0.18)) * (1.0 - ei(seg(b, to, to + 0.35)));
     if k <= 0.02 {
         return;
     }
     let knock = |at: f64, much: f64| much * (ei(seg(b, at - 0.12, at)) - eo(seg(b, at + 0.04, at + 0.24)));
     let near = knock(at, 20.0) + knock(at + 0.42, 16.0) - 10.0 * hop(b, at - 0.3, at - 0.04);
-    // its neck goes out over its head, and holds it from behind
-    let root = (32.0, 24.0);
+    // its neck goes up like everybody else's, over, and down again beside its ball
+    let root = (6.0, 31.0);
     let on = |q: (f64, f64)| along(root, q, k);
     let (skull, high) = (
         on((106.0 - near, 8.0 - 0.3 * near)),
         (headroom(s, mid) - mid.2 - 12.0).clamp(40.0, 92.0),
     );
     let (c1, c2, end) = (
-        on((44.0, high)),
-        on((166.0, high)),
+        on((2.0, 1.1 * high)),
+        on((158.0, 1.1 * high)),
         (skull.0 + 9.0 * k, skull.1 + 6.0 * k),
     );
     let world = |q: (f64, f64), near: f64| moved(mid, (side * q.0, near, q.1));
@@ -248,34 +296,44 @@ fn pecks_itself(fx: &mut Fx, s: &Scene, v: usize, (from, at, to): (f64, f64, f64
     tock(fx, hit, 0.7, b - at - 0.42, seed + 10);
 }
 
-/// The mallard's head on its neck out of the Oboe's ball: it looks round, sees `foe`, draws back and pecks on the big beat.
-fn long_neck(fx: &mut Fx, s: &Scene, p: &Played, foe: usize, b: f64) {
-    let k = eo(seg(b, OUT, OUT + 0.6)) * (1.0 - ei(seg(b, 0.55, IN)));
+/// A mallard's head on its neck out of somebody's ball: it looks round, sees `foe`, draws back, pecks and is up again.
+fn long_neck(fx: &mut Fx, s: &Scene, n: &Neck, foe: usize, b: f64, seed: u32) {
+    let k = eo(seg(b, n.out.0, n.out.0 + n.out.1)) * (1.0 - ei(seg(b, n.goes.0, n.goes.0 + n.goes.1)));
     if k <= 0.0 {
         return;
     }
-    let (me, it) = (s.mid(p.who), s.mid(foe));
+    // (against the Oboe's)
+    let big = n.size / 1.12;
+    let (me, it) = (s.mid(n.who), s.mid(foe));
     let root = moved(me, (0.0, 0.0, 30.0));
     let (dx, dy) = (it.0 - me.0, it.1 - me.1);
     let far = dmath::hypot(dx, dy).max(1.0);
     let (ux, uy) = (dx / far, dy / far);
     // up there it looks about (in the back row beside its ball, where there is room); before the peck it goes back; on the
     // big beat its bill is on the ball
-    let high = (headroom(s, me) - 40.0 - me.2).clamp(46.0, 112.0);
-    let aside = seg(112.0 - high, 8.0, 50.0) * inward(s, me);
-    let rest = moved(me, (72.0 * aside, 0.0, high));
-    let back = moved(rest, (-46.0 * ux, -14.0 * uy, 2.0));
+    let room = headroom(s, me) - 40.0 - me.2;
+    let rest = if n.is_oboe() {
+        let high = room.clamp(46.0, 112.0);
+        moved(me, (72.0 * seg(112.0 - high, 8.0, 50.0) * inward(s, me), 0.0, high))
+    } else {
+        // (beside the number of what it has just lost, toward the one it means)
+        let side = if ux.abs() > 0.3 { ux.signum() } else { inward(s, me) };
+        moved(me, (66.0 * side, 0.0, room.clamp(46.0, 68.0)))
+    };
+    let back = moved(rest, (-46.0 * big * ux, -14.0 * big * uy, 2.0));
     // (from above onto one who stands near, level at one who is far)
     let steep = lerp(0.95, 0.25, seg(far, 100.0, 280.0));
     let (co, si) = (dmath::cos(steep), dmath::sin(steep));
     let touch = moved(it, (-34.0 * ux * co, -34.0 * uy * co, 30.0 * si + 4.0));
-    let hits = moved(touch, (-54.0 * ux * co, -54.0 * uy * co, 54.0 * si));
-    let bob = 5.0 * wave(b).abs() * (1.0 - seg(b, DRAWS - 0.3, DRAWS));
-    let at = if b < 0.0 {
-        let u = ei(seg(b, -0.24, 0.0));
-        between(between(rest, back, eo(seg(b, DRAWS, -0.24))), hits, u)
+    let bill = 54.0 * big;
+    let hits = moved(touch, (-bill * ux * co, -bill * uy * co, bill * si));
+    let bob = 5.0 * wave(b).abs() * (1.0 - seg(b, n.draws - 0.3, n.draws));
+    let since = b - n.pecks;
+    let at = if since < 0.0 {
+        let u = ei(seg(b, n.darts, n.pecks));
+        between(between(rest, back, eo(seg(b, n.draws, n.darts))), hits, u)
     } else {
-        between(hits, rest, eo(seg(b, 0.14, 0.6)))
+        between(hits, rest, eo(seg(since, 0.14, 0.6)))
     };
     let at = between(root, moved(at, (0.0, 0.0, bob)), k);
     // its neck: out of the ball, up, and over to the head
@@ -295,12 +353,12 @@ fn long_neck(fx: &mut Fx, s: &Scene, p: &Played, foe: usize, b: f64) {
         )
     };
     let long = (dmath::hypot(bow, at.2 - root.2)).max(30.0);
-    let (brown, white) = ((14.0 / long).min(0.3), (30.0 / long).min(0.55));
+    let (brown, white) = ((14.0 * big / long).min(0.3), (30.0 * big / long).min(0.55));
     let tube = |a: f64, z: f64, n: u32, r: f64| -> Vec<(P3, f64)> {
         (0..=n)
             .map(|i| {
                 let u = lerp(a, z, f64::from(i) / f64::from(n));
-                (spot(u), k.min(1.0) * lerp(r, 12.0, u))
+                (spot(u), big * k.min(1.0) * lerp(r, 12.0, u))
             })
             .collect()
     };
@@ -308,15 +366,15 @@ fn long_neck(fx: &mut Fx, s: &Scene, p: &Played, foe: usize, b: f64) {
     fx.pipe(&tube(white, 1.0, 9, 14.5), GREEN[1], 0.3);
     fx.pipe(&tube(brown, white + 0.02, 2, 18.5), COLLAR, 0.0);
     // its head: it looks left and right, then where it means, and pecks along its way on the screen
-    let about = dmath::PI / 2.0 + 1.25 * wave(0.5 * (b + 3.0)) * (1.0 - seg(b, SEES - 0.4, SEES));
+    let about = dmath::PI / 2.0 + 1.25 * wave(0.5 * (b + 3.0)) * (1.0 - seg(b, n.sees - 0.4, n.sees));
     let left = dx < 0.0;
     let level = if left { dmath::PI } else { 0.0 };
     let side = turned(
         about,
         if left { dmath::PI - 0.25 } else { 0.25 },
-        seg(b, SEES - 0.4, SEES),
+        seg(b, n.sees - 0.4, n.sees),
     );
-    let lunge = seg(b, -0.24, -0.1) * (1.0 - seg(b, 0.2, 0.5));
+    let lunge = seg(b, n.darts, lerp(n.darts, n.pecks, 0.6)) * (1.0 - seg(since, 0.2, 0.5));
     let way = turned(side, level, lunge);
     // on the page it goes from its head to what it hits
     let (px, py) = (
@@ -328,31 +386,19 @@ fn long_neck(fx: &mut Fx, s: &Scene, p: &Played, foe: usize, b: f64) {
     } else {
         -dmath::atan2(py, px)
     };
-    let mut c = Critter::new(behind(at, -14.0), way, 1.12 * k);
+    let mut c = Critter::new(behind(at, -14.0), way, n.size * k);
     c.leaning(roll * lunge, 0.0);
-    let open = 0.9 * hop(b, SEES - 0.1, SEES + 0.5) + 0.5 * hop(b, -0.3, 0.02);
+    let open = 0.9 * hop(b, n.sees - 0.1, n.sees + 0.5) * (1.0 - lunge) + 0.5 * hop(since, -0.3, 0.02);
     head(&mut c, open, 1.0, it, b);
     c.draw(fx);
-    if b >= 0.0 {
-        let age = b * s.beat;
-        fx.blow(
-            touch,
-            Some(angle((me.0, me.1), (it.0, it.1))),
-            BILL,
-            0.95,
-            age,
-            p.sn.into(),
-        );
-        tock(fx, touch, 1.25, b, p.sn);
-        feathers(
-            fx,
-            touch,
-            5,
-            62.0,
-            seg(b, 0.0, 1.3),
-            &[GREEN[1], GREEN[0], COLLAR],
-            p.sn,
-        );
+    if since >= 0.0 {
+        let way = angle((me.0, me.1), (it.0, it.1));
+        fx.blow(touch, Some(way), BILL, 0.85 * big, since * s.beat, seed.into());
+        tock(fx, touch, 1.15 * big, since, seed);
+        if n.is_oboe() {
+            let cols = [GREEN[1], GREEN[0], COLLAR];
+            feathers(fx, touch, 5, 62.0, seg(since, 0.0, 1.3), &cols, seed);
+        }
     }
 }
 
@@ -365,16 +411,8 @@ fn goes_for_it(b: f64) -> f64 {
     }
 }
 
-/// How far `v` goes over the floor to peck `w`, so that its bill gets there.
-fn reach(s: &Scene, v: usize, w: usize) -> P3 {
-    let (p, q) = (s.foot(v), s.foot(w));
-    let far = dist(p, q).max(1.0);
-    let go = (far - 118.0).max(8.0);
-    (go * (q.0 - p.0) / far, go * (q.1 - p.1) / far, 0.0)
-}
-
-/// What the pecking does to `who`: the one who is pecked is thrown back a little, turns to its neighbor, goes for it and
-/// comes home; the last one looks round and knocks on itself.
+/// What the pecking does to `who`: the one who is pecked is thrown back a little, gives as the head comes out of it, and leans
+/// into its own peck; the last one looks round and knocks on itself.
 fn pecks_on(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let mut all = Body::SAME;
     let Some(peck) = p.told("peck") else { return all };
@@ -394,7 +432,9 @@ fn pecks_on(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let k = 0.10 * hop(b, OUT - 0.05, OUT + 0.4) + 0.12 * hop(b, -0.24, 0.3);
         all.squash = (1.0 + 0.8 * k, 1.0 - k);
     }
+    let mut got = 0.0;
     for (at, v, w) in pecks(p) {
+        let from = std::mem::replace(&mut got, at);
         if w == Some(who) {
             all = all.and(pushed(v, at));
         }
@@ -403,12 +443,13 @@ fn pecks_on(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         }
         let u = goes_for_it(b - at);
         if let Some(w) = w {
-            let (x, y, _) = reach(s, v, w);
-            let far = dmath::hypot(x, y);
-            let side = if x < 0.0 { -1.0 } else { 1.0 };
+            let way = angle(s.foot(v), s.foot(w));
+            let (x, y) = (dmath::cos(way), dmath::sin(way));
+            let k = 0.10 * hop(b, from + 0.02, from + 0.3);
             all = all.and(Body {
-                by: (u * x, u * y, (0.22 * far).min(26.0) * hop(b, at - 0.12, at + 0.34)),
-                roll: 24.0 * side * u,
+                by: (14.0 * u * x, 14.0 * u * y, 0.0),
+                roll: 12.0 * u * x,
+                squash: (1.0 + 0.8 * k, 1.0 - k),
                 ..Body::SAME
             });
         } else {
@@ -425,79 +466,9 @@ fn pecks_on(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     all
 }
 
-/// The yellow bill on the ball of `v`, which gets it at beat `from`, pecks `w` with it at beat `at`, and loses it at beat `to`.
-fn wears_a_bill(fx: &mut Fx, s: &Scene, (v, w): (usize, usize), (from, at, to): (f64, f64, f64), b: f64, seed: u32) {
-    /// How big it is, and how far from the ball's middle it sits.
-    const SIZE: f64 = 1.15;
-    const ROOT: f64 = 33.0;
-    if b < from + 0.05 || !s.there(v) {
-        return;
-    }
-    let (mid, foot) = (s.mid(v), s.foot(v));
-    let way = on_screen(foot, s.foot(w));
-    let up = if dmath::cos(way) < -1e-6 { -1.0 } else { 1.0 };
-    let open = hop(b, at - 0.24, at + 0.03);
-    let off = b - to;
-    if off > 0.0 {
-        // it comes off, falls on the boards, bounces, and is gone
-        let k = 1.0 - seg(off, 0.75, 0.95);
-        let (x, y) = polar((0.0, 0.0), way, ROOT + 26.0 * k + 34.0 * seg(off, 0.0, 0.45));
-        let high = lerp(mid.2 + y.max(-30.0), 8.0, ei(seg(off, 0.0, 0.42))) + 20.0 * hop(off, 0.42, 0.75);
-        let mut t = Tool::sized(
-            Place::facing((mid.0 + x, mid.1 + 20.0, high), up * 4.4 * seg(off, 0.0, 0.75)),
-            SIZE * k,
-        );
-        side_bill(&mut t, (-24.0, 0.0), 0.0, up, 0.0);
-        if k > 0.05 {
-            fx.tool(t);
-        }
-    } else {
-        let grown = spring(seg(b, from + 0.05, from + 0.32));
-        let mut t = Tool::sized(Place::facing(behind(mid, -46.0), 0.0), grown);
-        side_bill(&mut t, polar((0.0, 0.0), way, ROOT), way, up, open);
-        fx.tool(t);
-    }
-    // what it knocks on
-    let age = b - at;
-    if age >= 0.0 {
-        let (hit, over) = s.side(w, foot);
-        fx.blow(hit, Some(over), BILL, 0.8, age * s.beat, seed.into());
-        tock(fx, hit, 1.1, age, seed + 9);
-    }
-}
-
 /// On which side of point `p` there is more of the stage: 1 on its right, -1 on its left.
 fn inward(s: &Scene, p: P3) -> f64 {
     if p.0 > s.geo.whole().0 + 1.0 { -1.0 } else { 1.0 }
-}
-
-/// Which way it goes on the screen from floor point `p` to `q`: 0 to the right, a quarter turn up.
-fn on_screen(p: (f64, f64), q: (f64, f64)) -> f64 {
-    dmath::atan2(std::f64::consts::FRAC_1_SQRT_2 * (p.1 - q.1), q.0 - p.0)
-}
-
-/// A duck's bill in profile on a page, from its `root` toward `way`, 46 long: its upper side is up (`up` 1) or down (-1).
-fn side_bill(t: &mut Tool, root: (f64, f64), way: f64, up: f64, open: f64) {
-    const ABOVE: [(f64, f64); 8] = [
-        (-6.0, 11.0),
-        (8.0, 9.0),
-        (21.0, 4.0),
-        (34.0, 6.5),
-        (44.0, 4.5),
-        (47.0, 0.0),
-        (40.0, -3.0),
-        (-6.0, -4.0),
-    ];
-    const BELOW: [(f64, f64); 5] = [(-6.0, -2.0), (38.0, -3.0), (42.0, -7.0), (32.0, -10.0), (-6.0, -10.0)];
-    const SHINE: [(f64, f64); 4] = [(2.0, 7.0), (18.0, 2.5), (18.0, -0.5), (2.0, 3.0)];
-    let mut half = |pts: &[(f64, f64)], turn: f64, col: V3| {
-        let (co, si) = (dmath::cos(way + up * turn), dmath::sin(way + up * turn));
-        let on = |&(x, y): &(f64, f64)| (root.0 + x * co - up * y * si, root.1 + x * si + up * y * co);
-        t.slab(&pts.iter().map(on).collect::<Vec<_>>(), col).flat();
-    };
-    half(&BELOW, -0.5 * open, UNDER);
-    half(&ABOVE, 0.35 * open, BILL);
-    half(&SHINE, 0.35 * open, mix(BILL, WHITE, 0.6));
 }
 
 // ---- DUCK!

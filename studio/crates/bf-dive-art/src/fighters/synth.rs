@@ -481,17 +481,17 @@ fn pointer(fx: &mut Fx, at: P3, size: f64, pressed: f64) {
     }
     let mut t = Tool::sized(
         Place::facing(behind(at, -40.0), 0.0),
-        4.6 * size * (1.0 - 0.14 * pressed),
+        4.4 * size * (1.0 - 0.14 * pressed),
     );
     t.slab(
         &[
             (0.0, 0.0),
-            (0.0, -17.0),
-            (4.2, -13.2),
-            (7.2, -20.0),
-            (10.6, -18.5),
-            (7.6, -11.8),
-            (13.0, -11.6),
+            (0.0, -17.4),
+            (4.1, -13.6),
+            (8.0, -22.4),
+            (11.4, -20.9),
+            (7.6, -12.2),
+            (13.0, -11.8),
         ],
         WHITE,
     );
@@ -553,6 +553,8 @@ fn cuts(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         } else {
             up(tip, 4.0)
         };
+        // (over whoever stands in the frame, as a pointer is over everything)
+        let at = behind(at, -0.35 * (cut.z.1 - at.1).max(0.0));
         pointer(fx, at, seg(go, 0.0, 0.3), seg(pull, 0.0, 0.05));
         return;
     }

@@ -5,6 +5,10 @@ use bf_picture::dive::tricks::*;
 
 use super::prelude::*;
 
+mod horse;
+
+use horse::{Horse, shows};
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -53,7 +57,6 @@ const PALE: V3 = [150.0, 156.0, 186.0];
 const HOT: V3 = [255.0, 88.0, 24.0];
 const EMBER: V3 = [255.0, 182.0, 64.0];
 const LEATHER: V3 = [128.0, 72.0, 44.0];
-const COAT: V3 = [250.0, 248.0, 255.0];
 const WING: V3 = [255.0, 196.0, 58.0];
 const STEEL: V3 = [196.0, 206.0, 226.0];
 const HAIR: V3 = [255.0, 216.0, 82.0];
@@ -448,7 +451,7 @@ fn catches(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 // ---- VALKYRIE RIDE
 
 /// How high one sits on a winged horse, and when that is under it, in beats after it has come.
-const SITS: f64 = 64.0;
+const SITS: f64 = Horse::BACK;
 const GETS_ON: f64 = 0.5;
 /// The big beat of the first ride, in beats after its horse has come.
 const HIT: f64 = 3.0;
@@ -458,6 +461,8 @@ const HEAD: f64 = 44.0;
 /// The first ride: over all these points, two squares a beat, on the head of the last but one with the big beat, and down.
 struct Ride {
     pts: Vec<(f64, f64)>,
+    /// How high it flies over each of them: over a head, or as high as one still sees its rider.
+    flies: Vec<f64>,
     /// How much higher than a head it gets before it comes down on that.
     leaps: f64,
 }
@@ -465,9 +470,18 @@ struct Ride {
 impl Ride {
     fn of(s: &Scene, it: &Stay) -> Option<Ride> {
         let pts = squares(&it.came, s);
+        let on = *it.came.who.first()?;
         let foe = *pts.get(pts.len().checked_sub(2)?)?;
-        let leaps = (headroom(s, up(foe, 0.0)) - HEAD - SITS - 2.0 * MID).clamp(24.0, 96.0);
-        (pts.len() > 2).then_some(Ride { pts, leaps })
+        let room = |p: (f64, f64)| headroom(s, up(p, 0.0)) + CLOSER - SITS - RIDER;
+        let leaps = (room(foe) - 0.5 * CLOSER - HEAD).clamp(16.0, 96.0);
+        let flies = pts
+            .iter()
+            .map(|&p| {
+                let head = s.nearest(p, 30.0, |v| v == on).is_some();
+                room(p).clamp(if head { HEAD + 16.0 } else { 10.0 }, 66.0)
+            })
+            .collect();
+        (pts.len() > 2).then_some(Ride { pts, flies, leaps })
     }
 
     /// Where it is `b` beats after the horse came: over the floor, how high, and which way it goes.
@@ -495,8 +509,8 @@ impl Ride {
         } else {
             way
         };
-        let flies = 66.0;
-        let from = if i == 0 { 0.0 } else { flies };
+        let flies = self.flies[i + 1];
+        let from = if i == 0 { 0.0 } else { self.flies[i] };
         let h = if i == n - 1 {
             // high up, and down with all four hooves
             lerp(from, HEAD, u) + self.leaps * bump(u.powi(2))
@@ -509,87 +523,6 @@ impl Ride {
     fn rides(&self, b: f64) -> f64 {
         let n = (self.pts.len() - 2) as f64;
         there(b, HIT - 0.5 * n - 0.1, HIT + 0.65, 0.2)
-    }
-}
-
-/// A white horse with gold wings and a mane of embers. It stands on `at` and looks along `way`.
-fn horse(at: P3, way: f64, size: f64, run: (f64, f64), look: P3, b: f64) -> Critter {
-    let mut c = Critter::new(at, way, size);
-    let bob = 3.0 * run.1 * wave(run.0).abs();
-    c.legs(&[(20.0, 9.0), (-20.0, 9.0)], 34.0, 6.2, run, COAT, WING)
-        .limb((-22.0, 0.0, 44.0 + bob), (22.0, 0.0, 46.0 + bob), 16.0, 16.5, COAT)
-        .bend(
-            &[(26.0, 0.0, 52.0 + bob), (38.0, 0.0, 70.0), (44.0, 0.0, 86.0)],
-            12.0,
-            9.5,
-            COAT,
-        )
-        .tail(
-            (-34.0, 0.0, 56.0 + bob),
-            52.0,
-            0.45 + 0.4 * run.1,
-            0.5 * wave(b),
-            (13.0, 3.0),
-            HOT,
-        )
-        .tail(
-            (-34.0, 0.0, 50.0 + bob),
-            36.0,
-            0.05 + 0.4 * run.1,
-            0.5 * wave(b + 0.2),
-            (10.0, 3.0),
-            EMBER,
-        );
-    // its mane burns
-    for i in 0..5 {
-        let u = f64::from(i) / 4.0;
-        let lick = 5.0 * wave(1.5 * b - 0.6 * u);
-        let p = (lerp(18.0, 38.0, u) - 9.0 - lick, 0.0, lerp(60.0, 104.0, u));
-        c.ball(p, lerp(9.0, 11.0, bump(u)), if i % 2 == 0 { HOT } else { EMBER });
-    }
-    c.from((46.0, 0.0, 92.0), 0.0, 0.10 * wave(b))
-        .limb((0.0, 0.0, 0.0), (24.0, 0.0, -12.0), 11.0, 8.5, COAT)
-        .ears((-4.0, 6.0, 8.0), 15.0, (4.5, 2.5), 0.25, COAT, EMBER)
-        .eyes((8.0, 8.5, 3.0), 6.0, look, b);
-    c
-}
-
-/// Its two gold wings, behind whoever sits on it: `flap` from -1 (down) to 1 (up), `k` of their size.
-fn wings(fx: &mut Fx, (x, y, h): P3, flap: f64, k: f64) {
-    if k < 0.05 {
-        return;
-    }
-    /// How far under itself it is sorted in: behind the horse, whose head has to be seen.
-    const BEHIND: f64 = 130.0;
-    for side in [-1.0, 1.0] {
-        let a = side * lerp(1.95, 0.50, 0.5 * (flap + 1.0));
-        let page = Place::facing((x + side * 24.0, y - 24.0, h - 6.0 - BEHIND * k), a);
-        let (dx, dy) = (-BEHIND * dmath::sin(a), BEHIND * dmath::cos(a));
-        let at = |x: f64, y: f64| (x + dx, y + dy);
-        let mut t = Tool::sized(page, k);
-        // long feathers under a strong edge
-        for i in 0..4u32 {
-            let j = f64::from(i);
-            let col = if i % 2 == 0 { WING } else { mix(WING, WHITE, 0.35) };
-            let (root, tip) = (
-                at(side * 4.0, 14.0 + 22.0 * j),
-                at(side * (58.0 - 7.0 * j), 27.0 * j - 4.0),
-            );
-            t.taper(&[root, tip], 14.0, 8.5, col);
-        }
-        t.taper(
-            &[at(0.0, -8.0), at(-side * 7.0, 42.0), at(side * 6.0, 104.0)],
-            15.0,
-            8.0,
-            WING,
-        )
-        .taper(
-            &[at(0.0, 2.0), at(-side * 6.0, 42.0), at(side * 2.0, 84.0)],
-            5.0,
-            3.0,
-            mix(WING, WHITE, 0.6),
-        );
-        fx.tool(t);
     }
 }
 
@@ -607,6 +540,18 @@ fn over_heads(s: &Scene, who: usize) -> f64 {
     under.map_or(0.0, |v| HEAD * (1.0 - seg(dist(at, s.foot(v)), 45.0, 105.0)))
 }
 
+/// How high a rider's bar is over its horse's back.
+const RIDER: f64 = 2.4 * MID + 12.0;
+/// The farthest a horse comes to the front.
+const CLOSER: f64 = 70.0;
+
+/// How far to the front a horse comes that is `h` over the boards at `at`, so that the ribbon with the move's name does not
+/// hide whoever sits on it: in the back rows. `on` a head (0 to 1) it is less, or it would hide that one.
+fn comes_closer(s: &Scene, at: (f64, f64), h: f64, on: f64) -> f64 {
+    let top = h + SITS + RIDER;
+    (top - headroom(s, up(at, 0.0))).clamp(0.0, lerp(CLOSER, 0.5 * CLOSER, on))
+}
+
 fn on_horseback(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     if it.came.who.first() == Some(&who) {
         let off = b - it.goes;
@@ -617,15 +562,19 @@ fn on_horseback(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             squash: (1.0 + 0.2 * thud, 1.0 - 0.2 * thud),
             ..Body::SAME
         };
+        let foot = s.foot(who);
         if let Some(ride) = Ride::of(s, it).filter(|_| b < HIT + 1.0) {
             let ((x, y), h, way) = ride.at(b);
-            let foot = s.foot(who);
-            body.by = (x - foot.0, y - foot.1, h + SITS * sits);
+            let closer = sits * comes_closer(s, (x, y), h, there(b, HIT - 0.35, HIT + 0.55, 0.3));
+            body.by = (x - foot.0, y - foot.1 + closer, h + SITS * sits);
             body.roll = leans(way) * 10.0 * ride.rides(b);
         } else {
             let (way, fast) = goes_along(s, who);
             let fast = if off > 0.0 { 0.0 } else { fast };
-            body.by.2 += fast * (16.0 + over_heads(s, who));
+            let over = over_heads(s, who);
+            let h = fast * (16.0 + over);
+            body.by.1 += sits * comes_closer(s, foot, h, fast * over / HEAD);
+            body.by.2 += h;
             body.roll = leans(way) * 10.0 * fast;
         }
         return body;
@@ -655,17 +604,49 @@ fn under_hooves(p: &Played, b: f64, who: usize) -> Body {
     hit.map_or(Body::SAME, |h| stamped_on(b - h.b, if h.b < -0.01 { 0.7 } else { 1.0 }))
 }
 
+/// To which side the horse of `on` holds its head while it stands at `at`, with everybody else where they were at second `t`:
+/// to its nearest enemy (1 right, -1 left), or away from somebody right beside it, so that it hides nobody.
+fn heads_to(s: &Scene, on: usize, at: (f64, f64), t: f64) -> f64 {
+    let others: Vec<(usize, (f64, f64))> = (0..12)
+        .filter(|&v| v != on && s.ball_at(v, t).is_some())
+        .map(|v| (v, s.foot_at(v, t)))
+        .collect();
+    let foe = others
+        .iter()
+        .filter(|(v, _)| s.ring(*v) != s.ring(on))
+        .min_by(|a, b| dist(a.1, at).total_cmp(&dist(b.1, at)));
+    let side = if foe.is_some_and(|f| f.1.0 < at.0) { -1.0 } else { 1.0 };
+    let taken = |side: f64| {
+        others.iter().any(|(_, p)| {
+            let (x, y) = (side * (p.0 - at.0), p.1 - at.1);
+            (40.0..160.0).contains(&x) && (-140.0..30.0).contains(&y)
+        })
+    };
+    if taken(side) && !taken(-side) { -side } else { side }
+}
+
 /// The horse under somebody: it swoops down, carries it, and flies away again.
 fn horse_under(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&on) = it.came.who.first() else { return };
     let Some(((x, y, h), _)) = s.ball(on) else { return };
     let off = b - it.goes;
     let ride = Ride::of(s, it).filter(|_| b < HIT + 1.0);
-    let foe = s.nearest((x, y), 2000.0, |v| s.ring(v) == s.ring(on));
-    let look = foe.map_or((x, y + 200.0, 0.0), |v| s.mid(v));
-    let side = if look.0 < x { -1.0 } else { 1.0 };
-    // it stands with its side to us, a little to the front
-    let stands = if side > 0.0 { 0.30 } else { PI - 0.30 };
+    // it stands with its side to us, a little to the front, and turns round on a beat
+    let since = b.rem_euclid(1.0);
+    let heads = |b0: f64| {
+        let t = s.t + (b0 - b) * s.beat;
+        // (on its first ride it knows already where it will stand)
+        let at = match &ride {
+            Some(r) if b0 < HIT => r.pts[0],
+            Some(r) => r.pts[r.pts.len() - 1],
+            None => s.foot_at(on, t),
+        };
+        heads_to(s, on, at, t)
+    };
+    let side = heads(if off > 0.0 { it.goes } else { b - since });
+    let was = if off > 0.0 { side } else { heads(b - since - 1.0) };
+    let aside = |side: f64| if side > 0.0 { 0.50 } else { PI - 0.50 };
+    let stands = turned(aside(was), aside(side), eo(seg(since, 0.0, 0.45)));
     let (way, fast) = match &ride {
         Some(r) => (turned(stands, r.at(b).2, r.rides(b)), r.rides(b)),
         None => {
@@ -695,10 +676,13 @@ fn horse_under(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if leaves >= 1.0 {
         return;
     }
-    let flap = lerp(0.42 + 0.22 * wave(0.5 * b), flaps(b, 2.0), beats);
-    let run = (2.0 * b, beats);
-    horse(at, way, 1.16, run, look, b).draw(fx);
-    wings(fx, (at.0, at.1, at.2 + SITS + 0.6 * MID), flap, lerp(0.86, 1.05, beats));
+    let horse = Horse {
+        run: 2.0 * b,
+        much: beats,
+        flap: lerp(0.84 + 0.12 * wave(0.5 * b), flaps(b, 2.0), beats),
+        b,
+    };
+    horse.draw(fx, at, shows(way, side), 1.0);
     if fast > 0.3 || comes < 1.0 || off > 0.0 {
         // embers behind it
         let mane = (at.0, at.1, at.2 + 70.0);
@@ -722,7 +706,35 @@ fn horse_under(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
 }
 
-/// Four gold horseshoes jump off a head that somebody has just ridden over.
+/// A horseshoe on the page at `at`, turned by `roll`: a flat bow of steel with its nail holes.
+fn horseshoe(fx: &mut Fx, at: P3, roll: f64, size: f64) {
+    if size < 0.05 {
+        return;
+    }
+    const N: u32 = 14;
+    // from one heel over the toe to the other: its middle line, and which way is out
+    let bow = |i: f64| {
+        let a = -0.92 + (dmath::PI + 1.84) * i / f64::from(N);
+        ((16.0 * dmath::cos(a), 18.5 * dmath::sin(a)), dmath::sin(a))
+    };
+    let edge = |i: u32, side: f64| {
+        let ((x, y), high) = bow(f64::from(i));
+        let k = 1.0 + side * lerp(0.23, 0.33, seg(high, -0.8, 1.0));
+        (x * k, y * k)
+    };
+    let line: Vec<(f64, f64)> = (0..=N)
+        .map(|i| edge(i, 1.0))
+        .chain((0..=N).rev().map(|i| edge(i, -1.0)))
+        .collect();
+    let mut t = Tool::sized(Place::facing(at, roll), size);
+    t.slab(&line, STEEL);
+    for i in [1.6, 3.2, 4.8, 9.2, 10.8, 12.4] {
+        t.dot(bow(i).0, 2.3, [40.0, 38.0, 60.0]).flat();
+    }
+    fx.tool(t);
+}
+
+/// Four horseshoes jump off a head that somebody has just ridden over.
 fn horseshoes(fx: &mut Fx, s: &Scene, foot: (f64, f64), b: f64, size: f64, seed: u64) {
     if !(0.0..1.5).contains(&b) {
         return;
@@ -732,30 +744,18 @@ fn horseshoes(fx: &mut Fx, s: &Scene, foot: (f64, f64), b: f64, size: f64, seed:
     fx.blow(top, None, WING, size, age, seed);
     fx.sparks(top, WING, (22.0 * size) as usize, age, seed + 1);
     fx.shock(foot, 150.0 * size, seg(b, 0.0, 0.8), WING);
-    for i in 0..4 {
-        let a = -0.5 + 0.35 * f64::from(i) + dmath::PI * f64::from(i % 2) * 0.62;
-        let out = 150.0 * size * eo(seg(b, 0.0, 1.2));
-        let h = 60.0 + 150.0 * size * bump(seg(b, 0.0, 1.25)) - 30.0 * b;
-        let at = (
-            top.0 + out * dmath::cos(a),
-            top.1 + 8.0 + 0.3 * out * dmath::sin(a),
-            h.max(4.0),
-        );
+    // (two to each side: one far, one high)
+    for (side, far, high) in [
+        (-1.0, 165.0, 90.0),
+        (1.0, 175.0, 100.0),
+        (-1.0, 78.0, 170.0),
+        (1.0, 88.0, 180.0),
+    ] {
+        let out = far * size * eo(seg(b, 0.0, 1.2));
+        let h = 60.0 + high * size * bump(seg(b, 0.0, 1.25)) - 30.0 * b;
+        let at = (top.0 + side * out, top.1 + 8.0 + 0.1 * out, h.max(4.0));
         let k = 1.0 - seg(b, 0.9, 1.4);
-        let mut t = Tool::sized(
-            Place::facing(at, 3.0 * b * if i % 2 == 0 { 1.0 } else { -1.0 }),
-            size * k,
-        );
-        let bow: Vec<(f64, f64)> = (0..=8)
-            .map(|j| {
-                let a = -0.7 + (dmath::PI + 1.4) * f64::from(j) / 8.0;
-                (17.0 * dmath::cos(a), 20.0 * dmath::sin(a))
-            })
-            .collect();
-        t.taper(&bow, 6.5, 6.5, WING).metal();
-        if k > 0.05 {
-            fx.tool(t);
-        }
+        horseshoe(fx, at, side * (0.4 + 3.0 * b), 0.95 * size * k);
     }
 }
 

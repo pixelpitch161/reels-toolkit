@@ -130,6 +130,18 @@ impl Pose {
         }
     }
 
+    /// Tipped back in the world, so that the viewer, who looks down on the stage, sees more of its side or its face.
+    pub fn shown(self, by: f64) -> Pose {
+        let (c, s) = (dmath::cos(by), dmath::sin(by));
+        let f = |v: P3| (v.0, v.1 * c - v.2 * s, v.2 * c + v.1 * s);
+        Pose {
+            a: f(self.a),
+            r: f(self.r),
+            u: f(self.u),
+            ..self
+        }
+    }
+
     /// The same way at `at`.
     pub fn placed(self, at: P3) -> Pose {
         Pose { at, ..self }
@@ -363,8 +375,11 @@ impl Cut {
                 })
                 .filter(|(pts, _)| pts.len() > 2)
                 .collect();
-            for (p, q) in rim(&faces) {
-                t.rod(page(p), page(q), part.line, LINE).flat();
+            // (a line of no width is none: a rod would still be a pixel thick)
+            if part.line > 0.0 {
+                for (p, q) in rim(&faces) {
+                    t.rod(page(p), page(q), part.line, LINE).flat();
+                }
             }
             for (pts, col) in &faces {
                 let pts: Vec<(f64, f64)> = pts.iter().map(|&p| page(p)).collect();

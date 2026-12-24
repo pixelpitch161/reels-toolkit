@@ -3,6 +3,10 @@
 
 use super::prelude::*;
 
+mod wood;
+
+use wood::{Hit, RED, STRIPE, fence, holes, plank};
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -41,28 +45,20 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 // ---- what belongs to a bullfight
 
-/// The cape and its lining, the red boards with their white stripe, and what horns are made of.
+/// The cape and its lining, and what horns are made of.
 const WINE: V3 = [168.0, 24.0, 58.0];
 const FOLD: V3 = [112.0, 12.0, 42.0];
 const LINING: V3 = [250.0, 200.0, 72.0];
-const BOARD: V3 = [212.0, 48.0, 42.0];
-const UNDER: V3 = [134.0, 26.0, 34.0];
-const STRIPE: V3 = [250.0, 244.0, 232.0];
 const BONE: V3 = [252.0, 247.0, 232.0];
 const TIP: V3 = [112.0, 100.0, 112.0];
 
 /// Two white horns on the ball of `f`, `k` (0 to 1) of them out, the whole pair leaning by `lean` (radians, clockwise).
 fn horns(fx: &mut Fx, s: &Scene, f: usize, k: f64, lean: f64) {
-    horns_at(fx, s, f, k, lean, 6.0);
-}
-
-/// The same, `h0` higher than the middle of the ball.
-fn horns_at(fx: &mut Fx, s: &Scene, f: usize, k: f64, lean: f64, h0: f64) {
     let Some(((x, y, h), r)) = s.ball(f) else { return };
     if k <= 0.04 {
         return;
     }
-    let mut t = Tool::new(Place::facing((x, y + 8.0, h + h0), lean));
+    let mut t = Tool::new(Place::facing((x, y + 8.0, h + 6.0), lean));
     for side in [-1.0, 1.0] {
         let (x0, y0) = (0.52, 0.58);
         let p = |x: f64, y: f64| (side * r * (x0 + (x - x0) * k), r * (y0 + (y - y0) * k));
@@ -73,9 +69,18 @@ fn horns_at(fx: &mut Fx, s: &Scene, f: usize, k: f64, lean: f64, h0: f64) {
             p(1.26, 1.34),
             p(1.14, 1.72),
         ];
-        t.taper(&curve, 0.27 * r, 0.05 * r, BONE);
-        t.taper(&[p(1.26, 1.36), p(1.22, 1.56), p(1.14, 1.72)], 0.11 * r, 0.05 * r, TIP)
+        // (thin buds at first: two fat ones with dark tips would be eyes)
+        let thick = r * lerp(0.4, 1.0, seg(k, 0.1, 0.8));
+        t.taper(&curve, 0.27 * thick, 0.05 * thick, BONE);
+        if k > 0.6 {
+            t.taper(
+                &[p(1.26, 1.36), p(1.22, 1.56), p(1.14, 1.72)],
+                0.11 * thick,
+                0.05 * thick,
+                TIP,
+            )
             .flat();
+        }
     }
     fx.tool(t);
 }
@@ -107,7 +112,7 @@ fn dust_behind(fx: &mut Fx, s: &Scene, f: usize, (from, to): (f64, f64), b: f64,
 
 /// Splinters of the red boards out of `at`.
 fn splinters(fx: &mut Fx, at: P3, way: Option<f64>, age: f64, n: u64, seed: u32) {
-    fx.chips(at, way, age, 1.0, n, 400.0, BOARD, u64::from(seed));
+    fx.chips(at, way, age, 1.0, n, 400.0, RED, u64::from(seed));
     fx.chips(at, way, 0.92 * age, 0.9, n / 2, 330.0, STRIPE, u64::from(seed) + 9);
     fx.chips(at, None, age, 0.8, n / 2, 260.0, WOOD, u64::from(seed) + 18);
 }
@@ -256,69 +261,23 @@ fn cape(fx: &mut Fx, at: P3, roll: f64, k: f64, wind: f64, b: f64) {
     fx.tool(t);
 }
 
-/// A piece of fence, its foot round floor point `at`, across the way `ang`, `k` (0 to 1) of it up; `cracks` (0 to 1) shakes it.
-fn fence(fx: &mut Fx, at: (f64, f64), ang: f64, k: f64, cracks: f64, b: f64) {
-    const N: i32 = 5;
-    const HIGH: f64 = 84.0;
-    // (across the way, but never seen from its edge)
-    let (x, y) = (-dmath::sin(ang), dmath::cos(ang));
-    let x = if x.abs() < 0.72 {
-        0.72 * if x * y < 0.0 { -1.0 } else { 1.0 }
-    } else {
-        x
-    };
-    // (its page hangs higher, so that it stands before the balls beside it)
-    let foot = |u: f64| (56.0 * u * x, -0.707 * (56.0 * u * y + 44.0));
-    let mut t = Tool::new(Place::facing((at.0, at.1 + 4.0, 44.0), 0.0));
-    let quad = |u0: f64, u1: f64, v0: f64, v1: f64, lift: f64| {
-        let (p, q) = (foot(u0), foot(u1));
-        let h = HIGH * k;
-        [
-            (p.0, p.1 + v0 * h + lift),
-            (q.0, q.1 + v0 * h + lift),
-            (q.0, q.1 + v1 * h + lift),
-            (p.0, p.1 + v1 * h + lift),
-        ]
-    };
-    for i in 0..N {
-        let u = |j: i32| 2.0 * f64::from(j) / f64::from(N) - 1.0;
-        let shake = 5.0 * cracks * wave(5.0 * b + 0.37 * f64::from(i));
-        let tall = 1.0 + 0.05 * f64::from(i % 2);
-        t.slab(&quad(u(i), u(i + 1), 0.0, tall, shake), BOARD);
-        t.slab(&quad(u(i) + 0.02, u(i + 1) - 0.02, 0.56, 0.80, shake), STRIPE)
-            .flat();
-    }
-    // the crack the horns have made
-    if b > 0.0 {
-        let c = |x: f64, y: f64| (x, y + 0.5 * HIGH * k - 31.0);
-        t.slab(
-            &[
-                c(-15.0, 3.0),
-                c(-4.0, 13.0),
-                c(2.0, 6.0),
-                c(15.0, 11.0),
-                c(8.0, 0.0),
-                c(16.0, -11.0),
-                c(1.0, -6.0),
-                c(-9.0, -14.0),
-            ],
-            FOLD,
-        )
-        .flat();
-    }
-    fx.tool(t);
-}
-
 fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(run) = run_of(s, p) else { return };
     let (me, foe) = (s.foot(p.who), run.foe);
     let back = run.ang + dmath::PI;
+    let crashed = b >= 0.0 && p.blows.iter().any(|h| h.who == foe);
+    // (whoever runs to the front is behind the fence: one sees the tips of its horns come through)
+    let gored = dmath::sin(run.ang) > 0.5;
     // the fence stands behind the cape, and the cape is what everybody looks at
     let post = polar(run.stands, back, 0.5 * Geo::SQ);
     let up_now = spring(seg(b, WHISK - 0.1, WHISK + 0.2)) * (1.0 - ei(seg(b, 1.7, 2.1)));
     if up_now > 0.03 {
-        let cracks = if b > 0.0 { 1.0 - seg(b, 0.0, 0.9) } else { 0.0 };
-        fence(fx, post, run.ang, up_now, cracks, b);
+        let hit = match crashed {
+            false => Hit::Not,
+            true if gored => Hit::Gored(there(b, 0.0, FREE + 0.1, 0.1)),
+            true => Hit::Broken(0.19 * dmath::cos(run.ang)),
+        };
+        fence(fx, post, run.ang, up_now, hit, b);
     }
     let shows = spring(seg(b, -3.1, -2.7));
     let flies = seg(b, WHISK, 0.5);
@@ -341,6 +300,11 @@ fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
     // whoever sees it
     let grown = spring(seg(b, GROWS, GROWS + 0.35)) * (1.0 - ei(seg(b, 1.75, 2.05)));
+    let grown = if gored && crashed {
+        grown * spring(seg(b, FREE, FREE + 0.3))
+    } else {
+        grown
+    };
     let lean = 0.85 * dmath::cos(run.ang) * seg(b, run.starts.min(-0.3) - 0.1, run.starts.min(-0.3) + 0.1);
     let tugs = 0.12 * wave(4.5 * b) * there(b, 0.0, 1.1, 0.05);
     horns(fx, s, foe, grown, lean * (1.0 - seg(b, FREE, FREE + 0.3)) + tugs);
@@ -363,13 +327,13 @@ fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         );
     }
     // CRASH (unless something else has got hold of it on its way)
-    if b < 0.0 || !p.blows.iter().any(|h| h.who == foe) {
+    if !crashed {
         return;
     }
     let hard = 0.8 + 0.7 * seg(-run.starts, 0.0, 0.85);
     let age = b * s.beat;
     let at = (post.0, post.1 + 26.0, 62.0);
-    fx.blow(at, Some(run.ang), GOLD, 1.2 * hard, age, u64::from(p.sn));
+    fx.blow(at, Some(run.ang), GOLD, 0.9 * hard, age, u64::from(p.sn));
     fx.shock(post, 130.0 * hard, seg(age, 0.0, 0.4), STRIPE);
     splinters(fx, at, Some(run.ang), age, (12.0 * hard) as u64, p.sn);
     splinters(fx, at, Some(back), age, 6, p.sn + 5);
@@ -389,43 +353,6 @@ fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 /// When the plank flies off, and how long half of it is.
 const HURLS: f64 = -0.7;
 const HALF: f64 = 148.0;
-
-/// A red plank with a white stripe and two nails, lying level, its middle at `at`, pointing toward `ang`, from `x0` to `x1` along
-/// it: sawn off at its ends, and splintered in its middle once it has snapped there.
-fn plank(fx: &mut Fx, at: P3, ang: f64, (x0, x1): (f64, f64)) {
-    const WIDE: f64 = 20.0;
-    const SAWN: V3 = [226.0, 176.0, 118.0];
-    if x1 - x0 < 24.0 {
-        return;
-    }
-    let edge = |x: f64, w: f64| -> Vec<(f64, f64)> {
-        let teeth = [0.0, 9.0, -5.0, 10.0, -3.0, 5.0];
-        let teeth = teeth.map(|t| if x.abs() < 10.0 { t * x.signum() } else { 0.0 });
-        (0..6).map(|i| (x + teeth[i], w * (0.4 * i as f64 - 1.0))).collect()
-    };
-    let side = |x0: f64, x1: f64, w: f64| -> Vec<(f64, f64)> {
-        edge(x0, w).into_iter().chain(edge(x1, w).into_iter().rev()).collect()
-    };
-    let mut under = Tool::new(Place::level((at.0, at.1 - 0.5, at.2 - 10.0), ang));
-    under.slab(&side(x0, x1, WIDE), UNDER);
-    fx.tool(under);
-    let mut t = Tool::new(Place::level(at, ang));
-    t.slab(&side(x0, x1, WIDE), BOARD)
-        .slab(&side(x0, x1, 5.5), STRIPE)
-        .flat();
-    for x in [x0, x1] {
-        let into = if x == x0 { 1.0 } else { -1.0 };
-        if x.abs() < 10.0 {
-            continue;
-        }
-        t.slab(&side(x.min(x + 11.0 * into), x.max(x + 11.0 * into), WIDE), SAWN)
-            .flat();
-        for y in [-12.5, 12.5] {
-            t.dot((x + 25.0 * into, y), 4.4, UNDER).flat();
-        }
-    }
-    fx.tool(t);
-}
 
 fn thunk(p: &Played, b: f64, who: usize) -> Body {
     if who == p.who {
@@ -468,7 +395,7 @@ fn point_taken(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         ) - 0.5 * back;
         plank(
             fx,
-            (x, y + 4.0, h + 4.0 + 3.0 * wave(b).abs()),
+            (x, y + 4.0, h + 12.0 + 3.0 * wave(b).abs()),
             turn,
             (-HALF * out, HALF * out),
         );
@@ -476,7 +403,12 @@ fn point_taken(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if (HURLS..0.0).contains(&b) {
         let from = s.top(p.who);
         let top = s.top(foe);
-        let fly = Throw::new(from, (to.0, to.1 + 4.0, top.2 + 2.0), 70.0).in_view(s, 20.0);
+        let fly = Throw::new(
+            up((from.0, from.1), from.2 + 8.0),
+            (to.0, to.1 + 4.0, top.2 + ON_HEAD),
+            70.0,
+        )
+        .in_view(s, 20.0);
         let u = seg(b, HURLS, 0.0);
         let q = fly.at(u);
         let turn = -0.5 + (dmath::TAU * 1.0 + 0.5) * u;
@@ -502,13 +434,16 @@ const SWEEP: (f64, f64, f64) = (0.32, 0.11, 0.38);
 /// How long after its last swing it snaps.
 const SNAPS: f64 = 0.5;
 
-/// Which way the plank points at beat `b`, and how far it has jumped off the horns: once round for every swing, over the first
-/// friend it hits on the beat; without any it comes down on its own head.
-fn sweeps(s: &Scene, it: &Stay, b: f64) -> (f64, f64) {
-    let (mut ang, mut lift) = (0.05 * wave(0.7 * b), 0.0);
+/// How high over the ball the plank lies when it lies on its head.
+const ON_HEAD: f64 = 6.0;
+
+/// How the plank is at beat `b`: which way it points, how far it has jumped off the horns, and how far it is down on the heads
+/// (0 to 1). Once round for every swing, over the first friend it hits on the beat; without any it comes down on its own head.
+fn sweeps(s: &Scene, it: &Stay, b: f64) -> (f64, f64, f64) {
+    let (mut ang, mut lift, mut down) = (0.05 * wave(0.7 * b), 0.0, 0.0);
     for t in it.all("swing") {
         let u = b - t.b;
-        if !(-SWEEP.0..SWEEP.2).contains(&u) {
+        if !(-SWEEP.0..SWEEP.2 + 0.3).contains(&u) {
             continue;
         }
         let hits = t.who.get(1).map(|&v| {
@@ -525,10 +460,83 @@ fn sweeps(s: &Scene, it: &Stay, b: f64) -> (f64, f64) {
             false => lerp(half, dmath::TAU, eo(seg(u, SWEEP.1, SWEEP.2))),
         };
         if hits.is_none() {
-            lift = 62.0 * bump(seg(u, -0.26, 0.0));
+            lift += 44.0 * bump(seg(u, -SWEEP.0, -0.04));
         }
+        down += ei(seg(u, -0.2, 0.0)) * (1.0 - eo(seg(u, SWEEP.1, SWEEP.2 + 0.3)));
     }
-    (ang, lift)
+    (ang, lift, down.min(1.0))
+}
+
+/// How high the plank rests on the horns of `on`: over its head, but lower where it would hide whoever stands behind it, and
+/// in the last row, where the name is.
+fn rests(s: &Scene, on: usize) -> f64 {
+    let (x, y, h) = s.top(on);
+    let there = (x, y - 80.0);
+    let hides = s
+        .nearest(there, 122.0, |v| v == on)
+        .map_or(0.0, |v| seg(dist(s.foot(v), there), 122.0, 104.0));
+    let last = 1.0 - seg(headroom(s, (x, y, h)), 90.0, 160.0);
+    h + lerp(66.0, 20.0, hides.max(last))
+}
+
+/// Two long horns on the ball of `f`, `k` (0 to 1) of them out, and right through the plank: it rests `high` over the boards, is
+/// `now` high, and points toward `ang`. The horns turn with it.
+fn through_the_plank(fx: &mut Fx, s: &Scene, f: usize, k: f64, (high, now): (f64, f64), ang: f64) {
+    /// How much of a height or of a way to the front one sees.
+    const SEEN: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    let Some(((x, y, h), r)) = s.ball(f) else { return };
+    if k <= 0.04 {
+        return;
+    }
+    let (c, sn) = (dmath::cos(ang), dmath::sin(ang));
+    // one horn, out from the middle and up from there, on the screen
+    let (root, tip) = ((0.50 * r, 0.50 * r), SEEN * (high - h) + 40.0);
+    let line = [
+        (0.50 * r, 0.50 * r),
+        (0.88 * r, 0.66 * r),
+        (1.18 * r, lerp(0.66 * r, tip, 0.30)),
+        (1.28 * r, lerp(0.66 * r, tip, 0.64)),
+        (1.12 * r, tip),
+    ]
+    .map(|p| along(root, p, k));
+    let (thick, thin) = (0.29 * r, 0.05 * r);
+    // where the plank is on it
+    let cut = SEEN * (now - h);
+    let goes = line.windows(2).position(|w| (w[0].1..=w[1].1).contains(&cut)).map(|i| {
+        let u = (cut - line[i].1) / (line[i + 1].1 - line[i].1).max(1e-6);
+        (i, u, lerp(line[i].0, line[i + 1].0, u))
+    });
+    for side in [-1.0, 1.0] {
+        // (the one at the back is behind the ball)
+        let off = side * 1.1 * r * sn;
+        let page = |(a, b): (f64, f64)| (side * a * c, b - SEEN * (side * a * sn - off));
+        let mut t = Tool::new(Place::facing((x, y + 8.0 + off, h), 0.0));
+        if let Some((i, u, far)) = goes {
+            let under: Vec<_> = line[..=i].iter().chain([&(far, cut)]).map(|&p| page(p)).collect();
+            t.taper(&under, thick, lerp(thick, thin, (i as f64 + u) / 4.0), BONE);
+        } else {
+            t.taper(&line.map(page), thick, thin, BONE);
+            t.taper(&[page(line[3]), page(line[4])], 0.11 * r, thin, TIP).flat();
+        }
+        fx.tool(t);
+    }
+    // and what comes out of it
+    let Some((i, u, far)) = goes else { return };
+    let at = (x, y + 4.0, now);
+    holes(fx, behind(at, -2.0), ang, far, seg(line[4].1 - cut, 0.0, 14.0));
+    let mut t = Tool::new(Place::facing(behind(at, -4.0), 0.0));
+    let r0 = lerp(thick, thin, (i as f64 + u) / 4.0);
+    for side in [-1.0, 1.0] {
+        let page = |(a, b): (f64, f64)| (side * a * c, b - cut - SEEN * side * a * sn);
+        let out: Vec<_> = [page((far, cut + 1.0))]
+            .into_iter()
+            .chain(line[i + 1..].iter().map(|&p| page(p)))
+            .collect();
+        t.taper(&out, r0, thin, BONE);
+        let from = if i < 3 { page(line[3]) } else { out[0] };
+        t.taper(&[from, page(line[4])], (0.11 * r).min(r0), thin, TIP).flat();
+    }
+    fx.tool(t);
 }
 
 fn bonked(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
@@ -568,11 +576,16 @@ fn on_its_horns(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
     let (x, y, h) = s.top(on);
     let out = b - it.goes - SNAPS;
-    let grown = spring(seg(b, 0.0, 0.3)) * (1.0 - ei(seg(out, 0.45, 0.75)));
-    let (ang, lift) = sweeps(s, it, b);
-    let quivers = 0.10 * (1.0 - seg(b, 0.0, 0.9)) * wave(4.0 * b);
+    // it lands on its head, and its horns push it up
+    let grown = spring(seg(b, 0.04, 0.36)) * (1.0 - ei(seg(out, 0.45, 0.75)));
+    let (ang, lift, down) = sweeps(s, it, b);
+    let ang = ang + 0.10 * (1.0 - seg(b, 0.0, 0.9)) * wave(4.0 * b);
+    let high = rests(s, on);
+    let on_horns = lerp(h + ON_HEAD, high, if out < 0.0 { grown } else { 1.0 });
+    let now = lerp(on_horns, h + ON_HEAD, down) + lift;
     if out < 0.0 {
-        plank(fx, (x, y + 4.0, h + 4.0 + lift), ang + quivers, (-HALF, HALF));
+        plank(fx, (x, y + 4.0, now), ang, (-HALF, HALF));
+        through_the_plank(fx, s, on, grown, (high, now), ang);
     } else if out < 1.4 {
         // it snaps: one half falls to each side
         let gone = ei(seg(out, 1.0, 1.4));
@@ -580,16 +593,16 @@ fn on_its_horns(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         for side in [-1.0, 1.0] {
             let u = seg(out, 0.0, 0.5);
             let far = 34.0 * eo(u);
-            let fall = lerp(h + 4.0 + 30.0 * bump(u), 11.0, ei(u));
+            let fall = lerp(now + 30.0 * bump(u), 14.0, ei(u));
             let at = (foot.0 + side * far, foot.1 + 4.0 + 26.0 * u, fall);
             let long = (HALF - 6.0) * (1.0 - gone);
             let turn = 0.55 * side * eo(u);
             plank(fx, at, turn, if side < 0.0 { (-long, -6.0) } else { (6.0, long) });
         }
-        splinters(fx, (x, y + 10.0, h + 8.0), None, out * s.beat, 14, it.id);
-        fx.star((x, y + 24.0, h + 10.0), 44.0, GOLD, out * s.beat, u64::from(it.id));
+        splinters(fx, (x, y + 10.0, now + 8.0), None, out * s.beat, 14, it.id);
+        fx.star((x, y + 24.0, now + 10.0), 44.0, GOLD, out * s.beat, u64::from(it.id));
+        horns(fx, s, on, grown, 0.0);
     }
-    horns_at(fx, s, on, grown, 0.0, 26.0);
     snorts(fx, s, on, 0.7 * there(b, 0.6, it.goes, 0.3), 0.7 * b, it.id);
     for t in it.all("swing") {
         let u = b - t.b;
@@ -598,15 +611,7 @@ fn on_its_horns(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             for i in 0..2 {
                 let a = ang + dmath::PI * f64::from(i);
                 let fades = 1.0 - seg(u, SWEEP.1, SWEEP.2 + 0.1);
-                fx.arc3(
-                    (x, y, h + 4.0),
-                    0.96 * HALF,
-                    a - 1.3,
-                    a - 0.12,
-                    11.0,
-                    WHITE,
-                    0.75 * fades,
-                );
+                fx.arc3((x, y, now), 0.96 * HALF, a - 1.3, a - 0.12, 11.0, WHITE, 0.75 * fades);
             }
         }
         let age = u * s.beat;

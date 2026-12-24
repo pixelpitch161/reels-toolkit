@@ -4,7 +4,7 @@ use bf_picture::dive::air::Dome;
 use bf_picture::dive::tricks::*;
 
 use super::prelude::*;
-use drill::{LONG, drill};
+use drill::{DEEP, LONG, STEEL as SHEEN, drill, screw};
 
 mod drill;
 pub mod facets;
@@ -120,7 +120,8 @@ impl Trip {
     /// The square `q` as it lies now: lifted by what runs along under it.
     fn plate(&self, s: &Scene, q: Sq, b: f64) -> Option<(Plate, f64)> {
         let (k, ahead) = self.lifts(s.at(q), b);
-        if k < 0.02 {
+        // (its own is torn open)
+        if k < 0.02 || q == self.start {
             return None;
         }
         // (under who is about to fly it rattles)
@@ -130,7 +131,7 @@ impl Trip {
             0.0
         };
         let jolt = shakes * 7.0 * wave(4.0 * b).abs();
-        let plate = (Plate::of(s, &[q]).glowing(YELLOW, 0.75 * k))
+        let plate = (Plate::of(s, &[q]))
             .tipped(
                 self.way() + dmath::PI,
                 0.26 * k * ahead / 105.0 + 0.09 * shakes * wave(3.0 * b),
@@ -166,18 +167,33 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.dust(trip.from, 62.0, u, seed.into());
     }
     // its square lets it through and clacks shut again
-    flaps(
+    burst(
         fx,
         s,
         trip.start,
         there(b, trip.dives - 0.08, trip.dives + DOWN + 0.35, 0.16),
     );
+    // a crack runs after it over the floor
+    let gone = trip.under(b).unwrap_or(trip.to);
+    if b > trip.dives + DOWN && b < 0.75 && (0..=40).all(|i| s.geo.holds(along(trip.from, gone, f64::from(i) / 40.0))) {
+        let wide = 15.0 * (1.0 - ei(seg(b, 0.35, 0.75)));
+        let far = seg(dist(trip.from, gone), 20.0, 90.0);
+        rift(
+            fx,
+            s,
+            (trip.from, gone),
+            1.0,
+            wide * far,
+            mix(INK, HOT, 0.1),
+            seed.into(),
+        );
+    }
     // the squares lift one after the other, light in the cracks under them
     if let Some(now) = trip.under(b) {
         for (c, r) in s.geo.squares() {
             let q = Sq::new(c as i8, r as i8);
             if let Some((plate, k)) = trip.plate(s, q, b) {
-                Hole::of(s, &[q]).glowing(HOT, 0.8 * k).draw(fx);
+                Hole::of(s, &[q]).glowing(HOT, k).draw(fx);
                 plate.draw(fx);
             }
         }
@@ -210,11 +226,11 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             k.max(trip.lifts(s.at(q), b - ago).0 * (1.0 - ago / 0.7))
         });
         if k > 0.05 && trip.lifts(s.at(q), b).0 < 0.02 {
-            fx.square(q, YELLOW, 0.8 * k);
+            fx.square(q, YELLOW, 0.3 * k);
         }
     }
     // and up under it: the square bursts open
-    flaps(fx, s, trip.on, there(b, -0.05, 0.75, 0.13));
+    burst(fx, s, trip.on, there(b, -0.05, 0.75, 0.13));
     let age = b * s.beat;
     if let Some(u) = after(b, 0.0, 1.0) {
         let out = up(trip.to, 24.0);
@@ -250,21 +266,40 @@ fn risen(b: f64) -> f64 {
     }
 }
 
-/// The square `q` split crosswise, its four flaps open `k` of the way.
-fn flaps(fx: &mut Fx, s: &Scene, q: Sq, k: f64) {
+/// What a broken board is like inside.
+const SPLIT: V3 = [196.0, 140.0, 96.0];
+
+/// The floor round `at` torn open: a round hole `r.1` in radius, and the boards it was, from `r.0` on, in `n` pieces that stand
+/// round it, points up, `k` (0 to 1) of the way.
+fn torn(fx: &mut Fx, s: &Scene, at: (f64, f64), r: (f64, f64), n: u32, k: f64, glow: f64) {
     if k < 0.02 {
         return;
     }
-    let (m, r) = (s.at(q), Geo::SQ / 2.0);
-    Hole::of(s, &[q]).glowing(HOT, 0.35 * k).deep(70.0).draw(fx);
-    for i in 0..4 {
-        let way = f64::from(i) * dmath::PI / 2.0;
-        let edge = polar(m, way, r);
-        let side = |d: f64| polar(edge, way + dmath::PI / 2.0, d);
-        Plate::cut(s, &[side(-r), side(r), m])
-            .hinged(up(edge, 0.0), way + dmath::PI, 1.9 * eo(k))
+    let half = dmath::PI / f64::from(n);
+    Hole::round(s, at, r.1 * dmath::cos(half))
+        .glowing(HOT, glow)
+        .deep(70.0)
+        .draw(fx);
+    for i in 0..n {
+        let way = 2.0 * half * (f64::from(i) + 0.5);
+        let foot = polar(at, way, r.1 * dmath::cos(half));
+        let corners = [
+            polar(at, way - half, r.1),
+            polar(at, way + half, r.1),
+            polar(at, way, r.0),
+        ];
+        Plate::cut(s, &corners)
+            .thick(7.0)
+            .sides(SPLIT)
+            .lined(SPLIT)
+            .hinged(up(foot, 0.0), way + dmath::PI, (1.7 + 0.25 * f64::from(i % 3)) * k)
             .draw(fx);
     }
+}
+
+/// The same with a whole square's worth of floor that something bursts through.
+fn burst(fx: &mut Fx, s: &Scene, q: Sq, k: f64) {
+    torn(fx, s, s.at(q), (3.0, 48.0), 8, eo(k), 0.35 * k);
 }
 
 /// Everybody's body meanwhile.
@@ -327,45 +362,46 @@ fn under_way(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 const TURNS: [f64; 3] = [-2.0, -1.0, 0.0];
 const NECK: f64 = 47.0;
 /// How big its drill is for that.
-const BIT: f64 = 0.76;
+const BIT: f64 = 0.62;
 
 /// How far the screw has turned at beat `b`, in thirds: each on its beat.
 fn thirds(b: f64) -> f64 {
     TURNS.iter().map(|&at| eo(seg(b, at, at + 0.42))).sum()
 }
 
-/// The hole that somebody is screwed into at `at`, with a steel washer round it, `k` of the way there.
-fn washer(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64, turned: f64) {
-    if k <= 0.02 {
-        return;
-    }
-    let out = MID + 18.0 * k;
-    let mut pen = fx.floor();
-    pen.disc(at, out + 4.0, INK, 1.0);
-    pen.disc(at, out, mix(STEEL, INK, 0.12), 1.0);
-    pen.disc(at, out - 5.0, mix(STEEL, INK, 0.52), 1.0);
-    for i in 0..8 {
-        let a = turned + f64::from(i) * dmath::TAU / 8.0;
-        pen.line(
-            polar(at, a, MID),
-            polar(at, a + 0.4, out - 2.0),
-            5.0,
-            mix(STEEL, INK, 0.86),
-            1.0,
-        );
-    }
-    Hole::round(s, at, MID + 2.0).rim(mix(STEEL, INK, 0.2)).draw(fx);
+/// How high its thread lifts somebody at `at` who becomes a screw: less in the back rows, where the drill comes down from
+/// behind the name; and how much longer than that the thread is.
+fn lift(s: &Scene, at: (f64, f64)) -> f64 {
+    lerp(16.0, 58.0, seg(headroom(s, up(at, 0.0)), 90.0, 250.0))
 }
 
-/// The slot in the top of a ball with its middle at `mid`, that has turned so far: `k` bright.
-fn slot(fx: &mut Fx, mid: P3, turned: f64, k: f64) {
-    let at = up((mid.0, mid.1), mid.2 + 0.72 * MID);
-    let mut t = Tool::new(Place::level((at.0, at.1 + 3.0, at.2 + 3.0), turned));
-    let bar = |l: f64, w: f64| [(-l, -w), (l, -w), (l, w), (-l, w)];
-    t.slab(&bar(27.0, 9.5), INK).flat();
-    t.slab(&bar(24.0, 6.5), mix([120.0, 70.0, 20.0], HOT, k)).flat();
+const ROOT: f64 = 12.0;
+
+/// The hole that somebody is screwed into at `at`, `k` of the way there: only its thread at first, then the whole ball.
+fn bored(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64) {
+    let r = lerp(22.0, MID + 5.0, seg(k, 0.3, 0.6));
+    torn(fx, s, at, (r - 9.0, r + 11.0), 11, 0.55 * seg(k, 0.0, 0.2), 0.0);
+}
+
+/// The head of a screw on top of the ball of `who`: steel, with a cross in it, that has turned so far; `k` (0 to 1) of it, and
+/// `hot` (0 to 1) is how much the cross shines.
+fn head(fx: &mut Fx, s: &Scene, who: usize, turned: f64, k: f64, hot: f64) {
+    let Some((mid, r)) = s.ball(who).filter(|_| k > 0.05) else {
+        return;
+    };
+    let (at, k) = ((mid.0, mid.1 + 2.0, mid.2 + 0.86 * r), k * r / MID);
+    let mut t = Tool::sized(Place::level((at.0, at.1, at.2 - 6.0), turned), k);
+    t.oval((0.0, 0.0), 26.0, 26.0, SHEEN[3]);
     fx.tool(t);
-    fx.glow(at, 40.0, HOT, 0.5 * k);
+    let mut t = Tool::sized(Place::level(at, turned), k);
+    t.oval((0.0, 0.0), 26.0, 26.0, SHEEN[1]);
+    t.oval((0.0, 0.0), 21.0, 21.0, SHEEN[0]).flat();
+    let bar = |l: f64, w: f64| [(-l, -w), (l, -w), (l, w), (-l, w)];
+    let cross = mix(DEEP, HOT, hot);
+    t.slab(&bar(17.5, 5.0), cross).flat();
+    t.slab(&bar(5.0, 17.5), cross).flat();
+    fx.tool(t);
+    fx.glow(at, 40.0, HOT, 0.5 * hot);
 }
 
 fn screw_loose(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -378,10 +414,12 @@ fn screw_loose(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let size = BIT * eo(seg(b, -2.9, -2.4)) * (1.0 - ei(seg(b, 0.35, 0.6)));
     drill(fx, up((mid.0, mid.1), mid.2 - 24.0), DOWNWARD, turned * 2.0, size, None);
     if b < 0.0 {
-        washer(fx, s, at, seg(b, -2.0, -1.8), turned);
-        if b > -2.6 {
-            slot(fx, s.mid(foe), turned, seg(b, -2.6, -2.1));
-        }
+        bored(fx, s, at, thirds(b) / 3.0);
+        // a thread grows out under it and a head on top: a screw
+        let mid = s.mid(foe);
+        let long = (lift(s, at) + ROOT) * eo(seg(b, -2.75, -2.4));
+        screw(fx, (mid.0, mid.1, mid.2 - 30.0), long, turned, Some(0.0));
+        head(fx, s, foe, turned, spring(seg(b, -2.6, -2.3)), 1.0 - seg(b, -2.3, -1.8));
     }
     for (i, &one) in TURNS.iter().enumerate() {
         let Some(u) = after(b, one, 0.8) else { continue };
@@ -419,7 +457,9 @@ fn screwing(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     };
     let at = s.at(at);
     let turn = 480.0 * thirds(b);
-    let deep = NECK * thirds(b) / 3.0;
+    // (up on its thread first)
+    let lift = lift(s, at);
+    let deep = (lift + NECK) * thirds(b) / 3.0 - lift * eo(seg(b, -2.75, -2.4));
     if who == foe && b < 0.0 {
         return Body {
             turn,
@@ -435,7 +475,7 @@ fn screwing(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let (go, home) = (seg(b, -3.0, -2.45), seg(b, 0.3, 0.85));
     let k = eo(go) * (1.0 - ei(home));
     let stands = 2.0 * MID + LONG * BIT - 22.0;
-    let drop = 60.0 * (1.0 - ei(seg(b, -2.3, -2.0)));
+    let drop = 34.0 * (1.0 - ei(seg(b, -2.3, -2.0)));
     Body {
         by: (
             k * (at.0 - foot.0),
@@ -467,7 +507,7 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let (at, (_, back)) = (s.at(at), unscrewed(it, b));
     let turned = 4.0 * dmath::TAU - 2.0 * dmath::TAU * back / 1.5;
     if b < it.goes {
-        washer(fx, s, at, 1.0, turned);
+        bored(fx, s, at, 1.0);
         fx.dome(Dome {
             foot: at,
             r: MID,
@@ -476,7 +516,7 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             sheen: 2.0,
             crack: (0.0, 0.0),
         });
-        slot(fx, s.mid(foe), turned, 0.55 + 0.3 * wave(b).max(0.0));
+        head(fx, s, foe, turned, 1.0, 0.0);
         if back > 0.0 && back < 3.0 {
             let way = turned + 0.6;
             fx.puff(
@@ -490,7 +530,13 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let u = it.out(b, 0.7);
-    washer(fx, s, at, 1.0 - seg(u, 0.55, 1.0), turned);
+    bored(fx, s, at, 1.0 - seg(u, 0.55, 1.0));
+    // (its thread is seen once more as it flies out)
+    let (mid, left) = (s.mid(foe), 1.0 - ei(seg(u, 0.45, 0.8)));
+    if left > 0.0 {
+        screw(fx, (mid.0, mid.1, mid.2 - 30.0), 70.0 * left, dmath::TAU * u, Some(0.0));
+        head(fx, s, foe, turned, left, 0.0);
+    }
     if let Some(u) = after(b, it.goes, 0.7) {
         let age = u * 0.7 * s.beat;
         fx.star(up((at.0, at.1 + 20.0), 26.0), 44.0, WHITE, age, it.id.into());
@@ -523,6 +569,9 @@ fn stuck(it: &Stay, b: f64) -> Body {
 
 const VIOLET: V3 = [120.0, 40.0, 226.0];
 const EMBER: V3 = [236.0, 34.0, 26.0];
+/// What the two rings of the bowl are dyed with: the deeper, the darker, and red at the bottom.
+const UPPER: V3 = [84.0, 58.0, 150.0];
+const LOWER: V3 = [112.0, 28.0, 60.0];
 /// How deep the Sousaphone lies in it.
 const SUNK: f64 = 104.0;
 
@@ -540,7 +589,7 @@ fn draw_funnel(fx: &mut Fx, s: &Scene, at: Sq, k: f64, b: f64) {
         .glowing(EMBER, 0.75 * k)
         .rim(EMBER)
         .draw(fx);
-    for (q, plate) in funnel(s, at, k, EMBER, VIOLET) {
+    for (q, plate) in funnel(s, at, k, LOWER, UPPER) {
         if k > 0.15 {
             Hole::of(s, &[q]).rim([60.0, 30.0, 70.0]).draw(fx);
         }
@@ -549,10 +598,13 @@ fn draw_funnel(fx: &mut Fx, s: &Scene, at: Sq, k: f64, b: f64) {
     fx.lit(up(foot, 50.0), EMBER, 1.1 * k * (0.8 + 0.2 * wave(b)), 150.0);
 }
 
+/// How deep the flange of the drill lies when only its point is left to be seen.
+const SINKS: f64 = -58.0;
+
 /// The point of the drill that waits at the bottom, `k` of it.
 fn point(fx: &mut Fx, at: (f64, f64), k: f64, b: f64) {
     let spin = 1.6 * dmath::TAU * b;
-    drill(fx, up(at, lerp(-150.0, -52.0, k)), UPWARD, spin, 1.05, Some(2.0));
+    drill(fx, up(at, lerp(-160.0, SINKS, k)), UPWARD, spin, 1.25, Some(2.0));
 }
 
 /// The body of somebody who slides over the slope from floor point `foot` where it is by the rules, `by` away from there: it
@@ -572,7 +624,7 @@ fn rides(s: &Scene, at: Sq, k: f64, who: usize, by: (f64, f64), back: f64) -> Bo
         by: (by.0, by.1, 0.0),
         ..Body::SAME
     };
-    let plate = funnel(s, at, k, EMBER, VIOLET).into_iter().find(|p| p.0 == q);
+    let plate = funnel(s, at, k, LOWER, UPPER).into_iter().find(|p| p.0 == q);
     match plate {
         Some((_, plate)) => {
             // (where the plate has it, wherever the rules have it)
@@ -612,13 +664,13 @@ fn sinkhole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // the drill grows out of its bell, whirls and takes it down
         let mid = s.mid(p.who);
         let spin = 1.6 * dmath::TAU * b;
-        let base = (mid.2 + 24.0).max(-52.0);
+        let base = (mid.2 + 24.0).max(SINKS);
         drill(
             fx,
             up((mid.0, mid.1), base),
             UPWARD,
             spin,
-            1.05 * eo(seg(b, from - 0.6, from - 0.1)),
+            1.25 * eo(seg(b, from - 0.6, from - 0.1)),
             Some(2.0),
         );
         for i in 0..4u64 {

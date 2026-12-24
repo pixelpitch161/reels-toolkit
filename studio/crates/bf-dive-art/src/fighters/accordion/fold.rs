@@ -6,6 +6,12 @@ use super::*;
 /// How steep the pleats are at last.
 const STEEP: f64 = 1.44;
 const BEGINS: f64 = -1.1;
+/// The boards of a pleat that looks into the light, and of one that turns away from it. (Still boards: it is the floor that
+/// folds up, not something that lies on it.)
+const LIT: V3 = [168.0, 142.0, 214.0];
+const AWAY: V3 = [58.0, 40.0, 92.0];
+/// The light along a crease.
+const CREASE: V3 = [255.0, 96.0, 190.0];
 /// When it springs flat, and when it is.
 const SPRINGS: (f64, f64) = (0.14, 0.5);
 
@@ -42,19 +48,29 @@ fn fold(s: &Scene, p: &Played, b: f64) -> Option<Fold> {
     let way = angle(a, s.at(z));
     let tilt = steep(b);
     let long = Geo::SQ * row.len() as f64;
-    let links = chain(s, row, polar(a, way, 0.5 * Geo::SQ), way, long, 2 * row.len(), |i| {
+    let from = polar(a, way, 0.5 * Geo::SQ);
+    let links = chain(s, row, from, way, long, 2 * row.len(), |i| {
         if i % 2 == 0 { tilt } else { -tilt }
     })
     .into_iter()
     .enumerate()
     .map(|(i, l)| {
-        let (col, k) = if i % 2 == 0 {
-            ([248.0, 176.0, 224.0], 0.7)
-        } else {
-            (MAGENTA, 0.85)
+        // (one that goes up looks back at the Accordion)
+        let looks = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let lit = looks * (0.5 * dmath::sin(way) - 0.8 * dmath::cos(way)) > 0.0;
+        let k = seg(tilt, 0.0, 0.5);
+        let l = l.painted(if lit { LIT } else { AWAY }, 0.72 * k).thick(9.0);
+        // its ridge shines
+        let edge = 0.5 * Geo::SQ * (i + 1 - i % 2) as f64;
+        let across = |d: f64| {
+            let p = polar(from, way, d);
+            [
+                polar(p, way - 1.571, 0.5 * Geo::SQ),
+                polar(p, way + 1.571, 0.5 * Geo::SQ),
+            ]
         };
-        let k = k * seg(tilt, 0.0, 0.5);
-        l.painted(col, k).glowing(col, 0.12 * k).thick(9.0).sides(DEEP)
+        let ([p, q], [r, t]) = (across(edge), across(edge + 4.5 * looks * seg(k, 0.0, 0.4)));
+        l.paint(&[p, q, t, r], CREASE.map(|v| 0.4 * v), CREASE.map(|v| 0.8 * v * k))
     })
     .collect();
     // (with nothing in between it is only pulled up close)
@@ -112,7 +128,7 @@ pub fn short_cut(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if let Some(now) = fold(s, p, b) {
         let mut all = row.to_vec();
         all.push(z);
-        Hole::of(s, &all).draw(fx);
+        Hole::of(s, &all).deep(120.0).glowing(DEEP, 0.55).draw(fx);
         let foe = p.told("folds").and_then(|t| t.who.first().copied());
         let last = match foe {
             Some(f) if dist(s.foot(f), end) < 40.0 => now.last.ring(s, f, end),
