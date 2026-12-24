@@ -1,17 +1,17 @@
 //! HORN's show ([`Show`]): its four attacks as Bar Fight's page draws them.
 //!
-//! - Ordinary, Flamethrower (straight, area): bursts into flame.
-//! - LV2, STOPPED HORN (shield): a copper hand plugs the bell.
-//! - LV3, HORN RIP (2 shots): two flame bursts, on the one and on two.
-//! - LOW, FLASHOVER (wave): the flame rolls across the whole enemy side.
+//! What is drawn, all of it in its Boxing fire (four flat colours, twelve drawings a second):
 //!
-//! What is drawn, all of it in its Boxing fire (four flat colours, twelve drawings a second): a flamethrower that will not
-//! light (a chilli pepper, a match, a click and a cough) and then does, and whom it hits stands there black with soot, a
-//! little flame on its head; an oven mitt pulled over the bell and blown up like a balloon until it goes off as a rocket and
-//! leaves its print steaming on the glass, while every ball of its side sits in a mitt of its own; a firework rocket out of
-//! an empty bottle that takes the enemy up on its nose and bursts in every colour, and the ball comes down on the stick as
-//! a lollipop; and the staff lines as the rings of a gas hob, then a wall of fire: what is left of the enemy's half is
-//! toast, and a pat of butter melts on every ball that still stands there.
+//! - Ordinary, Flamethrower (straight, area): it will not light, and then it does. (1) It swallows a chilli pepper, and
+//!   whom it hits stands there black with soot, a little flame on its head. (2) A match; but beside the enemy a fire
+//!   extinguisher has been waiting for just that, and drives the fire back with a mountain of foam. (3) A click and a
+//!   cough; and the enemy lies on a grate, among sausages, and is turned with a spatula.
+//! - LV2, STOPPED HORN (shield): an oven mitt pulled over the bell and blown up like a balloon until it goes off as a
+//!   rocket and leaves its print steaming on the glass, while every ball of its side sits in a mitt of its own.
+//! - LV3, HORN RIP (2 shots): a firework rocket out of an empty bottle that takes the enemy up on its nose and bursts in
+//!   every colour, and the ball comes down on the stick as a lollipop.
+//! - LOW, FLASHOVER (wave): the staff lines as the rings of a gas hob, then a wall of fire: what is left of the enemy's
+//!   half is toast, and a pat of butter melts on every ball that still stands there.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
@@ -194,6 +194,8 @@ struct Jet {
     to: f64,
     long: f64,
     wide: (f64, f64),
+    /// Its layers, from its edge to its heart: fire, or foam.
+    cols: [Col; 4],
 }
 
 impl Jet {
@@ -218,7 +220,7 @@ impl Jet {
         let neck = to - round;
         let at = |s: f64, y: f64| off(self.p, self.way, s, y);
         let mut tool = Tool::new(Place::page(h));
-        for (j, col) in FIRE.iter().enumerate() {
+        for (j, col) in self.cols.iter().enumerate() {
             let k = [1.0, 0.74, 0.50, 0.26][j];
             let back = [0.0, 0.18, 0.45, 0.9][j];
             if neck - back <= from {
@@ -266,9 +268,9 @@ impl Jet {
             let y = y.signum() * (width(s.min(to)) + 0.35 + 0.5 * y.abs() * u);
             let r = 0.17 * (1.0 - 0.6 * u);
             let (p, q) = (at(s, y), at(s - 0.35, y));
-            tool.taper(&[q, p], 0.05, r, FIRE[0])
+            tool.taper(&[q, p], 0.05, r, self.cols[0])
                 .flat()
-                .taper(&[q, p], 0.02, 0.6 * r, FIRE[1])
+                .taper(&[q, p], 0.02, 0.6 * r, self.cols[1])
                 .flat();
         }
         fx.tool(tool);
@@ -324,8 +326,17 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
     let far = dist(s.me, touch);
     let near = dist(s.me, mouth) - 0.35;
     let (begins, ends) = ROARS;
+    // who stands in it: beside one an extinguisher waits already; another lies on a grate with the sausages
+    let meant = s.blows.iter().find(|b| b.slot == 0 && !b.shielded);
+    let foams = spark == Spark::Match && meant.is_some();
+    let grills = spark == Spark::Lighter && meant.is_some();
+    if let Some(b) = meant.filter(|_| grills) {
+        grate(fx, s, b.at);
+    }
     // the jet: across the page within a beat, then cut off at the bell, its tail running after it
     let out = s.on(begins, 0.0);
+    // (foam drives it back to where it came from)
+    let back = if foams { eo(s.on(FOAMS.0 + 0.05, 1.3)) } else { 0.0 };
     if out > 0.0 && s.b < ends + 1.5 {
         let long = far - near;
         let cut = ei(s.on(ends, ends + 0.9));
@@ -333,9 +344,11 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
             p: polar(s.me, way, near),
             way,
             from: long * cut,
-            to: long * lerp(0.26, 1.0, lerp(out, out * out, 0.7)) + if s.age >= 0.0 { 0.7 } else { 0.0 },
+            to: (long * lerp(0.26, 1.0, lerp(out, out * out, 0.7)) + if s.age >= 0.0 { 0.7 } else { 0.0 })
+                * (1.0 - back),
             long,
             wide: (0.42, 1.05),
+            cols: FIRE,
         };
         lane(fx, s, jet.p, way, jet.to.min(long));
         jet.draw(fx, LOW, s.seed, s.t);
@@ -346,16 +359,39 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
         for i in 0..4u64 {
             let u = s.on(ends + 0.16 * i as f64, ends + 0.95 + 0.16 * i as f64);
             let at = off(jet.p, way, long * (0.12 + 0.2 * i as f64), 0.5 * rnd2(s.seed, 95 + i));
-            if u > 0.0 && dist(at, c) > 2.4 {
+            if u > 0.0 && !foams && dist(at, c) > 2.4 {
                 smoke(fx, up((at.0, at.1 - 1.3 * u), MID + 0.2), 0.62, REEK, u, s.seed + i);
             }
+        }
+        if back > 0.0 {
+            let foam = Jet {
+                p: c,
+                way: way + PI,
+                from: 1.0 + (long - 1.0) * ei(s.on(FOAMS.1 - 0.2, FOAMS.1 + 0.6)),
+                to: 1.0 + long * back,
+                long,
+                wide: (0.9, 0.95),
+                cols: [hex(0x8fc4ea), hex(0xcdeaff), LATHER, WHITE],
+            };
+            foam.draw(fx, LOW + 0.05, s.seed + 3, s.t);
         }
     } else if s.b >= ends {
         lane(fx, s, polar(s.me, way, near), way, far - near);
     }
     if shot.age >= 0.0 {
         let k = if shot.on == On::Ball { 1.0 } else { 0.72 };
-        engulf(fx, s, c, 1.3 * s.reach.max(1.9) * k, shot);
+        let r = 1.3 * s.reach.max(1.9) * k;
+        if grills {
+            // (a flare as the fat catches; then it burns as a good fire should, under the grate)
+            let flares = 1.0 - eo(s.on(0.1, 0.55));
+            blaze(fx, up(c, LOW - 0.15), 1.12 * r * flares, &FIRE, s.seed + 11, s.t);
+            fx.lit(up(c, 2.4), ORANGE, 1.3 * (1.0 - s.on(1.8, 2.8)), r);
+        } else {
+            engulf(fx, s, c, r, shot, if foams { FOAMS.0 } else { 1.0 });
+        }
+    }
+    if let Some(b) = meant.filter(|b| foams && !b.landed()) {
+        put_out(fx, s, b);
     }
     for b in s.blows.iter().filter(|b| b.slot > 0) {
         catches(fx, s, c, b);
@@ -407,11 +443,11 @@ fn catches(fx: &mut Fx, s: &Strike, from: P, b: &Blow) {
     }
 }
 
-/// The fire that opens round `c` as the jet gets there, `r` out: it stands while the jet feeds it, then burns down and
-/// goes up in smoke.
-fn engulf(fx: &mut Fx, s: &Strike, c: P, r: f64, shot: &Shot) {
+/// The fire that opens round `c` as the jet gets there, `r` out: it stands while the jet feeds it, till the beat `dies`,
+/// then burns down and goes up in smoke.
+fn engulf(fx: &mut Fx, s: &Strike, c: P, r: f64, shot: &Shot, dies: f64) {
     let grown = 0.72 + 0.28 * pop(seg(s.now - s.age + shot.age, 0.0, 0.12));
-    let left = 1.0 - eio(s.on(1.0, 2.1));
+    let left = 1.0 - eio(s.on(dies, dies + if dies < 1.0 { 0.45 } else { 1.1 }));
     let boils = 1.0 + 0.05 * sin(9.0 * s.t);
     blaze(fx, up(c, LOW), r * grown * boils * left, &FIRE, s.seed + 11, s.t);
     fx.lit(up(c, 2.4), ORANGE, 1.5 * left, r);
@@ -548,12 +584,16 @@ fn roomy(s: &Strike, c: P, out: f64) -> f64 {
     }
 }
 
-/// The second time it is put out: on the next beat a fire extinguisher hops up beside the ball and hisses, and the ball
-/// sits there under a heap of foam; on the third it shakes itself, and the foam flies.
+/// From when to when the extinguisher hisses, in beats.
+const FOAMS: (f64, f64) = (0.25, 1.5);
+
+/// The second time it is put out: a fire extinguisher has hopped up beside the ball long before, and waits; no sooner is
+/// there a fire than it hisses, drives the whole jet back where it came from, and the ball sits there under a mountain of
+/// foam; on the third beat it shakes itself, and the foam flies.
 fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
     /// When it stands there, from when to when it hisses, when it hops off again: beats.
-    const UP: f64 = 1.0;
-    const HISS: (f64, f64) = (1.2, 2.0);
+    const UP: f64 = -2.0;
+    const HISS: (f64, f64) = FOAMS;
     const OFF: f64 = 2.5;
     if b.shielded {
         return;
@@ -579,7 +619,7 @@ fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
     let comes = s.on(UP - 0.45, UP);
     let goes = s.on(OFF, OFF + 0.45);
     if comes > 0.0 && goes < 1.0 {
-        let stand = (b.at.0 + 2.8 * side, b.at.1 + 0.55);
+        let stand = (b.at.0 + 2.8 * side, b.at.1 + 1.15);
         let hiss = s.on(HISS.0, HISS.0 + 0.1) * (1.0 - s.on(HISS.1, HISS.1 + 0.1));
         let at = (
             stand.0 + side * (2.2 * (1.0 - comes) + 3.0 * goes) + 0.1 * side * hiss,
@@ -590,7 +630,7 @@ fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
         let k = pop(comes) * (1.0 - ei(goes));
         let place = Place::facing(up(at, MID + 0.5), turned).scaled(k.max(0.05), k.max(0.05));
         extinguisher(fx, place, side);
-        if s.b < OFF {
+        if s.b < 0.0 {
             fx.dust((stand.0, stand.1 + 1.2), 1.3, seg(s.since(UP), 0.0, 0.5), s.seed + 60);
         }
         if hiss > 0.0 {
@@ -604,7 +644,7 @@ fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
                 if u < s.on(HISS.0, HISS.0 + 0.25) {
                     t.dot(
                         (long * u, 0.34 * u * rnd2(s.seed, 75 + i)),
-                        (0.16 + 0.34 * u) * hiss,
+                        (0.2 + 0.5 * u) * hiss,
                         LATHER,
                     );
                 }
@@ -616,10 +656,27 @@ fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
         fx,
         c,
         if gone { 0.5 } else { MID + 0.45 },
-        s.on(HISS.0 + 0.1, HISS.1 + 0.05),
+        s.on(HISS.0 + 0.05, HISS.1 - 0.35),
         shake,
         s.on(2.9, 3.5),
     );
+    // and all round it on the page
+    let lies = s.on(HISS.0 + 0.1, HISS.1);
+    let left = 1.0 - ei(s.on(2.6, 3.5));
+    if lies > 0.0 && left > 0.05 {
+        let mut t = Tool::new(Place::facing(up(c, LOW + 0.1), 0.0));
+        for i in 0..13u64 {
+            let a = TAU * (i as f64 + 0.4 * rnd(s.seed, 740 + i)) / 13.0;
+            let far = 1.45 + 0.75 * rnd(s.seed, 760 + i);
+            let grown = pop(seg(lies, 0.05 * i as f64, 0.05 * i as f64 + 0.35));
+            t.dot(
+                (far * cos(a), 0.92 * far * sin(a) - 0.2),
+                (0.46 + 0.3 * rnd(s.seed, 780 + i)) * grown * left,
+                LATHER,
+            );
+        }
+        fx.tool(t);
+    }
     if !gone {
         shakes(fx, s, b.ball);
     }
@@ -707,8 +764,102 @@ fn lather(fx: &mut Fx, c: P, h: f64, k: f64, shake: f64, melts: f64) {
     fx.tool(t);
 }
 
-/// The third time it is a barbecue: the ball lies on a grate over the fire, a spatula slides under it, tosses it, and on
-/// two it comes down turned over, with a grill's stripes across it; on the third beat it shakes itself, and they are off.
+/// Its sausages and its corn: where they lie on the grate (the way from its middle), and when they come down on it, beats.
+const FARE: [(f64, f64); 3] = [(0.80, -2.0), (0.20, -1.5), (-0.80, -1.0)];
+
+/// The barbecue, which stands ready long before there is a fire: a round grate over coals with the enemy at `c` in its
+/// middle, two sausages and a corn cob beside it; once it is lit, flames lick up all round it.
+fn grate(fx: &mut Fx, s: &Strike, c: P) {
+    const R: f64 = 2.42;
+    let stands = pop(s.on(-3.0, -2.5)) * (1.0 - ei(s.on(3.1, 3.6)));
+    if stands < 0.05 {
+        return;
+    }
+    let burns = pop(s.on(0.0, 0.25)) * (1.0 - eio(s.on(2.2, 3.1)));
+    let mut t = Tool::new(Place::facing(up(c, LOW - 0.2), 0.0).scaled(stands, stands));
+    t.oval((0.0, 0.0), R + 0.16, R + 0.16, hex(0x2c222c));
+    for i in 0..15u64 {
+        let p = polar((0.0, 0.0), i as f64 * 2.4, 2.1 * ((i as f64 + 0.6) / 15.0).sqrt());
+        let glow = burns * (0.65 + 0.35 * sin(5.0 * s.t + i as f64));
+        t.dot(p, 0.36 * stands, mix(hex(0x5a4a50), mix(ORANGE, FIRE[2], 0.4), glow))
+            .flat();
+    }
+    fx.tool(t);
+    let flames = |fx: &mut Fx, front: bool| {
+        for i in 0..14u64 {
+            let a = i as f64 * TAU / 14.0 + 0.2;
+            if (sin(a) > 0.0) != front || burns < 0.05 {
+                continue;
+            }
+            let p = polar(c, a, R + 0.05);
+            let k = (0.95 + 0.6 * rnd(s.seed + drawing(s.t), 400 + i)) * burns;
+            let mut t = Tool::new(Place::facing(up(p, if front { MID + 0.5 } else { LOW - 0.1 }), 0.0));
+            lick(&mut t, (0.0, 0.0), k, lean(s.seed + i, s.t), &FIRE);
+            fx.tool(t);
+        }
+    };
+    flames(fx, false);
+    let steel = hex(0xa9afc4);
+    let mut t = Tool::new(Place::facing(up(c, LOW), 0.0).scaled(stands, stands));
+    for i in -4..=4 {
+        let x = 0.5 * f64::from(i);
+        let y = (R * R - x * x).max(0.0).sqrt();
+        t.rod((x, -y), (x, y), 0.075 * stands, steel).metal();
+    }
+    let hoop: Vec<P> = (0..=36)
+        .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 36.0, R))
+        .collect();
+    t.taper(&hoop, 0.14 * stands, 0.14 * stands, steel).metal();
+    fx.tool(t);
+    for (i, (a, lands)) in FARE.into_iter().enumerate() {
+        let falls = s.on(lands - 0.4, lands);
+        let there = 1.0 - ei(s.on(3.0, 3.4));
+        if falls <= 0.0 || there < 0.05 {
+            continue;
+        }
+        // (they hop as they come down, and once more as the ball is tossed)
+        let hop = 0.5 * bump(seg(s.since(lands), 0.0, 0.16)) + 1.2 * bump(s.on(1.35, 1.8));
+        let p = polar(c, a * PI, 1.68);
+        let turned = a * PI + PI / 2.0 + 2.6 * (1.0 - falls) + PI * eio(s.on(1.35, 1.8));
+        let place = Place::facing(up(p, LOW + 0.12 + hop + 6.0 * (1.0 - ei(falls))), turned).scaled(there, there);
+        let done = s.on(0.2, 1.6);
+        let mut t = Tool::new(place);
+        if i < 2 {
+            let skin = mix(hex(0xe86a4a), hex(0xa23c1e), done);
+            t.taper(
+                &smooth(&[(-0.62, 0.10), (0.0, -0.10), (0.62, 0.10)], 5),
+                0.29 * there,
+                0.29 * there,
+                skin,
+            );
+            for x in [-0.36, 0.0, 0.36] {
+                t.rod(
+                    (x - 0.08, -0.22),
+                    (x + 0.08, 0.16),
+                    0.045 * there,
+                    mix(skin, SOOT, 0.35 + 0.5 * done),
+                )
+                .flat();
+            }
+        } else {
+            t.taper(
+                &[(-0.62, 0.0), (0.0, 0.0), (0.66, 0.0)],
+                0.30 * there,
+                0.18 * there,
+                hex(0xffd23c),
+            );
+            for x in [-0.45, -0.2, 0.05, 0.3] {
+                t.rod((x, -0.2), (x, 0.2), 0.035 * there, hex(0xd8901c)).flat();
+            }
+            t.rod((-0.5, 0.0), (0.4, 0.0), 0.035 * there, hex(0xd8901c)).flat();
+        }
+        fx.tool(t);
+    }
+    flames(fx, true);
+}
+
+/// The third time it is a barbecue ([`grate`]): a spatula slides under the ball that lies there, tosses it, and on two it
+/// comes down turned over, with a grill's stripes across it; on the third beat it shakes itself, and they are off.
 fn well_done(fx: &mut Fx, s: &Strike, b: &Blow) {
     /// When the ball is tossed, and when it is down again, beats.
     const TOSS: f64 = 1.35;
@@ -719,23 +870,6 @@ fn well_done(fx: &mut Fx, s: &Strike, b: &Blow) {
     let gone = is_gone(s, b.ball);
     let (c, shake) = if gone { (b.at, s.since(3.0)) } else { shaken(s, b) };
     let u = s.on(TOSS, DOWN);
-    // the grate, over the fire
-    let stands = pop(s.on(0.12, 0.45)) * (1.0 - ei(s.on(3.1, 3.5)));
-    if stands > 0.05 {
-        let steel = hex(0x4a4658);
-        let mut t = Tool::new(Place::facing(up(b.at, 0.74), 0.0).scaled(stands, stands));
-        let hoop: Vec<P> = (0..=30)
-            .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 30.0, 1.85))
-            .collect();
-        for i in -3..=3 {
-            let x = 0.5 * f64::from(i);
-            let y = (1.85 * 1.85 - x * x).sqrt();
-            t.rod((x, -y), (x, y), 0.07, steel).metal();
-        }
-        t.taper(&hoop, 0.13, 0.13, steel).metal();
-        fx.tool(t);
-        fx.pool(b.at, 2.6, ORANGE, 0.8 * s.on(0.5, 1.2) * (1.0 - s.on(2.6, 3.4)));
-    }
     // the spatula: its blade slides in under the ball, flicks, waits for it, and is off
     let side = roomy(s, b.at, 3.0);
     let (comes, goes) = (eo(s.on(0.75, 1.2)), ei(s.on(2.35, 2.85)));
@@ -1137,6 +1271,7 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
             to: 1.5 * k + 3.6 * eo(gone / 0.12),
             long: 6.0,
             wide: (0.7, 0.75),
+            cols: FIRE,
         }
         .draw(fx, MID + 0.1, s.seed, s.t);
         fx.streaks(up(off(at, way, 0.6, 0.0), MID), way, 4.6, 1.7, WHITE, 0.9);
@@ -1557,7 +1692,7 @@ const PLOCK: f64 = 2.5;
 /// rocket's middle sits in it.
 const ROCKET: f64 = 1.0;
 /// And as it strikes: it has come nearer to the eye.
-const FLIES: f64 = 1.24;
+const FLIES: f64 = 1.62;
 const NOSE: f64 = 1.55;
 const BOTTLED: f64 = 0.92;
 const SITS: f64 = 3.65;
@@ -1663,7 +1798,10 @@ fn horn_rip(fx: &mut Fx, s: &Strike) {
     }
     if s.b >= BURSTS {
         let at = climb(s, 1.0);
-        blossom(fx, s, at);
+        blossom(fx, s, at, 0, BURSTS, 1.0);
+        // and two small ones after it, on either side
+        blossom(fx, s, (at.0 - 4.4, at.1 + 1.4), 1, BURSTS + 0.4, 0.6);
+        blossom(fx, s, (at.0 + 4.2, at.1 - 1.2), 2, BURSTS + 0.75, 0.6);
         after(fx, s, c);
     }
     for b in s.blows.iter().filter(|b| b.slot == 0 && b.landed()) {
@@ -1907,47 +2045,51 @@ fn lights(fx: &mut Fx, s: &Strike, foot: P) {
     );
 }
 
-/// The firework round `c`: three shells of coloured stars that run out, hang there, sink and go out.
-fn blossom(fx: &mut Fx, s: &Strike, c: P) {
-    let age = s.since(BURSTS);
-    let left = 1.0 - ei(s.on(BURSTS + 0.75, BURSTS + 1.75));
-    if left <= 0.02 {
+/// The firework round `c`, the `nth` (0 is the one the rocket makes), on the beat `bursts` and `k` as big as that one: three
+/// shells of coloured stars that run out, hang there, sink and go out.
+fn blossom(fx: &mut Fx, s: &Strike, c: P, nth: usize, bursts: f64, k: f64) {
+    let age = s.since(bursts);
+    let left = 1.0 - ei(s.on(bursts + 0.75, bursts + 1.75));
+    if age < 0.0 || left <= 0.02 {
         return;
     }
+    let wide = k.sqrt() * left;
     let out = eo(seg(age, -0.01, 0.42));
-    let sinks = 1.5 * seg(age, 0.2, 1.75 * s.beat) * seg(age, 0.2, 1.75 * s.beat);
+    let sinks = 1.5 * k * seg(age, 0.2, 1.75 * s.beat) * seg(age, 0.2, 1.75 * s.beat);
     let mut t = Tool::new(Place::page(LOW + 0.2));
     for (n, far, a, b) in [(20u64, 6.5, 0usize, 2usize), (15, 4.9, 1, 3), (11, 3.4, 2, 0)] {
         for i in 0..n {
-            let id = n * 40 + i;
+            let id = n * 40 + i + 900 * nth as u64;
             let an = (i as f64 + 0.34 * rnd2(s.seed, id)) * TAU / n as f64 + 0.3 * n as f64;
-            let r = far * out * (0.88 + 0.2 * rnd(s.seed, id + 20));
-            let at = |k: f64| {
-                let p = polar(c, an, r * k);
-                (p.0, p.1 + sinks * k)
+            let r = far * k * out * (0.88 + 0.2 * rnd(s.seed, id + 20));
+            let at = |on: f64| {
+                let p = polar(c, an, r * on);
+                (p.0, p.1 + sinks * on)
             };
             let blinks = if age > 0.6 && (drawing(s.t) + i).is_multiple_of(3) {
                 0.4
             } else {
                 1.0
             };
-            let col = SPARKS[if i % 2 == 0 { a } else { b }];
+            let col = SPARKS[((if i % 2 == 0 { a } else { b }) + nth) % 4];
             t.taper(
-                &[at(lerp(0.35, 0.72, seg(age, 0.0, 1.4 * s.beat))), at(1.0)],
-                0.03,
-                0.12 * left,
+                &[at(lerp(0.30, 0.68, seg(age, 0.0, 1.4 * s.beat))), at(1.0)],
+                0.04,
+                0.19 * wide,
                 col,
             )
             .flat();
-            t.dot(at(1.0), 0.29 * left * blinks, col).flat();
-            t.dot(at(1.0), 0.13 * left * blinks, WHITE).flat();
+            t.dot(at(1.0), 0.38 * wide * blinks, col).flat();
+            t.dot(at(1.0), 0.17 * wide * blinks, WHITE).flat();
         }
     }
     fx.tool(t);
-    fx.star(up(c, LOW + 0.1), 2.2, CREAM, age, s.seed + 21);
-    fx.lit(up(c, 3.0), hex(0xffd9e6), 1.3 * seg(age, 0.0, 0.16) * left, 6.0);
-    // paper of the rocket's flutters down
-    fx.scraps(up(c, 4.0), age, 1.4, 10, 5.0, RED, s.seed + 31);
+    fx.star(up(c, LOW + 0.1), 2.2 * k, CREAM, age, s.seed + 21);
+    fx.lit(up(c, 3.0), hex(0xffd9e6), 1.3 * k * seg(age, 0.0, 0.16) * left, 6.0 * k);
+    if nth == 0 {
+        // paper of the rocket's flutters down
+        fx.scraps(up(c, 4.0), age, 1.4, 10, 5.0, RED, s.seed + 31);
+    }
 }
 
 /// After the bang: the ball is blown out of the picture, sprinkled all over; the stick comes down as they always do, and
