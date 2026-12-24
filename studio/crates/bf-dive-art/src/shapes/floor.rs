@@ -200,6 +200,8 @@ pub struct Plate {
     thick: f64,
     side: Option<V3>,
     under: Option<V3>,
+    /// Lit windows in its sides: their colour, and a seed for which of them are lit.
+    windows: Option<(V3, u64)>,
     pose: Pose,
     /// Whether it lies where it was cut.
     lies: bool,
@@ -237,6 +239,7 @@ impl Plate {
             thick: THICK,
             side: None,
             under: None,
+            windows: None,
             pose: Pose::STILL,
             lies: true,
             stage: stage(s),
@@ -279,6 +282,58 @@ impl Plate {
     /// The round piece of the floor `r` in radius round `at`.
     pub fn round(s: &Scene, at: P2, r: f64) -> Plate {
         Plate::cut(s, &disc(at, r))
+    }
+
+    /// One block of these cells `(column, row)`, counted from the floor point `corner`, each `side` big, its corners
+    /// cut a little.
+    pub(super) fn blocks(s: &Scene, cells: &[(i32, i32)], corner: P2, side: f64, col: V3) -> Plate {
+        let mut plate = Plate::of(s, &[]);
+        let is = |c: i32, r: i32| cells.contains(&(c, r));
+        for &(c, r) in cells {
+            let (x, y) = (corner.0 + side * f64::from(c), corner.1 + side * f64::from(r));
+            let quad = rect(x, y, side, side);
+            let free = [!is(c, r - 1), !is(c + 1, r), !is(c, r + 1), !is(c - 1, r)];
+            // each corner lies between the side before it and the one after it
+            let mut pts: Vec<(P2, bool)> = Vec::new();
+            for (i, &p) in quad.iter().enumerate() {
+                let (before, after) = (free[(i + 3) % 4], free[i]);
+                if before && after {
+                    let (a, z) = (quad[(i + 3) % 4], quad[(i + 1) % 4]);
+                    let cut = |q: P2| (lerp(p.0, q.0, 0.3), lerp(p.1, q.1, 0.3));
+                    pts.push((cut(a), true));
+                    pts.push((cut(z), after));
+                } else {
+                    pts.push((p, after));
+                }
+            }
+            for i in 0..pts.len() {
+                if pts[i].1 {
+                    plate.rim.push((pts[i].0, pts[(i + 1) % pts.len()].0));
+                }
+            }
+            let pts: Vec<P2> = pts.into_iter().map(|p| p.0).collect();
+            plate.top.push((pts.clone(), 0.0, col, col.map(|v| 0.22 * v)));
+            plate.shape.push(pts);
+        }
+        plate
+    }
+
+    /// Whether there is nothing of it.
+    pub fn is_empty(&self) -> bool {
+        self.shape.is_empty()
+    }
+
+    /// How far to the front it reaches where it was cut, and how thick it is.
+    pub(super) fn front(&self) -> f64 {
+        self.shape
+            .iter()
+            .flatten()
+            .map(|p| p.1)
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    pub(super) fn depth(&self) -> f64 {
+        self.thick
     }
 
     /// What of it lies inside the polygon `corners` (floor points where it was cut).
@@ -422,6 +477,12 @@ impl Plate {
     /// Its underside in one colour: a page, an envelope, a carpet.
     pub fn lined(mut self, col: V3) -> Plate {
         self.under = Some(col);
+        self
+    }
+
+    /// Rows of windows in its sides, most of them lit in `col`: with `.thick(h).sides(blue)` a tower.
+    pub fn windows(mut self, col: V3, seed: u64) -> Plate {
+        self.windows = Some((col, seed));
         self
     }
 
@@ -613,6 +674,18 @@ impl Plate {
                     }
                 }
             }
+            if let Some((col, seed)) = self.windows {
+                let (many, floors) = ((l / 32.0).round().max(1.0), ((self.thick - 10.0) / 34.0).floor());
+                let one = l / many;
+                for i in 0..(many * floors.max(0.0)) as u64 {
+                    let (c, r) = ((i % many as u64) as f64, (i / many as u64) as f64);
+                    let p = |u: f64| (a.0 + t.0 * u + 0.8 * out.0, a.1 + t.1 * u + 0.8 * out.1);
+                    let (u, h) = ((c + 0.24) * one, -14.0 - 34.0 * r);
+                    let lit = rnd(seed + (a.0 + 7.0 * a.1) as u64, i) < 0.72;
+                    let light = if lit { col.map(|v| 0.9 * v) } else { [14.0, 18.0, 44.0] };
+                    paint.face([0.0; 3], light, quad(p(u), p(u + 0.52 * one), h, h - 18.0), way);
+                }
+            }
             if self.lies {
                 continue;
             }
@@ -672,6 +745,108 @@ impl Plate {
             });
         }
     }
+}
+
+// ---- the floor bends
+
+/// A round lump in the floor at `at`, `r` in radius and `high`: something is under the boards. (Whoever stands there
+/// needs `Body::up(high)`.) With `at` moving on it runs along under them.
+pub fn lump(fx: &mut Fx, s: &Scene, at: P2, r: f64, high: f64) {
+    if high <= 0.5 || r < 5.0 {
+        return;
+    }
+    let near: Vec<Sq> = (s.geo.squares())
+        .map(|(c, r)| Sq::new(c as i8, r as i8))
+        .filter(|&q| {
+            let m = s.at(q);
+            (m.0 - at.0).abs() < r + 50.0 && (m.1 - at.1).abs() < r + 50.0
+        })
+        .collect();
+    let rise = |p: P2| {
+        let u = dmath::hypot(p.0 - at.0, p.1 - at.1) / r;
+        if u >= 1.0 {
+            0.0
+        } else {
+            high * (0.5 + 0.5 * dmath::cos(dmath::PI * u))
+        }
+    };
+    let mut paint = Paint::default();
+    const N: i32 = 7;
+    let (step, round) = (r / f64::from(N), disc(at, r));
+    for (pts, h, col, light) in Plate::of(s, &near).top {
+        let to = |of: fn(&P2) -> f64, k: f64| pts.iter().map(of).fold(k, if k > 0.0 { f64::min } else { f64::max });
+        let (x0, x1) = (to(|p| p.0, f64::INFINITY), to(|p| p.0, f64::NEG_INFINITY));
+        let (y0, y1) = (to(|p| p.1, f64::INFINITY), to(|p| p.1, f64::NEG_INFINITY));
+        for i in -N..N {
+            let (xa, xb) = (at.0 + step * f64::from(i), at.0 + step * f64::from(i + 1));
+            if xb <= x0 || xa >= x1 {
+                continue;
+            }
+            for j in -N..N {
+                let (ya, yb) = (at.1 + step * f64::from(j), at.1 + step * f64::from(j + 1));
+                let m = ((xa + xb) / 2.0, (ya + yb) / 2.0);
+                if yb <= y0 || ya >= y1 || dmath::hypot(m.0 - at.0, m.1 - at.1) > r + 0.7 * step {
+                    continue;
+                }
+                let tile = clip(&clip(&rect(xa, ya, step, step), &pts), &round);
+                if tile.is_empty() {
+                    continue;
+                }
+                // how steep it is there: light from the back left, dark to the front right
+                let slope = (
+                    (rise((xb, m.1)) - rise((xa, m.1))) / step,
+                    (rise((m.0, yb)) - rise((m.0, ya))) / step,
+                );
+                let l = (slope.0 * slope.0 + slope.1 * slope.1 + 1.0).sqrt();
+                let shade = (0.35 * slope.0 + 0.55 * slope.1) / l;
+                let tone = 1.08 + (7.0 * shade).round() / 7.0;
+                let lay: Vec<P3> = tile.iter().map(|&p| up(p, OVER + h + rise(p))).collect();
+                let gain = glint(stage(s), up(at, 0.0)) * tone.max(0.3);
+                paint.face(lit(col, gain), light, lay, [0.0, 0.0, 1.0]);
+            }
+        }
+    }
+    // (nothing black shines through between the pieces)
+    for i in -N..N {
+        for j in -N..N {
+            let (x, y) = (at.0 + step * f64::from(i) - 0.3, at.1 + step * f64::from(j) - 0.3);
+            let tile = clip(&rect(x, y, step + 0.6, step + 0.6), &disc(at, r - 1.0));
+            if !tile.is_empty() {
+                let lay = tile.iter().map(|&p| up(p, OVER - 2.6 + rise(p))).collect();
+                paint.face(lit(BOARD, 0.6), [0.0; 3], lay, [0.0, 0.0, 1.0]);
+            }
+        }
+    }
+    // (a dark foot, so that it stands out from the boards)
+    let foot = disc(at, r + 3.0);
+    paint.ink(foot.iter().map(|&p| up(p, 1.2)).collect(), [0.0, 0.0, 1.0]);
+    for block in paint.solids {
+        fx.block(block);
+    }
+}
+
+/// The floor round square `q` bent up like a funnel, two rings deep, `k` of the way (0 flat, 1 steep): the squares
+/// with their plates, `inner` and `outer` the colours they glow in. Whoever stands on one of them rides on it.
+pub fn funnel(s: &Scene, q: Sq, k: f64, inner: V3, outer: V3) -> Vec<(Sq, Plate)> {
+    let on = s.at(q);
+    (s.geo.squares())
+        .map(|(c, r)| Sq::new(c as i8, r as i8))
+        .filter_map(|sq| {
+            let ring = (sq.c - q.c).abs().max((sq.r - q.r).abs());
+            if !(1..=2).contains(&ring) {
+                return None;
+            }
+            let (m, far) = (s.at(sq), f64::from(ring - 1));
+            let way = dmath::atan2(m.1 - on.1, m.0 - on.0);
+            let col = if ring == 1 { inner } else { outer };
+            let plate = Plate::of(s, &[sq])
+                .painted(col, 0.6 * k)
+                .glowing(col, 0.25 * k)
+                .tipped(way, 0.42 * k)
+                .up((18.0 + 42.0 * far) * k);
+            Some((sq, plate))
+        })
+        .collect()
 }
 
 // ---- pieces that hang together

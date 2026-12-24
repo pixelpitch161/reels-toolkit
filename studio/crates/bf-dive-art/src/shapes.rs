@@ -6,10 +6,13 @@ mod critter;
 #[allow(dead_code)]
 mod floor;
 #[allow(dead_code)]
+mod things;
+#[allow(dead_code)]
 mod walk;
 
 pub use critter::*;
 pub use floor::*;
+pub use things::*;
 pub use walk::*;
 
 use bf_core::dmath;
