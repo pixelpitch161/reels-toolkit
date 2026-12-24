@@ -378,6 +378,10 @@ impl Second {
                 .at((if f.t < p.t_hs { f.t.min(p.t_ko) } else { f.t }) - 0.5 * self.show.beat);
             gorgon::left_over(&shot, p, q, &self.head(then), then.belly, &mut set.floor, f.t);
         }
+        if f.t >= p.show.grid.t_glide {
+            // (the video winds back to its start, and there the enemy wears nothing)
+            set.worn = Canvas::screen();
+        }
         self.on_the_floor(p, f, &mut set.floor);
         set
     }

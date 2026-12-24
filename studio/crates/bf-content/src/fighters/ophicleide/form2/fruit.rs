@@ -556,7 +556,7 @@ fn leaf(s: &Shot<'_>, q: &Apple, set: &mut Set) {
     if v < off {
         let pop = go(v, 0.45, 0.6);
         props::fig_leaf(&mut set.worn, s.on_foe(0.0, 36.0 - 10.0 * (1.0 - pop)));
-    } else if v < off + 2.2 {
+    } else if v < off + 2.2 && (s.p.lose == s.k || t + off * s.show.beat < s.p.t_ko) {
         // it sails to the floor, and is gone
         let (u, at) = (v - off, s.foe_then(t + off * s.show.beat));
         let mut c = Canvas::screen();
