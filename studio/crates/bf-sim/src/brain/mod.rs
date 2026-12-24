@@ -38,6 +38,7 @@ pub mod glockenspiel;
 pub mod harp;
 pub mod horn;
 pub mod lab;
+pub mod marimba;
 pub mod pacing;
 pub mod piano;
 pub mod piccolo;
@@ -251,6 +252,8 @@ pub struct State {
     pub trumpet: [trumpet::State; 2],
     /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
     pub flugel: [flugel::State; 2],
+    /// The state of a MARIMBA in its second form.
+    pub marimba: [marimba::State; 2],
 }
 
 impl State {
@@ -303,6 +306,7 @@ impl State {
             electric: [electric::State::default(), electric::State::default()],
             trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
+            marimba: [marimba::State::default(), marimba::State::default()],
         }
     }
 }

@@ -375,6 +375,7 @@ pub fn latest_form(name: &str) -> i64 {
         "HARP" => super::harp::FORM,
         "ACOUSTIC" => super::acoustic::FORM,
         super::cbclar::NAME => super::cbclar::FORM,
+        "MARIMBA" => super::marimba::FORM,
         _ => 1,
     }
 }
@@ -543,6 +544,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::flugel::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::marimba::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {
