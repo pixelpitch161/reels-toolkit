@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bf_barfight::Side;
 use bf_content::{ball_art, bar_match, offered, roster, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
+use bf_core::roster::short_team_name;
 use bf_picture::img::Img;
 use bf_picture::title::INK;
 use bf_picture::ui::Kind;
@@ -126,7 +127,8 @@ fn builds_for_every_fighter() {
 }
 
 /// The picture writes a fighter's name as every video shows it, never its roster name: the VOICE is the MIC and the
-/// HORN the FRENCH HORN on the line-up card, in the top bar while they play, and on the photo of the one that wins.
+/// HORN the FRENCH HORN on the line-up card, in the top bar while they play (there in its short form, FR. HORN, where the
+/// whole name has no room), and on the photo of the one that wins.
 #[test]
 fn names_are_written_as_shown() {
     for (k, winner, shown) in [(0, Side::A, "MIC"), (1, Side::B, "FRENCH HORN")] {
@@ -149,10 +151,14 @@ fn names_are_written_as_shown() {
             assert_eq!(key, None, "frame {f}: {words:?}");
             words
         };
-        for (f, what) in [(0, "the line-up card"), (turn, "the top bar")] {
+        // (the top bar has room for eight letters: the shown name's short form where it is longer)
+        let balls = usize::from(ff.bar.balls);
+        for (f, what, room) in [(0, "the line-up card", false), (turn, "the top bar", true)] {
             let words = words(f);
             for name in ["MIC", "FRENCH HORN"] {
-                assert!(words.iter().any(|w| w == name), "{what} says no {name}: {words:?}");
+                let short = short_team_name(name, balls);
+                let written = |w: &String| w == name || (room && *w == short);
+                assert!(words.iter().any(written), "{what} says no {name}: {words:?}");
             }
         }
         let photo = (ko..pic.nf())

@@ -73,9 +73,9 @@ enum Command {
     Sim(cmd::sim::Args),
     /// Tell the story of one fight and whether it fits the series.
     Story(cmd::story::Args),
-    /// Search the seeds for fights that fit and list the best.
+    /// Search the seeds for fights that fit and list the best, in either game.
     Search(cmd::search::Args),
-    /// Find the damage handicap that makes the pairing even.
+    /// Find the damage handicap that makes the pairing even, in either game.
     Balance(cmd::balance::Args),
     /// Draw one frame of the video as a PNG.
     Frame(cmd::frame::Args),

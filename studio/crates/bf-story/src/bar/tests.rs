@@ -238,6 +238,7 @@ fn story_of_a_scripted_match() {
         friendly: 0.0,
         pops: 0,
         own_pops: 0,
+        struck: None,
         special: None,
         ko: false,
         cover_only: false,
@@ -258,7 +259,7 @@ fn story_of_a_scripted_match() {
         (e(5, 1), 8.0), (e(6, 0), 3.0), (c.t_aim(7), -3.0), (e(7, 0), 17.0), (e(10, 0), 3.0), (e(10, 1), -7.0),
         (e(11, 0), 8.0), (e(13, 0), 3.0), (e(13, 2), 20.0),
     ];
-    let want = Story {
+    let mut want = Story {
         seed: 7,
         winner: Some(0),
         t_ko: Some(c.t_one(13)),
@@ -318,6 +319,16 @@ fn story_of_a_scripted_match() {
             },
         ],
     };
+    // the ball each turn's hardest hit fell on: the first of two as hard (turn 4), and what goes off later counts (turn 6)
+    let (a1, a2, b1, b2) = (Some((0, 0)), Some((0, 1)), Some((1, 0)), Some((1, 1)));
+    let struck = [b1, a1, b2, a1, b1, a1, b2, None, None, a1, b2, None, b2];
+    for (mark, ball) in want.turns.iter_mut().zip(struck) {
+        mark.struck = ball;
+    }
+    assert!(
+        !struck.contains(&a2),
+        "TRUMPET's second ball takes the softer hit of every turn that hits it"
+    );
     assert_eq!(bar_story(&m), want);
     assert_eq!(m.t_ko, Some(e(13, 2)), "it landed later than it counts");
 }
