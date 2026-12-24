@@ -601,7 +601,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FORBIDDEN FRUIT: the ball bites the apple, is struck by lightning, and is ashamed for a turn
+            // FORBIDDEN FRUIT: the ball bites the apple and is struck by lightning; ashamed behind a fig leaf it skips its next turn
             Special {
                 level: Level::Lv2,
                 name: "FORBIDDEN FRUIT",
@@ -614,7 +614,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SNAKE: eats the ball on a phone's screen, grows too long, and bites itself next turn
+            // SNAKE: eats the ball on a phone's screen, grows too long and bites itself next turn
             Special {
                 level: Level::Lv3,
                 name: "SNAKE",
