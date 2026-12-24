@@ -3,8 +3,6 @@
 
 use super::prelude::*;
 
-use bf_picture::dive::air::Band;
-
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -72,6 +70,39 @@ struct Bag {
 }
 
 impl Bag {
+    /// Its three pipes on its page, the middle one last: where each begins, which way it points, and how long it is.
+    fn drones(&self) -> [((f64, f64), f64, f64); 3] {
+        let ((rx, ry), (long, apart)) = (self.r, self.pipes);
+        [-1.0, 1.0, 0.0].map(|i: f64| {
+            let way = dmath::PI / 2.0 - i * apart;
+            let foot = (0.62 * rx * dmath::cos(way), 0.62 * ry * dmath::sin(way));
+            (foot, way, long * (1.0 - 0.12 * i * i) + 0.38 * ry)
+        })
+    }
+
+    /// Air that shoots out of its three pipes, `k` (0 to 1) strong: plumes that get wider, and white puffs at their ends.
+    fn jets(&self, fx: &mut Fx, k: f64, b: f64, seed: u32) {
+        if k < 0.05 {
+            return;
+        }
+        let place = Place::facing(behind(self.at, 6.0), self.roll);
+        for (i, (foot, way, long)) in (0_u32..).zip(self.drones()) {
+            let far = k * (78.0 + 16.0 * wave(5.0 * b + 0.37 * f64::from(i)));
+            let on = |u: f64| place.point(polar(foot, way, long + u * far));
+            fx.trail(&[on(-0.05), on(0.35), on(0.8)], 34.0 * k, AIR, 0.95);
+            for n in 0..3u32 {
+                let u = (4.0 * b + f64::from(n) / 3.0 + 0.2 * f64::from(i)).rem_euclid(1.0);
+                fx.puff(
+                    on(0.35 + 0.8 * u),
+                    k * (13.0 + 12.0 * u),
+                    AIR,
+                    0.7 * u,
+                    u64::from(seed + 7 * i + n),
+                );
+            }
+        }
+    }
+
     fn draw(&self, fx: &mut Fx) {
         let (rx, ry) = self.r;
         if rx < 6.0 || ry < 2.0 {
@@ -82,19 +113,10 @@ impl Bag {
         const HALF: f64 = dmath::PI / 2.0 - 0.02;
         let pale = |col: V3| mix(col, WHITE, 0.07 * self.tight);
         let mut t = Tool::new(Place::facing(self.at, self.roll));
-        let (long, apart) = self.pipes;
+        let long = self.pipes.0;
         if long > 1.0 {
-            for i in [-1.0, 1.0, 0.0] {
-                let way = dmath::PI / 2.0 - i * apart;
-                let foot = (0.62 * rx * dmath::cos(way), 0.62 * ry * dmath::sin(way));
-                let hidden = 0.38 * ry;
-                drone(
-                    &mut t,
-                    foot,
-                    way,
-                    long * (1.0 - 0.12 * i * i) + hidden,
-                    0.07 * long + 1.6,
-                );
+            for (foot, way, far) in self.drones() {
+                drone(&mut t, foot, way, far, 0.07 * long + 1.6);
             }
             // the pipe with the holes, down at its side
             let foot = (-0.66 * rx, -0.5 * ry);
@@ -275,6 +297,18 @@ impl Flight {
         let h = if last { p.2 * (1.0 - u * u) } else { h };
         up(side, h + if last { 46.0 } else { 20.0 } * bump(u))
     }
+
+    /// Where the bag is from the ball while it flies, in radians from the top of the screen on, clockwise: right behind it, and
+    /// over it when it starts and when it drops.
+    fn turned(&self, b: f64) -> f64 {
+        const SOON: f64 = 0.12;
+        let (goes, ends) = (self.goes(), self.ends());
+        let (p, q) = (self.at(b - SOON), self.at(b + SOON));
+        let up_now = std::f64::consts::FRAC_1_SQRT_2 * ((q.2 - p.2) - (q.1 - p.1));
+        let back = dmath::atan2(p.0 - q.0, -up_now);
+        let k = eo(seg(b, goes, goes + 0.2)) * (1.0 - seg(b, ends - 0.2, ends));
+        k * (back + 0.24 * wave(3.4 * b))
+    }
 }
 
 fn in_the_air(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
@@ -303,14 +337,13 @@ fn in_the_air(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         });
     }
     let (mid, at) = (s.mid(who), fly.at(b));
-    let u = seg(b, goes, ends);
     // it lies there like a sock, and gets its breath back
     let flat = seg(b, ends - 0.05, ends + 0.02) * (1.0 - spring(seg(b, ends + 0.75, ends + 1.75)));
     let wobble = 0.05 * wave(3.0 * b) * flat;
     Body {
         by: (at.0 - mid.0, at.1 - mid.1, at.2 + MID - mid.2),
         // (a ball's roll goes against the clock, its bag's with it)
-        roll: -720.0 * u,
+        roll: -fly.turned(b).to_degrees(),
         squash: (1.0 + 0.42 * flat + wobble, 1.0 - 0.56 * flat - wobble),
         ..Body::SAME
     }
@@ -338,17 +371,7 @@ fn hot_air(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
         return;
     }
-    ribbon(fx, &fly, b, p.sn);
-    // white puffs where it has been
-    let many = 9;
-    for i in 0..many {
-        let at = lerp(goes, ends, (f64::from(i) + 0.4) / f64::from(many));
-        if let Some(u) = after(b, at, 1.0) {
-            let (x, y, h) = fly.at(at);
-            fx.puff((x, y + 4.0, h + 30.0 - 16.0 * u), 27.0, AIR, u, u64::from(p.sn * 5 + i));
-        }
-    }
-    cloud(fx, up((mid.0, mid.1), 30.0), 1.0, 1, AIR, 0.0, p.sn);
+    lost_air(fx, &fly, b, p.sn);
     let start = fly.at(goes);
     cloud(
         fx,
@@ -360,19 +383,21 @@ fn hot_air(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         p.sn,
     );
     if b < ends {
-        // round and round each other
+        // the ball ahead, the bag behind it, smaller and smaller, and the air shoots out of its pipes
         let u = seg(b, goes, ends);
-        let r = lerp(80.0, 46.0, u);
-        let (flaps, roll) = (0.12 * wave(5.0 * b), 2.0 * dmath::TAU * u);
-        Bag {
+        let r = lerp(80.0, 44.0, u);
+        let (flaps, roll) = (0.1 * wave(5.0 * b), fly.turned(b));
+        let bag = Bag {
             at: over_it(s, mid, r, roll),
-            r: (r * (1.0 + flaps), r * (1.0 - flaps)),
+            r: (r * (0.94 + flaps), r * (1.06 - flaps)),
             roll,
-            rolled: (0.0, 0.0),
+            // (and it spins)
+            rolled: (r * 1.5 * dmath::TAU * u, 0.0),
             tight: 1.0 - u,
             pipes: (44.0, 0.42),
-        }
-        .draw(fx);
+        };
+        bag.jets(fx, seg(b, goes, goes + 0.1) * (1.0 - u * u * u), b, p.sn);
+        bag.draw(fx);
     } else {
         // the empty sock
         let left = 1.0 - ei(seg(b, ends + 0.9, ends + 1.6));
@@ -404,9 +429,6 @@ fn hot_air(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             age,
             u64::from(p.sn) + i as u64,
         );
-        if let Some(u) = after(b, t.b, 0.7) {
-            fx.ring3(at, 24.0 + 74.0 * eo(u), 10.0, CLOTH, 1.0 - u);
-        }
     }
 }
 
@@ -419,48 +441,36 @@ fn over_it(s: &Scene, mid: P3, r: f64, roll: f64) -> P3 {
     behind((mid.0 + x, mid.1, mid.2 + z), 34.0 + far)
 }
 
-/// The ribbon of tartan behind it: all the way it has come, and in the end its tail follows it home.
-fn ribbon(fx: &mut Fx, fly: &Flight, b: f64, seed: u32) {
+/// The air it has lost on its way, seen where the bag has passed: a thin line of light, and white puffs that swell and fade.
+fn lost_air(fx: &mut Fx, fly: &Flight, b: f64, seed: u32) {
+    const EVERY: f64 = 0.055;
+    const PASSES: f64 = 0.28;
     let (goes, ends) = (fly.goes(), fly.ends());
-    let head = b.min(ends) - 0.02;
-    let tail = lerp(goes, ends, ei(seg(b, ends + 0.05, ends + 0.85)));
-    if head - tail < 0.03 {
-        return;
-    }
-    const N: usize = 40;
-    let spot = |i: usize| -> P3 {
-        let v = i as f64 / N as f64;
-        let at = lerp(tail, head, v);
+    let on = |at: f64| {
         let (x, y, h) = fly.at(at);
-        // (the older it is, the more it flutters, and it sinks)
-        let old = (b - at).min(1.4);
-        let flutter = 9.0 * old * wave(2.2 * at + 1.1 * b + f64::from(seed % 7));
-        (x + 0.4 * flutter, y, (h + 34.0 + flutter) * (1.0 - 0.42 * old))
+        behind((x, y, h + 34.0), 30.0)
     };
-    let pts: Vec<P3> = (0..=N).map(spot).collect();
-    let wide = |i: usize| 10.0 * (0.35 + 0.65 * (3.0 * i as f64 / N as f64).min(1.0));
-    fx.band(
-        Band {
-            pts: pts.iter().enumerate().map(|(i, &p)| (p, wide(i))).collect(),
-            col: CLOTH,
-            core: 0.0,
-            ink: true,
-            a: 1.0,
-        },
-        2,
-    );
-    for i in (2..N - 1).step_by(4) {
-        let (p, q) = (pts[i], pts[i + 1]);
-        let (w, way) = (wide(i) - 1.0, (q.0 - p.0, q.1 - p.1, q.2 - p.2));
-        if way.0.abs() + way.1.abs() + way.2.abs() < 0.5 {
+    let (from, to) = ((b - 1.0).max(goes), (b - PASSES).min(ends));
+    if to - from > 0.03 {
+        let line: Vec<P3> = (0..=24).map(|i| on(lerp(from, to, f64::from(i) / 24.0))).collect();
+        fx.trail(&line, 13.0, AIR, 0.55 * (1.0 - seg(b, ends, ends + 0.7)));
+    }
+    let n = ((ends - goes) / EVERY).max(0.0) as u32;
+    for i in 0..n {
+        let at = goes + EVERY * f64::from(i);
+        let Some(u) = after(b, at + PASSES, 0.95) else {
             continue;
-        }
-        let mut t = Tool::new(Place::axis(behind(p, -3.0), way));
-        t.slab(&[(-5.0, -w), (-5.0, w), (5.0, w), (5.0, -w)], GREEN)
-            .flat()
-            .rod((9.0, -w), (9.0, w), 1.3, THREAD)
-            .flat();
-        fx.tool(t);
+        };
+        let (x, y, h) = on(at);
+        let side = |k: u64| 26.0 * (dice(seed, 40 * k + u64::from(i)) - 0.5);
+        let r = lerp(27.0, 17.0, f64::from(i) / f64::from(n));
+        fx.puff(
+            (x + side(1), y, h + side(2)),
+            r,
+            AIR,
+            0.75 * u + 0.05,
+            u64::from(seed * 5 + i),
+        );
     }
 }
 
@@ -1231,7 +1241,7 @@ fn giant_bag(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         // whoomp: everybody out
         let start = it.came.sq.first().map_or(foot, |&q| s.at(q));
         fx.shock(start, 260.0, u, CLOTH);
-        fx.ring3(up(start, 26.0), 110.0 + 130.0 * eo(u), 15.0, WHITE, 1.0 - u);
+        fx.shock(start, 330.0, seg(u, 0.0, 0.7), WHITE);
         fx.flash(up(start, 90.0), [255.0, 150.0, 140.0], 2.0, 220.0, b * s.beat);
         for i in 0..8u32 {
             let at = polar(start, f64::from(i) * dmath::TAU / 8.0, 160.0);
