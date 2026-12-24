@@ -685,7 +685,7 @@ const BALL_ON_CLOTH: f64 = 9.0;
 /// Every special's cloth. They come and go with the bold banners, and without the bold effects with the moves.
 fn drops(p: &PictureCtx, kit: &Kit, card: &TitleCard) -> Vec<Drop> {
     let g = &p.show.grid;
-    let ball = [0, 1].map(|k| card.ball_picture(k, 0.0, BALL_ON_CLOTH, None));
+    let ball = [0, 1].map(|k| card.ball_picture(k, 0.0, BALL_ON_CLOTH, None, 1.0));
     // (the word K.O. takes their place)
     let end = |t: f64| t.min(p.t_ko + 0.1);
     let mut all: Vec<Drop> = if p.bold {

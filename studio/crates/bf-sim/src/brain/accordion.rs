@@ -1671,6 +1671,15 @@ fn cut(f: &mut Fight, k: usize) {
     f.brain.accordion[k].mode = Mode::Stroll;
 }
 
+/// The enemy of `k`, folded or sprung, needs all of itself for what it begins now (BASS CLARINET's leg, its tree): it takes a
+/// breath and is round again. In its hands or in the air it stays as it is.
+pub(super) fn unfold(f: &mut Fight, k: usize) {
+    let s = &f.brain.accordion[k];
+    if on(f, k) && s.fold != Fold::Round && s.foe.is_none() && s.flight.is_none() {
+        pop(f, k, 1);
+    }
+}
+
 /// Looks at what has happened since it last looked: whether the enemy has begun a special.
 fn listen(f: &mut Fight, k: usize) {
     let from = f.brain.accordion[k].seen.min(f.events.len());

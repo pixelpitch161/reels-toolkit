@@ -648,10 +648,12 @@ impl<'a> Fight<'a> {
             vic,
             k * crate::brain::btrombone::steady(self, vic)
                 * crate::brain::cello::steady(self, vic)
+                * crate::brain::bclar::steady(self, vic)
                 * crate::brain::trombone::steady(self, vic)
                 * crate::brain::accordion::steady(self, vic)
                 * crate::brain::trumpet::steady(self, vic)
-                * crate::brain::flugel::steady(self, vic),
+                * crate::brain::flugel::steady(self, vic)
+                * crate::brain::marimba::steady(self, vic),
         );
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);
@@ -1028,7 +1030,8 @@ impl<'a> Fight<'a> {
         match ab.kind {
             // 3035 to 3036: a rewind waits for damage worth undoing (milestone 4, TURNTABLES)
             AbilityKind::Rewind => !rewind::ready(self, k, ab),
-            AbilityKind::Snip => !snip::ready(self, k, ab),
+            // (the second form of BASS CLARINET snips nobody: its special of this kind has its own gate)
+            AbilityKind::Snip => !crate::brain::bclar::on(self, k) && !snip::ready(self, k, ab),
             AbilityKind::Hook => !hook::ready(self, k, ab),
             AbilityKind::Slap => !slap::ready(self, k, ab),
             // BARITONE HORN's (Studio kinds): one cap move at a time

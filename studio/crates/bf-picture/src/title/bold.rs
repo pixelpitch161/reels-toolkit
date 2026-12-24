@@ -770,12 +770,16 @@ impl TitleCard {
             let Some((cx, cy, r)) = self.falling_ball(side, to, t) else {
                 continue;
             };
-            self.lay_ball(out, side, t, (cx, cy, r), None);
+            // (what a look has only on for the card shrinks away as that breaks)
+            let on = 1.0 - (t - g.t_doors.0) / 0.12;
+            self.lay_ball(out, side, t, (cx, cy, r), None, on);
         }
     }
 
     /// Draws the ball of `side`, with all it wears, round `(cx, cy)` with the radius `r`, with `turned` in it instead of its
-    /// close-up if there is one. Gives how much of each pixel it covers.
+    /// close-up if there is one. `on`: how much is left of what a look has only on for the card ([`Look::title_bare_fall`]).
+    /// Gives how much of each pixel it covers.
+    #[allow(clippy::too_many_arguments)]
     fn lay_ball(
         &self,
         out: &mut RgbF,
@@ -783,7 +787,9 @@ impl TitleCard {
         t: f64,
         (cx, cy, r): (f64, f64, f64),
         turned: Option<&Img<u8>>,
+        on: f64,
     ) -> Img<f64> {
+        let on = if self.bare_fall[side] { on.min(1.0) } else { 1.0 };
         let small = turned.cloned().unwrap_or_else(|| {
             let spr = &self.sprites[side];
             resized(
@@ -792,7 +798,9 @@ impl TitleCard {
             )
         });
         let mut alpha: Img<f64> = Img::new(out.w, out.h, 1);
-        self.wear(side, 0, out, &mut alpha, (cx, cy, r));
+        if on > 0.0 {
+            self.wear(side, 0, out, &mut alpha, (cx, cy, r * on));
+        }
         panels::draw_big_ball(
             out,
             &mut alpha,
@@ -804,16 +812,21 @@ impl TitleCard {
             0.25,
             self.colors[side],
         );
-        self.wear(side, 1, out, &mut alpha, (cx, cy, r));
-        for st in self.stickers.iter().filter(|st| st.ball == side) {
+        if on > 0.0 {
+            self.wear(side, 1, out, &mut alpha, (cx, cy, r * on));
+        }
+        let stuck =
+            (self.stickers.iter().zip(&self.gone)).filter(|(st, gone)| st.ball == side && (on >= 1.0 || !**gone));
+        for (st, _) in stuck {
             self.stick(out, Some(&mut alpha), st, t, (cx, cy), r / self.layout.balls[side].r);
         }
         alpha
     }
 
     /// The ball of `side` on its own, `r` pixels in radius, in the middle of a clear picture: for the Main Event, whose
-    /// fighters roll out of their entrances. `turned`: the instrument as it is seen now, instead of the close-up.
-    pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64, turned: Option<&Img<u8>>) -> Img<u8> {
+    /// fighters roll out of their entrances. `turned`: the instrument as it is seen now, instead of the close-up;
+    /// `on` as in [`TitleCard::lay_ball`].
+    pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64, turned: Option<&Img<u8>>, on: f64) -> Img<u8> {
         // (what it wears reaches past the glass)
         let worn = self.worn[side].iter().map(|w| w[0].w);
         let stuck = self
@@ -829,7 +842,7 @@ impl TitleCard {
         let n = 2 * half + 1;
         let mut out: RgbF = Img::new(n, n, 3);
         let mid = half as f64 + 0.5;
-        let alpha = self.lay_ball(&mut out, side, t, (mid, mid, r), turned);
+        let alpha = self.lay_ball(&mut out, side, t, (mid, mid, r), turned, on);
         let mut pic = Img::new(n, n, 4);
         for (i, px) in pic.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             if alpha.data[i] > 0.5 {

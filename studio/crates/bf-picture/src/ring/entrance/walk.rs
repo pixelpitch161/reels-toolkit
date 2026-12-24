@@ -814,7 +814,13 @@ impl Card {
             .flatten();
         let r = r * (1.0 + 0.05 * hit);
         // (on the way back it is the first moments' ball already, with nothing on it yet)
-        let b = card.ball_picture(k, if end { t - w.dur } else { t }, r, spr.as_deref());
+        // (what it has only on for the card shrinks away as it leaves)
+        let (t, on) = if end {
+            (t - w.dur, 1.0)
+        } else {
+            (t, 1.0 - (t - w.open) / 0.12)
+        };
+        let b = card.ball_picture(k, t, r, spr.as_deref(), on);
         let half = (b.w / 2) as f64;
         paste(
             img,
