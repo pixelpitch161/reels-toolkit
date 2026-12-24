@@ -2,9 +2,9 @@
 
 use bf_sound::voice::engine2::play::{Mute, Register, Technique};
 
-use super::P::{C, L, S};
-use super::ways::{SAGS, STAC, STOP};
-use super::{Row, by_path, n, own, row};
+use super::P::{C, L, S, T};
+use super::ways::{FALLS, RISES, SAGS, STAC, STOP};
+use super::{Row, n, own, row};
 use crate::composer2::idiom::{Set, Way};
 
 /// A piano: the pedal down, the hand on the strings, a string plucked inside.
@@ -66,6 +66,24 @@ const THUD: &[Way] = &[
     Way::Tech(Technique::Growl),
     Way::Stop,
 ];
+/// The patches of a computer that does everything with its pointer (`bf_content::fighters::synth`): the click, always
+/// the same; the same click as big as a house; what jumps out of the water; the mouse shaken; an old screen's whistle.
+const CLICK: &[Way] = &[Way::Tech(Technique::KeyClick)];
+const HUGE: &[Way] = &[Way::Tech(Technique::Slap)];
+const PLOP: &[Way] = &[Way::Tech(Technique::Pop)];
+const RATTLE: &[Way] = &[Way::Tech(Technique::Shake)];
+const WHISTLES: &[Way] = &[Way::Tech(Technique::WhistleTone)];
+const GOES_OUT: &[Way] = &[
+    Way::Tech(Technique::WhistleTone),
+    Way::Slide(-2400.0),
+    Way::Hairpin(1.0, 0.1),
+];
+/// Its fat saw, pulled: up at you; flat; wide; tall; up a little, down a little; and jelly.
+const ZOOMS: &[Way] = &[Way::Slide(2400.0), Way::Hairpin(0.3, 1.0)];
+const SQUASHED: &[Way] = &[Way::Slide(-700.0), Way::Hairpin(1.0, 0.2)];
+const WIDE: &[Way] = &[Way::Slide(-1200.0)];
+const TALL: &[Way] = &[Way::Slide(1200.0)];
+const JELLY: &[Way] = &[Way::Wobble(120.0, 4.0)];
 
 pub(super) const ROWS: [Row; 6] = [
     row(
@@ -312,7 +330,100 @@ pub(super) const ROWS: [Row; 6] = [
             .stays(&[n(1.5, 1.5, C(5)).by(BALLOON), n(3.25, 0.4, C(0)).by(AIR).db(-3.0)]),
         ],
     ),
-    by_path("SYNTH"),
+    row(
+        "SYNTH",
+        [
+            // Drag and drop: the pointer pops out; it is shaken; click-click; and pulled at you: click; it lets go, and
+            // off you roll into your friends
+            own(
+                &[
+                    n(-4.0, 0.2, C(0)).by(PLOP),
+                    n(-3.5, 0.6, C(3)).by(RATTLE),
+                    n(-2.5, 0.12, T(0)).by(CLICK),
+                    n(-2.25, 0.12, T(0)).by(CLICK),
+                    n(-2.0, 1.4, C(-1)).by(ZOOMS),
+                ],
+                &[&[
+                    n(0.0, 0.12, T(0)).with(&[C(0)]).by(CLICK),
+                    n(0.12, 0.4, C(0)).by(SQUASHED),
+                ]],
+            )
+            .act(&[n(2.25, 0.12, T(0)).by(CLICK), n(2.6, 0.2, C(-1)).by(PLOP)]),
+            // RESIZE: click: eight handles pop up; squeezed small; click, and it creaks; pulled wide: down; pulled tall:
+            // up; it wobbles, wah, wah, wah; and is tiny; plop
+            own(
+                &[
+                    n(-4.0, 0.2, C(0)).by(PLOP),
+                    n(-2.5, 0.12, T(0)).by(CLICK),
+                    n(-2.35, 0.1, C(0)).by(STOP),
+                    n(-2.22, 0.1, C(1)).by(STOP),
+                    n(-2.09, 0.1, C(2)).by(STOP),
+                    n(-1.96, 0.3, C(3)).by(STOP),
+                    n(-1.5, 0.4, C(2)).by(FALLS),
+                    n(-1.0, 0.12, T(0)).by(CLICK),
+                    n(-0.87, 0.35, C(0)).by(RISES),
+                ],
+                &[&[n(0.0, 0.8, C(3)).by(WIDE)], &[n(0.0, 0.45, C(0)).by(TALL)]],
+            )
+            .stays(&[
+                n(1.5, 0.45, C(0)).by(JELLY),
+                n(2.0, 0.45, C(0)).by(JELLY).db(-3.0),
+                n(2.5, 0.45, C(0)).by(JELLY).db(-6.0),
+                n(3.0, 0.2, T(0)).by(STOP),
+                n(3.5, 0.2, C(0)).by(PLOP),
+            ]),
+            // SCREENSAVER: click, and a frame is pulled open, wider; an old screen whistles; ping, off the wall; ping;
+            // will it hit the corner? it will; bang, bang, bang; click, and the screen goes out
+            own(
+                &[
+                    n(-3.0, 0.12, T(0)).by(CLICK),
+                    n(-2.75, 0.6, C(0)).by(RISES),
+                    n(-2.0, 0.8, C(1)).by(RISES),
+                    n(-1.0, 0.45, C(2)).by(RISES),
+                ],
+                &[
+                    &[n(0.0, 0.3, C(3)).with(&[C(0)]).by(STOP), n(0.5, 0.2, C(4)).by(STOP)],
+                    &[
+                        n(0.0, 0.2, C(2)).with(&[C(-1)]).by(STOP),
+                        n(0.25, 0.7, T(0)).by(WHISTLES),
+                    ],
+                    &[
+                        n(0.0, 0.12, C(0)).with(&[C(3)]),
+                        n(0.13, 0.12, C(1)).with(&[C(4)]),
+                        n(0.26, 0.12, C(2)).with(&[C(5)]),
+                        n(0.39, 0.5, C(3)).with(&[C(0), C(1), C(2)]),
+                    ],
+                ],
+            )
+            .stays(&[
+                n(2.95, 0.12, C(4)).by(PLOP).pan(-0.6),
+                n(3.15, 0.12, C(5)).by(PLOP).pan(0.6),
+                n(3.4, 0.12, T(0)).by(CLICK),
+                n(3.55, 0.4, T(0)).by(GOES_OUT).db(-4.0),
+            ])
+            .band(&[(1.05, 1.95, -24.0)]),
+            // LOST CURSOR: where is it? shaken: it grows; shaken: lower, and louder; and again; CLICK, as big as a
+            // house; and everything it touched runs off in a hundred copies; zip, wiped away
+            own(
+                &[
+                    n(-4.0, 0.6, C(5)).by(RATTLE).db(-6.0),
+                    n(-3.0, 0.6, C(3)).by(RATTLE).db(-3.0),
+                    n(-2.0, 0.6, C(0)).by(RATTLE),
+                    n(-1.0, 0.45, L(0)).by(RATTLE).db(3.0),
+                ],
+                &[&[n(0.0, 0.7, C(0)).by(HUGE)]],
+            )
+            .stays(&[
+                n(2.0, 0.12, C(3)).by(STOP),
+                n(2.25, 0.12, C(4)).by(STOP),
+                n(2.44, 0.12, C(3)).by(STOP),
+                n(2.6, 0.12, C(5)).by(STOP),
+                n(2.73, 0.1, C(4)).by(STOP),
+                n(2.86, 0.55, C(0)).by(ZOOMS),
+                n(3.5, 0.2, C(-1)).by(PLOP),
+            ]),
+        ],
+    ),
     row(
         "TURNTABLES",
         [

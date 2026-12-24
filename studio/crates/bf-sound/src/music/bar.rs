@@ -56,6 +56,8 @@ pub struct BarScore {
     pub moments: Vec<Moment>,
     /// The K.O.: when, in seconds, and the winning side.
     pub ko: Option<(f64, u8)>,
+    /// When the winners' glasses meet, seconds: two or three of them clink on every second beat of their victory.
+    pub clinks: Vec<f64>,
     /// The first of the two victory bars after the K.O.
     pub victory: Option<usize>,
 }
@@ -101,6 +103,8 @@ pub struct Blow {
     pub pops: u8,
     /// A dome took it: the strike is muted, and its glass is the dome's.
     pub dome: bool,
+    /// How many shells it breaks off the balls it hits: with one or two balls a side each wears more than its own glass.
+    pub shells: u8,
 }
 
 /// What a blow is.

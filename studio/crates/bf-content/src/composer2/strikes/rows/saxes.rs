@@ -2,9 +2,9 @@
 
 use bf_sound::voice::engine2::play::Technique;
 
-use super::P::{C, H, L, S};
+use super::P::{C, H, L, S, T};
 use super::ways::*;
-use super::{Row, by_path, n, own, row};
+use super::{Row, n, own, row};
 use crate::composer2::idiom::Way;
 
 /// A star, a ping: struck, and long in the dark.
@@ -27,6 +27,18 @@ const SCOOP: &[Way] = &[Way::Scoop(-300.0), Way::Vibrato(30.0)];
 const CUT: &[Way] = &[Way::Tech(Technique::Growl), Way::Stop];
 /// Down an octave, running home.
 const HOME: &[Way] = &[Way::Slide(-1200.0), Way::Hairpin(1.0, 0.6)];
+/// A goose: the honk, the same out of a small one, a purr, a cork out of its neck, a gulp, a gasp.
+const HONK: &[Way] = &[Way::Tech(Technique::Growl), Way::Scoop(-500.0)];
+const PEEP: &[Way] = &[Way::Scoop(-400.0), Way::Staccato];
+const PURRS: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.3, 0.5)];
+const CORK: &[Way] = &[Way::Tech(Technique::Slap), Way::Slide(700.0)];
+const GULP: &[Way] = &[Way::Slide(-700.0), Way::Hairpin(1.0, 0.4)];
+const GASP: &[Way] = &[Way::Tongue(Technique::Breath), Way::Slide(1200.0)];
+/// It pulls, with all it has.
+const PULLS: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(500.0)];
+/// Half of it air: they stand and stare; and something that comes up from below.
+const SUBTONE: &[Way] = &[Way::Tech(Technique::Subtone)];
+const SUB_COMES: &[Way] = &[Way::Tech(Technique::Subtone), Way::Hairpin(0.1, 1.0)];
 
 pub(super) const ROWS: [Row; 7] = [
     row(
@@ -103,7 +115,114 @@ pub(super) const ROWS: [Row; 7] = [
             ),
         ],
     ),
-    by_path("TENOR SAX"),
+    row(
+        "TENOR SAX",
+        [
+            // Finders keepers: a cork; four quick feet; it stops and looks; a pull, a squeak; HONK; the squeak is
+            // thrown away; it bows, and runs home
+            own(
+                &[
+                    n(-4.0, 0.3, C(0)).by(CORK),
+                    n(-3.0, 0.15, C(-1)).by(SLAP).db(-6.0),
+                    n(-2.75, 0.15, C(-1)).by(SLAP).db(-4.5),
+                    n(-2.5, 0.15, C(-1)).by(SLAP).db(-3.0),
+                    n(-2.25, 0.15, C(-1)).by(SLAP).db(-1.5),
+                    n(-2.0, 0.2, C(2)).by(SLAP).hard(),
+                    n(-1.5, 0.45, C(0)).by(PULLS),
+                    n(-1.0, 0.4, C(3)).by(PING),
+                ],
+                &[&[n(0.0, 0.5, L(0)).with(&[C(2), C(3)]).by(HONK)]],
+            )
+            .stays(&[
+                n(0.6, 0.35, C(4)).by(PING).pan(-0.6),
+                n(1.0, 0.35, C(3)).by(PING).pan(0.6).db(-2.0),
+                n(1.5, 0.15, L(0)).by(GROWL),
+                n(1.66, 0.5, L(3)).by(HONK).slur(),
+                n(2.5, 0.15, C(-1)).by(SLAP).db(-3.0),
+                n(2.75, 0.15, C(-1)).by(SLAP).db(-5.0),
+                n(3.0, 0.15, C(-1)).by(SLAP).db(-7.0),
+                n(3.25, 0.15, C(-1)).by(SLAP).db(-9.0),
+            ]),
+            // MY KIDS!: peep, peep, peep: three small ones look out; they are off, purring; a breath is drawn; feet;
+            // the mother's HONK, and the two that peep after her; and they are led home
+            own(
+                &[
+                    n(-4.0, 0.2, T(2)).by(PEEP),
+                    n(-3.5, 0.2, T(1)).by(PEEP),
+                    n(-3.0, 0.2, T(0)).by(PEEP),
+                    n(-2.0, 0.8, C(1)).by(PURRS).db(-4.0),
+                    n(-1.1, 0.2, C(0)).by(GASP),
+                    n(-0.87, 0.12, C(-1)).by(SLAP),
+                    n(-0.75, 0.12, C(-1)).by(SLAP),
+                    n(-0.63, 0.12, C(-1)).by(SLAP),
+                ],
+                &[
+                    &[
+                        n(0.0, 0.16, L(0)).by(GROWL),
+                        n(0.17, 0.6, L(3)).with(&[L(4), L(5)]).by(HONK),
+                    ],
+                    &[n(0.0, 0.4, T(1)).by(PEEP)],
+                    &[n(0.0, 0.4, T(0)).by(PEEP)],
+                ],
+            )
+            .stays(&[
+                n(3.0, 0.3, L(3)).by(HONK),
+                n(3.4, 0.12, C(-1)).by(SLAP).db(-3.0),
+                n(3.55, 0.12, C(-1)).by(SLAP).db(-5.0),
+                n(3.7, 0.12, C(-1)).by(SLAP).db(-7.0),
+                n(3.85, 0.12, C(-1)).by(SLAP).db(-9.0),
+            ]),
+            // DO NOT FEED: a crumb falls; tock; one looks up, and then all of them: hush; and they are on it, all at
+            // once, across each other; one last peck; fed, they purr
+            own(
+                &[
+                    n(-3.0, 0.8, T(0)).by(FALLS),
+                    n(-2.0, 0.15, C(-1)).by(SLAP).hard(),
+                    n(-1.5, 0.45, L(0)).by(SUBTONE).db(-5.0),
+                    n(-1.0, 0.45, L(0))
+                        .with(&[C(-1), S(0), S(1), S(2)])
+                        .by(SUBTONE)
+                        .db(-4.0),
+                ],
+                &[
+                    &[
+                        n(0.0, 0.2, C(3)).with(&[L(0), C(1)]).by(HONK),
+                        n(0.25, 0.2, C(2)).by(HONK),
+                        n(0.5, 0.2, L(1)).with(&[C(3)]).by(HONK),
+                        n(1.0, 0.2, C(0)).with(&[C(2)]).by(HONK),
+                        n(1.25, 0.3, C(3)).by(HONK),
+                    ],
+                    &[n(0.0, 0.15, C(3)).by(SLAP)],
+                ],
+            )
+            .stays(&[n(2.25, 0.3, C(0)).by(SUBTONE), n(2.75, 0.9, T(1)).by(PURRS).db(-3.0)])
+            .band(&[(-1.8, -0.5, -14.0)]),
+            // MINE NOW: two far honks; something comes up from below; honk, honk; it is caught; gulp, gone; and gone,
+            // and gone; it looks round, and out it comes again
+            own(
+                &[
+                    n(-4.0, 0.2, C(3)).by(HONK).db(-5.0),
+                    n(-3.5, 0.2, C(3)).by(HONK).db(-5.0),
+                    n(-3.0, 1.4, L(0)).by(SUB_COMES),
+                    n(-1.5, 0.2, C(3)).by(HONK).db(-3.0),
+                    n(-1.25, 0.2, C(3)).by(HONK).db(-3.0),
+                    n(-1.0, 0.4, C(0)).by(PULLS),
+                ],
+                &[&[n(0.0, 0.15, C(0)).with(&[L(0)]).by(SLAP), n(0.16, 0.3, L(0)).by(GROWL)]],
+            )
+            .stays(&[
+                n(0.6, 0.3, C(1)).by(RISES),
+                n(1.0, 0.3, C(0)).by(GULP),
+                n(1.35, 0.6, C(2)).by(HOME),
+                n(2.0, 0.2, L(0)).by(SLAP),
+                n(2.25, 0.2, L(1)).by(SLAP),
+                n(2.5, 0.24, C(2)).by(TRILL),
+                n(2.75, 0.3, C(1)).by(CORK),
+                n(3.25, 0.15, C(4)).by(CLICK),
+                n(3.5, 0.45, C(3)),
+            ]),
+        ],
+    ),
     row(
         "ALTO SAX",
         [
