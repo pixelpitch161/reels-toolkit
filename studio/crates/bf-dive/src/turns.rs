@@ -388,6 +388,10 @@ impl Fight {
             let time = last - space * (n - 1 - i) as f64;
             // (the beats before this one are over; those at the same time come after the step)
             self.beats(me, (time - t + 3.0 - 1e-6).ceil().clamp(0.0, 3.0) as u8);
+            // (what stays on the stage may have put it out on one of them, stopped it, or sent it elsewhere)
+            if !self.alive(me) || self.now.halted || self.at(me) != from {
+                break;
+            }
             self.set_time(time);
             self.lift(me);
             self.of_mut(me).at = q as u8;
