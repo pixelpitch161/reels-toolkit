@@ -11,14 +11,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TRUMPET",
         winds: [
-            // Valve combo
-            Wind::from(&[A1N, A2, A2N], A4),
-            // FANFARE
-            Wind::from(&[A1, A2, A3], A4),
-            // DOUBLE TONGUE
-            Wind::from(&[A1, A2, A3, A4], A4N),
-            // HIGH C
-            Wind::from(&[A1, A2, A3, A4], A4N),
+            // Red carpet: the roll drops, the bow, the kick
+            Wind::from(&[A1, A2], A3),
+            // KNIGHTY KNIGHT: the cushion, one shoulder, the other; and over it goes
+            Wind::from(&[A1, A2, A3], A4N),
+            // GUARD OF HONOR: three pairs stamp in, the trumpets go up; the tug at the carpet
+            Wind::from(&[A1N, A2, A2N, A3], A4N),
+            // IF THE CROWN FITS: the fanfare, and the shadow stops
+            Wind::from(&[A1, A1N, A2, A4], A4N),
         ],
     },
     Row {
