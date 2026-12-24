@@ -100,7 +100,10 @@ impl Lasts for Own {
 
 /// How many beats from now `who` comes down, but no later than the next turn starts, a beat after the big one.
 fn lands_in(fight: &Fight, who: usize) -> f64 {
-    let left = fight.tape.as_ref().map_or(0.0, |t| 1.0 + fight.now.hit - (t.beat() - CARD));
+    let left = fight
+        .tape
+        .as_ref()
+        .map_or(0.0, |t| 1.0 + fight.now.hit - (t.beat() - CARD));
     fight.still_flies(who).min(left).max(0.0)
 }
 
@@ -174,7 +177,9 @@ fn whom_to_lead_and_where_to(fight: &Fight, me: usize) -> Vec<Aim> {
                 let alone = friend_on(fight, foe, chase.end()).is_none();
                 -f64::from(q.c - c).hypot(f64::from(q.r - r)) - if alone { 0.0 } else { 9.0 }
             };
-            best_of(chases.iter().copied(), near).into_iter().for_each(|c| ends.add(c.end()));
+            best_of(chases.iter().copied(), near)
+                .into_iter()
+                .for_each(|c| ends.add(c.end()));
         }
         aims.extend(ends.map(|q| Aim::At(foe, q)));
     }
@@ -233,7 +238,10 @@ fn chases(fight: &Fight, foe: usize) -> Vec<Chase> {
                     let twice = q == from || chase.way[..i].contains(&q);
                     let before = if i == 1 { from } else { chase.way[i.saturating_sub(2)] };
                     let straight = i > 0 && at != before && fight.field.stage.dir_to(before, at) == dir;
-                    goes(q, hurts(q) - if twice { 0.5 } else { 0.0 } - if straight { 0.1 } else { 0.0 });
+                    goes(
+                        q,
+                        hurts(q) - if twice { 0.5 } else { 0.0 } - if straight { 0.1 } else { 0.0 },
+                    );
                     shut_in = false;
                 } else if i + 1 == POUNCES && friend_on(fight, foe, q).is_some() {
                     goes(q, 0.0);
@@ -350,7 +358,10 @@ mod tests {
     /// What hurt `v` so far, in average hits of the Alto (up to 8 % of luck either way).
     fn hits(fight: &Fight, v: usize) -> Vec<f64> {
         let hit = fight.field.average * fight.field.strength[0];
-        losses(fight, v).into_iter().map(|(_, took)| f64::from(took) / hit).collect()
+        losses(fight, v)
+            .into_iter()
+            .map(|(_, took)| f64::from(took) / hit)
+            .collect()
     }
 
     fn about(had: &[f64], want: &[f64]) -> bool {
@@ -393,7 +404,11 @@ mod tests {
         // On its friend it doesn't come to a stop, but beside it.
         let to = q(&fight, 6, 6);
         fight.put(0, q(&fight, 4, 3), How::Push);
-        assert!(whom_to_lead_and_where_to(&fight, 0).iter().any(|a| matches!(*a, Aim::At(2, q) if q == to)));
+        assert!(
+            whom_to_lead_and_where_to(&fight, 0)
+                .iter()
+                .any(|a| matches!(*a, Aim::At(2, q) if q == to))
+        );
         play_at(&mut fight, 0, Slot::Lv2, Aim::At(2, to));
         assert_eq!(fight.dist(fight.at(2), to), 1);
         assert!(about(&hits(&fight, 2), &[1.2, 1.2]) && about(&hits(&fight, 3), &[0.5]));

@@ -48,6 +48,15 @@ const ORCHID: V3 = [226.0, 92.0, 236.0];
 const BLACK: V3 = [16.0, 12.0, 24.0];
 const CASE: V3 = [54.0, 48.0, 70.0];
 
+/// Everybody on the stage now.
+fn everybody(s: &Scene) -> Vec<usize> {
+    let mut all = Vec::new();
+    while let Some(f) = s.nearest((0.0, 0.0), f64::MAX, |v| all.contains(&v)) {
+        all.push(f);
+    }
+    all
+}
+
 /// A point as it is seen: to the right and up the screen, in floor units.
 fn seen(p: P3) -> (f64, f64) {
     (p.0, (p.2 - p.1) * FRAC_1_SQRT_2)
@@ -56,7 +65,12 @@ fn seen(p: P3) -> (f64, f64) {
 /// The line round all of these, as they are seen.
 fn round_all(pts: &[P3]) -> Vec<P3> {
     let mut all = pts.to_vec();
-    all.sort_by(|a, b| seen(*a).0.total_cmp(&seen(*b).0).then(seen(*a).1.total_cmp(&seen(*b).1)));
+    all.sort_by(|a, b| {
+        seen(*a)
+            .0
+            .total_cmp(&seen(*b).0)
+            .then(seen(*a).1.total_cmp(&seen(*b).1))
+    });
     let turns = |o: P3, a: P3, b: P3| {
         let (o, a, b) = (seen(o), seen(a), seen(b));
         (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
@@ -90,7 +104,17 @@ fn oval(at: (f64, f64), way: f64, long: f64, wide: f64) -> Vec<(f64, f64)> {
 fn lamp(fx: &mut Fx, at: P3, to: P3, k: f64, on: f64) {
     let page = Place::axis(at, (to.0 - at.0, to.1 - at.1, to.2 - at.2));
     let mut t = Tool::sized(page, k);
-    t.slab(&[(-36.0, -15.0), (-28.0, -21.0), (14.0, -25.0), (14.0, 25.0), (-28.0, 21.0), (-36.0, 15.0)], CASE);
+    t.slab(
+        &[
+            (-36.0, -15.0),
+            (-28.0, -21.0),
+            (14.0, -25.0),
+            (14.0, 25.0),
+            (-28.0, 21.0),
+            (-36.0, 15.0),
+        ],
+        CASE,
+    );
     for x in [-24.0, -12.0] {
         t.slab(&[(x, -20.0), (x + 5.0, -21.0), (x + 5.0, 21.0), (x, 20.0)], BLACK);
     }
@@ -101,7 +125,10 @@ fn lamp(fx: &mut Fx, at: P3, to: P3, k: f64, on: f64) {
         t.hot();
     }
     for y in [-1.0, 1.0] {
-        t.slab(&[(20.0, 30.0 * y), (24.0, 26.0 * y), (46.0, 40.0 * y), (44.0, 47.0 * y)], CASE);
+        t.slab(
+            &[(20.0, 30.0 * y), (24.0, 26.0 * y), (46.0, 40.0 * y), (44.0, 47.0 * y)],
+            CASE,
+        );
     }
     fx.tool(t);
 }
@@ -166,7 +193,10 @@ fn boxer(fx: &mut Fx, foe: usize, page: Place, size: f64, stands: f64, gloves: [
     let side = |i: usize| if i == 0 { -1.0 } else { 1.0 };
     let shoulder = |i: usize| (34.0 * side(i), 78.0);
     let elbow = |i: usize| {
-        let (a, c) = (shoulder(i), polar(gloves[i].at, gloves[i].way + PI, 28.0 * gloves[i].big));
+        let (a, c) = (
+            shoulder(i),
+            polar(gloves[i].at, gloves[i].way + PI, 28.0 * gloves[i].big),
+        );
         let bent = (1.0 - dist(a, c) / 66.0).max(0.0);
         (
             lerp(a.0, c.0, 0.5) + 34.0 * side(i) * bent,
@@ -213,7 +243,8 @@ fn boxer(fx: &mut Fx, foe: usize, page: Place, size: f64, stands: f64, gloves: [
             let thumb = [put(-9.0, 15.0), put(9.0, 19.0)];
             t.taper(&thumb, 7.0 * big + more, 8.0 * big + more, col).flat();
         }
-        t.oval(put(12.0, -8.0), 6.5 * big, 5.0 * big, mix(ORCHID, WHITE, 0.75)).flat();
+        t.oval(put(12.0, -8.0), 6.5 * big, 5.0 * big, mix(ORCHID, WHITE, 0.75))
+            .flat();
     }
     fx.tool(t);
 }
@@ -237,13 +268,24 @@ fn shadow_boxing(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let comes = eo(seg(b, -3.7, -3.2)) - ei(seg(b, OFF + 0.25, OFF + 0.6));
     let room = headroom(s, me) - 36.0;
     let high = room.min(120.0);
-    let aside = polar((0.0, 0.0), angle((me.0, me.1), at), lerp(92.0, 26.0, seg(high, 30.0, 100.0)));
-    let hangs = (me.0 + aside.0 * comes, me.1 + aside.1 * comes, me.2 + (high + 5.0 * wave(b / 2.0)) * comes);
+    let aside = polar(
+        (0.0, 0.0),
+        angle((me.0, me.1), at),
+        lerp(92.0, 26.0, seg(high, 30.0, 100.0)),
+    );
+    let hangs = (
+        me.0 + aside.0 * comes,
+        me.1 + aside.1 * comes,
+        me.2 + (high + 5.0 * wave(b / 2.0)) * comes,
+    );
     let lit = if b < CLICK { 0.0 } else { 1.0 - seg(b, OFF, OFF + 0.12) };
     if comes > 0.02 {
         lamp(fx, hangs, up(at, 40.0), comes, lit);
     }
-    fx.out.dark = fx.out.dark.max(0.6 * eo(seg(b, -3.4, CLICK)) * (1.0 - seg(b, OFF + 0.2, OFF + 0.9)));
+    fx.out.dark = fx
+        .out
+        .dark
+        .max(0.6 * eo(seg(b, -3.4, CLICK)) * (1.0 - seg(b, OFF + 0.2, OFF + 0.9)));
     if lit > 0.0 {
         let pool = oval(polar(at, way, 0.46 * far), way, 0.5 * far + 72.0, 72.0);
         fx.light().poly(&pool, [255.0, 250.0, 236.0], 0.66 * lit);
@@ -265,10 +307,18 @@ fn shadow_boxing(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (dx, dy) = polar((0.0, 0.0), way, 1.0);
     // (lying it is as long as the floor lets it, standing it is big, but it never hides its owner or leaves the picture)
     let floor = |d: &f64| s.geo.holds(polar(at, way, *d));
-    let ends = (4..20).map(|i| 10.0 * f64::from(i)).take_while(floor).last().unwrap_or(40.0);
+    let ends = (4..20)
+        .map(|i| 10.0 * f64::from(i))
+        .take_while(floor)
+        .last()
+        .unwrap_or(40.0);
     let long = lerp(((ends - 14.0) / 142.0).clamp(0.6, 1.25), 1.0, stands);
     let most = (headroom(s, up(on, 0.0)) / 118.0).max(0.88);
-    let big = if other.is_some() { 1.45 } else { lerp(1.25, 0.8, dy.max(0.0)) };
+    let big = if other.is_some() {
+        1.45
+    } else {
+        lerp(1.25, 0.8, dy.max(0.0))
+    };
     let size = grows * lerp(1.0, big.min(most), stands.clamp(0.0, 1.0)) * (1.0 - gone);
     let lies = up(polar(at, way, 14.0), 3.0);
     let back = if other.is_some() { 36.0 } else { 0.0 };
@@ -278,7 +328,11 @@ fn shadow_boxing(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let into = seen(up(at, MID)).0 - seen(foot).0;
     let into = if into > 0.0 { 1.0 } else { -1.0 };
     let winds = eo(seg(b, -0.85, -0.4));
-    let out = if b < 0.0 { ei(seg(b, -0.13, 0.0)) } else { 1.0 - 0.8 * eo(seg(b, 0.22, 0.6)) };
+    let out = if b < 0.0 {
+        ei(seg(b, -0.13, 0.0))
+    } else {
+        1.0 - 0.8 * eo(seg(b, 0.22, 0.6))
+    };
     let upright = Place::facing(foot, into * (0.34 * out - 0.2 * winds * (1.0 - out)));
     let y = between((dx, dy, 0.0), upright.y, stands);
     let l = (y.0 * y.0 + y.1 * y.1 + y.2 * y.2).sqrt().max(0.2) / long;
@@ -296,7 +350,10 @@ fn shadow_boxing(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let warm = (1.0 - stands).clamp(0.0, 1.0) * seg(b, -2.6, -2.4);
     let jab = |i: usize| hop((b * 2.0).rem_euclid(2.0), i as f64, i as f64 + 0.7) * warm;
     let guard = |i: usize| Glove {
-        at: (if i == 0 { -52.0 } else { 52.0 }, 104.0 + 30.0 * jab(i) + 3.0 * wave(b + 0.5 * i as f64)),
+        at: (
+            if i == 0 { -52.0 } else { 52.0 },
+            104.0 + 30.0 * jab(i) + 3.0 * wave(b + 0.5 * i as f64),
+        ),
         way: FRAC_PI_2 + if i == 0 { -0.25 } else { 0.25 },
         big: 1.0,
     };
@@ -324,7 +381,14 @@ fn shadow_boxing(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     fx.floor().line(tie[0], tie[1], 13.0 * size, BLACK, 1.0);
     if let Some(age) = after(b, 0.0, 1.5) {
         let age = age * s.beat;
-        fx.blow(up(polar(at, way, 40.0), MID), Some(way + PI), ORCHID, 1.1, age, u64::from(p.sn));
+        fx.blow(
+            up(polar(at, way, 40.0), MID),
+            Some(way + PI),
+            ORCHID,
+            1.1,
+            age,
+            u64::from(p.sn),
+        );
         if let Some(v) = other {
             fx.blow(s.top(v), None, ORCHID, 0.7, age, u64::from(p.sn) + 7);
         }
@@ -385,7 +449,11 @@ fn dot_at(stops: &[(f64, f64); 4], b: f64) -> Option<(f64, f64)> {
     // (just before its paws)
     let ahead = |i: usize| {
         let (p, q) = (stops[i], stops[i + 1]);
-        if dist(p, q) < 1.0 { (p.0 + 64.0, p.1 + 10.0) } else { polar(p, angle(p, q), 66.0) }
+        if dist(p, q) < 1.0 {
+            (p.0 + 64.0, p.1 + 10.0)
+        } else {
+            polar(p, angle(p, q), 66.0)
+        }
     };
     let ways = [
         (-2.0, 0.22, ahead(0), stops[1]),
@@ -443,7 +511,10 @@ fn laser_show(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         ray(fx, me, on, 5.0, ORCHID, 0.75 * k);
         fx.glow(on, 34.0, ORCHID, k);
         let mut dot = Tool::sized(Place::facing(on, 0.0), k);
-        dot.oval((0.0, 0.0), 13.0, 9.0, ORCHID).flat().oval((0.0, 0.0), 6.0, 4.0, WHITE).flat();
+        dot.oval((0.0, 0.0), 13.0, 9.0, ORCHID)
+            .flat()
+            .oval((0.0, 0.0), 6.0, 4.0, WHITE)
+            .flat();
         fx.tool(dot);
     }
     let own = pounces(s, p, b, foe);
@@ -457,7 +528,11 @@ fn laser_show(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     cat(fx, s, foe, &own, look, air, grown, b);
     if let Some(age) = after(b, 0.0, 1.5) {
         let age = age * s.beat;
-        let at = if p.told("splat").is_some_and(|t| t.who.len() > 1) { up(stops[3], 60.0) } else { up(stops[3], 14.0) };
+        let at = if p.told("splat").is_some_and(|t| t.who.len() > 1) {
+            up(stops[3], 60.0)
+        } else {
+            up(stops[3], 14.0)
+        };
         fx.blow(at, None, ORCHID, 1.2, age, u64::from(p.sn));
     }
 }
@@ -561,7 +636,8 @@ fn pounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     for i in 0..3 {
         let (lands, takes) = (LANDS[i], LEAPS[i]);
         let side = (stops[i + 1].0 - stops[i].0).signum();
-        let crouch = seg(b, lands - takes - 0.4, lands - takes - 0.15) * (1.0 - seg(b, lands - takes - 0.05, lands - takes));
+        let crouch =
+            seg(b, lands - takes - 0.4, lands - takes - 0.15) * (1.0 - seg(b, lands - takes - 0.05, lands - takes));
         own.squash.0 += 0.14 * crouch;
         own.squash.1 -= 0.2 * crouch;
         own.by.0 += 5.0 * crouch * wave(4.0 * b);
@@ -569,7 +645,11 @@ fn pounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         own.squash.0 -= 0.1 * flies;
         own.squash.1 += 0.1 * flies;
         // (the dot goes out under its nose: it paddles in the air)
-        let paddles = if i == 2 { 16.0 * wave(3.5 * b) * seg(b, DARK - 0.02, DARK + 0.05) } else { 0.0 };
+        let paddles = if i == 2 {
+            16.0 * wave(3.5 * b) * seg(b, DARK - 0.02, DARK + 0.05)
+        } else {
+            0.0
+        };
         own.roll += (16.0 * side + paddles) * flies;
         if i < 2 {
             let down = hop(b, lands - 0.02, lands + 0.2);
@@ -611,18 +691,15 @@ fn pressed(k: f64) -> Body {
     }
 }
 
-/// Everybody on the stage now.
-fn everybody(s: &Scene) -> Vec<usize> {
-    let mut all = Vec::new();
-    while let Some(f) = s.nearest((0.0, 0.0), f64::MAX, |v| all.contains(&v)) {
-        all.push(f);
-    }
-    all
-}
-
 /// How hard somebody steps on the one on the picture just now.
 fn stepped_on(it: &Stay, b: f64) -> f64 {
-    let one = |t: &Told| if b < t.b { 0.0 } else { 1.0 - spring(seg(b, t.b + 0.08, t.b + 0.5)) };
+    let one = |t: &Told| {
+        if b < t.b {
+            0.0
+        } else {
+            1.0 - spring(seg(b, t.b + 0.08, t.b + 0.5))
+        }
+    };
     it.all("step").map(one).fold(0.0, f64::max)
 }
 
@@ -654,7 +731,12 @@ fn film(
 
 /// What a camera shows round its picture: its four corners, and a red light that blinks on the beats.
 fn finder(fx: &mut Fx, s: &Scene, nine: &[Sq], b: f64, k: f64) {
-    let ends = |of: fn(&Sq) -> i8| (nine.iter().map(of).min().unwrap_or(0), nine.iter().map(of).max().unwrap_or(0));
+    let ends = |of: fn(&Sq) -> i8| {
+        (
+            nine.iter().map(of).min().unwrap_or(0),
+            nine.iter().map(of).max().unwrap_or(0),
+        )
+    };
     let ((c0, c1), (r0, r1)) = (ends(|q| q.c), ends(|q| q.r));
     for (c, x) in [(c0, 1.0), (c1, -1.0)] {
         for (r, y) in [(r0, 1.0), (r1, -1.0)] {
@@ -683,24 +765,41 @@ fn satellite(fx: &mut Fx, at: P3, size: f64, roll: f64, aim: f64, blinks: bool) 
     let white = [240.0, 242.0, 248.0];
     for x in [-1.0, 1.0] {
         t.rod((22.0 * x, 2.0), (44.0 * x, 2.0), 4.5, shade);
-        t.slab(&[(38.0 * x, -22.0), (112.0 * x, -22.0), (112.0 * x, 26.0), (38.0 * x, 26.0)], mix(ORCHID, INK, 0.55));
+        t.slab(
+            &[
+                (38.0 * x, -22.0),
+                (112.0 * x, -22.0),
+                (112.0 * x, 26.0),
+                (38.0 * x, 26.0),
+            ],
+            mix(ORCHID, INK, 0.55),
+        );
         for i in 0..3 {
             let a = 42.0 + 23.5 * f64::from(i);
             let cell = |y0: f64, y1: f64| [(a * x, y0), ((a + 19.0) * x, y0), ((a + 19.0) * x, y1), (a * x, y1)];
-            t.slab(&cell(-18.0, 0.0), ORCHID).slab(&cell(4.0, 22.0), mix(ORCHID, WHITE, 0.3));
+            t.slab(&cell(-18.0, 0.0), ORCHID)
+                .slab(&cell(4.0, 22.0), mix(ORCHID, WHITE, 0.3));
         }
     }
     t.slab(&[(-26.0, -28.0), (26.0, -28.0), (26.0, 34.0), (-26.0, 34.0)], white);
     t.slab(&[(10.0, -28.0), (26.0, -28.0), (26.0, 34.0), (10.0, 34.0)], shade);
     t.slab(&[(-26.0, -8.0), (26.0, -8.0), (26.0, 4.0), (-26.0, 4.0)], GOLD);
     t.rod((0.0, 34.0), (0.0, 46.0), 3.5, shade);
-    let lamp = if blinks { [255.0, 84.0, 76.0] } else { [120.0, 24.0, 34.0] };
+    let lamp = if blinks {
+        [255.0, 84.0, 76.0]
+    } else {
+        [120.0, 24.0, 34.0]
+    };
     t.dot((0.0, 50.0), 9.0, lamp);
     // the dish: a bowl that opens to what it looks at
     let c = polar((0.0, -30.0), aim, 8.0);
-    let bowl: Vec<(f64, f64)> = (0..=10).map(|i| polar(c, aim + FRAC_PI_2 + PI * f64::from(i) / 10.0, 30.0)).collect();
-    t.slab(&bowl, white).slab(&oval(c, aim + FRAC_PI_2, 30.0, 12.0), [104.0, 92.0, 150.0]);
-    t.rod(c, polar(c, aim, 25.0), 3.0, shade).dot(polar(c, aim, 27.0), 7.0, ORCHID);
+    let bowl: Vec<(f64, f64)> = (0..=10)
+        .map(|i| polar(c, aim + FRAC_PI_2 + PI * f64::from(i) / 10.0, 30.0))
+        .collect();
+    t.slab(&bowl, white)
+        .slab(&oval(c, aim + FRAC_PI_2, 30.0, 12.0), [104.0, 92.0, 150.0]);
+    t.rod(c, polar(c, aim, 25.0), 3.0, shade)
+        .dot(polar(c, aim, 27.0), 7.0, ORCHID);
     fx.tool(t);
     if blinks {
         let place = Place::facing(at, roll).point((0.0, 50.0 * size));
@@ -714,12 +813,27 @@ fn boots(fx: &mut Fx, mid: P3, k: f64) {
         return;
     }
     let mut t = Tool::sized(Place::facing(behind(mid, -34.0), 0.0), k);
-    let page = |x: f64, y: f64| (x / k.max(0.1) * k, y);
     for x in [-1.0, 1.0] {
-        let c = page(19.0 * x, -46.0);
-        t.slab(&[(c.0 - 11.0, c.1), (c.0 + 11.0, c.1), (c.0 + 10.0, c.1 + 18.0), (c.0 - 10.0, c.1 + 18.0)], WHITE);
+        let c = (19.0 * x, -46.0);
+        t.slab(
+            &[
+                (c.0 - 11.0, c.1),
+                (c.0 + 11.0, c.1),
+                (c.0 + 10.0, c.1 + 18.0),
+                (c.0 - 10.0, c.1 + 18.0),
+            ],
+            WHITE,
+        );
         t.oval((c.0 + 3.0 * x, c.1 - 2.0), 18.0, 10.0, mix(ORCHID, INK, 0.35));
-        t.slab(&[(c.0 - 15.0 + 3.0 * x, c.1 - 13.0), (c.0 + 15.0 + 3.0 * x, c.1 - 13.0), (c.0 + 17.0 + 3.0 * x, c.1 - 6.0), (c.0 - 17.0 + 3.0 * x, c.1 - 6.0)], INK);
+        t.slab(
+            &[
+                (c.0 - 15.0 + 3.0 * x, c.1 - 13.0),
+                (c.0 + 15.0 + 3.0 * x, c.1 - 13.0),
+                (c.0 + 17.0 + 3.0 * x, c.1 - 6.0),
+                (c.0 - 17.0 + 3.0 * x, c.1 - 6.0),
+            ],
+            INK,
+        );
     }
     fx.tool(t);
 }
@@ -731,7 +845,14 @@ fn ghost_boot(fx: &mut Fx, at: P3, size: f64, a: f64) {
     }
     let page = Place::facing(at, 0.0);
     let on = |pts: &[(f64, f64)]| -> Vec<P3> { pts.iter().map(|&(x, y)| page.point((size * x, size * y))).collect() };
-    let shoe = [(-21.0, 7.0), (21.0, 7.0), (20.0, 15.0), (14.0, 22.0), (-14.0, 22.0), (-20.0, 15.0)];
+    let shoe = [
+        (-21.0, 7.0),
+        (21.0, 7.0),
+        (20.0, 15.0),
+        (14.0, 22.0),
+        (-14.0, 22.0),
+        (-20.0, 15.0),
+    ];
     let shaft = [(-12.0, 21.0), (12.0, 21.0), (13.0, 50.0), (-13.0, 50.0)];
     let sole = [(-22.0, 0.0), (22.0, 0.0), (22.0, 8.0), (-22.0, 8.0)];
     let edge = [
@@ -774,7 +895,10 @@ fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let high = (headroom(s, up((mid.0, mid.1 - 40.0), 0.0)) - 66.0).clamp(90.0, 215.0);
     let (comes, leaves) = (eo(seg(b, -3.8, -2.9)), ei(seg(b, 0.45, 1.3)));
     // (over the picture, or beside it if it hid somebody there)
-    let feet: Vec<P3> = everybody(s).into_iter().map(|f| s.mid_at(f, s.t - (b + 3.0) * s.beat)).collect();
+    let feet: Vec<P3> = everybody(s)
+        .into_iter()
+        .map(|f| s.mid_at(f, p.one - 3.0 * s.beat))
+        .collect();
     let free = |x: f64| {
         let at = seen((x, mid.1 - 40.0, high));
         let far = |&p: &P3| dist((0.6 * at.0, at.1), (0.6 * seen(p).0, seen(p).1));
@@ -795,7 +919,14 @@ fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (from, to) = (seen(at), seen(them));
     let aim = angle((from.0, from.1), (to.0, to.1));
     if comes > 0.0 && leaves < 1.0 {
-        satellite(fx, at, 0.92, side * 0.16 * (1.0 - comes) - side * 0.3 * leaves, aim, (2.0 * b).rem_euclid(1.0) < 0.5);
+        satellite(
+            fx,
+            at,
+            0.92,
+            side * 0.16 * (1.0 - comes) - side * 0.3 * leaves,
+            aim,
+            (2.0 * b).rem_euclid(1.0) < 0.5,
+        );
     }
     // what it sees, and what it throws on the floor
     let films = eo(seg(b, -2.75, -2.5)) * (1.0 - seg(b, 0.35, 0.5));
@@ -815,7 +946,10 @@ fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let shows = seg(b, LIVE - 0.1, LIVE + 0.1) * films;
         let corners: Vec<P3> = nine
             .iter()
-            .flat_map(|&q| [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)].map(|(x, y)| (s.at(q).0 + x, s.at(q).1 + y, 1.0)))
+            .flat_map(|&q| {
+                [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)]
+                    .map(|(x, y)| (s.at(q).0 + x, s.at(q).1 + y, 1.0))
+            })
             .chain([(lens.0 - 6.0, lens.1, lens.2), (lens.0 + 6.0, lens.1, lens.2)])
             .collect();
         let throws = Panes {
@@ -828,7 +962,11 @@ fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // the squares go dark one by one, and then the picture is on
     if b < 0.0 {
         let dark = |i: usize| eo(seg(b, GOES_DARK + 0.07 * i as f64, GOES_DARK + 0.07 * i as f64 + 0.15));
-        let flickers = if b < LIVE + 0.3 && (b * 16.0).rem_euclid(2.0) < 1.0 { 0.35 } else { 1.0 };
+        let flickers = if b < LIVE + 0.3 && (b * 16.0).rem_euclid(2.0) < 1.0 {
+            0.35
+        } else {
+            1.0
+        };
         let light = seg(b, LIVE, LIVE + 0.1) * flickers;
         film(fx, (foe, s.color(foe)), mid, nine, b, dark, light, 0.0);
         finder(fx, s, nine, b, seg(b, LIVE, LIVE + 0.2));
@@ -840,7 +978,12 @@ fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let clear = seg(b, -0.34, -0.2) * (1.0 - seg(b, 0.4, 0.65));
     let top = s.top(foe);
     for x in [-1.0, 1.0] {
-        ghost_boot(fx, (top.0 + 40.0 * x, top.1, top.2 - 6.0 + 150.0 * (1.0 - falls)), 1.7, clear);
+        ghost_boot(
+            fx,
+            (top.0 + 40.0 * x, top.1, top.2 - 6.0 + 150.0 * (1.0 - falls)),
+            1.7,
+            clear,
+        );
     }
     if let Some(age) = after(b, 0.0, 1.5) {
         let seed = u64::from(p.sn);
@@ -888,14 +1031,38 @@ fn the_film(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if left >= 0.0 {
         // (first to a line, then to a dot, and off)
         let (flat, small) = (eo(seg(left, 0.0, 0.16)), eo(seg(left, 0.16, 0.36)));
-        film(fx, (on, s.color(on)), mid, nine, b, |_| 1.0 - seg(left, 0.3, 0.45), 1.0 - flat, 0.0);
+        film(
+            fx,
+            (on, s.color(on)),
+            mid,
+            nine,
+            b,
+            |_| 1.0 - seg(left, 0.3, 0.45),
+            1.0 - flat,
+            0.0,
+        );
         let (w, h) = (145.0 * (1.0 - small) + 8.0, lerp(145.0, 5.0, flat));
-        let line = [(mid.0 - w, mid.1 - h), (mid.0 + w, mid.1 - h), (mid.0 + w, mid.1 + h), (mid.0 - w, mid.1 + h)];
-        fx.light().poly(&line, [220.0, 236.0, 255.0], 0.9 * flat * (1.0 - seg(left, 0.32, 0.42)));
+        let line = [
+            (mid.0 - w, mid.1 - h),
+            (mid.0 + w, mid.1 - h),
+            (mid.0 + w, mid.1 + h),
+            (mid.0 - w, mid.1 + h),
+        ];
+        fx.light()
+            .poly(&line, [220.0, 236.0, 255.0], 0.9 * flat * (1.0 - seg(left, 0.32, 0.42)));
         return;
     }
     let first = if b < 0.5 { 1.0 - spring(seg(b, 0.1, 0.6)) } else { 0.0 };
-    film(fx, (on, s.color(on)), mid, nine, b, |_| 1.0, 1.0, first.max(0.7 * stepped_on(it, b)));
+    film(
+        fx,
+        (on, s.color(on)),
+        mid,
+        nine,
+        b,
+        |_| 1.0,
+        1.0,
+        first.max(0.7 * stepped_on(it, b)),
+    );
     finder(fx, s, nine, b, 1.0);
     for t in it.all("step") {
         let Some(&q) = t.sq.first() else { continue };
@@ -906,7 +1073,13 @@ fn the_film(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let top = s.top(on);
         ghost_boot(fx, (top.0, top.1, top.2 - 4.0 + 110.0 * (1.0 - falls)), 1.4, clear);
         if let Some(age) = after(b, t.b, 1.0) {
-            fx.star(up((top.0, top.1), top.2), 40.0, ORCHID, age * s.beat, u64::from(it.id) + (t.b * 4.0) as u64);
+            fx.star(
+                up((top.0, top.1), top.2),
+                40.0,
+                ORCHID,
+                age * s.beat,
+                u64::from(it.id) + (t.b * 4.0) as u64,
+            );
         }
     }
 }
@@ -932,7 +1105,11 @@ fn sun_up(b: f64) -> f64 {
 
 /// The sun's colour, as far as it is up.
 fn sunlight(up: f64) -> V3 {
-    mix(mix(RED_SUN, GOLD_SUN, seg(up, 0.35, 0.65)), WHITE_SUN, seg(up, 0.7, 1.0))
+    mix(
+        mix(RED_SUN, GOLD_SUN, seg(up, 0.35, 0.65)),
+        WHITE_SUN,
+        seg(up, 0.7, 1.0),
+    )
 }
 
 /// Who throws a shadow down the stage: where from.
@@ -964,7 +1141,9 @@ fn line_of_light(s: &Scene, them: &[(f64, f64)], front: f64) -> Vec<(f64, f64)> 
 /// Whether somebody stands between fighter `who` and the sun.
 fn shaded(s: &Scene, who: usize) -> bool {
     let (x, y) = s.foot(who);
-    in_its_way(s).into_iter().any(|p| (p.0 - x).abs() < 50.0 && p.1 < y - 50.0)
+    in_its_way(s)
+        .into_iter()
+        .any(|p| (p.0 - x).abs() < 50.0 && p.1 < y - 50.0)
 }
 
 /// How flat an egg is that broke on the big beat.
@@ -993,7 +1172,8 @@ fn egg_white(fx: &mut Fx, at: (f64, f64), k: f64, b: f64, seed: u32) {
     for i in 0..5u32 {
         let q = polar(at, own + 1.3 * f64::from(i), k * 62.0);
         let u = (2.0 * b + dice(seed, 10 + u64::from(i))).rem_euclid(1.0);
-        fx.floor().ring(q, 3.0 + 7.0 * u, 3.0, [214.0, 190.0, 160.0], k * (1.0 - u));
+        fx.floor()
+            .ring(q, 3.0 + 7.0 * u, 3.0, [214.0, 190.0, 160.0], k * (1.0 - u));
     }
 }
 
@@ -1003,24 +1183,40 @@ fn shell(fx: &mut Fx, at: P3, roll: f64, size: f64) {
         return;
     }
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    let mut line: Vec<(f64, f64)> = (0..=10).map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 10.0, 40.0)).collect();
-    let teeth = [(40.0, 0.0), (28.0, 12.0), (16.0, -2.0), (4.0, 13.0), (-9.0, -2.0), (-22.0, 12.0), (-32.0, -1.0), (-40.0, 4.0)];
+    let mut line: Vec<(f64, f64)> = (0..=10)
+        .map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 10.0, 40.0))
+        .collect();
+    let teeth = [
+        (40.0, 0.0),
+        (28.0, 12.0),
+        (16.0, -2.0),
+        (4.0, 13.0),
+        (-9.0, -2.0),
+        (-22.0, 12.0),
+        (-32.0, -1.0),
+        (-40.0, 4.0),
+    ];
     line.extend(teeth);
     t.slab(&line, [252.0, 246.0, 234.0]);
-    t.slab(&[(16.0, -36.0), (31.0, -25.0), (39.0, -6.0), (28.0, 2.0), (24.0, -16.0)], [214.0, 196.0, 180.0]);
+    t.slab(
+        &[(16.0, -36.0), (31.0, -25.0), (39.0, -6.0), (28.0, 2.0), (24.0, -16.0)],
+        [214.0, 196.0, 180.0],
+    );
     fx.tool(t);
 }
 
 fn sunny_side_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(fried) = p.told("fried") else { return };
     let up = sun_up(b);
-    fx.out.dark = fx.out.dark.max(0.62 * eo(seg(b, -3.6, -2.9)) * (1.0 - seg(b, 1.1, 1.7)));
+    fx.out.dark = fx
+        .out
+        .dark
+        .max(0.62 * eo(seg(b, -3.6, -2.9)) * (1.0 - seg(b, 1.1, 1.7)));
     if up <= 0.0 {
         return;
     }
     let col = sunlight(up);
-    let beats = hop(b, 0.0, 0.5);
-    fx.lamps().sun((up + 0.12 * beats).min(1.0), col, seg(up, 0.0, 0.12));
+    fx.lamps().sun(up, col, seg(up, 0.0, 0.12));
     // it shines down the stage, and everybody is in its way
     let them = in_its_way(s);
     let front = s.geo.depth() * up;
@@ -1064,14 +1260,16 @@ fn sunny_side_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             continue;
         }
         let own = seed.wrapping_add(31 * (i as u32 + 1));
-        let foot = s.foot_at(v, s.t - b * s.beat);
+        let foot = s.foot_at(v, p.one);
         let mid = s.mid(v);
-        let k = (0.8 + 0.2 * spring(seg(b, 0.0, 0.35))) * (1.0 - ei(seg(b, 1.15, 1.6)));
+        let k = (0.8 + 0.2 * spring(seg(b, 0.0, 0.35))) * (1.0 - ei(seg(b, 1.05, 1.48)));
         egg_white(fx, foot, k, b, own);
         let flat = broken(b);
         let page = Place::facing((mid.0, mid.1, mid.2 - 13.0 * flat), 0.0);
         let round = |(x, y): (f64, f64)| page.point((x * (1.0 + 0.28 * flat), y * (1.0 - 0.34 * flat)));
-        let yolk: Vec<P3> = (0..24).map(|j| round(polar((0.0, 0.0), f64::from(j) * dmath::TAU / 24.0, 40.0))).collect();
+        let yolk: Vec<P3> = (0..24)
+            .map(|j| round(polar((0.0, 0.0), f64::from(j) * dmath::TAU / 24.0, 40.0)))
+            .collect();
         let shine = [(-26.0, 10.0), (-20.0, 24.0), (-8.0, 31.0), (-12.0, 20.0), (-19.0, 8.0)].map(round);
         let a = if s.there(v) { 1.0 - seg(b, 1.1, 1.5) } else { 0.0 };
         fx.panes(
@@ -1084,7 +1282,11 @@ fn sunny_side_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         );
         for x in [-1.0, 1.0] {
             let u = seg(b, 0.0, 0.85);
-            let at = (foot.0 + x * (74.0 + 66.0 * eo(u)), foot.1 + 10.0, MID + 170.0 * u - 250.0 * u * u);
+            let at = (
+                foot.0 + x * (74.0 + 66.0 * eo(u)),
+                foot.1 + 10.0,
+                MID + 170.0 * u - 250.0 * u * u,
+            );
             if u < 1.0 {
                 shell(fx, at, x * (75.0 + 230.0 * u), 0.95 - 0.95 * ei(seg(u, 0.7, 1.0)));
             }
