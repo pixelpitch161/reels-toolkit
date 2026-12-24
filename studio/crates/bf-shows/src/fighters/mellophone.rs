@@ -10,12 +10,13 @@
 //! - LOW, STADIUM ECHO (wave): one lonely foam hand tries to start the stadium wave. Up: nobody. Up: nobody. Then the whole
 //!   stand does it, from the far edge back to the middle, and the enemies are tossed up from row to row.
 
+use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, colour, hex,
+    Act, Blow, Col, Fx, Hit, INK, Kept, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, colour, hex,
     jagged, mix, up,
 };
 
@@ -26,10 +27,15 @@ pub const SHOW: Show = Show {
         jolt: 0.35,
         dust: 0.5,
         ..Hit::FULL
+    }).keeps(kissed),
+    lv2: Act::new(horns_up).marks(laundry).keeps(kissed),
+    lv3: Act::new(kiss_cam).marks(kisses).keeps(kissed).hit(Hit {
+        star: 0.0,
+        jolt: 0.0,
+        dust: 0.3,
+        ..Hit::FULL.in_col(BLUSH)
     }),
-    lv2: Act::new(horns_up).marks(laundry),
-    lv3: Act::new(press_box).marks(album),
-    low: Act::new(stadium_echo).marks(prints).hit(Hit {
+    low: Act::new(stadium_echo).marks(prints).keeps(kissed).hit(Hit {
         star: 0.0,
         dust: 1.4,
         ..Hit::FULL
@@ -593,12 +599,14 @@ fn hot_dog(fx: &mut Fx, l: &Lunch, p: P, home: P) {
     let k = lerp(0.72, 1.0, eo(s.on(OPENS, CLAPS)));
     // open, clap, squeeze, open: out with you; and off it goes
     let chews = 0.12 * fade(s.since(0.5), 0.2);
-    let leaves = s.on(LET_GO + 0.45, 3.5);
+    let leaves = if l.dome { s.on(0.2, 1.2) } else { s.on(LET_GO + 0.45, 3.5) };
     let gap = if s.b < 0.0 {
         lerp(lerp(SHUT, 2.1, eo(s.on(OPENS, CLAPS))), wide, ei(s.on(CLAPS, 0.0)))
     } else {
         let opens = if l.gone { 0.95 } else { LET_GO };
         let open = eo(s.on(opens, opens + 0.25)) * (1.0 - ei(s.on(LET_GO + 0.3, LET_GO + 0.5)));
+        // (thrown back by a dome it shuts on nothing)
+        let wide = if l.dome { lerp(wide, SHUT, eo(s.on(0.2, 0.4))) } else { wide };
         lerp(wide - chews, 1.75, open)
     };
     let at = along(p, home, ei(leaves));
@@ -608,16 +616,16 @@ fn hot_dog(fx: &mut Fx, l: &Lunch, p: P, home: P) {
         k: k * (1.0 - ei(leaves)),
         gap,
     };
-    let held = s.b < LET_GO + 0.1 && l.hits && !l.gone;
+    let held = s.b < LET_GO + 0.1 && l.hits && !l.gone && !l.dome;
     let sausage = !(l.gone && s.b > 0.95) || s.b > LET_GO + 0.45;
     if dog.k > 0.03 {
-        dog.back(fx, if s.b < LET_GO + 0.45 { LOW } else { MID + 0.6 }, sausage);
+        dog.back(fx, if leaves <= 0.0 { LOW } else { MID + 0.6 }, sausage);
         if l.gone && s.b > 0.95 {
             pickle(fx, s, l.c, l.side);
         }
         let over = s.b > CLAPS + 0.05;
         dog.front(fx, if over { MID + 0.6 } else { LOW });
-        if held || s.b < 0.0 || !l.hits || (l.gone && s.b < 0.95) {
+        if held || s.b < 0.0 || !l.hits || l.dome || (l.gone && s.b < 0.95) {
             // (it is on the sausage as it comes, and on the ball as it shuts)
             let (h, on) = if s.b < CLAPS { (LOW, 1.0) } else { (MID + 0.7, s.on(CLAPS, -0.05)) };
             Dog { gap: SHUT, ..dog }.mustard(fx, h, 0.5 - 0.5 * on, 0.5 + 0.5 * on);
@@ -725,7 +733,13 @@ fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
     let turned = TAU * s.dir() * 0.35 * (1.0 - opens);
     let k = lerp(0.72, 1.0, opens);
     // the cone, till it breaks
-    let breaks = s.since(if l.hits { LET_GO } else { 2.6 });
+    let breaks = s.since(if l.dome {
+        0.25
+    } else if l.hits {
+        LET_GO
+    } else {
+        2.6
+    });
     let falls = if l.gone { ei(s.on(2.2, 2.7)) } else { 0.0 };
     if breaks < 0.0 || l.gone {
         let low = lerp(lerp(0.4, 1.7, opens), 0.42 * rest, shuts) - 0.14 * fade(s.age, 0.2) * f64::from(u8::from(s.b >= 0.0));
@@ -803,7 +817,8 @@ fn popcorn(fx: &mut Fx, l: &Lunch, p: P) {
     let drops = ei(s.on(CLAPS, 0.0));
     // (its open edge: over the ball's eyes, on a dome, on the bare mat)
     let edge = if l.dome {
-        -1.5
+        // (it breaks, and the bucket comes down on its head after all)
+        lerp(-1.5, -0.42, ei(s.on(0.25, 0.5)))
     } else if l.hits && !l.gone {
         -0.42
     } else {
@@ -1174,209 +1189,371 @@ fn stars(fx: &mut Fx, s: &Strike, r: f64) {
     }
 }
 
-// ---- PRESS BOX: hold it...
+// ---- KISS CAM
 
-/// When the cameras fire their prints, in beats.
-const FIRES: f64 = -0.62;
+const LIPS: Col = hex(0xf01832);
+const LIPS_LO: Col = hex(0xb00d2a);
+const MOUTH: Col = hex(0x4a0a1c);
+const BLUSH: Col = hex(0xff3d7f);
+const SCREEN: Col = hex(0xffb9d2);
+/// How long a kiss flies, in beats, and when the first ones look out of the screen.
+const BLOWN: f64 = 1.0;
+const PUCKERS: f64 = -2.0;
 
-/// How many cameras there are, however many of them have somebody to shoot.
-const CAMERAS: usize = 5;
-
-/// The camera that takes the shot `shot`: they are spread among them all, and none shoots across another.
-fn whose(s: &Strike, shot: &Shot, n: usize) -> usize {
-    let across = |o: &Shot| sin(o.at(0.0).1 - s.way);
-    let rank = (s.shots.iter())
-        .filter(|o| (across(o), o.i) < (across(shot), shot.i))
-        .count();
-    ((rank as f64 + 0.5) * n as f64 / s.shots.len() as f64) as usize
+/// A pair of lips, `k` big: how far they are open, how much they pucker (0 a smile, 1 a kiss), and how far their corners are
+/// up: flapped, they fly.
+#[derive(Clone, Copy)]
+struct Lips {
+    at: P3,
+    roll: f64,
+    k: f64,
+    open: f64,
+    pucker: f64,
+    flap: f64,
 }
 
-fn press_box(fx: &mut Fx, s: &Strike) {
-    let n = s.shots.len().max(CAMERAS);
-    for i in 0..n {
-        let taken = s.shots.iter().find(|o| whose(s, o, n) == i);
-        let lands = taken.map_or(0.0, |shot| s.b - shot.age / s.beat);
-        let across = i as f64 - 0.5 * (n as f64 - 1.0);
-        let stand = polar(s.me, s.way + 0.66 * across, 2.75);
-        // up they pop, an eighth apart, and click
-        let comes = -3.5 + 2.0 * i as f64 / (n as f64 - 1.0).max(1.0);
-        let k = pop(s.on(comes, comes + 0.2)) * (1.0 - ei(s.on(1.2 + 0.1 * i as f64, 1.6 + 0.1 * i as f64)));
-        let fires = lands + FIRES;
-        let clicks = [comes + 0.25, fires].map(|b| s.since(b));
-        camera(fx, stand, k, clicks, s.seed + i as u64);
-        if let Some(shot) = taken.filter(|_| s.b >= fires) {
-            photograph(fx, s, shot, shot.i, stand);
-        }
-    }
-    poses(fx, s, n);
+/// The two halves of a mouth: the outlines of the upper and the lower lip, and between them what is open.
+fn mouth(open: f64, flap: f64) -> [Vec<P>; 3] {
+    const UPPER: [P; 9] = [
+        (-1.36, 0.0),
+        (-1.0, 0.24),
+        (-0.62, 0.56),
+        (-0.28, 0.7),
+        (0.0, 0.52),
+        (0.28, 0.7),
+        (0.62, 0.56),
+        (1.0, 0.24),
+        (1.36, 0.0),
+    ];
+    const LOWER: [P; 7] = [
+        (-1.36, 0.0),
+        (-0.94, -0.42),
+        (-0.46, -0.74),
+        (0.0, -0.82),
+        (0.46, -0.74),
+        (0.94, -0.42),
+        (1.36, 0.0),
+    ];
+    let bend = |(x, y): P| (x, y + 0.5 * flap * x * x);
+    let gape = |x: f64| open * (1.0 - (x / 1.36) * (x / 1.36)).max(0.0);
+    let up_ = |p: &P| bend((p.0, p.1 + 0.3 * gape(p.0)));
+    let down = |p: &P| bend((p.0, p.1 - 0.42 * gape(p.0)));
+    // (where they meet: a shallow bow)
+    let line: Vec<P> = (0..=12).map(|i| -1.36 + 2.72 * f64::from(i) / 12.0).map(|x| (x, 0.07 * cos(x * 4.6) - 0.03)).collect();
+    let top = smooth(&UPPER.map(|p| up_(&p)), 3);
+    let low = smooth(&LOWER.map(|p| down(&p)), 3);
+    let (inner, outer): (Vec<P>, Vec<P>) = (line.iter().map(up_).collect(), line.iter().map(down).collect());
+    let ring = |a: &[P], b: &[P]| a.iter().chain(b.iter().rev()).copied().collect::<Vec<P>>();
+    [ring(&top, &inner), ring(&low, &outer), ring(&inner, &outer)]
 }
 
-/// The enemies pose at every click: chin up, profile, on their toes, and then they hold it.
-fn poses(fx: &mut Fx, s: &Strike, n: usize) {
-    if s.b >= 0.0 {
+fn lips(fx: &mut Fx, l: Lips) {
+    if l.k <= 0.03 {
         return;
     }
-    for (j, foe) in s.foes.iter().enumerate() {
-        let (mut roll, mut tall) = (0.0, 0.0);
-        for i in 0..n {
-            let at = -3.25 + 2.0 * i as f64 / (n as f64 - 1.0).max(1.0);
-            let u = eo(s.on(at - 0.12, at + 0.02));
-            roll = lerp(roll, 34.0 * rnd2(s.seed + j as u64, 10 + i as u64), u);
-            tall = lerp(tall, 0.2 * rnd2(s.seed + j as u64, 30 + i as u64), u);
-        }
-        let holds = eio(s.on(-1.1, -0.85));
+    let (sx, sy) = (l.k * lerp(1.0, 0.72, l.pucker), l.k * lerp(0.95, 1.25, l.pucker));
+    let mut t = Tool::new(Place::facing(l.at, l.roll).scaled(sx, sy));
+    let [top, low, gap] = mouth(l.open, l.flap);
+    // a sticker's white edge
+    for half in [&top, &low] {
+        let pts: Vec<P> = half.iter().map(|&(x, y)| (1.13 * x, 1.2 * y)).collect();
+        t.slab(&pts, SNOW).flat();
+    }
+    t.slab(&gap, MOUTH).flat();
+    t.slab(&low, LIPS).slab(&top, mix(LIPS, LIPS_LO, 0.35));
+    let gape = 0.42 * l.open;
+    t.oval((-0.4, -0.42 - gape * 0.9), 0.3, 0.1, mix(LIPS, WHITE, 0.85)).flat();
+    t.oval((-0.3, 0.42 + 0.7 * gape), 0.13, 0.07, mix(LIPS, WHITE, 0.6)).flat();
+    fx.tool(t);
+}
+
+/// The print of a kiss, `k` big: the same mouth, a little open, as flat shapes.
+fn kissed_lips() -> Vec<Vec<P>> {
+    let [top, low, _] = mouth(0.42, 0.0);
+    vec![top, low]
+}
+
+/// Where the big screen hangs: before the fighter if there is room, `HALF` to each side of its middle, over no ball.
+const HALF: P = (3.05, 2.05);
+
+fn hangs(s: &Strike) -> P {
+    let (w, h) = s.page;
+    let free = |p: &P| {
+        (s.foes.iter().chain(s.mates.iter()))
+            .map(|b| {
+                let (dx, dy) = ((b.at.0 - p.0).abs() - HALF.0, (b.at.1 - p.1).abs() - HALF.1);
+                dist((dx.max(0.0), dy.max(0.0)), (0.0, 0.0))
+            })
+            .all(|d| d > 1.1)
+    };
+    // (as near as can be to the row between the fighter and the page's middle: the bars lie over the page's top)
+    let row = lerp(s.me.1, 0.5 * h, 0.35).clamp(5.9, (h - 5.0).max(5.9));
+    let x = |i: i32| (s.me.0 + s.dir() * (4.7 + 0.4 * f64::from(i))).clamp(HALF.0, w - HALF.0);
+    (0..60)
+        .map(|n| {
+            let up_ = 0.45 * f64::from((n / 4 + 1) / 2) * if (n / 4) % 2 == 0 { 1.0 } else { -1.0 };
+            (x(n % 4), row + up_)
+        })
+        .filter(|p| p.1 > 2.2 && p.1 < h - 2.4)
+        .find(free)
+        .unwrap_or((x(0), row))
+}
+
+fn kiss_cam(fx: &mut Fx, s: &Strike) {
+    let hung = hangs(s);
+    let last = (s.shots.iter()).map(|o| s.b - o.age / s.beat).fold(0.0, f64::max);
+    let foe = s.aim.unwrap_or(s.to);
+    big_screen(fx, s, hung, last);
+    // it sees itself up there: who, me?
+    let looks = bump(s.on(-3.25, -2.75)) - bump(s.on(-2.75, -2.25));
+    if let Some(b) = s.foes.iter().find(|f| dist(f.at, foe) < 0.7).filter(|_| s.b < 0.0) {
+        let flees = eio(s.on(PUCKERS + 0.5, -0.7)) - ei(s.on(-0.3, 0.0));
         fx.pose(
-            foe.ball,
+            b.ball,
             Pose {
-                off: (0.0, -0.12 * holds),
-                roll: lerp(roll, -14.0 * s.dir(), holds),
-                squash: lerp(tall, 0.16, holds),
-                way: PI / 2.0,
+                off: polar((0.0, 0.0), s.way, 0.3 * flees),
+                roll: 26.0 * looks + 5.0 * flees * sin(s.t * 45.0),
                 ..Pose::REST
             },
         );
     }
-}
-
-/// An old press camera standing at `at`, `k` its size: a black box, a lens, a silver bowl with a bulb that pops when it
-/// `clicks` (seconds since each).
-fn camera(fx: &mut Fx, at: P, k: f64, clicks: [f64; 2], seed: u64) {
-    if k <= 0.03 {
-        return;
+    if s.b > -0.25 {
+        fx.no_ring();
     }
-    let click = clicks.map(|a| ring(a, 3.0, 0.3)).into_iter().sum::<f64>();
-    let mut t =
-        Tool::new(Place::facing(up(at, MID), 0.06 * click).scaled(k * (1.0 + 0.1 * click), k * (1.0 - 0.14 * click)));
-    t.taper(&[(0.72, -0.3), (0.72, 0.6)], 0.1 * k, 0.1 * k, STEEL).metal();
-    t.bar(-0.72, -0.62, 0.62, 0.46, NIGHT);
-    t.bar(-0.5, 0.46, -0.1, 0.68, NIGHT);
-    t.bar(-0.72, -0.62, 0.62, -0.46, mix(NIGHT, BLUE, 0.7)).flat();
-    t.dot((-0.06, -0.06), 0.42 * k, STEEL).metal();
-    t.dot((-0.06, -0.06), 0.28 * k, BLUE_LO);
-    t.dot((-0.15, 0.04), 0.08 * k, WHITE).flat();
-    t.dot((0.72, 0.86), 0.46 * k, STEEL).metal();
-    t.dot((0.72, 0.86), 0.18 * k, SNOW).flat();
-    fx.tool(t);
-    for age in clicks {
-        let bowl = up((at.0 + 0.72 * k, at.1 - 0.86 * k), MID + 0.6);
-        fx.star(bowl, 1.15, SNOW, age, seed);
-    }
-}
-
-/// The print the `i`th camera at `from` shoots: it spins over, slaps into the ball, sticks to it by an edge, and in it the
-/// picture comes up: what it saw.
-fn photograph(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, from: P) {
-    let (c, hits) = end_of(shot);
-    let lands = s.b - shot.age / s.beat;
-    let way = shot.at(1.0).1;
-    let rests = sits(s, i, c, way, hits);
-    let tilt = 0.24 * rnd2(s.seed, 90 + i as u64);
-    if shot.age < 0.0 {
-        let u = seg(s.b, lands + FIRES, lands);
-        let p = along(from, rests, u);
-        let k = lerp(0.4, 1.0, eo(seg(u, 0.0, 0.4)));
-        fx.streaks(up(p, MID), angle(from, rests), 1.6, 1.2, WHITE, 0.7);
-        card(
-            fx,
-            s,
-            up(p, MID + 0.8 + bump(u)),
-            tilt + TAU * 1.5 * (1.0 - u) * s.dir(),
-            k,
-            None,
-        );
-        return;
-    }
-    if s.b > lands + ALBUM {
-        return;
-    }
-    let blow = s
-        .blows
-        .iter()
-        .find(|b| (b.age - shot.age).abs() < 1e-3 && dist(b.at, c) < 0.7);
-    let shown = seg(shot.age, 0.12, 0.55);
-    let shiver = 0.08 * ring(shot.age, 5.0, 0.5);
-    let h = MID + 0.5 - (MID - 0.1) * eio(s.on(lands + 1.0, lands + 1.4));
-    card(fx, s, up(rests, h), tilt + shiver, 1.0, Some((shown, blow)));
-}
-
-/// A photograph's size: its sides are about one and a half times and twice this.
-const PRINT: f64 = 1.2;
-/// How long a print is a thing before it is a mark on the page, in beats after it has hit.
-const ALBUM: f64 = 2.5;
-
-/// Where the `i`th print comes to rest: leaning against the ball at `c` on the side it came from, or on the page.
-fn sits(s: &Strike, i: usize, c: P, way: f64, hits: bool) -> P {
-    if hits {
-        polar(c, way + PI, 1.95)
-    } else {
-        (c.0 + 0.3 * rnd2(s.seed, 95 + i as u64), c.1)
-    }
-}
-
-/// A photograph. `shows` is how far its picture has come up, and the blow it shows (none: an empty stave).
-fn card(fx: &mut Fx, s: &Strike, at: P3, roll: f64, k: f64, shows: Option<(f64, Option<&Blow>)>) {
-    let k = k * PRINT;
-    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
-    t.bar(-0.78, -0.98, 0.78, 0.92, SNOW);
-    let (shown, blow) = shows.unwrap_or((0.0, None));
-    t.bar(-0.62, -0.58, 0.62, 0.76, mix(NIGHT, hex(0x8fa0d8), shown)).flat();
-    if shown > 0.0 {
-        if blow.is_some() {
-            let pts: Vec<P> = (0..16)
-                .map(|i| {
-                    polar(
-                        (0.0, 0.09),
-                        f64::from(i) * TAU / 16.0,
-                        (if i % 2 == 0 { 0.66 } else { 0.5 }) * shown,
-                    )
-                })
-                .collect();
-            t.slab(&pts, SNOW).flat();
-        } else {
-            for y in 0..5 {
-                let y = -0.24 + 0.17 * f64::from(y);
-                t.bar(-0.62, y - 0.025, 0.62, y + 0.025, SNOW).flat();
-            }
-        }
-    }
-    let place = t.place();
-    fx.tool(t);
-    if let Some(b) = blow.filter(|_| shown > 0.3) {
-        let q = place.point((0.0, 0.09));
-        fx.ghost(
-            if b.friendly { s.side } else { 1 - s.side },
-            up(q, at.2 + 0.02),
-            0.46 * PRINT,
-            seg(shown, 0.3, 0.8),
-        );
-    }
-}
-
-/// The prints stay where they fell, like evidence.
-fn album(fx: &mut Fx, s: &Strike) {
+    // the fighter hops as the screen comes down, and with every kiss it blows
+    let mut blows = 0.0_f64;
     for (i, shot) in s.shots.iter().enumerate() {
         let lands = s.b - shot.age / s.beat;
-        if s.b <= lands + ALBUM {
-            continue;
-        }
+        blows = blows.max(fade(s.since(lands - BLOWN), 0.3));
+        kiss(fx, s, shot, i, lands, hung);
+    }
+    let hops = bump(s.on(-3.9, -3.5)) + 0.7 * bump(s.on(PUCKERS - 0.1, PUCKERS + 0.3));
+    fx.pose(
+        s.who,
+        Pose {
+            off: (0.0, -0.35 * hops),
+            lift: 0.5 * hops,
+            squash: 0.2 * blows,
+            way: s.way,
+            ..Pose::REST
+        },
+    );
+}
+
+/// The big screen of the stadium, on its cables: the one it is looking for, live, and then two lips beside it.
+fn big_screen(fx: &mut Fx, s: &Strike, hung: P, last: f64) {
+    let comes = s.on(-4.35, -3.85);
+    let goes = ei(s.on(last - 0.35, last + 0.45));
+    if goes >= 1.0 {
+        return;
+    }
+    let clank = ring(s.since(-3.85), 2.0, 0.5);
+    let at = (hung.0, hung.1 - 11.0 * (1.0 - comes * (2.0 - comes)) - 13.0 * goes - 0.12 * clank);
+    let sway = 0.035 * clank + 0.012 * sin(s.t * 2.2);
+    let h = MID + 1.4;
+    let place = Place::facing(up(at, h), sway);
+    // a picture: pink, and the paler rays that turn in it
+    let mut t = Tool::new(place);
+    for side in [-1.0, 1.0] {
+        t.rod((side * 2.3, HALF.1), (side * 2.3, HALF.1 + 16.0), 0.13, STEEL);
+    }
+    t.bar(-HALF.0, -HALF.1, HALF.0, HALF.1, NIGHT);
+    t.bar(-2.62, -1.62, 2.62, 1.62, SCREEN).flat();
+    // (the picture goes after the one who tries to get out of it)
+    let runs = s.on(PUCKERS + 0.5, last - BLOWN);
+    let pan = 0.9 * sin(runs * TAU * 1.5) * bump(runs);
+    for i in -3..=3i32 {
+        let x = 1.5 * f64::from(i) - 0.9 * pan;
+        let clip = |x: f64| x.clamp(-2.62, 2.62);
+        let ray = [(x - 0.7, -1.62), (x - 0.1, -1.62), (x + 0.7, 1.62), (x + 0.1, 1.62)].map(|(x, y)| (clip(x), y));
+        t.slab(&ray, mix(SCREEN, WHITE, 0.4)).flat();
+    }
+    fx.tool(t);
+    // the one in it: looks left, looks right; and what comes to it
+    let near = s.on(PUCKERS - 0.05, -1.0);
+    let steps = [PUCKERS, -1.5].iter().map(|&b| eo(s.on(b, b + 0.15))).sum::<f64>();
+    let looks = bump(s.on(-3.25, -2.75)) - bump(s.on(-2.75, -2.25));
+    let alone = 1.0 - eo(s.on(PUCKERS - 0.1, PUCKERS + 0.1));
+    let shown = pop(s.on(-3.75, -3.5));
+    let side = if s.dir() > 0.0 { 1 } else { 0 };
+    let x = 0.95 * (1.0 - alone) * s.dir() + 0.5 * looks + 0.25 * pan;
+    let r = 1.18 * shown * (1.0 + 0.04 * sin(s.t * 40.0) * near);
+    fx.ghost(side, up(place.point((x, 0.0)), h), r, 1.0);
+    if steps > 0.0 && s.b < -BLOWN {
+        let k = 0.5 + 0.36 * steps;
+        lips(
+            fx,
+            Lips {
+                at: up(place.point((-1.35 * s.dir() + 0.5 * s.dir() * (steps - 1.0), 0.0)), h),
+                roll: -0.2 * s.dir(),
+                k: k * 0.95,
+                open: 0.0,
+                pucker: 0.4 + 0.6 * bump(s.on(PUCKERS + 0.25, PUCKERS + 0.5)).max(eo(s.on(-1.5, -1.3))),
+                flap: 0.0,
+            },
+        );
+    }
+    // the frame over it, its bulbs running round
+    let mut t = Tool::new(place);
+    for y in [-1.0, 1.0] {
+        t.bar(-HALF.0, y * 1.8 - 0.25, HALF.0, y * 1.8 + 0.25, NIGHT);
+    }
+    for x in [-1.0, 1.0] {
+        t.bar(x * 2.8 - 0.25, -HALF.1, x * 2.8 + 0.25, HALF.1, NIGHT);
+    }
+    let mut n = 0i32;
+    let step = (2.0 * s.b).floor() as i32;
+    let mut bulb = |t: &mut Tool, x: f64, y: f64| {
+        let on = (n + step).rem_euclid(3) != 0;
+        n += 1;
+        t.dot((x, y), 0.17, if on { hex(0xfff0a0) } else { hex(0xd07a1e) }).flat();
+    };
+    for i in 0..9 {
+        bulb(&mut t, -2.8 + 0.7 * f64::from(i), 1.8);
+    }
+    for i in 0..4 {
+        bulb(&mut t, 2.8, 1.08 - 0.72 * f64::from(i));
+    }
+    for i in 0..9 {
+        bulb(&mut t, 2.8 - 0.7 * f64::from(i), -1.8);
+    }
+    for i in 0..4 {
+        bulb(&mut t, -2.8, -1.08 + 0.72 * f64::from(i));
+    }
+    fx.tool(t);
+}
+
+/// One kiss: out of the screen on flapping lips, smack, a pull, and off with it; the kissed one goes pink all over.
+fn kiss(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, lands: f64, hung: P) {
+    let (c, hits) = end_of(shot);
+    let blow = (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-3 && dist(b.at, c) < 0.8);
+    let gone = !hits || blow.is_some_and(|b| b.popped);
+    let dome = blow.is_some_and(|b| b.shielded);
+    let from = (hung.0 + 0.8 * s.dir(), hung.1);
+    let way = angle(from, c);
+    let b = s.b - lands;
+    let side = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    // (on the bare page it lands with its whole mouth, on a ball it stays at its near side)
+    let far = if gone { 0.0 } else if dome { 2.6 } else { 1.66 };
+    let spot = polar(c, way + PI, far);
+    let tilt = 0.16 * side * rnd2(s.seed, 30 + i as u64) - 0.12 * side;
+    if (-BLOWN..0.0).contains(&b) {
+        let u = seg(b, -BLOWN, 0.0);
+        let bow = off(along(from, spot, 0.5), way, 0.0, -side * (1.6 + 0.5 * (i % 2) as f64));
+        let path = curve(from, bow, spot, 16);
+        let (p, _) = along_path(&path, 0.35 * u + 0.65 * ei(u));
+        // (flap, flap, flap; and at the end a kiss)
+        let shut = eo(seg(u, 0.78, 1.0));
+        let flaps = sin(b * TAU * 4.0) * (1.0 - shut);
+        fx.streaks(up(p, MID), way, 1.8, 1.6, WHITE, 0.7 * seg(u, 0.2, 0.5));
+        lips(
+            fx,
+            Lips {
+                at: up(p, MID + 1.0 + 1.5 * bump(u)),
+                roll: tilt - 0.14 * flaps,
+                k: lerp(0.8, 1.2, eo(u)),
+                open: 0.45 * (1.0 - shut) * (0.6 + 0.4 * flaps),
+                pucker: shut,
+                flap: 0.75 * flaps,
+            },
+        );
+        return;
+    }
+    if b < 0.0 || b > 4.2 {
+        return;
+    }
+    // pressed on it, pulled off it, gone up and away
+    let pulls = eio(seg(b, 0.25, 0.55));
+    let free = seg(b, 0.55, 1.25);
+    let looks = if gone { bump(seg(b, 0.6, 0.85)) - bump(seg(b, 0.85, 1.1)) } else { 0.0 };
+    let away = if gone { seg(b, 1.15, 1.9) } else { free };
+    let at = polar(spot, way + PI, 0.75 * pulls + 0.9 * eo(away) - 0.25 * bump(seg(b, 0.0, 0.25)));
+    let flaps = sin(b * TAU * 3.0) * seg(away, 0.0, 0.1);
+    let k = 1.2 * (1.0 + 0.14 * fade(s.since(lands), 0.16)) * (1.0 - away * away * 0.7 - 0.3 * ei(away));
+    if k > 0.03 {
+        lips(
+            fx,
+            Lips {
+                at: up((at.0, at.1 - 2.6 * ei(away)), MID + 0.8 + 2.0 * away),
+                roll: tilt + 0.34 * looks,
+                k,
+                open: if gone { 0.95 * seg(b, 0.55, 0.65) } else { 0.4 * bump(seg(b, 0.5, 0.95)) },
+                pucker: 1.0 - eo(seg(b, 0.5, 0.65)),
+                flap: 0.7 * flaps,
+            },
+        );
+    }
+    let touch = polar(c, way + PI, if gone { 0.0 } else { 0.95 });
+    fx.star(up(touch, LOW), 2.3, BLUSH, s.since(lands), s.seed + i as u64);
+    if gone || dome {
+        return;
+    }
+    let Some(b_) = blow else { return };
+    // it goes pink, and swells, and does not know where to look
+    let pink = eo(seg(b, 0.35, 0.8)) * (1.0 - eio(seg(b, 2.6, 3.2)));
+    let pressed = 1.0 - seg(b, 0.2, 0.34);
+    let stretched = bump(seg(b, 0.28, 0.62));
+    let shy = sin((b - 0.8) * PI) * seg(b, 0.8, 1.0) * (1.0 - seg(b, 2.6, 3.0));
+    let size = 1.0 + 0.16 * pink * (1.0 + 0.25 * sin(b * TAU));
+    let off_ = polar((0.0, 0.0), way, 0.26 * pressed - 0.2 * stretched);
+    fx.pose(
+        b_.ball,
+        Pose {
+            off: off_,
+            squash: -0.3 * pressed + 0.22 * stretched,
+            way,
+            size,
+            roll: 16.0 * shy * side,
+            ..Pose::REST
+        },
+    );
+    if pink > 0.02 {
+        let mut t = Tool::new(Place::facing(up((c.0 + off_.0, c.1 + off_.1), MID + 0.05), 0.0));
+        t.dot((0.0, 0.0), 1.0 * size, BLUSH).flat().glass(0.5 * pink);
+        fx.tool(t);
+    }
+}
+
+/// Every ball that was kissed keeps the lipstick: all over its face at first, then a small one on its cheek.
+fn kissed(fx: &mut Fx, k: &Kept) {
+    if k.gone.is_some() {
+        return;
+    }
+    let Some(&(_, age)) = k.had.iter().find(|(level, _)| *level == Some(Level::Lv3)) else {
+        return;
+    };
+    let small = eio(seg(age, 2.4 * k.beat, 3.2 * k.beat));
+    let shown = seg(age, 0.12, 0.2);
+    if shown <= 0.0 {
+        return;
+    }
+    let size = k.size * lerp(0.62, 0.36, small);
+    let at = polar(k.at, k.roll + 0.62, 0.56 * k.size * small);
+    let squash = |along: f64| 1.0 + k.squash * along;
+    let mut t = Tool::new(
+        Place::facing(up(at, MID + k.lift + 0.1), k.roll - 0.22).scaled(size * squash(cos(k.way).abs()), size * squash(sin(k.way).abs())),
+    );
+    for half in kissed_lips() {
+        t.slab(&half, LIPS_LO).flat().glass(0.92 * shown);
+    }
+    fx.tool(t);
+}
+
+/// Where a kiss met nobody, it stays on the page.
+fn kisses(fx: &mut Fx, s: &Strike) {
+    for (i, shot) in s.shots.iter().enumerate() {
         let (c, hits) = end_of(shot);
-        let at = sits(s, i, c, shot.at(1.0).1, hits);
-        if !fx.seen(at, 2.0) {
+        let blow = (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-3 && dist(b.at, c) < 0.8);
+        let gone = !hits || blow.is_some_and(|b| b.popped);
+        let a = seg(shot.age, 0.12, 0.2);
+        if !gone || a <= 0.0 || !fx.seen(c, 2.0) {
             continue;
         }
-        let tilt = 0.24 * rnd2(s.seed, 90 + i as u64);
-        let quad = |x0: f64, y0: f64, x1: f64, y1: f64| {
-            [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| off(at, tilt, x * PRINT, y * PRINT))
-        };
+        let tilt = -0.2 + 0.4 * rnd(s.seed, 30 + i as u64);
         let mut pen = fx.paper();
-        pen.poly(&quad(-0.84, -0.98, 0.84, 1.04), hex(0x6a5a50), 0.8)
-            .poly(&quad(-0.78, -0.92, 0.78, 0.98), SNOW, 1.0)
-            .poly(&quad(-0.62, -0.76, 0.62, 0.58), hex(0x8fa0d8), 1.0);
-        if hits {
-            let q = off(at, tilt, 0.0, -0.09 * PRINT);
-            pen.disc(q, 0.62 * PRINT, SNOW, 1.0)
-                .disc(q, 0.48 * PRINT, NIGHT, 1.0)
-                .disc(q, 0.41 * PRINT, STEEL, 1.0);
+        for half in kissed_lips() {
+            let pts: Vec<P> = half.iter().map(|&(x, y)| off(c, tilt, 0.95 * x, -1.25 * y)).collect();
+            pen.poly(&pts, LIPS_LO, 0.85 * a);
         }
     }
 }
