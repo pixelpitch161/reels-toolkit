@@ -149,7 +149,13 @@ fn hums(fx: &mut Fx, s: &Strike, b: &Blow) {
             let k = (1.5 * left - 0.3 * i).clamp(0.0, 1.0);
             let r = 1.42 + 0.48 * i + 0.2 * again + 0.07 * sin(TAU * 10.0 * s.t + 2.0 * i);
             let pts: Vec<P> = (0..=8)
-                .map(|j| polar((b.at.0 + shiver, b.at.1), side + 0.5 * k * (0.25 * f64::from(j) - 1.0), r))
+                .map(|j| {
+                    polar(
+                        (b.at.0 + shiver, b.at.1),
+                        side + 0.5 * k * (0.25 * f64::from(j) - 1.0),
+                        r,
+                    )
+                })
                 .collect();
             if k > 0.1 {
                 t.taper(&pts, 0.1, 0.1, FOAM).flat();

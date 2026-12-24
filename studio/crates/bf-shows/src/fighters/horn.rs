@@ -360,7 +360,11 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
     for b in s.blows.iter().filter(|b| b.slot > 0) {
         catches(fx, s, c, b);
     }
-    let first = s.blows.iter().find(|b| b.slot == 0 && b.landed() && !b.shielded).map(|b| b.ball);
+    let first = s
+        .blows
+        .iter()
+        .find(|b| b.slot == 0 && b.landed() && !b.shielded)
+        .map(|b| b.ball);
     for b in s.blows.iter().filter(|b| b.landed()) {
         // (the ball that was struck first has an ending of its own, whatever else burns it after that)
         if b.slot > 0 && Some(b.ball) == first {
