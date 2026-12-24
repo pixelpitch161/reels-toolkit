@@ -3,7 +3,7 @@
 use bf_sound::voice::engine2::play::{Mute, Register, Technique};
 
 use super::P::{C, H, L, S, T};
-use super::ways::{FALLS, RISES, STAC, STOP};
+use super::ways::{BOING, FALLS, RISES, STAC, STOP};
 use super::{N, OUT, Row, n, own, row};
 use crate::composer2::idiom::{Set, Way};
 
