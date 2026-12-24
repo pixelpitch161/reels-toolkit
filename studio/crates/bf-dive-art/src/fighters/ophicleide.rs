@@ -1,6 +1,8 @@
 //! Ophicleide, the snake game: a thick brass snake with key cups on its back crawls behind the ball and lies in everybody's
 //! way, slips out of its skin, turns the stage into an old computer game, and grows out of its head like Medusa's hair.
 
+use bf_picture::dive::tricks::*;
+
 use super::prelude::*;
 
 mod serpent;
@@ -13,6 +15,8 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => coil(fx, s, p, b),
         Slot::Lv2 => shed_skin(fx, s, p, b),
+        Slot::Lv3 => old_game(fx, s, p, b),
+        Slot::Low => bad_hair_day(fx, s, p, b),
         _ => {}
     }
 }
@@ -21,6 +25,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "snake" => snake(fx, s, it, b),
         "skin" => skin(fx, s, it, b),
+        "stone" => statue(fx, s, it, b),
         _ => {}
     }
 }
@@ -28,6 +33,8 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => strains(b),
+        Slot::Lv3 => in_the_game(p, b, who),
+        Slot::Low if who == p.who => sprouts(b),
         _ => Body::SAME,
     }
 }
@@ -36,6 +43,7 @@ fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "snake" => squeezed(it, b, who).and(bitten(it, b, who)),
         "skin" => clapped(it, b, who),
+        "stone" if it.came.who.contains(&who) => stands_still(it, b),
         _ => Body::SAME,
     }
 }
@@ -106,6 +114,10 @@ fn snake(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some((trail, from, long)) = lies(s, it, b.min(it.goes)) else {
         return;
     };
+    let Some(shown) = after_the_game(it, b) else {
+        return;
+    };
+    let long = long * eo(shown);
     let strike = strikes(it, b);
     if long.max(strike.map_or(0.0, |t| t.1)) < 0.05 || gone > 0.0 && (shed || gone > 1.6) {
         return;
@@ -132,7 +144,7 @@ fn snake(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         false => Coat::BRASS.turning(Coat::PAPER, seg(pales, 0.0, 1.7)),
     };
     let mut look = rests(&trail, from, b, &at);
-    look.size = whole(0.0) * if fresh { seg(b, 0.0, 0.5) } else { 1.0 };
+    look.size = whole(0.0) * eo(2.0 * shown.min(0.5)) * if fresh { seg(b, 0.0, 0.5) } else { 1.0 };
     look.tongue = hop(b.rem_euclid(2.0), 1.1, 1.8);
     if let Some((foe, k, jaw)) = strike {
         let (foot, way) = (s.foot(foe), angle(s.foot(it.by), s.foot(foe)));
@@ -394,4 +406,518 @@ fn shed_skin(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             );
         }
     }
+}
+
+// ---- SNAKE
+
+/// The screen of the old game, and what is black on it.
+const SCREEN: V3 = [178.0, 210.0, 118.0];
+const PIXEL: V3 = [50.0, 66.0, 40.0];
+/// When the game is over and the colours come back, and how long after the rules have the snake back its brass is seen again.
+const OVER: f64 = 0.9;
+const SHOWN: f64 = 0.35;
+
+/// How much of the snake shows after the game, more than 1 for all of it from head to tail; nothing while the game runs.
+fn after_the_game(it: &Stay, b: f64) -> Option<f64> {
+    let back = |from: f64| it.all("back").map(|t| t.b).find(|&t| t >= from);
+    let plays = it.last("plays", b).is_some_and(|t| back(t.b).unwrap_or(t.b + 4.0) > b);
+    let last = it.last("back", b).map_or(f64::INFINITY, |t| b - t.b - SHOWN);
+    (!plays && last > 0.0).then_some(last / 0.4)
+}
+
+/// A way of the race from square to square: where it goes, and whether that is out over an edge and in again at the opposite one.
+struct Tick {
+    at: (f64, f64),
+    way: f64,
+    round: bool,
+}
+
+/// The race, square by square: the first one is where it starts.
+fn ticks(s: &Scene, squares: &[Sq]) -> Vec<Tick> {
+    let (w, h) = (i32::from(s.geo.cols), i32::from(s.geo.rows));
+    let step = |p: Sq, q: Sq| {
+        // (it goes straight over gaps: the way on which nothing else lies between)
+        let far = |d: (i32, i32)| {
+            let on = |n: i32| {
+                let at = (i32::from(p.c) + n * d.0, i32::from(p.r) + n * d.1);
+                ((at.0.rem_euclid(w), at.1.rem_euclid(h)), at)
+            };
+            let there = |n: &i32| on(*n).0 == (i32::from(q.c), i32::from(q.r));
+            let n = (1..=w.max(h)).find(|n| there(n) || s.geo.on(on(*n).0.0, on(*n).0.1))?;
+            there(&n).then(|| (n, on(n).0 != on(n).1, dmath::atan2(f64::from(d.1), f64::from(d.0))))
+        };
+        let all = [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().filter_map(far);
+        all.min_by_key(|t| t.0).map_or((0.0, false), |t| (t.2, t.1))
+    };
+    let mut all: Vec<Tick> = (squares.windows(2))
+        .map(|w| {
+            let (way, round) = step(w[0], w[1]);
+            Tick {
+                at: s.at(w[1]),
+                way,
+                round,
+            }
+        })
+        .collect();
+    let way = all.first().map_or(0.0, |t| t.way);
+    let at = squares.first().map_or((0.0, 0.0), |q| s.at(*q));
+    all.insert(0, Tick { at, way, round: false });
+    all
+}
+
+/// Something black on the screen: `lines` of cells, `cell` big, `high` over the boards.
+fn black(s: &Scene, lines: &[&str], at: (f64, f64), cell: f64, high: f64) -> Plate {
+    sign(s, lines, at, cell, PIXEL)
+        .glowing(PIXEL, 0.55)
+        .sides([10.0, 14.0, 8.0])
+        .thick(high)
+        .up(high - 1.3 * cell)
+}
+
+/// One block of the snake, `wide` big.
+fn block(s: &Scene, at: (f64, f64), wide: f64) -> Plate {
+    black(s, &["#####"; 5], at, wide / 5.0, 30.0)
+}
+
+/// Its head as the old game had it, looking `way`: a square with two eyes and a square mouth, open or shut.
+fn square_head(s: &Scene, at: (f64, f64), way: f64, open: bool) -> Plate {
+    const OPEN: [&str; 7] = [
+        ".######", "#######", "####...", "####...", "####...", "#######", ".######",
+    ];
+    const SHUT: [&str; 7] = [
+        ".#####.", "#######", "#######", "####...", "#######", "#######", ".#####.",
+    ];
+    const CELL: f64 = 17.5;
+    let eye = |y: f64| {
+        let (x, y) = (at.0 - 0.6 * CELL, at.1 + y * CELL);
+        [(0.0, 0.0), (1.3, 0.0), (1.3, 1.1), (0.0, 1.1)].map(|q| (x + q.0 * CELL, y + q.1 * CELL))
+    };
+    black(s, if open { &OPEN } else { &SHUT }, at, CELL, 48.0)
+        .paint(&eye(-2.6), SCREEN, SCREEN)
+        .paint(&eye(1.5), SCREEN, SCREEN)
+        .turned(way)
+}
+
+/// The stage goes out and is the pale screen of an old game. The snake is a chain of black blocks that jumps on square by
+/// square, out over one edge and in at the other, and snaps whoever is in its way.
+fn old_game(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(race) = p.told("race") else { return };
+    let on = |r: i32| {
+        let late = 0.05 * f64::from(r);
+        eo(seg(b, -3.4 + late, -3.25 + late)) * (1.0 - eo(seg(b, OVER + late, OVER + 0.15 + late)))
+    };
+    let all = on(i32::from(s.geo.rows) / 2);
+    fx.out.dark = fx.out.dark.max(0.85 * all);
+    fx.lamps().fill([128.0, 196.0, 70.0], 0.85 * all);
+    for (c, r) in s.geo.squares() {
+        let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
+        fx.floor().rect(x, y, w, h, [6.0, 10.0, 4.0], on(r));
+        // (every square is one big cell of the screen)
+        fx.light().rect(x + 2.0, y + 2.0, w - 4.0, h - 4.0, SCREEN, 0.8 * on(r));
+    }
+    if !(-3.1..OVER).contains(&b) {
+        return;
+    }
+    let ticks = ticks(s, &race.sq);
+    let last = ticks.len() - 1;
+    let now = ((last as f64 + (b / race.n + 1e-6).floor()).max(0.0) as usize).min(last);
+    // (in the end it is back in front of the one it has bitten)
+    let end = p.told("back").and_then(|t| t.sq.first()).map(|q| s.at(*q));
+    let rests = (0..last)
+        .rev()
+        .find(|&i| end == Some(ticks[i].at))
+        .unwrap_or(last.saturating_sub(1));
+    let head = if b < 0.0 { now } else { rests };
+    // where every block lies: what it has raced over, and what was its body before
+    let was = p.told("was").map_or(&[][..], |t| &t.sq[1..]);
+    let bites = p.all("bite").filter(|t| t.b <= b).count();
+    let long = was.len().max(2) + bites;
+    let raced = ticks[..head].iter().rev().map(|t| t.at);
+    let chain = raced.chain(was.iter().map(|q| s.at(*q))).take(long);
+    for (i, at) in chain.enumerate() {
+        block(s, at, if i + 1 == long { 66.0 } else { 88.0 }).draw(fx);
+    }
+    // its head: it snaps at every other tick, and at the end it lunges at whom it bites
+    let half = (b / race.n).rem_euclid(1.0) > 0.5;
+    let at = &ticks[head];
+    let open = if b < 0.0 {
+        half || b > -0.5
+    } else {
+        (0.25..0.4).contains(&b)
+    };
+    let lunge = match b {
+        b if b < 0.0 => 0.0,
+        b if b < 0.5 => 46.0,
+        _ => 0.0,
+    };
+    let way = if b >= 0.0 { ticks[last].way } else { at.way };
+    square_head(s, polar(at.at, way, lunge), way, open).draw(fx);
+    // out over an edge, and in at the opposite one
+    if b < 0.0
+        && half
+        && let Some(next) = ticks.get(head + 1).filter(|t| t.round)
+    {
+        square_head(s, polar(at.at, next.way, 100.0), next.way, open).draw(fx);
+        square_head(s, polar(next.at, next.way, -100.0), next.way, open).draw(fx);
+    }
+    if lunge > 0.0 && ticks[last].round {
+        square_head(s, polar(ticks[last].at, way, lunge - 100.0), way, open).draw(fx);
+    }
+    // whom it bites: square splinters go out of him tick by tick, eight ways
+    for t in p.all("bite") {
+        let (Some(&foe), Some(q)) = (t.who.first(), t.sq.first()) else {
+            continue;
+        };
+        let u = b - t.b;
+        let at = ticks
+            .iter()
+            .rposition(|t| t.at == s.at(*q))
+            .map_or(0.0, |i| ticks[i].way);
+        let (mid, way) = s.side(foe, polar(s.at(*q), at, -60.0));
+        fx.blow(
+            mid,
+            Some(way),
+            [236.0, 255.0, 190.0],
+            if t.b < -0.01 { 1.0 } else { 1.7 },
+            u * s.beat,
+            p.sn.into(),
+        );
+        if (0.0..0.75).contains(&u) {
+            let step = (u / 0.125).floor();
+            for i in 0..8 {
+                let far = 62.0 + 17.0 * step;
+                let at = polar(s.at(*q), f64::from(i) * dmath::TAU / 8.0, far);
+                block(s, at, 20.0 - 2.0 * step).draw(fx);
+            }
+        }
+    }
+}
+
+/// Everybody is dark on the pale screen, the snake's own ball is gone, and whoever is bitten goes on and off three times.
+fn in_the_game(p: &Played, b: f64, who: usize) -> Body {
+    if p.told("race").is_none() {
+        return Body::SAME;
+    }
+    if who == p.who {
+        let k = seg(b, OVER, OVER + 0.35);
+        return match b {
+            b if b < -3.2 => Body::SAME,
+            _ if k <= 0.0 => Body::HIDDEN,
+            _ => Body {
+                scale: spring(k).max(0.05),
+                ..Body::SAME
+            },
+        };
+    }
+    let on = eo(seg(b, -3.4, -3.1)) * (1.0 - eo(seg(b, OVER, OVER + 0.3)));
+    let off = p.all("bite").filter(|t| t.who.contains(&who)).any(|t| {
+        let u = b - t.b;
+        (0.12..0.9).contains(&u) && (u - 0.12).rem_euclid(0.3) < 0.15
+    });
+    let dark = [0.42, 0.5, 0.3].map(|c| lerp(1.0, c, on));
+    Body {
+        tint: dark,
+        ring: 1.0 - 0.7 * on,
+        hidden: off,
+        ..Body::SAME
+    }
+}
+
+// ---- BAD HAIR DAY
+
+/// The yellow of their eyes, and of the light that falls out of them.
+const GLARE: V3 = [255.0, 222.0, 60.0];
+
+/// The snakes on its head: which way each looks, in eighths of a turn (from 8 on it only stands wild on top), and when it
+/// sprouts.
+const HAIR: [(f64, f64); 11] = [
+    (6.0, -3.0),
+    (1.0, -2.92),
+    (4.0, -2.84),
+    (7.0, -2.0),
+    (3.0, -1.94),
+    (0.0, -1.88),
+    (8.6, -1.82),
+    (5.0, -1.0),
+    (2.0, -0.95),
+    (9.4, -0.9),
+    (11.0, -0.85),
+];
+
+/// How open their eyes are.
+fn glares(b: f64) -> f64 {
+    eo(seg(b, -0.12, 0.02)) * (1.0 - eo(seg(b, 0.75, 1.05)))
+}
+
+/// Thin brass snakes shoot up out of its head, more of them on every beat. Then their eyes open, and yellow light falls down
+/// all eight lines from its square.
+fn bad_hair_day(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let light = glares(b);
+    fx.out.dark = fx
+        .out
+        .dark
+        .max(0.6 * eo(seg(b, -0.6, -0.1)) * (1.0 - eo(seg(b, 0.8, 1.2))));
+    for t in p.all("look") {
+        let Some((&from, squares)) = t.sq.split_first() else {
+            continue;
+        };
+        let Some(&last) = squares.last() else { continue };
+        let (from, way) = (s.at(from), t.n * dmath::TAU / 8.0);
+        let far = dist(from, s.at(last)) + if t.who.is_empty() { 50.0 } else { 0.0 };
+        let far = far * eo(seg(b, -0.06, 0.06));
+        for (wide, a, col) in [(34.0, 0.5, GLARE), (17.0, 0.5, mix(GLARE, WHITE, 0.5))] {
+            let edge = |r: f64, w: f64| {
+                let p = polar(from, way, r);
+                [polar(p, way + dmath::PI / 2.0, w), polar(p, way - dmath::PI / 2.0, w)]
+            };
+            let (a0, z) = (edge(40.0, 0.35 * wide), edge(far.max(41.0), wide));
+            let lane = [a0[0], z[0], z[1], a0[1]];
+            fx.floor().poly(&lane, col, a * light);
+            fx.light().poly(&lane, col, 0.8 * a * light);
+        }
+        if let Some(&foe) = t.who.first() {
+            fx.pool(s.foot(foe), 90.0, GLARE, 1.4 * light);
+        }
+    }
+    let mid = s.mid(p.who);
+    for (i, &(to, sprouts)) in HAIR.iter().enumerate() {
+        let i = i as f64;
+        let gone = ei(seg(b, 1.0 + 0.03 * i, 1.4 + 0.03 * i));
+        let grown = spring(seg(b, sprouts, sprouts + 0.5)) * (1.0 - gone);
+        if grown < 0.04 {
+            continue;
+        }
+        let looks = to < 8.0;
+        let way = to * dmath::TAU / 8.0;
+        // (wild first, all over the place; then each of the eight hangs over its line and doesn't stir)
+        let still = if looks {
+            eo(seg(b, -0.42, -0.06)) * (1.0 - eo(seg(b, 0.75, 1.1)))
+        } else {
+            0.0
+        };
+        let high = if looks { 0.95 } else { 1.25 };
+        let a = way + (1.0 - still) * 0.38 * wave(0.5 * b + 0.37 * i);
+        let e = lerp(high + 0.18 * wave(0.65 * b + 0.21 * i), 0.5, still);
+        let out = |a: f64, e: f64, r: f64| {
+            let (c, s) = (dmath::cos(e), dmath::sin(e));
+            moved(mid, (r * c * dmath::cos(a), r * c * dmath::sin(a), r * s))
+        };
+        let (root, tip) = (out(way, high, 34.0), out(a, e, 40.0 + 74.0 * grown));
+        const PARTS: u32 = 7;
+        let pts: Vec<(P3, f64)> = (0..=PARTS)
+            .map(|j| {
+                let u = f64::from(j) / f64::from(PARTS);
+                let belly = dmath::sin(dmath::PI * u) * grown;
+                let by = 15.0 * belly * wave(0.9 * u - 0.8 * b + 0.3 * i) * (1.0 - 0.6 * still);
+                let to = polar((0.0, 0.0), a + dmath::PI / 2.0, by);
+                (
+                    moved(between(root, tip, u), (to.0, to.1, 13.0 * belly)),
+                    lerp(9.5, 7.0, u),
+                )
+            })
+            .collect();
+        fx.pipe(&pts, mix(BRASS, FIRE, 0.12), 0.0);
+        let turn = |a: f64| (a + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI;
+        let face = faces_us(a);
+        let head = Head {
+            size: 0.46 * grown.min(1.1),
+            anger: 1.0,
+            open: glares(b),
+            jaw: 0.5 * glares(b),
+            nod: 0.25 * still,
+            ..Head::new(tip, face + still * turn(way - face))
+        };
+        head.draw(fx, &Coat::BRASS);
+        if looks {
+            fx.glow(moved(tip, (0.0, 0.0, 8.0)), 46.0, GLARE, 0.9 * light);
+        }
+        let age = (b - sprouts) * s.beat;
+        fx.chips(root, Some(way), age, 0.45, 3, 200.0, GOLD, i as u64);
+    }
+    for (i, foe) in p.all("stone").filter_map(|t| t.who.first()).enumerate() {
+        let (at, way) = s.side(*foe, s.foot(p.who));
+        fx.blow(
+            at,
+            Some(way),
+            GLARE,
+            if i == 0 { 1.4 } else { 1.0 },
+            b * s.beat,
+            i as u64,
+        );
+    }
+}
+
+/// Its ball gives a little under every new handful of hair.
+fn sprouts(b: f64) -> Body {
+    let k: f64 = [-3.0, -2.0, -1.0].iter().map(|&t| hop(b, t, t + 0.45)).sum();
+    let k = k + 0.8 * hop(b, -0.05, 0.4);
+    Body {
+        bar: 1.0 - seg(b, -3.0, -2.9) + seg(b, 1.2, 1.4),
+        squash: (1.0 + 0.12 * k, 1.0 - 0.12 * k),
+        ..Body::SAME
+    }
+}
+
+/// Whoever has looked into their eyes is a ball of stone, cracked, with its instrument cut into it. A pigeon sits down on it
+/// for the turn it misses. Then the stone falls off, and the pigeon is gone.
+fn statue(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    const STONE: V3 = [158.0, 156.0, 168.0];
+    let Some(&foe) = it.came.who.first() else { return };
+    let (mid, gone) = (s.mid(foe), b - it.goes);
+    let age = gone * s.beat;
+    if gone < 0.0 {
+        // (it climbs up him from his foot)
+        let k = seg(b, 0.1, 0.4);
+        if k > 0.0 {
+            let place = Place::facing(behind(mid, -4.0), stands_still(it, b).roll * dmath::PI / 180.0);
+            let edge = |r: f64| -> Vec<(f64, f64)> {
+                let top = lerp(-r, r, k);
+                (0..11)
+                    .map(|i| {
+                        let (x, y) = polar((0.0, 0.0), (f64::from(i) + 0.3) * dmath::TAU / 11.0, r);
+                        (x, y.min(top))
+                    })
+                    .collect()
+            };
+            let mut t = Tool::new(place);
+            t.slab(&edge(46.0), mix(STONE, SOOT, 0.4));
+            t.slab(
+                &edge(39.0).iter().map(|p| (p.0 - 5.0, p.1 + 5.5)).collect::<Vec<_>>(),
+                STONE,
+            );
+            if k >= 1.0 {
+                t.slab(
+                    &[
+                        (-33.0, 6.0),
+                        (-28.0, 26.0),
+                        (-10.0, 37.0),
+                        (-4.0, 28.0),
+                        (-19.0, 19.0),
+                        (-24.0, 5.0),
+                    ],
+                    mix(STONE, WHITE, 0.55),
+                );
+                // its cracks, and one more before it falls to pieces
+                let old = b > it.goes - 0.8;
+                for way in [
+                    [(43.0, 12.0), (31.0, 17.0), (27.0, 6.0)],
+                    [(-10.0, -43.0), (-6.0, -31.0), (-17.0, -24.0)],
+                    [(4.0, 44.0), (9.0, 30.0), (-2.0, 16.0)],
+                ]
+                .iter()
+                .take(if old { 3 } else { 2 })
+                {
+                    for w in way.windows(2) {
+                        t.rod(w[0], w[1], 3.6, mix(STONE, SOOT, 0.9));
+                    }
+                }
+            }
+            fx.tool(t);
+            if k >= 1.0 {
+                let place = Place::facing(behind(mid, -24.0), stands_still(it, b).roll * dmath::PI / 180.0);
+                fx.card(Card::instrument(foe, place).tint([0.5, 0.5, 0.6]));
+            }
+            for i in 0..5u32 {
+                let x = 26.0 * (f64::from(i) - 2.0);
+                fx.puff(moved(mid, (x, 0.0, lerp(-40.0, 40.0, k))), 17.0, STONE, k, u64::from(i));
+            }
+        }
+    }
+    // the pigeon: it comes for the turn he misses, sits down on him, nods, and flies off as he falls to pieces
+    if let Some(t) = it.last("pigeon", it.goes + 9.0) {
+        // (at the back it sits a little lower, or it would be up behind the ribbon)
+        let room = headroom(s, mid) - 78.0;
+        let top = moved(mid, (0.0, 0.0, 36.0_f64.min(room - mid.2).max(8.0)));
+        let comes = Throw::new((top.0 + 330.0, top.1 + 10.0, 300.0), top, 20.0);
+        let goes = Throw::new(top, (top.0 - 380.0, top.1 - 10.0, 330.0), 30.0);
+        let u = b - t.b;
+        let (at, way, open) = match gone {
+            g if g > 0.0 => (goes.at(ei(seg(g, 0.0, 1.3))), dmath::PI - 0.5, 1.0),
+            _ => (
+                comes.at(eo(seg(u, -0.5, 0.55))),
+                dmath::PI - 0.5,
+                1.0 - seg(u, 0.45, 0.75),
+            ),
+        };
+        if u > -0.5 && gone < 1.3 {
+            // (it pecks at the stone, twice)
+            let pecks = hop(u, 0.95, 1.2) + hop(u, 1.3, 1.55);
+            pigeon(at, way, (open, flaps(b, 4.0)), 0.95 * pecks, b).draw(fx);
+        }
+        let land = (u - 0.55) * s.beat;
+        for i in 0..4u32 {
+            let by = 26.0 * (f64::from(i) - 1.5);
+            fx.puff(moved(top, (by, 0.0, 0.0)), 15.0, SMOKE, land / 0.45, u64::from(i));
+        }
+    }
+    if gone >= 0.0 {
+        for (i, col) in [STONE, mix(STONE, WHITE, 0.4), mix(STONE, SOOT, 0.4)]
+            .into_iter()
+            .enumerate()
+        {
+            fx.chips(mid, None, age, 0.9, 9, 260.0, col, u64::from(it.id) + i as u64);
+        }
+        cloud(fx, mid, 70.0, 7, mix(STONE, WHITE, 0.4), gone / 0.9, it.id);
+    }
+}
+
+/// It doesn't stir while it is stone, and hops out of it.
+fn stands_still(it: &Stay, b: f64) -> Body {
+    let gone = b - it.goes;
+    let lands = it.last("pigeon", b).map_or(-1.0, |t| b - t.b - 0.55);
+    let shakes = seg(gone, -0.7, -0.05) * wave(5.0 * b) * f64::from(u8::from(gone < 0.0));
+    Body {
+        by: (0.0, 0.0, 26.0 * hop(gone, 0.0, 0.7)),
+        roll: 7.0 * wave(1.6 * lands) * (1.0 - seg(lands, 0.0, 0.6)) * f64::from(u8::from(lands > 0.0)) + 4.0 * shakes,
+        glow: 0.35 * hop(b, -0.05, 0.3),
+        bar: 1.0 - seg(lands, -0.3, 0.0) + seg(gone, 0.1, 0.4),
+        ..Body::SAME
+    }
+}
+
+/// A pigeon at `at` that looks `way`: gray and blue, green at its neck, with two dark bars on each wing. It nods `nod` deep.
+fn pigeon(at: P3, way: f64, wings: (f64, f64), nod: f64, b: f64) -> Critter {
+    const GRAY: V3 = [150.0, 160.0, 190.0];
+    const PALE: V3 = [196.0, 204.0, 224.0];
+    const DARK: V3 = [78.0, 80.0, 108.0];
+    const FEET: V3 = [236.0, 92.0, 96.0];
+    const NECK: V3 = [72.0, 158.0, 128.0];
+    let bob = 3.0 * wave(b).abs() * (1.0 - wings.0);
+    let mut c = Critter::new(at, way, 0.95);
+    c.legs(&[(2.0, 8.0)], 15.0, 4.0, (b, 0.0), FEET, FEET)
+        .limb((-16.0, 0.0, 28.0), (12.0, 0.0, 30.0), 15.0, 20.0, GRAY)
+        .plate(
+            &[
+                (-24.0, -10.0, 34.0),
+                (-54.0, -9.0, 26.0),
+                (-54.0, 9.0, 26.0),
+                (-24.0, 10.0, 34.0),
+            ],
+            DARK,
+        )
+        .from((16.0, 0.0, 40.0), 0.0, nod)
+        .limb((0.0, 0.0, 0.0), (8.0, 0.0, 22.0 + bob), 14.0, 11.0, NECK)
+        .ball((10.0, 0.0, 34.0 + bob), 13.0, GRAY)
+        .limb((21.0, 0.0, 32.0 + bob), (32.0, 0.0, 28.0 + bob), 5.0, 3.2, DARK)
+        .ball((21.0, 0.0, 36.0 + bob), 4.4, WHITE)
+        .eyes_open((15.0, 8.5, 38.0 + bob), 6.0, (at.0 - 60.0, at.1 + 300.0, 60.0), 1.0);
+    c.from((0.0, 0.0, 0.0), 0.0, 0.0);
+    if wings.0 > 0.05 {
+        c.wings((6.0, 14.0, 38.0), (58.0, 34.0), wings.0, wings.1, PALE);
+    } else {
+        for side in [-1.0, 1.0] {
+            c.plate(
+                &[
+                    (16.0, 19.0 * side, 38.0),
+                    (-8.0, 20.0 * side, 42.0),
+                    (-40.0, 12.0 * side, 26.0),
+                    (-6.0, 21.0 * side, 20.0),
+                ],
+                PALE,
+            )
+            .limb((-12.0, 21.0 * side, 38.0), (-16.0, 21.0 * side, 26.0), 2.6, 2.6, DARK)
+            .limb((-22.0, 19.0 * side, 35.0), (-26.0, 19.0 * side, 26.0), 2.6, 2.6, DARK);
+        }
+    }
+    c
 }
