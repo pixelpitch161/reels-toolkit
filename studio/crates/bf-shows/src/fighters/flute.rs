@@ -1707,11 +1707,15 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
 const LEAVES: f64 = 2.8;
 const GONE: f64 = 3.55;
 
-/// Whom the snake of `shot` has asked to dance: the ball it struck, if that is still there.
+/// Whom the snake of `shot` has asked to dance: the ball it struck, if that is still there. Where both have struck the same
+/// one, the first has asked first, and the other goes to pieces.
 fn partner<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
     let b = blow_of(s, shot)?;
     let gone = s.blows.iter().any(|x| x.ball == b.ball && x.popped);
-    (!b.shielded && !gone && b.landed()).then_some(b)
+    let taken = (s.shots.iter())
+        .filter(|t| t.i < shot.i)
+        .any(|t| blow_of(s, t).is_some_and(|x| x.ball == b.ball));
+    (!b.shielded && !gone && !taken && b.landed()).then_some(b)
 }
 
 /// How far the couple `i` has turned by the beat `b`: half round on 1, half round on 1.5, and then they whirl.
