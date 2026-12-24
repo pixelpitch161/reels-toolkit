@@ -634,7 +634,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 form: Form::EveryBall,
                 beats: &[(0, 0.9)],
                 power: 1.25,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,

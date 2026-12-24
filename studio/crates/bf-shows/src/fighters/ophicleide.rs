@@ -2,15 +2,26 @@
 //! snake in the world, one actor in all four: a brass tube of a snake with round keys for spots and emerald eyes, its own
 //! glass ball the rattle on its tail. It is sly, and it is never to blame.
 //!
-//! - Ordinary, Whiplash (wave, plain hit): its own ball cracks it like a whip, head first into the enemy. Then it has
-//!   whiplash: a white neck brace clicks shut round its neck, one more every time (it is all neck).
+//! - Ordinary, Whiplash (wave, plain hit): its own ball jerks it back and cracks it like a whip, nose first into the enemy.
+//!   Then it has whiplash: a white neck brace clicks shut round its neck, one more every time (it is all neck). It is
+//!   thrown over the top or under it, where no other ball lies, in the middle row this way once and that way once.
+//! - LV2, FORBIDDEN FRUIT (FREEZE): a tree shoots up beside the enemy, and a snake hangs out of it with an apple. The
+//!   enemy bites; it gets dark; the snake drops the apple at its feet and points with its tongue: that one did it. The
+//!   bolt comes, the garden withers, and a fig leaf comes down on what the enemy is ashamed of: it stays under it for as
+//!   long as it is frozen.
+//! - LV3, SNAKE (TRAP): the old game on the old telephone. It slides in under the enemy, whose glass is the food; the snake
+//!   crawls in over its edge, turns into squares and bites. It goes on running, round the enemy: into its own tail.
+//! - LOW, BAD HAIR DAY (EVERY BALL): Medusa at the beauty parlour, asleep, her hair in curlers, cucumber on her eyes. The
+//!   snake borrows the slices one by one, puts them on its own eyes, and she wakes: whoever she looks at is stone. Then it
+//!   holds up the mirror. The camera keeps her in the picture (`page/camera/acts.rs`).
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg,
-    sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, grow, hex, mix, up,
+    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, grow, hex, luma, mix,
+    up,
 };
 
 /// The show.
@@ -35,7 +46,7 @@ fn wears(fx: &mut Fx, w: &Worn) {
     }
 }
 
-/// Its old brass, the bands across its back, its belly; its keys and the rings they sit in.
+/// Its old brass, the bands across its back; its keys and the rings they sit in.
 const HIDE: Col = hex(0xd9a92c);
 const BAND: Col = hex(0x8f6a16);
 const KEY: Col = hex(0xffe98f);
@@ -455,6 +466,9 @@ fn dark(_: f64) -> f64 {
     0.0
 }
 
+/// How many steps a plain bow of its body is drawn in.
+const STEPS: u32 = 10;
+
 /// How many steps its body bends in.
 const BENDS: usize = 40;
 
@@ -522,7 +536,7 @@ fn struck(shot: &Shot, to: P, dir: f64) -> Crack {
     let (touch, way) = shot.at(1.0);
     // nose first onto the glass, whatever way its line comes in; where something stopped the shot, there
     let (tip, way) = if dist(touch, to) < 1.7 {
-        let way = lerp_way(way, angle(touch, to), 0.75);
+        let way = turn(way, angle(touch, to), 0.75);
         (polar(to, way, -1.02), way)
     } else {
         (touch, way)
@@ -648,7 +662,10 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
     let steps = (pts.len() - 1) as f64;
     for (i, p) in pts.iter_mut().enumerate() {
         let u = i as f64 / steps;
-        *p = (p.0 + (neck.0 - last.0) * u * u * hold, p.1 + (neck.1 - last.1) * u * u * hold);
+        *p = (
+            p.0 + (neck.0 - last.0) * u * u * hold,
+            p.1 + (neck.1 - last.1) * u * u * hold,
+        );
     }
     let mut face = MEAN;
     if b < -3.0 {
@@ -697,9 +714,9 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
     }
     let (head, a) = along_path(&pts, 1.0);
     let a = if b >= 0.0 {
-        lerp_way(way, a, home)
+        turn(way, a, home)
     } else {
-        lerp_way(a, way, seg(lash, 0.55, 1.0))
+        turn(a, way, seg(lash, 0.55, 1.0))
     };
     body(fx, MID + 0.7, &pts, (THIN, THICK), 0.0, &dark);
     // the braces it has from before, and the one it gets now
@@ -730,7 +747,11 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         }
     }
     // (its crown stays on the same side from the crack on, however steep it lies)
-    let crown = if b < -0.5 || (cos(a) >= 0.0) == (dir > 0.0) { 1.0 } else { -1.0 };
+    let crown = if b < -0.5 || (cos(a) >= 0.0) == (dir > 0.0) {
+        1.0
+    } else {
+        -1.0
+    };
     let place = Place::along(up(head, MID + 1.0), a).scaled(1.0 - 0.5 * flat, crown * (1.0 + 0.4 * flat));
     let mut t = Tool::new(place);
     profile(&mut t, &face);
@@ -743,11 +764,6 @@ fn pts_short(pts: &[P], u: f64) -> Vec<P> {
     (0..n)
         .map(|i| along_path(pts, u * f64::from(i) / f64::from(n - 1)).0)
         .collect()
-}
-
-/// The angle `a` turned toward `b` by `u`, the short way.
-fn lerp_way(a: f64, b: f64, u: f64) -> f64 {
-    bf_picture::page::strike::geom::turn(a, b, u)
 }
 
 // ---- FORBIDDEN FRUIT
@@ -974,6 +990,7 @@ fn bait(c: P, dir: f64) -> P {
 
 /// The tree, the snake in it with the apple, the bite, the cloud, the bolt; and it was never there.
 fn forbidden_fruit(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let c = s.aim.unwrap_or(s.to);
     let dir = s.dir();
     let foot = (c.0 - dir * TREE.0, c.1 + TREE.1);
@@ -1012,7 +1029,7 @@ fn forbidden_fruit(fx: &mut Fx, s: &Strike) {
     let dead = s.on(0.1, 1.0);
     let bare = eio(s.on(0.6, 2.4));
     tree(fx, s, foot, grown, dead, bare, false);
-    climbs(fx, s, c, foot, dir, grown);
+    climbs(fx, s, foot, dir, grown);
     tree(fx, s, foot, grown, dead, bare, true);
     fruit(fx, s, c, dir, grown);
     // leaves shaken loose as it shoots up, and all of them as it dies
@@ -1049,8 +1066,7 @@ fn forbidden_fruit(fx: &mut Fx, s: &Strike) {
 }
 
 /// The snake: over the grass, round the trunk, out of the leaves with its apple; how it hangs there says what it thinks.
-fn climbs(fx: &mut Fx, s: &Strike, c: P, foot: P, dir: f64, grown: f64) {
-    let _ = c;
+fn climbs(fx: &mut Fx, s: &Strike, foot: P, dir: f64, grown: f64) {
     if grown < 0.2 {
         return;
     }
@@ -1072,18 +1088,14 @@ fn climbs(fx: &mut Fx, s: &Strike, c: P, foot: P, dir: f64, grown: f64) {
     }
     for (i, y) in [0.75, 1.85].into_iter().enumerate() {
         let y = foot.1 - y;
-        let round = curve_(
+        let round = curve(
             (foot.0 - 0.62 * dir, y + 0.12),
             (foot.0, y + 0.42),
             (foot.0 + 0.62 * dir, y - 0.42),
+            STEPS,
         );
         body(fx, MID + 0.6 + 0.05 * i as f64, &round, (THICK, THICK), 0.35, &dark);
     }
-}
-
-/// A quarter of a bent line in eight steps.
-fn curve_(a: P, b: P, c: P) -> Vec<P> {
-    bf_picture::page::strike::geom::curve(a, b, c, 10)
 }
 
 /// Its neck out of the leaves, its head, the apple in its mouth: it swings it before the enemy; as it gets dark it looks
@@ -1113,7 +1125,7 @@ fn fruit(fx: &mut Fx, s: &Strike, c: P, dir: f64, grown: f64) {
         (neck_end.0 - 0.45 * dir, neck_end.1 - 0.6 + 0.3 * tilt.min(0.0)),
         neck_end,
     ];
-    let neck = bf_picture::page::strike::geom::smooth(&bend, 8);
+    let neck = smooth(&bend, 8);
     body(fx, MID + 1.7, &neck, (THICK, THICK), 0.0, &dark);
     let way = if dir > 0.0 { tilt } else { PI - tilt };
     let face = if s.b < -1.0 {
@@ -1665,6 +1677,7 @@ fn food(fx: &mut Fx, c: P, dir: f64, b: f64) {
 
 /// The game, from the phone that comes in under the enemy to the bite; after it what it left on the ball goes on with it.
 fn snake(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let c = s.aim.unwrap_or(s.to);
     let dir = s.dir();
     let b = s.b;
@@ -1900,7 +1913,7 @@ const EYE: f64 = 0.74;
 
 /// `col` turned to stone by `k`.
 fn petrified(col: Col, k: f64) -> Col {
-    let l = bf_picture::page::strike::luma(col) / 255.0;
+    let l = luma(col) / 255.0;
     mix(col, mix(STONE[0], STONE[1], l), k)
 }
 
@@ -2442,12 +2455,15 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
     let out = polar(s.me, angle(s.me, wait), 0.94);
     // where the end of its neck is
     let over = (c.0 - 0.5 * dir, c.1 - 4.1);
-    // the mirror goes where no ball is, the hand that holds it over that
-    let glass = (0..9)
-        .map(|i| (c.0 + 3.0 * dir, c.1 + 0.5 - 0.4 * f64::from(i)))
-        .reduce(|p, q| if room(s, q) > room(s, p) + 0.05 { q } else { p })
+    // the mirror goes where neither it nor the head that holds it is over a ball
+    let hand = |glass: P| (c.0 + 1.9 * dir, glass.1 - 2.9);
+    let free = |glass: P| room(s, glass).min(room(s, hand(glass)));
+    let glass = (0..12)
+        .map(|i| (c.0 + 3.0 * dir, c.1 + 0.6 - 0.4 * f64::from(i)))
+        .filter(|&glass| hand(glass).1 > 1.2)
+        .reduce(|p, q| if free(q) > free(p) + 0.05 { q } else { p })
         .unwrap_or(c);
-    let hold = (c.0 + 1.9 * dir, glass.1 - 2.9);
+    let hold = hand(glass);
     let mut at = along(out, wait, come);
     at = along(at, pluck(-dir), eio(s.on(-2.95, -2.5)));
     at = along(at, wait, eio(s.on(-2.45, -2.1)));
@@ -2459,7 +2475,7 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
         (out.0 + at.0) / 2.0 - 0.6 * dir,
         out.1.min(at.1) - 1.3 * come * (1.0 - leave),
     );
-    let body_ = curve_(out, bulge, at);
+    let body_ = curve(out, bulge, at, STEPS);
     body(fx, h, &body_, (THIN, THICK), 0.0, &dark);
     let side = if cos(way) >= 0.0 { -1.0 } else { 1.0 };
     if b < -1.2 {

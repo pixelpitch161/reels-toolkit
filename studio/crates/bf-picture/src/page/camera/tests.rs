@@ -331,7 +331,7 @@ fn no_blow_lands_out_of_sight() {
 /// a little. The camera leaves an eighth after the last blow and takes one to two and a half beats, so CATHEDRAL is there
 /// for its end only in half its turns, and SLINGSHOT, whose second blow comes late, in hardly any. A better plan raises
 /// these; nothing lowers them.
-const SEEN: [f64; 5] = [0.95, 0.4, 0.75, 0.0, 0.7];
+const SEEN: [f64; 6] = [0.95, 0.4, 0.75, 0.0, 0.7, 0.5];
 
 /// Every attack that wants more of the camera than its blow gets it: in real matches, one to four a side, what its row of
 /// [`acts::ACTS`] names is in the picture over the beats it names, from the frame the camera can be there on ([`SEEN`]).
