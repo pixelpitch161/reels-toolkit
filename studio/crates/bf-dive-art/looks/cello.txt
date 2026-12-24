@@ -1,0 +1,14 @@
+# Hold still: whoever wears the apple is shot and throws it to a friend, and on the Cello's next turn that one is shot; and one
+# enemy alone
+* hold still; CELLO:a>0,3,a>0,4 + HARP | TUBA:- + FLUTE:-; plain 0,3 1,1 | 3,1 5,4; 1: -3.5..2.5 /0.5
+* the next one; CELLO:a>0,3,a>0,4 + HARP | TUBA:- + FLUTE:-; plain 0,3 1,1 | 3,1 5,4; 5: -3.5..2.5 /0.5
+alone; CELLO:a>1,3 | TUBA; plain 0,3 | 4,1; 1: -4..2.5 /0.5
+# LOVE HURTS: over to the cactus, and back again on its next turn
+* love hurts; CELLO:2>0,3 | TUBA:-; plain 0,2 | 4,3; 1: -4..6.5 /0.5
+love over a gap; CELLO:2 | TUBA:-; twin 1,2 | 1,6; 1: -3.5..5.5 /0.5
+# TAKE A BOW
+* take a bow; CELLO:3>1,3 | TUBA; plain 0,3 | 3,2; 1: -4..2.5 /0.5
+take a bow at three; CELLO:3 + HARP + VIOLA | TUBA + FLUTE + OBOE; plain 0,3 2,6 1,1 | 4,1 5,4 3,3; 1: -3.5..2 /0.25
+# LAST TRY, HONEST: over a neighbour in the row, and beside a gap
+* last try; CELLO:low>1,4 + HARP | TUBA + FLUTE; plain 0,4 0,0 | 3,2 5,2; 1: -4..3 /0.5
+last try over a gap; CELLO:low + HARP | TUBA + FLUTE; pit 0,4 1,0 | 1,2 5,2; 1: -4..3 /0.5
