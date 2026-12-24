@@ -387,17 +387,40 @@ fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 const HURLS: f64 = -0.7;
 const HALF: f64 = 148.0;
 
-/// A red plank with a white stripe, lying level, its middle at `at`, pointing toward `ang`, from `x0` to `x1` along it.
+/// A red plank with a white stripe and two nails, lying level, its middle at `at`, pointing toward `ang`, from `x0` to `x1` along
+/// it: sawn off at its ends, and splintered in its middle once it has snapped there.
 fn plank(fx: &mut Fx, at: P3, ang: f64, (x0, x1): (f64, f64)) {
-    if x1 - x0 < 8.0 {
+    const WIDE: f64 = 20.0;
+    const SAWN: V3 = [226.0, 176.0, 118.0];
+    if x1 - x0 < 24.0 {
         return;
     }
-    let side = |w: f64| [(x0, -w), (x1, -w), (x1, w), (x0, w)];
+    let edge = |x: f64, w: f64| -> Vec<(f64, f64)> {
+        let teeth = [0.0, 9.0, -5.0, 10.0, -3.0, 5.0];
+        let teeth = teeth.map(|t| if x.abs() < 10.0 { t * x.signum() } else { 0.0 });
+        (0..6).map(|i| (x + teeth[i], w * (0.4 * i as f64 - 1.0))).collect()
+    };
+    let side = |x0: f64, x1: f64, w: f64| -> Vec<(f64, f64)> {
+        edge(x0, w).into_iter().chain(edge(x1, w).into_iter().rev()).collect()
+    };
     let mut under = Tool::new(Place::level((at.0, at.1 - 0.5, at.2 - 10.0), ang));
-    under.slab(&side(20.0), UNDER);
+    under.slab(&side(x0, x1, WIDE), UNDER);
     fx.tool(under);
     let mut t = Tool::new(Place::level(at, ang));
-    t.slab(&side(20.0), BOARD).slab(&side(5.0), STRIPE).flat();
+    t.slab(&side(x0, x1, WIDE), BOARD)
+        .slab(&side(x0, x1, 5.5), STRIPE)
+        .flat();
+    for x in [x0, x1] {
+        let into = if x == x0 { 1.0 } else { -1.0 };
+        if x.abs() < 10.0 {
+            continue;
+        }
+        t.slab(&side(x.min(x + 11.0 * into), x.max(x + 11.0 * into), WIDE), SAWN)
+            .flat();
+        for y in [-12.5, 12.5] {
+            t.dot((x + 25.0 * into, y), 4.4, UNDER).flat();
+        }
+    }
     fx.tool(t);
 }
 
@@ -470,8 +493,11 @@ fn point_taken(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     splinters(fx, (x, y + 10.0, h + 8.0), None, age, 8, p.sn);
 }
 
-/// How long before and after the beat the plank sweeps round.
-const SWEEP: (f64, f64) = (0.32, 0.22);
+/// How long before the beat the plank starts to sweep round, how long it sticks where it hits somebody, and when it is all the
+/// way round.
+const SWEEP: (f64, f64, f64) = (0.32, 0.11, 0.38);
+/// How long after its last swing it snaps.
+const SNAPS: f64 = 0.5;
 
 /// Which way the plank points at beat `b`, and how far it has jumped off the horns: once round for every swing, over the first
 /// friend it hits on the beat; without any it comes down on its own head.
@@ -479,7 +505,7 @@ fn sweeps(s: &Scene, it: &Stay, b: f64) -> (f64, f64) {
     let (mut ang, mut lift) = (0.05 * wave(0.7 * b), 0.0);
     for t in it.all("swing") {
         let u = b - t.b;
-        if !(-SWEEP.0..SWEEP.1).contains(&u) {
+        if !(-SWEEP.0..SWEEP.2).contains(&u) {
             continue;
         }
         let hits = t.who.get(1).map(|&v| {
@@ -493,7 +519,7 @@ fn sweeps(s: &Scene, it: &Stay, b: f64) -> (f64, f64) {
         let half = hits.unwrap_or(dmath::TAU);
         ang += match u < 0.0 {
             true => half * ei(1.0 + u / SWEEP.0),
-            false => lerp(half, dmath::TAU, eo(u / SWEEP.1)),
+            false => lerp(half, dmath::TAU, eo(seg(u, SWEEP.1, SWEEP.2))),
         };
         if hits.is_none() {
             lift = 62.0 * bump(seg(u, -0.26, 0.0));
@@ -538,15 +564,15 @@ fn on_its_horns(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let (x, y, h) = s.top(on);
-    let out = b - it.goes;
+    let out = b - it.goes - SNAPS;
     let grown = spring(seg(b, 0.0, 0.3)) * (1.0 - ei(seg(out, 0.45, 0.75)));
     let (ang, lift) = sweeps(s, it, b);
     let quivers = 0.10 * (1.0 - seg(b, 0.0, 0.9)) * wave(4.0 * b);
     if out < 0.0 {
         plank(fx, (x, y + 4.0, h + 4.0 + lift), ang + quivers, (-HALF, HALF));
-    } else if out < 1.5 {
+    } else if out < 1.4 {
         // it snaps: one half falls to each side
-        let gone = ei(seg(out, 1.0, 1.5));
+        let gone = ei(seg(out, 1.0, 1.4));
         let foot = s.foot(on);
         for side in [-1.0, 1.0] {
             let u = seg(out, 0.0, 0.5);
@@ -565,10 +591,10 @@ fn on_its_horns(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     for t in it.all("swing") {
         let u = b - t.b;
         let Some(&q) = t.sq.first() else { continue };
-        if (-SWEEP.0..SWEEP.1 + 0.1).contains(&u) {
+        if (-SWEEP.0..SWEEP.2 + 0.1).contains(&u) {
             for i in 0..2 {
                 let a = ang + dmath::PI * f64::from(i);
-                let fades = 1.0 - seg(u, 0.05, SWEEP.1 + 0.1);
+                let fades = 1.0 - seg(u, SWEEP.1, SWEEP.2 + 0.1);
                 fx.arc3(
                     (x, y, h + 4.0),
                     0.96 * HALF,
