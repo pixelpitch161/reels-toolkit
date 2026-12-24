@@ -48,7 +48,11 @@ fn fold(s: &Scene, p: &Played, b: f64) -> Option<Fold> {
     .into_iter()
     .enumerate()
     .map(|(i, l)| {
-        let (col, k) = if i % 2 == 0 { (PALE, 0.75) } else { (MAGENTA, 0.85) };
+        let (col, k) = if i % 2 == 0 {
+            ([248.0, 176.0, 224.0], 0.7)
+        } else {
+            (MAGENTA, 0.85)
+        };
         let k = k * seg(tilt, 0.0, 0.5);
         l.painted(col, k).glowing(col, 0.12 * k).thick(9.0).sides(DEEP)
     })

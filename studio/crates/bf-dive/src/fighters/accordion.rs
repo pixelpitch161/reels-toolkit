@@ -208,7 +208,7 @@ fn snap(fight: &mut Fight, it: It, who: usize, at: At) {
 
 // ---- Short cut
 
-/// The row in which `foe` stands, or the nearest of its copies: which way, and how many squares away.
+/// The row in which `foe` stands, and its place there, from 0. Or the shortest one up to the last of its copies in it.
 fn its_row(fight: &Fight, me: usize, foe: usize) -> Option<(Vec<At>, usize)> {
     let mut best: Option<(Vec<At>, usize)> = None;
     for dir in [0, 2, 4, 6].map(Dir) {
