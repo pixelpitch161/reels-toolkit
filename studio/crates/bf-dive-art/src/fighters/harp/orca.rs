@@ -196,3 +196,30 @@ pub fn tail(fx: &mut Fx, at: &Pose, waves: f64, sorted: P3, floor: Option<f64>) 
     }
     cut.draw(fx, sorted, floor);
 }
+
+const ICE: Stone = Stone([255.0, 255.0, 255.0], [196.0, 228.0, 250.0], [112.0, 164.0, 214.0]);
+
+/// Splinters of the floor's ice that stand up all round `at`, `r` away, as something bursts out there: `k` of the way up.
+pub fn crown(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, k: f64, seed: u32) {
+    if k < 0.03 {
+        return;
+    }
+    for i in 0..11u32 {
+        let d = |n: u64| dice(seed + 17 * i, n);
+        let way = (f64::from(i) + 0.5 * d(1)) * dmath::TAU / 11.0;
+        let foot = polar(at, way, r + 10.0 * d(2));
+        if !s.geo.holds(foot) {
+            continue;
+        }
+        let pose = Pose::new(up(foot, 0.0), way, k);
+        let wide = 15.0 + 8.0 * d(3);
+        let tip = (26.0 + 22.0 * d(5), 8.0 * (d(6) - 0.5), 52.0 + 44.0 * d(4));
+        let (left, right, out) = ((-6.0, -wide, 0.0), (-6.0, wide, 0.0), (15.0, 0.0, 0.0));
+        let mut cut = Cut::new();
+        cut.part(4.0)
+            .sheet(&pose, &[left, right, tip], ICE)
+            .sheet(&pose, &[right, out, tip], ICE)
+            .sheet(&pose, &[out, left, tip], ICE);
+        cut.draw(fx, up(foot, 0.0), None);
+    }
+}
