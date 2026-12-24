@@ -2,9 +2,10 @@
 //! worm's body, a coil that walks, what one is squeezed in, a ruff, and what one blows balloons up with.
 //!
 //! - Ordinary, Bellows bite (wave, dig): a caterpillar that is a bellows inches over the page, eats its way through the
-//!   music and bites the enemy. The first time it burps, folds itself up and flies home as a butterfly; the second time it
-//!   has had too much for that, gets as high as a ball, drops, and walks; the third time one tastes bad: it goes green,
-//!   spits one out and wipes its tongue on the page.
+//!   music and bites the enemy. The first time it shakes it, burps, folds itself up and flies home as a butterfly; the second
+//!   time it swallows it whole: a lump goes down through the bellows, fold after fold, and out at the other end, plop, and
+//!   the enemy walks home round it; the third time one tastes bad: it goes green, spits one out and wipes its tongue on the
+//!   page.
 //! - LV2, POLKA (3 shots): the toy that walks down stairs. End over end the coil comes over the page, puts its first ring
 //!   round the enemy, pours the rest over after it, wants to walk on, cannot with the enemy in it, and flies back in a
 //!   tangle; the accordion pulls at the one end, and the enemy comes out of it like a top.
@@ -22,7 +23,7 @@ use bf_picture::page::strike::geom::{
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix,
-    thud, up,
+    up,
 };
 
 /// The show.
@@ -127,7 +128,13 @@ fn calm(shot: &Shot, d: f64) -> P {
 /// A bellows over the page through `spine` (points and the way it runs there): a fold between each two, `w` half its
 /// width at the ridges.
 fn folds(t: &mut Tool, spine: &[(P, f64)], w: f64) {
-    for q in spine.windows(2) {
+    stretched(t, spine, |_| w);
+}
+
+/// The same, each fold `wide` in its own way (by its number from the head).
+fn stretched(t: &mut Tool, spine: &[(P, f64)], wide: impl Fn(usize) -> f64) {
+    for (i, q) in spine.windows(2).enumerate() {
+        let w = wide(i);
         let ((p0, a0), (p1, a1)) = (q[0], q[1]);
         let mid = (0.5 * (p0.0 + p1.0), 0.5 * (p0.1 + p1.1));
         let a = angle(p0, p1);
@@ -146,6 +153,8 @@ fn folds(t: &mut Tool, spine: &[(P, f64)], w: f64) {
 /// How long its body is, in balls, and how many folds it has.
 const LONG: f64 = 4.3;
 const FOLDS: usize = 7;
+/// How big its head is drawn: its jaws go round a whole ball.
+const HEAD: f64 = 1.3;
 
 /// Its head: it looks the way `way`, its jaws are open by `open` (radians), its cheeks full by `fat`, and it is as green as
 /// `sick` says.
@@ -154,12 +163,13 @@ fn head(fx: &mut Fx, at: P3, way: f64, open: f64, fat: f64, sick: f64) {
     // two jaws hinged beside each other, with a keyboard for teeth
     for side in [-1.0, 1.0] {
         let a = way + side * open;
-        let hinge = off((at.0, at.1), way, -0.1, side * 0.2);
-        let mut t = Tool::new(Place {
+        let hinge = off((at.0, at.1), way, -0.1 * HEAD, side * 0.2 * HEAD);
+        let place = Place {
             at: up(hinge, at.2),
             x: (cos(a), sin(a)),
             y: (-side * sin(a), side * cos(a)),
-        });
+        };
+        let mut t = Tool::new(place.scaled(HEAD, HEAD));
         for i in 0..5 {
             let x = 0.3 + 0.25 * f64::from(i);
             let long = if i == 4 { 0.16 } else { 0.27 };
@@ -188,11 +198,12 @@ fn head(fx: &mut Fx, at: P3, way: f64, open: f64, fat: f64, sick: f64) {
             .flat();
         fx.tool(t);
     }
-    let mut t = Tool::new(Place {
+    let place = Place {
         at: (at.0, at.1, at.2 + 0.1),
         x: (cos(way), sin(way)),
         y: (-sin(way), cos(way)),
-    });
+    };
+    let mut t = Tool::new(place.scaled(HEAD, HEAD));
     for side in [-1.0, 1.0] {
         t.taper(
             &[(-0.45, 0.3 * side), (-0.3, 0.8 * side), (0.05, 1.12 * side)],
@@ -213,8 +224,8 @@ fn head(fx: &mut Fx, at: P3, way: f64, open: f64, fat: f64, sick: f64) {
     fx.tool(t);
 }
 
-/// What the caterpillar turns into: two pairs of fans, open by `flap`; `fat` how much too much it has eaten.
-fn butterfly(fx: &mut Fx, at: P3, roll: f64, flap: f64, k: f64, fat: f64) {
+/// What the caterpillar turns into: two pairs of fans, open by `flap`.
+fn butterfly(fx: &mut Fx, at: P3, roll: f64, flap: f64, k: f64) {
     if k < 0.05 {
         return;
     }
@@ -223,8 +234,7 @@ fn butterfly(fx: &mut Fx, at: P3, roll: f64, flap: f64, k: f64, fat: f64) {
         let mut t = Tool::new(place.scaled(side * lerp(0.2, 1.0, flap) * k, k));
         for (a0, a1, r, n) in [(-1.35, -0.35, 1.35, 5u32), (-0.3, 1.25, 2.05, 7)] {
             let at = |u: f64| lerp(a0, a1, u);
-            let r = r * (1.0 - 0.12 * fat);
-            let c = (0.12 + 0.35 * fat, 0.1);
+            let c = (0.12, 0.1);
             let mut rim = vec![c];
             rim.extend((0..=2 * n).map(|i| {
                 let r = if i % 2 == 0 { r } else { 0.9 * r };
@@ -248,26 +258,15 @@ fn butterfly(fx: &mut Fx, at: P3, roll: f64, flap: f64, k: f64, fat: f64) {
     let mut t = Tool::new(Place::facing((at.0, at.1, at.2 + 0.1), roll).scaled(k, k));
     for side in [-1.0, 1.0] {
         t.taper(
-            &[(0.04 * side, 0.7), (0.2 * side, 1.15), (0.48 * side, 1.4 - 0.4 * fat)],
+            &[(0.04 * side, 0.7), (0.2 * side, 1.15), (0.48 * side, 1.4)],
             0.05 * k,
             0.035 * k,
             DARK,
         )
-        .dot((0.5 * side, 1.42 - 0.45 * fat), 0.12 * k, IVORY);
+        .dot((0.5 * side, 1.42), 0.12 * k, IVORY);
     }
-    if fat > 0.0 {
-        // a belly like a barrel, its folds all let out
-        t.oval((0.0, -0.15), 0.2 + 0.72 * fat, 0.72 + 0.2 * fat, PEARL);
-        for i in 0..4 {
-            let y = -0.72 + 0.34 * f64::from(i);
-            let w = (0.2 + 0.72 * fat) * sin(PI * (0.5 + 0.5 * (y + 0.15) / 0.95)).max(0.1) * 0.94;
-            t.taper(&[(-w, y), (0.0, y - 0.1), (w, y)], 0.07, 0.07, PLEAT).flat();
-        }
-    } else {
-        t.oval((0.0, 0.0), 0.2, 0.72, PEARL_LO);
-    }
-    let head = 0.28 + 0.08 * fat;
-    t.dot((0.0, 0.72), head * k, PEARL);
+    t.oval((0.0, 0.0), 0.2, 0.72, PEARL_LO);
+    t.dot((0.0, 0.72), 0.28 * k, PEARL);
     for side in [-1.0, 1.0] {
         t.dot((0.11 * side, 0.78), 0.09 * k, IVORY)
             .flat()
@@ -278,7 +277,8 @@ fn butterfly(fx: &mut Fx, at: P3, roll: f64, flap: f64, k: f64, fat: f64) {
 }
 
 /// How the caterpillar holds itself on its way: its nose is `nose` along it, its body `long`, thrown about by `shake`, its
-/// jaws `open`, its cheeks and its belly so `fat`, its head turned by `turn`, and `sick` how green it is.
+/// jaws `open`, its cheeks and its belly so `fat`, its head turned by `turn`, and `sick` how green it is. What it has
+/// swallowed whole is a `lump` in it, so far behind its nose, and shows through in its own colour.
 struct Grub {
     nose: f64,
     long: f64,
@@ -287,6 +287,7 @@ struct Grub {
     fat: P,
     way: f64,
     sick: f64,
+    lump: Option<(f64, Col)>,
 }
 
 impl Grub {
@@ -310,7 +311,26 @@ impl Grub {
                     t.dot(polar(tail, way, -0.36 * j), r, IVORY);
                 }
             }
-            folds(&mut t, &spine, 0.7 + self.fat.1);
+            let slim = 0.85 + self.fat.1;
+            if let Some((far, glass)) = self.lump {
+                // the folds go wide over it, and it is seen between them
+                let each = self.long / FOLDS as f64;
+                let near = |i: usize| 1.0 - seg((0.35 + (i as f64 + 0.5) * each - far).abs(), 0.0, 1.35);
+                stretched(&mut t, &spine, |i| slim + 0.55 * eio(near(i)));
+                let (c, way) = creep.at(self.nose - far);
+                // a skin drawn tight over it, its colour through that, and the pleats round it
+                t.dot(c, 1.42, PLEAT);
+                t.dot(c, 1.12, mix(glass, PLEAT, 0.12));
+                for x in [-0.7_f64, -0.24, 0.24, 0.7] {
+                    let w = 1.36 * (1.0 - 0.42 * x * x);
+                    let round = |v: f64| off(c, way, x * 1.12 - 0.3 * (1.0 - v * v), w * v);
+                    let pleat: Vec<P> = (-4..=4).map(|i| round(f64::from(i) / 4.0)).collect();
+                    t.taper(&pleat, 0.055, 0.055, PEARL).flat();
+                }
+                t.oval(off(c, -PI / 2.0 - 0.6, 0.62, 0.0), 0.24, 0.17, WHITE).flat();
+            } else {
+                folds(&mut t, &spine, slim);
+            }
             t.tint(green, 0.4 * self.sick);
             fx.tool(t);
         }
@@ -323,7 +343,7 @@ impl Grub {
 }
 
 /// The ordinary attack: it comes, it bites; and then, the first time, it is well and turns into a butterfly, the second time
-/// it has had too much for that, and the third time one tastes bad.
+/// it swallows one whole, and the third time one tastes bad.
 fn bellows_bite(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let b = s.b;
@@ -363,6 +383,7 @@ fn bellows_bite(fx: &mut Fx, s: &Strike) {
             fat: (0.7 * fade(chews * s.beat / 2.0, 0.15) * f64::from(eats), 0.0),
             way,
             sick: 0.0,
+            lump: None,
         }
         .draw(fx, &creep);
         if eats {
@@ -382,7 +403,7 @@ fn bellows_bite(fx: &mut Fx, s: &Strike) {
     }
     match s.nth % 3 {
         0 => well(fx, s, &creep, halt - 0.75),
-        1 => too_much(fx, s, &creep, halt - 0.75),
+        1 => swallows(fx, s, &creep, halt - 0.75),
         _ => tastes_bad(fx, s, &creep, halt - 0.75),
     }
 }
@@ -410,7 +431,7 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     let b = s.b;
     let holds = b < 1.25;
     let shake = if holds {
-        sin(TAU * 2.0 * b) * (1.0 - 0.5 * s.on(0.6, 1.25))
+        2.0 * sin(TAU * 2.0 * b) * (1.0 - 0.5 * s.on(0.6, 1.25))
     } else {
         0.0
     };
@@ -422,13 +443,14 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
             long: LONG * (1.0 - 0.93 * folded),
             shake,
             open: if holds {
-                0.8 + 0.35 * fade(s.age, 0.05)
+                0.55 + 0.35 * fade(s.age, 0.05)
             } else {
-                0.8 - 0.68 * s.on(1.25, 1.45) + 0.5 * burps
+                0.55 - 0.43 * s.on(1.25, 1.45) + 0.5 * burps
             },
             fat: (1.3 * bump(s.on(1.3, 1.62)), 0.12 * burps),
             way: creep.way + 0.14 * shake,
             sick: 0.0,
+            lump: None,
         }
         .draw(fx, creep);
         burp(fx, p, creep.way, s.on(1.55, 2.3), 1.0, s.seed);
@@ -446,6 +468,22 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
             },
         );
     }
+    // (what is in it flies out of it at every jerk)
+    if let Some(q) = s.blows.first().filter(|q| q.landed() && !q.popped && !q.shielded) {
+        for i in 0..5u32 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            fx.splash(
+                up(off(q.at, creep.way, 0.0, 1.3 * side), MID + 0.5),
+                Some(creep.way + side * PI / 2.0),
+                s.since(0.13 + 0.25 * f64::from(i)),
+                0.5,
+                5,
+                7.0,
+                mix(q.glass, WHITE, 0.2),
+                s.seed + 30 + u64::from(i),
+            );
+        }
+    }
     // the packet opens
     let opens = s.on(2.3, 2.75);
     if opens > 0.0 {
@@ -461,151 +499,190 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
         let flap = if b < 2.75 { eo(opens) } else { flap };
         fx.puff(up(p, MID + 0.2), 1.3, WHITE, s.on(2.28, 2.8), s.seed + 9);
         let roll = 0.2 * sin(TAU * 0.5 * b);
-        butterfly(fx, up(q, MID + 1.0 + 2.5 * flies), roll, flap, pop(opens), 0.0);
+        butterfly(fx, up(q, MID + 1.0 + 2.5 * flies), roll, flap, pop(opens));
     }
 }
 
-/// The second ending: three bites, fatter with each. The butterfly gets as high as a ball, drops like a stone, and goes home on
-/// foot.
-fn too_much(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
-    const BITES: [f64; 3] = [0.0, 0.5, 1.0];
+/// When the second ending gulps, and when what it gulped comes out at its other end; when that is home again.
+const GULPS: (f64, f64) = (0.12, 0.42);
+const PLOPS: f64 = 1.62;
+const BACK: f64 = 2.7;
+
+/// The second ending: it swallows the enemy whole. That goes down through its bellows as a lump, fold after fold, comes out at
+/// the other end, plop, and has to walk home round it; the caterpillar looks after it.
+fn swallows(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
+    let Some(blow) = s.blows.first().filter(|q| !q.popped && !q.shielded) else {
+        well(fx, s, creep, nose);
+        return;
+    };
     let b = s.b;
-    let holds = b < 1.2;
-    let belly: f64 = BITES.iter().map(|&at| 0.24 * pop(s.on(at + 0.06, at + 0.34))).sum();
-    let bite: f64 = BITES
-        .iter()
-        .map(|&at| fade(s.since(at), 0.14) * f64::from(b >= at))
-        .sum();
-    let folded = ei(s.on(1.62, 1.95));
-    if b < 2.0 {
-        let burps = bump(s.on(1.32, 1.6));
-        let p = Grub {
-            nose: nose - 0.9 * eio(s.on(1.15, 1.35)),
-            long: LONG * (1.0 - 0.93 * folded),
-            shake: 0.0,
-            open: if holds {
-                // (it opens wide for the next)
-                0.62 + 0.35 * bump((2.0 * b).rem_euclid(1.0)) + 0.2 * bite
-            } else {
-                0.8 - 0.68 * s.on(1.2, 1.32) + 0.6 * burps
-            },
-            fat: (0.9 * bite + 1.3 * bump(s.on(1.15, 1.4)), belly + 0.1 * burps),
-            way: creep.way,
-            sick: 0.0,
-        }
-        .draw(fx, creep);
-        burp(fx, p, creep.way, s.on(1.36, 2.0), 1.5, s.seed);
+    let gulp = eio(s.on(GULPS.0, GULPS.1));
+    let nose = nose + 0.95 * gulp - 1.9 * eio(s.on(2.0, 2.6)) - 3.6 * eio(s.on(2.9, 4.2));
+    let long = LONG * (1.0 + 0.12 * bump(s.on(0.4, PLOPS)) - 0.35 * eio(s.on(3.0, 4.0)));
+    // the lump goes with the beat, a push on every eighth
+    let u = s.on(GULPS.1, PLOPS);
+    let push = u + 0.045 * sin(TAU * 2.0 * b) * bump(u);
+    let far = lerp(0.2, long + 0.9, push.clamp(0.0, 1.0));
+    let inside = b >= GULPS.1 - 0.04 && b < PLOPS;
+    // up goes its behind, and it looks round to see what that was
+    let looks = eio(s.on(1.9, 2.2)) * (1.0 - eio(s.on(2.75, 3.0)));
+    let tail = creep.at(nose - 0.35 - long - 1.2);
+    let aside = {
+        // (it turns to the side on which the way home is)
+        let free = |side: f64| {
+            let q = off(blow.at, creep.way, -2.6, 2.9 * side);
+            (s.foes.iter().chain(&s.mates))
+                .filter(|f| f.ball != blow.ball && f.ball != s.who)
+                .map(|f| dist(f.at, q))
+                .fold(9.0, f64::min)
+        };
+        if free(1.0) + 0.1 >= free(-1.0) { 1.0 } else { -1.0 }
+    };
+    let p = Grub {
+        nose,
+        long,
+        shake: 0.12 * sin(TAU * 2.0 * b) * f64::from(inside),
+        open: if b < GULPS.0 {
+            0.9
+        } else if b < GULPS.1 {
+            0.9 + 0.5 * bump(s.on(GULPS.0, GULPS.1)) - 0.78 * gulp
+        } else {
+            0.12 + 0.45 * bump(s.on(PLOPS, PLOPS + 0.3))
+        },
+        fat: (1.6 * bump(s.on(GULPS.0 + 0.1, 0.8)), 0.0),
+        way: creep.way + aside * 2.1 * looks,
+        sick: 0.0,
+        lump: Some((far, blow.glass)).filter(|_| inside),
     }
-    if let Some(ball) = held(s).filter(|_| holds) {
+    .draw(fx, creep);
+    // it licks its lips
+    if b > 0.62 && b < 1.5 {
+        let k = bump(s.on(0.62, 1.5));
+        tongue(
+            fx,
+            polar(p, creep.way, 0.75),
+            creep.way,
+            0.5 * k,
+            1.3 * sin(TAU * 1.5 * b),
+        );
+    }
+    if b < GULPS.0 {
         fx.pose(
-            ball,
+            blow.ball,
             Pose {
-                off: polar((0.0, 0.0), creep.way + PI, 0.28 * bite),
-                roll: 12.0 * sin(TAU * 2.0 * b),
-                squash: -0.3 * bite.min(1.0),
+                squash: -0.2 * fade(s.age, 0.2),
                 way: creep.way + PI / 2.0,
                 ..Pose::REST
             },
         );
-    }
-    let opens = s.on(1.9, 2.15);
-    if opens <= 0.0 {
         return;
     }
-    let p = creep.point(nose - 0.9);
-    let p = (p.0, p.1 - 0.4);
-    let falls = ei(s.on(2.72, 2.95));
-    let high = 2.0 * eo(s.on(2.1, 2.6)) * (1.0 - falls);
-    let since = s.since(2.95);
-    let walks = eio(s.on(3.25, 4.5));
-    let d = s.dir();
-    let on = 4.2 * walks;
-    let step = on / 0.55;
-    let lies = s.on(2.9, 2.95);
-    let feet = pop(s.on(3.1, 3.25));
-    let q = (
-        p.0 - d * on + 0.09 * sin(44.0 * s.t) * high.min(1.0),
-        p.1 - high + 0.5 * lies * (1.0 - feet) - 0.12 * sin(PI * step).abs() * walks.min(0.1) / 0.1,
+    let c = blow.at;
+    if b < PLOPS {
+        // in it
+        let q = creep.at(nose - far).0;
+        let gone = s.on(GULPS.0, GULPS.1 - 0.06);
+        fx.pose(
+            blow.ball,
+            Pose {
+                off: if gone < 1.0 {
+                    polar((0.0, 0.0), creep.way + PI, 0.5 * gone)
+                } else {
+                    (q.0 - c.0, q.1 - c.1)
+                },
+                size: if gone < 1.0 { 1.0 - 0.25 * gone } else { 0.05 },
+                ..Pose::REST
+            },
+        );
+        return;
+    }
+    // out of it: backwards out, over and over, and home round it in three hops
+    let since = s.since(PLOPS);
+    fx.puff(up(tail.0, MID + 0.6), 1.2, PEARL_HI, seg(since, 0.0, 0.45), s.seed + 3);
+    fx.splash(
+        up(tail.0, MID),
+        Some(tail.1 + PI),
+        since,
+        0.6,
+        9,
+        6.5,
+        PEARL_HI,
+        s.seed + 4,
     );
-    if feet > 0.05 {
-        // two short legs under so much belly
-        let mut t = Tool::new(Place::facing(up((q.0, q.1 + 0.75), LOW + 0.1), 0.0).scaled(-d, 1.0));
-        for i in 0..2 {
-            let turn = PI * (step + f64::from(i));
-            let f = (
-                0.42 * f64::from(2 * i - 1) + 0.24 * cos(turn),
-                -0.62 * feet + 0.2 * sin(turn).max(0.0),
-            );
-            t.taper(&[(0.35 * f64::from(2 * i - 1), 0.1), f], 0.1, 0.09, DARK).oval(
-                (f.0 + 0.14, f.1),
-                0.26,
-                0.13,
-                DARK,
-            );
-        }
-        fx.tool(t);
-    }
-    // it beats its wings as hard as it can; lying, they lie; walking, it lets them hang
-    let flap = if b < 2.15 {
-        eo(opens)
-    } else if b < 2.95 {
-        0.5 + 0.5 * cos(TAU * 5.0 * (b - 2.15))
+    let outside = polar(tail.0, tail.1 + PI, 1.7);
+    let v = s.on(PLOPS + 0.28, BACK);
+    let round = [
+        outside,
+        off(outside, creep.way, 1.2, 2.3 * aside),
+        off(c, creep.way, -3.0, 2.9 * aside),
+        off(c, creep.way, -0.7, 2.2 * aside),
+        c,
+    ];
+    let q = if v <= 0.0 {
+        along(tail.0, outside, eo(s.on(PLOPS, PLOPS + 0.28)))
     } else {
-        lerp(1.0, 0.5, feet)
+        along_path(&smooth(&round, 8), v).0
     };
-    let roll = 0.1 * sin(PI * step) * walks.min(0.1) / 0.1 + 0.12 * ring(since, 3.0, 0.3) * lies;
-    fx.puff(up(p, MID + 0.2), 1.3, WHITE, s.on(1.9, 2.4), s.seed + 9);
-    if (0.0..1.0).contains(&since) {
-        thud(fx, (q.0, p.1 + 0.8), 2.0, since, s.seed + 11);
-    }
-    let flat = 1.0 - 0.3 * lies * fade(since, 0.2);
-    butterfly(fx, up(q, MID + 0.4 + 0.6 * high), roll, flap, pop(opens) * flat, 1.0);
+    let hops = (3.0 * v).fract();
+    let lands = s.since(BACK);
+    fx.pose(
+        blow.ball,
+        Pose {
+            off: (q.0 - c.0, q.1 - c.1),
+            lift: if v > 0.0 && v < 1.0 { 1.3 * bump(hops) } else { 0.0 },
+            roll: aside * (-300.0 * eo(s.on(PLOPS, PLOPS + 0.4))) + 720.0 * v * s.dir(),
+            squash: -0.25 * fade(lands, 0.25) + 0.16 * ring(lands, 3.0, 0.5),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
 }
 
 /// The third ending: it chews, once, twice; it stops; it spits one out, wipes its tongue on the page, and goes.
 fn tastes_bad(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     let b = s.b;
     let way = creep.way;
-    let chew: f64 = [0.0, 0.4, 0.8]
+    let chew: f64 = [0.0, 0.28]
         .iter()
         .map(|&at| fade(s.since(at), 0.13) * f64::from(b >= at))
         .sum();
-    let sick = eio(s.on(0.95, 1.2)) * (1.0 - s.on(3.2, 3.7));
-    let spits = s.on(1.5, 1.56);
-    let gags = s.on(1.2, 1.3) * (1.0 - spits);
-    let wipes = s.on(1.95, 2.1) * (1.0 - s.on(3.0, 3.15));
+    let sick = eio(s.on(0.42, 0.62)) * (1.0 - s.on(3.2, 3.7));
+    let spits = s.on(1.0, 1.06);
+    let gags = s.on(0.55, 0.65) * (1.0 - spits);
+    let wipes = s.on(1.45, 1.6) * (1.0 - s.on(3.0, 3.15));
     let home = eio(s.on(3.2, 4.3));
     let shudder = gags * 0.16 * sin(70.0 * s.t) + 0.2 * bump(s.on(3.0, 3.25)) * sin(60.0 * s.t);
     // (before it wipes it turns to a place beside the ball)
     let aside = s.dir();
-    let swing = sin(TAU * 1.5 * (b - 2.1));
+    let swing = sin(TAU * 1.5 * (b - 1.6));
     let turned = way + aside * wipes * (0.85 + 0.3 * swing);
     let p = Grub {
-        nose: nose - 0.25 * gags + 0.3 * bump(s.on(1.48, 1.7)) - 0.8 * eio(s.on(1.7, 1.95)) - 5.0 * home,
+        nose: nose - 0.25 * gags + 0.3 * bump(s.on(0.98, 1.2)) - 0.8 * eio(s.on(1.2, 1.45)) - 5.0 * home,
         long: LONG * (1.0 - 0.1 * gags - 0.35 * home),
         shake: 0.0,
-        open: if b < 1.0 {
+        open: if b < 0.5 {
             0.55 + 0.3 * chew.min(1.0)
-        } else if b < 1.5 {
+        } else if b < 1.0 {
             0.55 + 0.1 * gags
         } else {
-            0.12 + 0.95 * spits * (1.0 - s.on(1.7, 1.9)) + 0.4 * wipes
+            0.12 + 0.95 * spits * (1.0 - s.on(1.2, 1.4)) + 0.4 * wipes
         },
-        fat: (0.6 * chew + 1.5 * gags, 0.0),
+        fat: (0.6 * chew + 2.1 * gags, 0.0),
         way: turned + shudder,
         sick,
+        lump: None,
     }
     .draw(fx, creep);
     if wipes > 0.02 {
         tongue(fx, polar(p, turned, 0.7), turned, wipes, swing);
     }
     // what it has wiped off: three wet streaks on the page, and they dry
-    let wet = s.on(2.1, 2.3) * (1.0 - s.on(3.3, 4.2));
+    let wet = s.on(1.6, 1.8) * (1.0 - s.on(3.3, 4.2));
     if wet > 0.0 {
         let base = way + aside * 0.85;
         let from = creep.at(nose - 0.8).0;
         for i in 0..3 {
-            let done = s.on(2.1 + 0.3 * f64::from(i), 2.4 + 0.3 * f64::from(i));
+            let done = s.on(1.6 + 0.35 * f64::from(i), 1.95 + 0.35 * f64::from(i));
             if done > 0.0 {
                 let r = 2.35 + 0.28 * f64::from(i);
                 fx.stain().arc(
@@ -622,14 +699,14 @@ fn tastes_bad(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     }
     let Some(ball) = held(s) else { return };
     // chewed, held a moment, and out: ptooey
-    let out = eo(s.on(1.5, 1.8)) * (1.0 - eio(s.on(2.0, 2.5)));
-    if s.on(1.5, 2.2) > 0.0 {
+    let out = eo(s.on(1.0, 1.3)) * (1.0 - eio(s.on(1.8, 2.4)));
+    if s.on(1.0, 1.7) > 0.0 {
         let c = polar(creep.c, way, 0.4);
-        fx.splash(up(c, MID), Some(way), s.since(1.5), 0.6, 9, 7.0, PEARL_HI, s.seed + 70);
+        fx.splash(up(c, MID), Some(way), s.since(1.0), 0.6, 9, 7.0, PEARL_HI, s.seed + 70);
         fx.streaks(
             up(polar(creep.c, way, 1.9 * out - 1.0), MID),
             way,
-            1.8 * (1.0 - s.on(1.5, 1.9)),
+            1.8 * (1.0 - s.on(1.0, 1.4)),
             0.8,
             WHITE,
             0.9,
@@ -639,9 +716,9 @@ fn tastes_bad(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
         ball,
         Pose {
             off: polar((0.0, 0.0), way, 2.1 * out - 0.2 * chew.min(1.0)),
-            roll: 14.0 * chew * sin(TAU * 1.25 * b) + 360.0 * s.dir() * eio(s.on(1.5, 2.5)),
-            squash: -0.32 * chew.min(1.0) - 0.12 * gags + 0.2 * bump(s.on(1.5, 1.75)),
-            way: if b < 1.5 { way + PI / 2.0 } else { way },
+            roll: 14.0 * chew * sin(TAU * 1.25 * b) + 360.0 * s.dir() * eio(s.on(1.0, 2.4)),
+            squash: -0.32 * chew.min(1.0) - 0.12 * gags + 0.2 * bump(s.on(1.0, 1.25)),
+            way: if b < 1.0 { way + PI / 2.0 } else { way },
             ..Pose::REST
         },
     );

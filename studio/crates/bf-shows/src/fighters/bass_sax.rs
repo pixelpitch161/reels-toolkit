@@ -4,16 +4,17 @@
 //! - Ordinary, Pad bumpers (bank): its own ball is the plunger. It leans back on a big spring, further, further, and
 //!   knocks a chrome pinball off the page's edge, where a pop bumper jumps up and kicks it on. The enemy it lands on lights
 //!   up like a bumper itself, and the ball rolls home; the second time it is thrown to and fro between two bumpers; the
-//!   third time the plunger is pulled too far, and the spring comes off and has the enemy swinging on its end.
+//!   third time it takes a steel ball bigger than itself: that rolls over the enemy, which sticks to it like chewing gum,
+//!   goes round with it, is the cushion between it and the next one, and comes off on its own mat as flat as a coin.
 //! - LV2, FLIPPERS (shield): small flippers spring out under each of its balls and bat away what comes. Arrow lights run over
 //!   the page, two giant flippers rise under the enemy, and it is the ball: batted up, batted up, batted up, and straight
 //!   down the middle, while they flap far too late. (Boxing's flippers that bat you.)
 //! - LV3, MULTIBALL (swarm): the break. A pool table is rolled out under the enemies, the triangle has one of them at its
 //!   front; crack, and five balls come back off the cushions and drop into the pockets. The white one totters on a pocket's
 //!   lip and falls in: foul.
-//! - LOW, TILT (every ball): it shoves the table, and shoves it again; the table tips, and what is on it comes sliding down:
-//!   a die, a slice of lime, a bottle cap knock the enemies over, and their own drink runs out of them right across the
-//!   page. It is let go, bam; and the lonely steel ball goes ding.
+//! - LOW, TILT (every ball): it shoves the table, and shoves it again; the table tips, the lamp over it swings along, and
+//!   what is on it comes sliding down: a giant die, a slice of lime, a bottle cap knock the enemies over, and their own drink
+//!   runs out of them right across the page. It is let go, bam; and the lonely steel ball goes ding.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
@@ -21,7 +22,7 @@ use bf_picture::page::strike::geom::{
 };
 use bf_picture::page::strike::{
     Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike,
-    Tool, WHITE, Wear, Worn, blob, colour, hex, land, mix, up,
+    Tool, WHITE, Wear, Worn, colour, hex, land, mix, up,
 };
 
 /// The show.
@@ -45,7 +46,6 @@ pub const SHOW: Show = Show {
 /// The table's own colours.
 const NAVY: Col = hex(0x2f3f78);
 const NAVY_LO: Col = hex(0x1a2450);
-const LEATHER: Col = hex(0xecdebe);
 const PEARL: Col = hex(0xf8f5ec);
 /// The light in its lamps.
 const LAMP: Col = hex(0xfff0a0);
@@ -134,10 +134,9 @@ fn bumper(fx: &mut Fx, at: P, h: f64, r: f64, cap: Col, lit: f64) {
         return;
     }
     let mut t = Tool::new(Place::facing(up(at, h), 0.0));
-    t.slab(&scallops(r, 14), LEATHER)
-        .oval((0.0, 0.0), 0.8 * r, 0.8 * r, BRASS)
-        .metal()
-        .oval((0.0, 0.0), 0.62 * r, 0.62 * r, mix(cap, WHITE, 0.55 * lit));
+    t.slab(&scallops(r, 14), mix(cap, LAMP, 0.4 * lit))
+        .oval((0.0, 0.0), 0.82 * r, 0.82 * r, PEARL)
+        .oval((0.0, 0.0), 0.58 * r, 0.58 * r, mix(cap, WHITE, 0.55 * lit));
     if lit > 0.5 {
         t.hot();
     }
@@ -147,9 +146,9 @@ fn bumper(fx: &mut Fx, at: P, h: f64, r: f64, cap: Col, lit: f64) {
         let on = lit > 0.1 && (f64::from(i) + 20.0 * lit) as i64 % 2 == 0;
         t.oval(
             polar((0.0, 0.0), a, 0.71 * r),
-            0.055 * r,
-            0.055 * r,
-            if on { WHITE } else { NAVY_LO },
+            0.085 * r,
+            0.085 * r,
+            if on { LAMP } else { mix(cap, INK, 0.45) },
         )
         .flat();
     }
@@ -168,19 +167,20 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
     let at = (b.at.0 + by.0, b.at.1 + by.1);
     let out = pop(seg(b.now, 0.0, 0.14)) * (1.0 - ei(seg(b.age, 0.75, 1.1)));
     if out > 0.05 {
-        let r = 1.8 * out;
+        let r = 2.4 * out;
         let mut t = Tool::new(Place::facing(up(at, LOW), 0.0));
-        t.slab(&scallops(r, 14), BRASS)
-            .oval((0.0, 0.0), 0.8 * r, 0.8 * r, NAVY)
+        t.slab(&scallops(r, 14), RUBBER)
+            .oval((0.0, 0.0), 0.82 * r, 0.82 * r, PEARL)
+            .oval((0.0, 0.0), 0.56 * r, 0.56 * r, RUBBER_LO)
             .flat();
         let step = (b.now * 16.0) as i64;
         for i in 0..12i64 {
             let on = (i + step).rem_euclid(3) == 0;
             t.oval(
                 polar((0.0, 0.0), i as f64 * TAU / 12.0, 0.69 * r),
-                0.09 * r,
-                0.09 * r,
-                if on { WHITE } else { hex(0x9a7a38) },
+                0.1 * r,
+                0.1 * r,
+                if on { LAMP } else { RUBBER_LO },
             );
             if on {
                 t.hot();
@@ -194,7 +194,7 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
     fx.pose(
         b.ball,
         Pose {
-            size: 1.0 + 0.16 * wob,
+            size: 1.0 + 0.2 * wob,
             squash: 0.2 * wob,
             way: b.way,
             off: shoved,
@@ -206,7 +206,7 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
 // ---- Pad bumpers: its own ball is the plunger
 
 /// How big the chrome ball is.
-const BALL: f64 = 0.8;
+const BALL: f64 = 0.95;
 
 /// The corners of a shot's way, each with how far along it is.
 fn corners(shot: &Shot) -> Vec<(P, f64)> {
@@ -279,7 +279,7 @@ fn leaves(s: &Strike, shot: &Shot) -> f64 {
 }
 
 /// The ordinary attack, another one every time: the enemy lights up as a bumper; it is thrown to and fro between two of them;
-/// the plunger is pulled too far and comes off.
+/// a steel ball as big as a wardrobe rolls over it, and it sticks to that like chewing gum.
 fn pad_bumpers(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let way = shot.at(0.02).1;
@@ -291,9 +291,9 @@ fn pad_bumpers(fx: &mut Fx, s: &Strike) {
             between(fx, s);
         }
         2 => {
-            pulled_off(fx, s, shot, way);
-            kickers(fx, s, 1.9, BALL);
-            boing(fx, s, shot);
+            heaves(fx, s, way);
+            kickers(fx, s, 1.9, HUGE);
+            steamrolls(fx, s, shot);
         }
         _ => {
             plunger(fx, s, shot, way);
@@ -307,7 +307,7 @@ fn pad_bumpers(fx: &mut Fx, s: &Strike) {
 }
 
 /// How big the two bumpers are, and how far a ball between them runs to each side.
-const TWIN: f64 = 1.35;
+const TWIN: f64 = 1.7;
 const GAP: f64 = 0.95;
 /// The beats on which the enemy is thrown against one of them, first the one, then the other: faster and faster.
 const DINGS: [f64; 7] = [0.32, 0.68, 0.98, 1.22, 1.42, 1.58, 1.72];
@@ -427,25 +427,46 @@ fn spring(fx: &mut Fx, p: P, q: P, wide: f64, h: f64) {
     fx.tool(t);
 }
 
-/// The wind-up in which it pulls the plunger further and further, till the spring is pressed flat; then that flies off over its
-/// head, and the steel ball stays where it is.
-fn pulled_off(fx: &mut Fx, s: &Strike, shot: &Shot, way: f64) {
-    let go = leaves(s, shot);
+/// How big the ball is that it takes the third time.
+const HUGE: f64 = 1.8;
+/// Over the enemy on the way there, and under it while that sticks to it: a hair's breadth over and under [`MID`].
+const OVER: f64 = MID + 0.04;
+const UNDER: f64 = MID - 0.04;
+/// The beat by which it has rolled over the enemy, when it is back on its mat, and when it is gone.
+const FLAT: f64 = 0.34;
+const PEELS: f64 = 2.1;
+const OFF: f64 = 3.4;
+
+/// The wind-up for the huge one: it comes down before its own ball, THUD, everybody on this side hops; the plunger is pulled as
+/// far as it goes, and it runs its own nose flat on the steel.
+fn heaves(fx: &mut Fx, s: &Strike, way: f64) {
+    let go = s.shots.first().map_or(-2.5, |shot| leaves(s, shot));
     let mut pull = 0.0;
-    for (b, to) in [(-3.6, 0.55), (-3.1, 1.15), (go - 0.42, 1.75)] {
+    for (b, to) in [(-3.5, 0.5), (-3.0, 1.1), (go - 0.42, 1.75)] {
         pull = lerp(pull, to, pop(s.on(b, b + 0.22)));
     }
     let since = s.since(go);
     let shakes = 0.09 * sin(s.t * 75.0) * s.on(-3.0, go);
     if since >= 0.0 {
-        pull = 1.75 * (1.0 - eo(seg(since, 0.1, 0.6))) + 0.3 * ring(since, 3.0, 0.7);
+        pull = 1.0 * eo(seg(since, 0.12, 0.6)) * (1.0 - eio(s.on(-1.2, -0.7)));
+    }
+    let thud = s.since(-3.9);
+    let hop = bump(seg(thud, 0.0, 0.3));
+    for m in &s.mates {
+        fx.pose(
+            m.ball,
+            Pose {
+                lift: if m.ball == s.who { 1.1 } else { 0.7 } * hop,
+                ..Pose::REST
+            },
+        );
     }
     fx.pose(
         s.who,
         Pose {
             off: off((0.0, 0.0), way, -pull, if since < 0.0 { shakes } else { 0.0 }),
             squash: if since >= 0.0 {
-                -0.42 * fade(since, 0.4)
+                -0.5 * fade(since, 0.75)
             } else {
                 -0.16 * pull
             },
@@ -453,121 +474,189 @@ fn pulled_off(fx: &mut Fx, s: &Strike, shot: &Shot, way: f64) {
             ..Pose::REST
         },
     );
-    // the steel ball waits before it, and only trembles a little as the spring goes over it
-    let start = off(s.me, way, 1.0 + BALL, 0.0);
-    let falls = s.on(-3.9, -3.55);
-    let gone = ei(s.on(-0.9, -0.3));
-    if falls > 0.0 && gone < 1.0 {
-        let h = MID + 0.4 + 7.0 * (1.0 - falls * falls) + 0.9 * bump(s.on(-3.55, -3.2));
-        let at = off(start, way, 0.0, 0.14 * ring(since, 6.0, 0.6));
-        chrome(fx, up(at, h), BALL * eo(seg(falls, 0.0, 0.4)) * (1.0 - gone), way, 0.0);
-    }
     if since < 0.0 {
         let there = pop(s.on(-4.0, -3.7));
         if there > 0.05 {
             let plate = off(s.me, way, -3.5 * there, 0.0);
             spring(fx, off(s.me, way, -pull - 1.0, 0.0), plate, 0.72 * there, MID - 0.3);
         }
+        let falls = s.on(-4.35, -3.9);
+        let at = off(s.me, way, 1.05 + HUGE, 0.0);
+        if thud > 0.0 && thud < 0.6 {
+            fx.dust(at, 2.8, thud / 0.6, s.seed + 3);
+        }
+        fx.paper()
+            .disc(at, HUGE * falls, INK, 0.4 * falls * (1.0 - seg(thud, 0.0, 0.1)));
+        chrome(
+            fx,
+            up(at, OVER + 7.0 * (1.0 - falls * falls) + 0.5 * bump(seg(thud, 0.0, 0.2))),
+            HUGE * eo(seg(falls, 0.0, 0.3)),
+            way,
+            0.0,
+        );
+    } else {
+        fx.star(up(off(s.me, way, 0.9, 0.0), OVER + 0.3), 1.5, LAMP, since, s.seed);
     }
 }
 
-/// The spring on its way, and what it does to the enemy: the plate sticks to it, the other end digs into the page, and the ball
-/// swings on it, boing, boing.
-fn boing(fx: &mut Fx, s: &Strike, shot: &Shot) {
+/// The huge ball on its way: heavy, it starts late. It goes over the enemy, which sticks to it like chewing gum and comes round
+/// with it, is the cushion between it and the next one, and comes off again on its own mat, as flat as a coin.
+fn steamrolls(fx: &mut Fx, s: &Strike, shot: &Shot) {
     if shot.gone < 0.0 {
         return;
     }
-    let (touch, head) = shot.at(1.0);
+    let start = off(s.me, shot.at(0.02).1, 1.05 + HUGE, 0.0);
     if s.age <= 0.0 {
-        // (as it flies it grows long and short, long and short; on the hit it is pressed together)
-        let long = 2.9 + 0.8 * sin(s.t * 26.0);
-        let long = lerp(long, 1.5, seg(s.now, 0.0, 0.08));
-        let (p, way) = shot.at(shot.u);
-        let tail = shot.tail_at(shot.u, 1.4);
-        let back = tail
-            .first()
-            .map_or(way, |&q| if dist(p, q) > 0.3 { angle(q, p) } else { way });
-        let from = off(s.me, way, -2.0, 0.0);
-        let k = seg(shot.gone, 0.0, 0.1);
-        let p = along(from, p, k);
-        fx.streaks(up(off(p, back, -long, 0.0), MID), back, 2.2, 1.6, WHITE, 0.8);
-        spring(fx, off(p, back, -long, 0.0), off(p, back, -0.15, 0.0), 0.8, MID + 0.6);
+        let u = lerp(shot.u, shot.u * shot.u, 0.75);
+        let (p, head) = shot.at(u);
+        let k = eio(seg(u, 0.0, 0.2));
+        let at = along(start, off(p, head, -HUGE, 0.0), k);
+        for i in 0..3u64 {
+            let own = (3.0 * s.t + i as f64 / 3.0).fract();
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            fx.puff(
+                up(off(at, head, -HUGE - 0.9 * own, side * (0.7 + 0.6 * own)), 0.4),
+                0.6 * seg(u, 0.05, 0.2),
+                hex(0xe2d6ce),
+                own,
+                s.seed + i,
+            );
+        }
+        fx.streaks(
+            up(off(at, head, -HUGE, 0.0), 1.2),
+            head,
+            3.0,
+            1.4,
+            WHITE,
+            0.8 * seg(u, 0.2, 0.5),
+        );
+        chrome(fx, up(at, OVER), HUGE, head, u * shot.len / (TAU * HUGE));
         return;
     }
-    let anchor = off(touch, head, -2.6, 0.0);
-    let first = s.blows.first();
-    let holds = first.is_some_and(|b| b.landed() && !b.popped && !b.shielded);
+    let (touch, head) = shot.at(1.0);
+    let hits = off(touch, head, -HUGE, 0.0);
+    let Some(first) = s.blows.first() else {
+        let u = s.on(0.0, 1.6);
+        let at = off(hits, head, 6.0 * eo(u), 0.0);
+        chrome(fx, up(at, OVER), HUGE * (1.0 - ei(s.on(1.6, 2.2))), head, eo(u));
+        return;
+    };
     let b = seen(s);
-    // to and fro, less and less
-    let swing = 1.55 * ring(s.age, 1.0 / s.beat, 2.6 * s.beat) + 0.25 * fade(s.age, 0.4);
-    let lets_go = seg(b, 2.2, 2.45);
-    if b < 2.2 {
-        let end = off(touch, head, swing - 0.12, 0.0);
-        fx.paper()
-            .poly(&blob(anchor, 0.55, 1.4, s.seed + 2), hex(0x2a1814), 0.9);
-        spring(fx, anchor, end, 0.8, MID - 0.2);
-        fx.scraps(up(anchor, 0.5), s.age, 0.8, 6, 6.0, hex(0xf3e6cc), s.seed + 4);
+    if first.shielded {
+        // off the dome, and back the way it came
+        let u = seg(b, 0.0, 2.6);
+        chrome(
+            fx,
+            up(off(hits, head, -9.0 * eo(u), 0.0), OVER),
+            HUGE * (1.0 - ei(seg(b, 2.2, 2.7))),
+            head,
+            -eo(u),
+        );
+        return;
+    }
+    let c = first.at;
+    // on to the next one, if there is one, else a little up the page and back
+    let next =
+        (s.blows.iter()).find(|n| n.ball != first.ball && !matches!(n.kind, HitKind::Chord(_) | HitKind::FlyOn(_)));
+    let (turns_at, far, way) = match next {
+        Some(n) => {
+            let way = angle(c, n.at);
+            (n.slot as f64 / 2.0, off(n.at, way, -1.0 - HUGE, 0.0), way)
+        }
+        None => (1.0, off(c, head, 2.4, 0.0), head),
+    };
+    let turns_at = turns_at.max(FLAT + 0.3);
+    // how far round it the enemy is: 0 on top, PI under it, more the further it rolls
+    let (at, round) = if b < FLAT {
+        (along(hits, c, eo(seg(b, 0.0, FLAT))), PI)
+    } else if b < turns_at {
+        let u = seg(b, FLAT, turns_at);
+        (along(c, far, u), lerp(PI, 2.5 * PI, u))
+    } else if b < PEELS {
+        let u = seg(b, turns_at, PEELS);
+        (along(far, c, eio(u)), lerp(2.5 * PI, -PI, eio(u)))
     } else {
-        // it lets go, turns over in the air, and lies there
-        let u = seg(b, 2.2, 3.0);
-        let k = 1.0 - ei(seg(b, 3.4, 3.9));
-        let at = off(anchor, head, 1.0 - 1.4 * eo(u), 2.6 * eo(u) * s.dir());
-        let way = head + 2.6 * eo(u) * s.dir();
-        if k > 0.05 {
-            let h = MID + 3.0 * bump(u);
-            let half = 1.25 * k * (1.0 + 0.3 * ring((b - 2.2) * s.beat, 4.0, 0.8));
-            spring(fx, off(at, way, -half, 0.0), off(at, way, half, 0.0), 0.8 * k, h);
+        let u = seg(b, PEELS, OFF);
+        (
+            polar(c, way_out(s, c, head + PI, first.ball), 13.0 * u * (0.45 + 0.55 * u)),
+            -PI,
+        )
+    };
+    let sticks = b >= FLAT && b < PEELS && !first.popped;
+    let h = if sticks { UNDER } else { OVER };
+    // where it was rolled on to the paper, it left its print
+    if !first.popped && b > turns_at {
+        let u = seg(b, turns_at, PEELS);
+        let printed = along(far, c, eio(lerp(0.0, 1.0, 0.44)));
+        if eio(u) > eio(0.44) {
+            let a = 0.75 * (1.0 - s.on(2.9, 3.6));
+            fx.paper()
+                .disc(printed, 1.15, INK, 0.7 * a)
+                .disc(printed, 1.03, first.glass, a)
+                .ring(printed, 0.7, 0.12, WHITE, 0.7 * a);
         }
     }
-    if let Some(blow) = first.filter(|_| holds) {
-        fx.pose(
-            blow.ball,
-            Pose {
-                off: polar((0.0, 0.0), head, swing * (1.0 - lets_go)),
-                squash: 0.12 * swing * (1.0 - lets_go),
-                way: head,
-                roll: 16.0 * ring(s.age, 1.6 / s.beat, 2.6 * s.beat),
-                ..Pose::REST
-            },
-        );
-    }
-    late_ball(fx, s);
-}
-
-/// The steel ball, left behind, comes rolling after all, and bumps into the neighbour.
-fn late_ball(fx: &mut Fx, s: &Strike) {
-    let Some(first) = s.blows.first() else { return };
-    let own = |b: &&Blow| b.ball != first.ball && !matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_));
-    let Some(b) = s.blows.iter().find(own) else { return };
-    let from = off(first.at, angle(first.at, s.me), 5.5, 2.4 * s.dir());
-    let way = angle(from, b.at);
-    let to = off(b.at, way, -1.0 - BALL, 0.0);
-    let u = seg(b.age / s.beat, -1.0, 0.0);
-    if u <= 0.0 {
+    let k = 1.0 - ei(seg(b, OFF - 0.25, OFF));
+    fx.streaks(
+        up(off(at, way, if b < turns_at { -HUGE } else { HUGE }, 0.0), 1.2),
+        if b < turns_at { way } else { way + PI },
+        2.2,
+        1.4,
+        WHITE,
+        if b > FLAT && b < PEELS { 0.6 } else { 0.0 },
+    );
+    chrome(fx, up(at, h), HUGE * k, way, round / TAU + 0.3);
+    if first.popped {
         return;
     }
-    let far = dist(from, to);
-    if b.age < 0.0 {
-        let at = along(from, to, u);
-        fx.trail(MID, &[off(at, way, -2.2 * u, 0.0), at], 0.7 * BALL, GLEAM, 0.7);
-        chrome(
-            fx,
-            up(at, MID + 0.3),
-            BALL * eo(seg(u, 0.0, 0.2)),
+    let pose = if b < FLAT {
+        // it goes under
+        Pose {
+            squash: -0.55 * eo(seg(b, 0.0, FLAT)),
+            way: head,
+            ..Pose::REST
+        }
+    } else if b < PEELS {
+        let up_ = cos(round);
+        let o = off(at, way, 0.9 * HUGE * sin(round), 0.0);
+        Pose {
+            off: (o.0 - c.0, o.1 - c.1),
+            size: if up_ > 0.08 { 0.98 } else { 0.05 },
+            squash: -0.72 * (1.0 - up_.max(0.0)),
             way,
-            u * far / (TAU * BALL),
-        );
+            ..Pose::REST
+        }
     } else {
-        let on = seg(b.age, 0.0, 1.6 * s.beat);
-        let at = off(to, way, -2.4 * eo(on), 1.6 * eo(on));
-        chrome(
-            fx,
-            up(at, MID + 0.3),
-            BALL * (1.0 - ei(seg(on, 0.7, 1.0))),
-            way + PI,
-            0.5 * eo(on),
-        );
-    }
+        // as flat as a coin; then it pops round again
+        let flat = 1.0 - eo(seg(b, 2.75, 2.85));
+        Pose {
+            size: 1.0 + 0.34 * flat + 0.14 * ring((b - 2.8) * s.beat, 3.0, 0.5),
+            lift: 0.9 * bump(seg(b, 2.78, 3.2)),
+            roll: 9.0 * ring((b - 2.8) * s.beat, 2.0, 0.8),
+            ..Pose::REST
+        }
+    };
+    fx.pose(first.ball, pose);
+}
+
+/// The way from `c` on which the huge ball rolls over nobody, as near to `back` as there is one; `own` lies at `c` itself.
+fn way_out(s: &Strike, c: P, back: f64, own: usize) -> f64 {
+    let room = |a: f64| {
+        (s.foes.iter().chain(&s.mates))
+            .filter(|f| f.ball != own)
+            .map(|f| {
+                let on = dist(c, f.at) * cos(angle(c, f.at) - a);
+                dist(polar(c, a, on.max(0.0)), f.at)
+            })
+            .fold(1.1 + HUGE, f64::min)
+    };
+    (0..12)
+        .map(|i| back + 0.5 * f64::from((i + 1) / 2) * if i % 2 == 0 { 1.0 } else { -1.0 })
+        .fold(
+            (back, 0.0),
+            |best, a| if room(a) > best.1 + 0.1 { (a, room(a)) } else { best },
+        )
+        .0
 }
 
 /// The spring behind its own ball: pulled back on the beats, let go as the shot leaves.
@@ -1862,7 +1951,7 @@ fn chalked(fx: &mut Fx, s: &Strike) {
 // ---- TILT: the table tips, and their own drink runs out of them
 
 /// How far the page goes crooked, radians, from which beat to which it tips, and the beat on which it is let go again.
-const CROOKED: f64 = 0.1;
+const CROOKED: f64 = 0.15;
 const TIPS: (f64, f64) = (-2.35, -1.7);
 const LET_GO: f64 = 3.0;
 
@@ -1918,6 +2007,10 @@ fn tilt(fx: &mut Fx, s: &Strike) {
     if turn != 0.0 || by.0 != 0.0 || by.1 != 0.0 {
         fx.slide(&page(s), turn, by);
     }
+    // the lamp over the table swings down the slope with everything else, and shows it
+    let hangs = eio(s.on(TIPS.0 - 0.2, -0.9)) * (1.0 - eio(s.on(LET_GO + 0.3, LET_GO + 1.5)));
+    let under = polar(midst(s), downhill(s), 2.2 * sin(0.25 * TAU * s.b));
+    fx.lit(up(under, 4.5), hex(0xffdca8), 2.2 * hangs, 8.5);
     shoves(fx, s);
     // what runs out of them is as bright as they are, and lies over the page, under everything else
     for (b, long) in runs_out(s) {
@@ -2008,7 +2101,7 @@ fn topples(fx: &mut Fx, s: &Strike, ball: usize, at: P) {
     }
     let slid = pop(s.on(TIPS.0 + 0.15, TIPS.1 + 0.15)) * f64::from(u8::from(s.b < LET_GO));
     let holds = slid * (1.0 - first.map_or(0.0, |b| seg(b.age, 0.0, 0.05)));
-    let mut on = 0.5 * slid;
+    let mut on = 0.6 * slid;
     let mut roll = -14.0 * slid + 3.0 * sin(s.t * 34.0) * holds;
     let mut squash = 0.0;
     if let Some(b) = first.filter(|b| b.landed()) {
@@ -2051,7 +2144,7 @@ fn topples(fx: &mut Fx, s: &Strike, ball: usize, at: P) {
 /// cube, by `which`; it bumps into it from above the slope, waits, and slides on past it.
 fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
     let g = downhill(s);
-    let r = [1.2, 1.4, 1.25, 1.2][which % 4];
+    let r = [1.75, 1.95, 1.8, 1.7][which % 4];
     let t = b.slot as f64 * 0.5;
     let beat = seen(s);
     let run = seg(beat, t - 1.25, t);
@@ -2062,7 +2155,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
     let others = s.foes.iter().filter(|f| f.ball != b.ball);
     // (round it on the side where nobody stands)
     let free = |side: f64| {
-        let p = off(b.at, g, 3.0, 2.8 * side);
+        let p = off(b.at, g, 3.0, (1.2 + r) * side);
         others.clone().map(|f| dist(f.at, p)).fold(9.0, f64::min)
     };
     let side = if free(1.0) >= free(-1.0) { 1.0 } else { -1.0 };
@@ -2079,7 +2172,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
             b.at,
             g,
             -touch - back + 17.0 * goes,
-            2.9 * side * eio(seg(on, 0.0, 0.42)),
+            (1.35 + r) * side * eio(seg(on, 0.0, 0.42)),
         );
         (p, 0.5 * back + 5.0 * goes)
     };
@@ -2096,7 +2189,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
         let mouth = off(b.at, g, 2.0, 0.0);
         fx.crown(
             up(mouth, LOW),
-            2.3,
+            2.7,
             b.now / 0.75,
             drink(b.glass),
             s.seed + 40 + b.i as u64,
@@ -2117,7 +2210,7 @@ fn drink(glass: Col) -> Col {
     mix(glass, WHITE, 0.14)
 }
 
-/// What stands about on a bar: a die, a slice of lime, a bottle cap, an ice cube, `r` big.
+/// What stands about on a bar: a die, a slice of lime, a bottle cap, an ice cube, an olive on its stick, `r` big.
 fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
     let mut t = Tool::new(place);
     // a square with its corners cut round, `k` big
@@ -2127,7 +2220,7 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
             .map(|(p, q)| (p + x * r, q + y * r))
             .to_vec()
     };
-    match which % 4 {
+    match which % 5 {
         0 => {
             t.slab(&square(1.0, 0.0, 0.0), hex(0xcfc4b0))
                 .slab(&square(0.9, -0.06, 0.07), hex(0xfffaf0));
@@ -2161,23 +2254,29 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
                 .slab(&star(0.56 * r), WHITE)
                 .flat();
         }
-        _ => {
+        3 => {
             t.slab(&square(1.0, 0.0, 0.0), hex(0x9fd8f4))
                 .slab(&square(0.78, 0.0, 0.0), hex(0xd9f2ff))
                 .flat()
                 .slab(&square(0.3, -0.3, 0.34), WHITE)
                 .flat();
         }
+        _ => {
+            t.rod((-1.7 * r, 0.0), (1.5 * r, 0.0), 0.1 * r, hex(0xe8c088))
+                .oval((0.0, 0.0), 0.95 * r, 0.74 * r, hex(0x7fae2c))
+                .oval((0.62 * r, 0.0), 0.2 * r, 0.27 * r, RUBBER)
+                .flat();
+        }
     }
     fx.tool(t);
 }
 
-/// What else slides down the table, small: dice, limes and caps, and at last some of the page's own notes.
+/// What else slides down the table, smaller: dice, limes, caps and olives, and some of the page's own notes with them.
 fn slides(fx: &mut Fx, s: &Strike) {
     let g = downhill(s);
     let c = midst(s);
-    for i in 0..15u64 {
-        let t = -2.0 + 0.27 * i as f64;
+    for i in 0..21u64 {
+        let t = -2.1 + 0.2 * i as f64;
         let u = s.on(t, t + 1.5);
         if u <= 0.0 || u >= 1.0 {
             continue;
@@ -2189,12 +2288,13 @@ fn slides(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let spin = s.dir() * -(0.7 * far + i as f64);
-        if i % 5 == 4 || i > 11 {
+        let kind = [0, 1, 4, 2, 5, 3][i as usize % 6];
+        if kind > 4 {
             // (a note, off its staff)
             fx.note(up(at, LOW), 4.6, INK, spin);
         } else {
-            let r = 0.62 + 0.16 * rnd(s.seed, 30 + i);
-            bar_thing(fx, Place::facing(up(at, LOW), spin), i as usize % 4, r);
+            let r = 0.85 + 0.3 * rnd(s.seed, 30 + i);
+            bar_thing(fx, Place::facing(up(at, LOW), spin), kind, r);
         }
     }
 }
