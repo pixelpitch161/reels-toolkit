@@ -104,7 +104,14 @@ impl Lasts for Own {
             Own::Poison { on, bottle, left } if usize::from(on) == who => {
                 fight.does(it, say("hurts").on(who));
                 fight.bites(it, who, 0.5);
-                fight.becomes(it, Own::Poison { on, bottle, left: left - 1 });
+                fight.becomes(
+                    it,
+                    Own::Poison {
+                        on,
+                        bottle,
+                        left: left - 1,
+                    },
+                );
                 if left == 1 {
                     fight.end(it);
                 }
@@ -263,7 +270,12 @@ fn heads_and_tails(fight: &Fight, me: usize) -> Vec<Aim> {
         let tails: Vec<At> = Dir::ALL.into_iter().filter_map(tail).collect();
         let far = |q: At| fight.dist(head, q);
         let most = tails.iter().map(|&q| far(q)).max().unwrap_or(0);
-        aims.extend(tails.into_iter().filter(|&q| far(q) + 1 >= most).map(|q| Aim::At(foe, q)));
+        aims.extend(
+            tails
+                .into_iter()
+                .filter(|&q| far(q) + 1 >= most)
+                .map(|q| Aim::At(foe, q)),
+        );
     }
     aims
 }
@@ -292,7 +304,9 @@ fn piccolo(fight: &mut Fight, me: usize, foe: usize) {
     if !fight.alive(foe) {
         return;
     }
-    let bottle = best_of(fight.spots(on, FAR), |q| f64::from(fight.dist(q, on)) + 0.1 * fight.straight(q, on));
+    let bottle = best_of(fight.spots(on, FAR), |q| {
+        f64::from(fight.dist(q, on)) + 0.1 * fight.straight(q, on)
+    });
     let own = Own::Poison {
         on: foe as u8,
         bottle: bottle.map(|q| q as u8),

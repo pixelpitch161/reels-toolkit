@@ -152,7 +152,10 @@ fn march(fight: &mut Fight, it: It, mut m: Marcher) {
     let under_him = |v: usize| fight.body(v).has(from);
     let body = |some: Heads| some.into_iter().fold(Squares::NONE, |all, v| all.and(fight.body(v)));
     let foes = fight.foes(it.by);
-    let (last, others) = (foes.only(|v| m.last == Some(v as u8)), foes.only(|v| m.last != Some(v as u8)));
+    let (last, others) = (
+        foes.only(|v| m.last == Some(v as u8)),
+        foes.only(|v| m.last != Some(v as u8)),
+    );
     let goal = if others.is_empty() { last } else { others };
     let next = if others.into_iter().any(under_him) {
         // (somebody has just come to where he is)
@@ -236,7 +239,12 @@ mod tests {
 
     #[test]
     fn two_shells_miss_and_the_third_one_sits() {
-        let who = [("EUPHONIUM", (0, 3)), ("FLUTE", (0, 0)), ("TUBA", (4, 3)), ("HARP", (5, 3))];
+        let who = [
+            ("EUPHONIUM", (0, 3)),
+            ("FLUTE", (0, 0)),
+            ("TUBA", (4, 3)),
+            ("HARP", (5, 3)),
+        ];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Ability, Aim::Foe(2));
         let (on, behind) = (losses(&fight, 2), losses(&fight, 3));
@@ -246,7 +254,12 @@ mod tests {
 
     #[test]
     fn a_marcher_walks_over_three_heads() {
-        let who = [("EUPHONIUM", (0, 0)), ("FLUTE", (0, 6)), ("TUBA", (2, 0)), ("HARP", (6, 0))];
+        let who = [
+            ("EUPHONIUM", (0, 0)),
+            ("FLUTE", (0, 6)),
+            ("TUBA", (2, 0)),
+            ("HARP", (6, 0)),
+        ];
         let mut fight = on_stage(&who);
         play(&mut fight, 0, Slot::Lv2);
         // (out, on the Tuba's head, and two squares on by the big beat)
@@ -268,7 +281,12 @@ mod tests {
 
     #[test]
     fn it_bombs_its_own_square_and_somebody_else_stands_there() {
-        let who = [("EUPHONIUM", (0, 0)), ("FLUTE", (6, 6)), ("TUBA", (5, 5)), ("HARP", (1, 1))];
+        let who = [
+            ("EUPHONIUM", (0, 0)),
+            ("FLUTE", (6, 6)),
+            ("TUBA", (5, 5)),
+            ("HARP", (1, 1)),
+        ];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Lv3, Aim::Foe(2));
         assert_eq!((sq(&fight, 0), sq(&fight, 2)), ((5, 5), (0, 0)));

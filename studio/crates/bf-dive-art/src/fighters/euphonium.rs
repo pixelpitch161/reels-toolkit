@@ -47,7 +47,15 @@ fn bell(s: &Scene, p: &Played, beats: f64) -> P3 {
 fn muzzle(fx: &mut Fx, s: &Scene, at: P3, b: f64, size: f64, seed: u32) {
     let age = b * s.beat;
     fx.star(up((at.0, at.1), at.2 + 10.0), 26.0 * size, GOLD, age, seed.into());
-    cloud(fx, up((at.0, at.1), at.2 + 8.0), 34.0 * size, 5, SMOKE, seg(b, 0.0, 0.8), seed);
+    cloud(
+        fx,
+        up((at.0, at.1), at.2 + 8.0),
+        34.0 * size,
+        5,
+        SMOKE,
+        seg(b, 0.0, 0.8),
+        seed,
+    );
     fx.flash(at, GOLD, 1.1 * size, 90.0, age);
 }
 
@@ -57,8 +65,12 @@ fn muzzle(fx: &mut Fx, s: &Scene, at: P3, b: f64, size: f64, seed: u32) {
 const SHOTS: [f64; 3] = [-3.0, -2.0, -1.0];
 
 fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(on) = p.told("aim").and_then(|t| t.sq.get(1)).map(|&q| s.at(q)) else { return };
-    let Some(foe) = p.told("aim").and_then(|t| t.who.first().copied()) else { return };
+    let Some(on) = p.told("aim").and_then(|t| t.sq.get(1)).map(|&q| s.at(q)) else {
+        return;
+    };
+    let Some(foe) = p.told("aim").and_then(|t| t.who.first().copied()) else {
+        return;
+    };
     for (i, shell) in p.all("shell").enumerate() {
         let seed = p.sn * 7 + i as u32;
         let (n, fired) = (shell.n as usize, shell.b - 1.0);
@@ -99,7 +111,15 @@ fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         } else {
             let foot = (to.0, to.1);
             fx.star(up(foot, 24.0), 34.0, GOLD, age, seed.into());
-            cloud(fx, up(foot, 14.0), 58.0, 9, [250.0, 248.0, 252.0], seg(land, 0.0, 1.25), seed);
+            cloud(
+                fx,
+                up(foot, 14.0),
+                58.0,
+                9,
+                [250.0, 248.0, 252.0],
+                seg(land, 0.0, 1.25),
+                seed,
+            );
             fx.shock(foot, 74.0, seg(age, 0.0, 0.35), SMOKE);
             fx.scorch(foot, 40.0, 0.8 * (1.0 - seg(land, 1.0, 2.6)), seed.into());
             fx.flash(up(foot, 30.0), GOLD, 1.0, 90.0, age);
@@ -111,7 +131,10 @@ fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 fn brass_shell(fx: &mut Fx, at: P3, way: P3, size: f64) {
     let mut shell = Tool::sized(Place::axis(at, way), size);
     shell
-        .slab(&[(-20.0, 11.0), (-9.0, 6.0), (-9.0, -6.0), (-20.0, -11.0)], [150.0, 70.0, 40.0])
+        .slab(
+            &[(-20.0, 11.0), (-9.0, 6.0), (-9.0, -6.0), (-20.0, -11.0)],
+            [150.0, 70.0, 40.0],
+        )
         .rod((-9.0, 0.0), (5.0, 0.0), 9.0, BRASS)
         .metal()
         .taper(&[(6.0, 0.0), (19.0, 0.0)], 8.5, 2.0, RED)
@@ -130,7 +153,13 @@ fn ring_of_smoke(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, seed: u32) {
         let ang = (f64::from(i) + 0.5 * d(0)) * dmath::TAU / f64::from(N);
         let far = r * (0.5 + 0.5 * eo(u)) * (0.92 + 0.16 * d(1));
         let h = 14.0 + 26.0 * u * d(2);
-        fx.puff(up(polar(at, ang, far), h), 25.0 + 7.0 * d(3), SMOKE, u, u64::from(seed) + u64::from(i));
+        fx.puff(
+            up(polar(at, ang, far), h),
+            25.0 + 7.0 * d(3),
+            SMOKE,
+            u,
+            u64::from(seed) + u64::from(i),
+        );
     }
 }
 
@@ -195,7 +224,12 @@ impl Bandsman {
         t.dot((0.0, 32.0 + bob), 19.0, AMBER)
             .dot((-6.0, 39.0 + bob), 4.6, mix(AMBER, WHITE, 0.72))
             .slab(
-                &[(-16.0, 40.0 + bob), (-11.0, 46.0 + bob), (17.0, 24.0 + bob), (12.0, 18.0 + bob)],
+                &[
+                    (-16.0, 40.0 + bob),
+                    (-11.0, 46.0 + bob),
+                    (17.0, 24.0 + bob),
+                    (12.0, 18.0 + bob),
+                ],
                 WHITE,
             );
         if !from_behind {
@@ -204,7 +238,12 @@ impl Bandsman {
         // his tall hat, its brim to the front, with its badge and its plume
         let (brim, lean) = (45.0 + bob, 1.5 * wave(self.beat + 0.1) * self.march);
         t.slab(
-            &[(-12.0, brim), (-14.5 + lean, brim + 29.0), (14.5 + lean, brim + 29.0), (12.0, brim)],
+            &[
+                (-12.0, brim),
+                (-14.5 + lean, brim + 29.0),
+                (14.5 + lean, brim + 29.0),
+                (12.0, brim),
+            ],
             HAT,
         )
         .rod((-13.0 + 5.0 * side, brim), (13.0 + 5.0 * side, brim), 2.8, BOOT)
@@ -213,7 +252,11 @@ impl Bandsman {
             t.dot((3.0 * side, brim + 16.0), 4.6, GOLD).metal();
         }
         t.taper(
-            &[(lean, brim + 29.0), (1.6 * lean - 2.0 * side, brim + 39.0), (3.0 * lean - 7.0 * side, brim + 47.0)],
+            &[
+                (lean, brim + 29.0),
+                (1.6 * lean - 2.0 * side, brim + 39.0),
+                (3.0 * lean - 7.0 * side, brim + 47.0),
+            ],
             6.0,
             3.0,
             WHITE,
@@ -221,8 +264,13 @@ impl Bandsman {
         if self.salute > 0.0 {
             let k = self.salute;
             let hand = (lerp(17.0, 9.0, k), lerp(30.0, 48.0, k));
-            t.taper(&[(14.0, 34.0), (lerp(19.0, 25.0, k), lerp(26.0, 38.0, k)), hand], 3.4, 3.0, AMBER)
-                .dot(hand, 4.2, WHITE);
+            t.taper(
+                &[(14.0, 34.0), (lerp(19.0, 25.0, k), lerp(26.0, 38.0, k)), hand],
+                3.4,
+                3.0,
+                AMBER,
+            )
+            .dot(hand, 4.2, WHITE);
         }
         fx.tool(t);
     }
@@ -231,7 +279,12 @@ impl Bandsman {
     fn drum(&self, t: &mut Tool, side: f64, bob: f64) {
         let c = (12.0 * side, 23.0 + bob);
         t.slab(
-            &[(c.0 - 14.0, c.1 - 9.0), (c.0 - 14.0, c.1 + 8.0), (c.0 + 14.0, c.1 + 8.0), (c.0 + 14.0, c.1 - 9.0)],
+            &[
+                (c.0 - 14.0, c.1 - 9.0),
+                (c.0 - 14.0, c.1 + 8.0),
+                (c.0 + 14.0, c.1 + 8.0),
+                (c.0 + 14.0, c.1 - 9.0),
+            ],
             RED,
         )
         .rod((c.0 - 9.0, c.1 - 7.0), (c.0, c.1 + 6.0), 1.0, WHITE)
@@ -316,7 +369,13 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     for (i, on) in it.all("step").filter(|t| t.n == 0.0).enumerate() {
         let u = seg(b, on.b, on.b + 0.7);
         if u > 0.0 && u < 1.0 {
-            fx.puff(up(s.at(on.sq[1]), 5.0), 17.0, [226.0, 214.0, 232.0], u, u64::from(it.id) + i as u64);
+            fx.puff(
+                up(s.at(on.sq[1]), 5.0),
+                17.0,
+                [226.0, 214.0, 232.0],
+                u,
+                u64::from(it.id) + i as u64,
+            );
         }
     }
     if b < FLIES {
@@ -357,7 +416,15 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         he.draw(fx);
     }
     let puff = seg(gone, 1.12, 1.9);
-    cloud(fx, up((at.0, at.1), at.2 + 58.0), 40.0, 8, mix(AMBER, WHITE, 0.55), puff, seed);
+    cloud(
+        fx,
+        up((at.0, at.1), at.2 + 58.0),
+        40.0,
+        8,
+        mix(AMBER, WHITE, 0.55),
+        puff,
+        seed,
+    );
 }
 
 // ---- IDENTITY CRISIS
@@ -388,7 +455,9 @@ fn switched(p: &Played, b: f64, who: usize) -> Body {
 
 fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(bomb) = p.told("bomb") else { return };
-    let (Some(&q), Some(&foe)) = (bomb.sq.first(), bomb.who.first()) else { return };
+    let (Some(&q), Some(&foe)) = (bomb.sq.first(), bomb.who.first()) else {
+        return;
+    };
     let (here, age) = (s.at(q), b * s.beat);
     let from = up(here, 2.0 * MID);
     muzzle(fx, s, from, b + 3.0, 1.5, p.sn);
@@ -399,12 +468,18 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let r = 62.0;
         fx.floor().ring(here, r, 17.0, INK, 0.55 * on);
         fx.floor().ring(here, r, 11.0, RED, on);
-        fx.light().ring(here, r, 11.0, [255.0, 40.0, 40.0], on * (0.15 + 0.6 * pulse));
+        fx.light()
+            .ring(here, r, 11.0, [255.0, 40.0, 40.0], on * (0.15 + 0.6 * pulse));
         fx.lit(up(here, 26.0), [255.0, 70.0, 50.0], on * (0.4 + 0.9 * pulse), 90.0);
         // the shadow of what comes grows
         let near = seg(b, -2.4, 0.0);
         for k in 0..4 {
-            fx.floor().disc(here, (16.0 + 34.0 * near) * (1.0 - 0.17 * f64::from(k)), [10.0, 6.0, 16.0], 0.16 * near);
+            fx.floor().disc(
+                here,
+                (16.0 + 34.0 * near) * (1.0 - 0.17 * f64::from(k)),
+                [10.0, 6.0, 16.0],
+                0.16 * near,
+            );
         }
     }
     // up out of the bell, high over it, and down again
@@ -416,7 +491,9 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let hangs = 5.0 * wave(0.5 * b) * there(b, -2.3, -0.7, 0.4);
             low + (top - low + hangs) * eo(seg(b, -3.0, -2.2)) * (1.0 - ei(seg(b, -0.85, 0.0)))
         };
-        let fast: Vec<P3> = (0..=6).map(|i| up(here, high((b - 0.04 * (6.0 - f64::from(i))).max(-3.0)))).collect();
+        let fast: Vec<P3> = (0..=6)
+            .map(|i| up(here, high((b - 0.04 * (6.0 - f64::from(i))).max(-3.0))))
+            .collect();
         fx.trail(&fast, 28.0, SMOKE, 0.5);
         round_bomb(fx, up(here, high(b)), 27.0, 1.3 * b, b);
     }
@@ -443,16 +520,30 @@ fn round_bomb(fx: &mut Fx, at: P3, r: f64, roll: f64, b: f64) {
     bomb.dot((0.0, 0.0), 22.5, [246.0, 244.0, 250.0])
         .dot((0.0, 0.0), 19.5, [38.0, 34.0, 50.0])
         .oval((-7.0, 8.0), 5.5, 3.8, [168.0, 164.0, 186.0])
-        .slab(&[(-6.0, 17.0), (-6.0, 25.0), (6.0, 25.0), (6.0, 17.0)], [150.0, 146.0, 164.0])
+        .slab(
+            &[(-6.0, 17.0), (-6.0, 25.0), (6.0, 25.0), (6.0, 17.0)],
+            [150.0, 146.0, 164.0],
+        )
         .metal()
-        .taper(&[(0.0, 25.0), (3.0, 32.0), (10.0, 36.0)], 2.2, 2.0, [214.0, 188.0, 140.0]);
+        .taper(
+            &[(0.0, 25.0), (3.0, 32.0), (10.0, 36.0)],
+            2.2,
+            2.0,
+            [214.0, 188.0, 140.0],
+        );
     let tip = bomb_tip(at, r);
     fx.tool(bomb);
     let flick = 0.75 + 0.25 * wave(7.3 * b);
     fx.glow(tip, 26.0 * flick, FIRE, 0.8);
     let mut spark = Tool::new(Place::facing(tip, b * 9.0));
     let rays: Vec<(f64, f64)> = (0..12)
-        .map(|i| polar((0.0, 0.0), f64::from(i) * dmath::TAU / 12.0, if i % 2 == 0 { 12.0 * flick } else { 4.0 }))
+        .map(|i| {
+            polar(
+                (0.0, 0.0),
+                f64::from(i) * dmath::TAU / 12.0,
+                if i % 2 == 0 { 12.0 * flick } else { 4.0 },
+            )
+        })
         .collect();
     spark.slab(&rays, GOLD).hot();
     fx.tool(spark);
@@ -474,11 +565,17 @@ const LEAVES: f64 = 2.3;
 
 fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(tuba) = p.told("tuba") else { return };
-    let Some((&stop, round)) = tuba.sq.split_first() else { return };
+    let Some((&stop, round)) = tuba.sq.split_first() else {
+        return;
+    };
     let foe = tuba.who.first().copied().unwrap_or(p.who);
     let (stop, on) = (s.at(stop), s.foot(foe));
     // it comes from the side it is nearer to, stops, and goes back there
-    let off = if stop.0 < s.geo.tc(0.0, 0.0).0 * 0.5 + 0.5 * s.geo.x1() { -1.0 } else { 1.0 };
+    let off = if stop.0 < s.geo.tc(0.0, 0.0).0 * 0.5 + 0.5 * s.geo.x1() {
+        -1.0
+    } else {
+        1.0
+    };
     let from = (stop.0 + 620.0 * off, stop.1);
     let at = if b < STOPS {
         along(from, stop, eo(seg(b, -4.0, STOPS)))
@@ -494,7 +591,13 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..3u32 {
             let u = (2.2 * b + f64::from(i) / 3.0).rem_euclid(1.0);
             let x = at.0 + off * (if b < 0.0 { 1.0 } else { -1.0 }) * (52.0 + 50.0 * u);
-            fx.puff((x, at.1 + 12.0, 8.0 + 12.0 * u), 17.0, [214.0, 204.0, 220.0], u, u64::from(p.sn + i));
+            fx.puff(
+                (x, at.1 + 12.0, 8.0 + 12.0 * u),
+                17.0,
+                [214.0, 204.0, 220.0],
+                u,
+                u64::from(p.sn + i),
+            );
         }
     }
     // one after the other out of the flap, round it, and back again
@@ -522,7 +625,11 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         } else {
             angle(place, on)
         };
-        let up_now = if b < 0.0 { spring(seg(b, STAND, -0.25)) - ei(seg(b, -0.12, 0.0)) } else { 0.0 };
+        let up_now = if b < 0.0 {
+            spring(seg(b, STAND, -0.25)) - ei(seg(b, -0.12, 0.0))
+        } else {
+            0.0
+        };
         let he = Bandsman {
             size: (0.6 + 0.4 * eo(3.0 * u)) * 0.92,
             march: if runs { 1.0 } else { 0.0 },
@@ -540,14 +647,29 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let (at, age) = (up((x, y), h + 8.0), b * s.beat);
             let seed = u64::from(p.sn) * 9 + i as u64;
             fx.star(at, 40.0, GOLD, age, seed);
-            fx.chips(at, Some(way + dmath::PI), age, 0.7, 5, 260.0, [252.0, 232.0, 190.0], seed);
+            fx.chips(
+                at,
+                Some(way + dmath::PI),
+                age,
+                0.7,
+                5,
+                260.0,
+                [252.0, 232.0, 190.0],
+                seed,
+            );
             fx.embers(at, way + dmath::PI, age, 0.5, 5, 300.0, GOLD, seed);
         }
     }
     if b >= 0.0 {
         let age = b * s.beat;
         fx.shock(on, 210.0, seg(age, 0.0, 0.5), GOLD);
-        fx.ring3(up(on, MID), 50.0 + 120.0 * eo(seg(age, 0.0, 0.4)), 13.0, WHITE, 1.0 - seg(age, 0.08, 0.4));
+        fx.ring3(
+            up(on, MID),
+            50.0 + 120.0 * eo(seg(age, 0.0, 0.4)),
+            13.0,
+            WHITE,
+            1.0 - seg(age, 0.08, 0.4),
+        );
         fx.flash(up(on, 90.0), GOLD, 2.4, 190.0, age);
         fx.dust(on, 96.0, seg(age, 0.0, 0.7), u64::from(p.sn));
     }
@@ -602,9 +724,22 @@ fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open
     };
     t.oval((m(2.0), 104.0 + bob), 74.0, 66.0, PAINT)
         .taper(&bow((66.0, 62.0), (2.0, 112.0)), 13.0, 15.0, mix(PAINT, WHITE, 0.12))
-        .taper(&[(m(-62.0), 108.0 + bob), (m(-66.0), 150.0 + bob), (m(-58.0), 190.0 + bob)], 12.0, 9.0, PAINT)
         .taper(
-            &[(m(-58.0), 190.0 + bob), (m(-72.0), 204.0 + bob), (m(-88.0), 200.0 + bob)],
+            &[
+                (m(-62.0), 108.0 + bob),
+                (m(-66.0), 150.0 + bob),
+                (m(-58.0), 190.0 + bob),
+            ],
+            12.0,
+            9.0,
+            PAINT,
+        )
+        .taper(
+            &[
+                (m(-58.0), 190.0 + bob),
+                (m(-72.0), 204.0 + bob),
+                (m(-88.0), 200.0 + bob),
+            ],
             7.0,
             8.0,
             mix(PAINT, WHITE, 0.3),
@@ -613,7 +748,14 @@ fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open
     for x in [-22.0, 0.0, 22.0] {
         t.rod((m(x - 2.0), 152.0 + bob), (m(x * 1.1), 224.0 + bob), 1.3, SEAM);
     }
-    for (x, y) in [(-26.0, 158.0), (24.0, 158.0), (-28.0, 212.0), (30.0, 212.0), (50.0, 80.0), (-46.0, 80.0)] {
+    for (x, y) in [
+        (-26.0, 158.0),
+        (24.0, 158.0),
+        (-28.0, 212.0),
+        (30.0, 212.0),
+        (50.0, 80.0),
+        (-46.0, 80.0),
+    ] {
         t.dot((m(x), y + bob), 3.0, SEAM);
     }
     // three wooden valves
@@ -624,12 +766,20 @@ fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open
     }
     // the flap in its belly: dark inside, the plank hinged at its foot
     t.slab(
-        &[(-27.0, 62.0 + bob), (-27.0, 122.0 + bob), (27.0, 122.0 + bob), (27.0, 62.0 + bob)],
+        &[
+            (-27.0, 62.0 + bob),
+            (-27.0, 122.0 + bob),
+            (27.0, 122.0 + bob),
+            (27.0, 62.0 + bob),
+        ],
         [50.0, 30.0, 26.0],
     );
     let far = lerp(118.0, 14.0, open.clamp(0.0, 1.1)) + bob;
     let wide = 25.0 + 6.0 * open.clamp(0.0, 1.0);
-    t.slab(&[(-25.0, 64.0 + bob), (-wide, far), (wide, far), (25.0, 64.0 + bob)], mix(PLANK, PAINT, 0.5));
+    t.slab(
+        &[(-25.0, 64.0 + bob), (-wide, far), (wide, far), (25.0, 64.0 + bob)],
+        mix(PLANK, PAINT, 0.5),
+    );
     for k in [0.33, 0.66] {
         let y = lerp(64.0 + bob, far, k);
         t.rod((-25.0, y), (25.0, y), 1.2, SEAM);

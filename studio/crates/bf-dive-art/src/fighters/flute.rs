@@ -112,7 +112,10 @@ fn charm_offensive(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             } else {
                 let u = (v - OVER) / (1.0 - OVER);
                 let ang = a0 + dmath::TAU * 2.1 * u;
-                up(polar(foot, ang, 56.0 + 3.0 * wave(3.0 * u - b) + 30.0 * gone), 84.0 - 70.0 * u)
+                up(
+                    polar(foot, ang, 56.0 + 3.0 * wave(3.0 * u - b) + 30.0 * gone),
+                    84.0 - 70.0 * u,
+                )
             }
         };
         const N: usize = 44;
@@ -163,7 +166,11 @@ fn charm_offensive(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     fx.shock(foot, 120.0, seg(age, 0.0, 0.4), GOLD);
     for i in 0..7u32 {
         let d = |k: u64| dice(p.sn, 10 * u64::from(i) + k);
-        let out = polar(foot, dmath::TAU * (f64::from(i) + d(0)) / 7.0, 58.0 + 34.0 * eo(age / 0.5));
+        let out = polar(
+            foot,
+            dmath::TAU * (f64::from(i) + d(0)) / 7.0,
+            58.0 + 34.0 * eo(age / 0.5),
+        );
         let h = 90.0 * (1.0 - 0.8 * d(1)) + 60.0 * age - 420.0 * age * age;
         if h > 4.0 && age < 0.8 {
             fx.note(up(out, h), 20.0, GOLD, 9.0 * age * (d(2) - 0.5) * 2.0);
@@ -181,7 +188,9 @@ const THROWN: (f64, f64) = (-1.45, -0.4);
 const RIM: f64 = 34.0;
 
 fn basket_flies(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(q) = p.told("basket").and_then(|t| t.sq.first()).map(|&q| s.at(q)) else { return };
+    let Some(q) = p.told("basket").and_then(|t| t.sq.first()).map(|&q| s.at(q)) else {
+        return;
+    };
     let (t0, t1) = THROWN;
     if (t0..t1).contains(&b) {
         let from = s.mid_at(p.who, p.one + t0 * s.beat);
@@ -224,7 +233,11 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let left = 1.0 - ei(seg(out, 1.2, 1.6));
     let beat = 1.0 - 0.35 * (b.rem_euclid(1.0));
     guarded(fx, s, q, beat * (1.0 - sinks));
-    let lid = if out < 0.0 { seg(b + 0.28, 0.0, 0.63) } else { 1.0 - shut };
+    let lid = if out < 0.0 {
+        seg(b + 0.28, 0.0, 0.63)
+    } else {
+        1.0 - shut
+    };
     let jump = 0.12 * hop(out, 0.82, 1.1);
     basket(fx, up(q, 0.0), left, 0.0, lid, 1.0 - jump);
     cloud(fx, up(q, 20.0), 44.0, 7, SMOKE, seg(out, 1.3, 1.95), it.id);
@@ -236,9 +249,15 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let near = |t: &&Told| b >= t.b - REACHES && b < t.b + 0.75;
     let bite = it.all("bite").rfind(near);
     let foes = |f: usize| s.ring(f) == s.ring(it.by);
-    let looks = s.nearest(q, 420.0, foes).map_or(dmath::PI / 2.0, |f| angle(q, s.foot(f)));
+    let looks = s
+        .nearest(q, 420.0, foes)
+        .map_or(dmath::PI / 2.0, |f| angle(q, s.foot(f)));
     let lunge = bite.and_then(|t| Some((t, *t.who.first()?))).map(|(t, who)| {
-        let k = if b < t.b { ei(seg(b, t.b - REACHES, t.b)) } else { 1.0 - eo(seg(b, t.b + 0.1, t.b + 0.7)) };
+        let k = if b < t.b {
+            ei(seg(b, t.b - REACHES, t.b))
+        } else {
+            1.0 - eo(seg(b, t.b + 0.1, t.b + 0.7))
+        };
         // (while it lasts she bites where it stood)
         let foot = s.foot_at(who, it.from + (t.b * s.beat).max(0.0));
         let way = angle(q, foot);
@@ -252,7 +271,14 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let foot = s.foot_at(who, it.from + t.b * s.beat);
         let (way, age) = (angle(q, foot), (b - t.b) * s.beat);
         let at = up(polar(foot, way, -0.8 * MID), MID + 10.0);
-        fx.blow(at, Some(way), MINT, 0.85, age, u64::from(it.id) * 3 + (t.b * 4.0) as u64);
+        fx.blow(
+            at,
+            Some(way),
+            MINT,
+            0.85,
+            age,
+            u64::from(it.id) * 3 + (t.b * 4.0) as u64,
+        );
         // one long white lunge
         let k = 1.0 - seg(b, t.b + 0.02, t.b + 0.4);
         if b >= t.b - 0.06 && k > 0.0 {
@@ -275,7 +301,14 @@ fn basket(fx: &mut Fx, at: P3, size: f64, roll: f64, off: f64, tall: f64) {
     let top = RIM * tall;
     let mut t = Tool::sized(Place::facing(behind(at, 0.0), roll), size);
     t.oval((0.0, 4.0), 27.0, 15.0, DARK).slab(
-        &[(-27.0, 4.0), (-34.0, 0.55 * top), (-31.0, top), (31.0, top), (34.0, 0.55 * top), (27.0, 4.0)],
+        &[
+            (-27.0, 4.0),
+            (-34.0, 0.55 * top),
+            (-31.0, top),
+            (31.0, top),
+            (34.0, 0.55 * top),
+            (27.0, 4.0),
+        ],
         CANE,
     );
     // the weave
@@ -283,10 +316,16 @@ fn basket(fx: &mut Fx, at: P3, size: f64, roll: f64, off: f64, tall: f64) {
         let w = 28.0 + 9.0 * bump(0.2 + 0.7 * y);
         for k in 0..5 {
             let x = -w + (f64::from(k) + 0.5 * (i % 2) as f64) * 2.0 * w / 5.0;
-            t.rod((x + 1.5, 5.0 + y * top), ((x + 9.0).min(w - 2.0), 5.0 + y * top), 2.6, DARK);
+            t.rod(
+                (x + 1.5, 5.0 + y * top),
+                ((x + 9.0).min(w - 2.0), 5.0 + y * top),
+                2.6,
+                DARK,
+            );
         }
     }
-    t.oval((0.0, top), 33.0, 19.0, mix(CANE, WHITE, 0.25)).oval((0.0, top), 27.0, 14.0, [58.0, 36.0, 26.0]);
+    t.oval((0.0, top), 33.0, 19.0, mix(CANE, WHITE, 0.25))
+        .oval((0.0, top), 27.0, 14.0, [58.0, 36.0, 26.0]);
     if off <= 0.0 {
         t.oval((0.0, top + 5.0), 34.0, 19.0, CANE)
             .oval((0.0, top + 9.0), 24.0, 13.0, mix(CANE, WHITE, 0.3))
@@ -328,7 +367,8 @@ fn cobra(fx: &mut Fx, q: (f64, f64), k: f64, way: f64, b: f64, hood: f64, lunge:
     );
     let spot = |u: f64| -> P3 {
         let v = 1.0 - u;
-        let f = |a: f64, b: f64, c: f64, d: f64| v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d;
+        let f =
+            |a: f64, b: f64, c: f64, d: f64| v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d;
         (
             f(base.0, c1.0, c2.0, head.0),
             f(base.1, c1.1, c2.1, head.1),
@@ -336,7 +376,9 @@ fn cobra(fx: &mut Fx, q: (f64, f64), k: f64, way: f64, b: f64, hood: f64, lunge:
         )
     };
     const N: usize = 14;
-    let neck: Vec<(P3, f64)> = (0..=N).map(|i| (spot(i as f64 / N as f64), 13.0 - 3.5 * i as f64 / N as f64)).collect();
+    let neck: Vec<(P3, f64)> = (0..=N)
+        .map(|i| (spot(i as f64 / N as f64), 13.0 - 3.5 * i as f64 / N as f64))
+        .collect();
     fx.pipe(&neck, STEEL, 0.0);
     // the bands of her belly
     for i in 1..N {
@@ -383,11 +425,15 @@ fn cobra(fx: &mut Fx, q: (f64, f64), k: f64, way: f64, b: f64, hood: f64, lunge:
     for y in [-8.0, -18.0, -28.0] {
         back.rod((-7.0, y), (7.0, y), 1.3, STEEL);
     }
-    back.dot((-15.0 * w, -11.0), 4.6, GOLD).dot((15.0 * w, -11.0), 4.6, GOLD);
+    back.dot((-15.0 * w, -11.0), 4.6, GOLD)
+        .dot((15.0 * w, -11.0), 4.6, GOLD);
     // her head toward whom she looks at, two eyes, a red tongue that flutters
     let nose = (15.0 * dx, 15.0 - 9.0 * dy * 0.7);
     let flick = 0.6 + 0.4 * wave(3.0 * b);
-    let tip = (nose.0 + (12.0 + 12.0 * flick) * dx, nose.1 - 4.0 - (9.0 + 8.0 * flick) * dy.max(0.25));
+    let tip = (
+        nose.0 + (12.0 + 12.0 * flick) * dx,
+        nose.1 - 4.0 - (9.0 + 8.0 * flick) * dy.max(0.25),
+    );
     let fork = |a: f64| (tip.0 + 5.0 * dx + a, tip.1 - 4.0);
     if dy > -0.5 {
         back.rod(nose, tip, 1.9, TONGUE)
@@ -399,7 +445,8 @@ fn cobra(fx: &mut Fx, q: (f64, f64), k: f64, way: f64, b: f64, hood: f64, lunge:
         let eye = |side: f64| (nose.0 * 0.45 + side * (8.5 - 3.0 * dx.abs()), nose.1 * 0.5 + 12.0);
         for side in [-1.0, 1.0] {
             let e = eye(side);
-            back.dot(e, 4.2, [255.0, 226.0, 90.0]).dot((e.0 + 1.6 * dx, e.1 - 0.8 * dy), 2.0, [24.0, 18.0, 34.0]);
+            back.dot(e, 4.2, [255.0, 226.0, 90.0])
+                .dot((e.0 + 1.6 * dx, e.1 - 0.8 * dy), 2.0, [24.0, 18.0, 34.0]);
         }
     }
     fx.tool(back);
@@ -468,7 +515,10 @@ fn dice_roll(fx: &mut Fx, s: &Scene, p: &Played, lies: &Lies, b: f64) {
     // beside where the snake is going to lie, if there is floor
     let mid = along(lies.head, lies.tail, 0.5);
     let beside = [(mid.0, mid.1 + 92.0), (mid.0, mid.1 - 92.0), along(from, mid, 0.5)];
-    let to = beside.into_iter().find(|&q| s.geo.holds(q)).unwrap_or((from.0, from.1 + 20.0));
+    let to = beside
+        .into_iter()
+        .find(|&q| s.geo.holds(q))
+        .unwrap_or((from.0, from.1 + 20.0));
     let u = seg(b, ROLLS.0, ROLLS.1);
     // three hops, each lower than the one before; off they jump when the snake comes down
     let hops = [(0.0, 0.45, 95.0), (0.45, 0.78, 42.0), (0.78, 1.0, 14.0)];
@@ -478,7 +528,11 @@ fn dice_roll(fx: &mut Fx, s: &Scene, p: &Played, lies: &Lies, b: f64) {
         let at = along(from, (to.0 + 30.0 * side, to.1 + 11.0 * side), eo(u));
         let h = 23.0 + high * (1.0 - 0.12 * side) + 70.0 * (1.0 - u) * (1.0 - u) + 260.0 * away;
         let still = u >= 1.0 - 0.06 * i as f64;
-        let face = if still { [6, 5][i] } else { 1 + (b * 9.0 + 100.0 + 2.0 * i as f64) as u32 % 6 };
+        let face = if still {
+            [6, 5][i]
+        } else {
+            1 + (b * 9.0 + 100.0 + 2.0 * i as f64) as u32 % 6
+        };
         let roll = (1.0 - u) * (5.0 + side) + 0.16 * side + 9.0 * away;
         die(fx, up(at, h), roll, face, 1.25 - 0.9 * away);
     }
@@ -489,7 +543,10 @@ fn die(fx: &mut Fx, at: P3, roll: f64, face: u32, size: f64) {
     const W: f64 = 16.0;
     let mut t = Tool::sized(Place::facing(at, roll), size);
     t.slab(&[(-W, W), (-W + 7.0, W + 8.0), (W + 7.0, W + 8.0), (W, W)], WHITE)
-        .slab(&[(W, W), (W + 7.0, W + 8.0), (W + 7.0, -W + 8.0), (W, -W)], [176.0, 178.0, 206.0])
+        .slab(
+            &[(W, W), (W + 7.0, W + 8.0), (W + 7.0, -W + 8.0), (W, -W)],
+            [176.0, 178.0, 206.0],
+        )
         .slab(&[(-W, -W), (-W, W), (W, W), (W, -W)], [238.0, 238.0, 248.0]);
     const FAR: f64 = 8.6;
     let spots: &[(f64, f64)] = match face {
@@ -498,7 +555,14 @@ fn die(fx: &mut Fx, at: P3, roll: f64, face: u32, size: f64) {
         3 => &[(-FAR, FAR), (0.0, 0.0), (FAR, -FAR)],
         4 => &[(-FAR, FAR), (FAR, FAR), (-FAR, -FAR), (FAR, -FAR)],
         5 => &[(-FAR, FAR), (FAR, FAR), (0.0, 0.0), (-FAR, -FAR), (FAR, -FAR)],
-        _ => &[(-FAR, FAR), (FAR, FAR), (-FAR, 0.0), (FAR, 0.0), (-FAR, -FAR), (FAR, -FAR)],
+        _ => &[
+            (-FAR, FAR),
+            (FAR, FAR),
+            (-FAR, 0.0),
+            (FAR, 0.0),
+            (-FAR, -FAR),
+            (FAR, -FAR),
+        ],
     };
     for &q in spots {
         t.dot(q, 3.4, [34.0, 28.0, 52.0]);
@@ -508,7 +572,9 @@ fn die(fx: &mut Fx, at: P3, roll: f64, face: u32, size: f64) {
 
 /// It comes down out of the sky, tail first.
 fn snake_falls(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(lies) = p.told("snake").and_then(|t| Lies::of(s, &t.sq)) else { return };
+    let Some(lies) = p.told("snake").and_then(|t| Lies::of(s, &t.sq)) else {
+        return;
+    };
     dice_roll(fx, s, p, &lies, b);
     // its shadow comes first, from the tail on
     if (-1.6..0.0).contains(&b) {
@@ -516,13 +582,15 @@ fn snake_falls(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..=24 {
             let u = f64::from(i) / 24.0;
             let k = seg(near, 0.5 * (1.0 - u), 0.5 * (1.0 - u) + 0.5);
-            fx.floor().disc(lies.spot(u), 10.0 + 12.0 * k, [8.0, 6.0, 20.0], 0.26 * k);
+            fx.floor()
+                .disc(lies.spot(u), 10.0 + 12.0 * k, [8.0, 6.0, 20.0], 0.26 * k);
         }
     }
     if !(-1.3..0.0).contains(&b) {
         return;
     }
-    let height = |u: f64| 520.0 * (1.0 - ei(seg(b, -1.3 - 0.3 * u, 0.0 - 0.25 * u))) + 24.0 * wave(1.5 * u + 2.0 * b) * -b;
+    let height =
+        |u: f64| 520.0 * (1.0 - ei(seg(b, -1.3 - 0.3 * u, 0.0 - 0.25 * u))) + 24.0 * wave(1.5 * u + 2.0 * b) * -b;
     snake(fx, s, &lies, 0.0, height, b);
 }
 
@@ -543,7 +611,11 @@ fn snake_and_ladder(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let shift = gone * gone * (long + 620.0) / long;
     snake(fx, s, &lies, shift, |_| 0.0, b);
     let (at, way) = lies.beside(fx);
-    let drops = if b < 0.95 { 330.0 * (1.0 - ei(seg(b, 0.35, 0.95))) } else { 16.0 * hop(b, 0.95, 1.25) };
+    let drops = if b < 0.95 {
+        330.0 * (1.0 - ei(seg(b, 0.35, 0.95)))
+    } else {
+        16.0 * hop(b, 0.95, 1.25)
+    };
     let h = drops + 420.0 * ei(seg(out, 0.1, 0.9));
     if b > 0.35 && out < 0.9 {
         ladder(fx, up(at, 6.0 + h), way, long - 50.0);
@@ -558,16 +630,28 @@ fn snake_and_ladder(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             fx.streaks(up(now, MID + 16.0), angle(was, now), 90.0, 26.0, WHITE, 0.9 * bump(u));
         }
         let end = s.at(slide.sq[1]);
-        fx.blow(up(end, 20.0), None, STEEL, 0.7, (u - SLIDES) * s.beat, u64::from(it.id) + slide.b as u64);
+        fx.blow(
+            up(end, 20.0),
+            None,
+            STEEL,
+            0.7,
+            (u - SLIDES) * s.beat,
+            u64::from(it.id) + slide.b as u64,
+        );
     }
 }
 
 /// Whoever slides goes round every bend of it, on its back.
 fn sliding(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
-    let Some(slide) = it.all("slides").rfind(|t| t.who.first() == Some(&who) && b >= t.b && b < t.b + SLIDES + 0.1) else {
+    let Some(slide) = it
+        .all("slides")
+        .rfind(|t| t.who.first() == Some(&who) && b >= t.b && b < t.b + SLIDES + 0.1)
+    else {
         return Body::SAME;
     };
-    let Some(lies) = Lies::of(s, &slide.sq) else { return Body::SAME };
+    let Some(lies) = Lies::of(s, &slide.sq) else {
+        return Body::SAME;
+    };
     let long = dist(lies.head, lies.tail).max(1.0);
     let u = (dist(lies.head, s.foot(who)) / long).clamp(0.0, 1.0);
     let side = angle(lies.head, lies.tail) + dmath::PI / 2.0;
@@ -637,9 +721,13 @@ fn snake(fx: &mut Fx, s: &Scene, lies: &Lies, shift: f64, lifted: impl Fn(f64) -
             ],
             mix(STEEL, WHITE, 0.14),
         )
-        .slab(&[(-14.0, -9.0), (10.0, -7.0), (20.0, 0.0), (10.0, 7.0), (-14.0, 9.0)], GOLD);
+        .slab(
+            &[(-14.0, -9.0), (10.0, -7.0), (20.0, 0.0), (10.0, 7.0), (-14.0, 9.0)],
+            GOLD,
+        );
     for y in [-15.0, 15.0] {
-        t.dot((10.0, y), 6.4, [255.0, 246.0, 210.0]).dot((13.0, y), 3.2, [20.0, 16.0, 30.0]);
+        t.dot((10.0, y), 6.4, [255.0, 246.0, 210.0])
+            .dot((13.0, y), 3.2, [20.0, 16.0, 30.0]);
     }
     fx.tool(t);
 }
@@ -664,7 +752,9 @@ fn ladder(fx: &mut Fx, at: P3, way: f64, long: f64) {
 
 fn piccolo(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(way) = p.told("snake") else { return };
-    let (Some(&foe), Some(&nips)) = (way.who.first(), way.sq.last()) else { return };
+    let (Some(&foe), Some(&nips)) = (way.who.first(), way.sq.last()) else {
+        return;
+    };
     // (it puts the basket down where it stands, and goes its own way)
     let (from, to) = (s.at(p.from), s.at(nips));
     let ang = angle(from, to);
@@ -727,7 +817,10 @@ fn poisoned(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         return Body::SAME;
     }
     let k = seg(b, 0.05, 0.9) * (1.0 - seg(b, it.goes, it.goes + 0.9));
-    let gulp = it.all("hurts").map(|t| hop(b, t.b, t.b + 0.7)).fold(hop(b, 0.5, 1.4), f64::max);
+    let gulp = it
+        .all("hurts")
+        .map(|t| hop(b, t.b, t.b + 0.7))
+        .fold(hop(b, 0.5, 1.4), f64::max);
     let ill = 0.05 * wave(0.5 * b) * k;
     Body {
         tint: dyed(s.color(who), VENOM, 0.85 * k),
@@ -763,7 +856,15 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             fx.star(at, 46.0, VENOM, age, u64::from(it.id));
             fx.splash(at, age, 0.8, 12, 260.0, VENOM, u64::from(it.id) + t.b as u64);
             fx.flash(at, VENOM, 1.6, 100.0, age);
-            cloud(fx, at, 60.0, 7, mix(VENOM, WHITE, 0.25), seg(b, t.b, t.b + 1.1), it.id + t.b as u32);
+            cloud(
+                fx,
+                at,
+                60.0,
+                7,
+                mix(VENOM, WHITE, 0.25),
+                seg(b, t.b, t.b + 1.1),
+                it.id + t.b as u32,
+            );
         }
     }
     let Some(&q) = it.came.sq.first() else { return };
@@ -784,7 +885,11 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         fx.pool(at, 74.0, VENOM, 0.85 * falls * pulse);
         fx.lit(up(at, 60.0), VENOM, 1.1 * falls * pulse, 90.0);
     }
-    let h = if b < 1.3 { 380.0 * (1.0 - ei(falls)) } else { 14.0 * hop(b, 1.3, 1.65) + 5.0 * wave(0.5 * b).max(0.0) };
+    let h = if b < 1.3 {
+        380.0 * (1.0 - ei(falls))
+    } else {
+        14.0 * hop(b, 1.3, 1.65) + 5.0 * wave(0.5 * b).max(0.0)
+    };
     let (foot, roll) = match drinker {
         // up over its head, and down it goes
         Some(who) => {
@@ -800,7 +905,9 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 /// A bubble of the poison.
 fn bubble(fx: &mut Fx, at: P3, r: f64) {
     let mut t = Tool::new(Place::facing(at, 0.0));
-    t.dot((0.0, 0.0), r, mix(VENOM, WHITE, 0.15)).dot((-0.3 * r, 0.35 * r), 0.34 * r, WHITE).hot();
+    t.dot((0.0, 0.0), r, mix(VENOM, WHITE, 0.15))
+        .dot((-0.3 * r, 0.35 * r), 0.34 * r, WHITE)
+        .hot();
     fx.tool(t);
 }
 
@@ -814,8 +921,14 @@ fn bottle(fx: &mut Fx, at: P3, size: f64, roll: f64) {
     t.oval((0.0, 23.0), 25.0, 23.0, GLASS)
         .slab(&[(-10.0, 40.0), (-7.5, 60.0), (7.5, 60.0), (10.0, 40.0)], GLASS)
         .rod((-8.0, 60.0), (8.0, 60.0), 3.0, mix(GLASS, WHITE, 0.35))
-        .slab(&[(-6.0, 62.0), (-7.0, 73.0), (7.0, 73.0), (6.0, 62.0)], [198.0, 144.0, 90.0])
-        .slab(&[(-15.0, 12.0), (-15.0, 31.0), (15.0, 31.0), (15.0, 12.0)], [250.0, 250.0, 240.0])
+        .slab(
+            &[(-6.0, 62.0), (-7.0, 73.0), (7.0, 73.0), (6.0, 62.0)],
+            [198.0, 144.0, 90.0],
+        )
+        .slab(
+            &[(-15.0, 12.0), (-15.0, 31.0), (15.0, 31.0), (15.0, 12.0)],
+            [250.0, 250.0, 240.0],
+        )
         .rod((-7.0, 21.5), (7.0, 21.5), 2.8, [226.0, 52.0, 60.0])
         .rod((0.0, 14.5), (0.0, 28.5), 2.8, [226.0, 52.0, 60.0])
         .taper(&[(-17.0, 34.0), (-20.0, 24.0)], 2.6, 2.0, WHITE)
