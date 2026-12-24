@@ -29,7 +29,7 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(bellows_bite).hit(BITE),
     lv2: Act::new(polka).marks(dents).hit(BITE),
-    lv3: Act::new(squeezebox).hit(SQUEEZE),
+    lv3: Act::new(squeezebox).marks(set_down).hit(SQUEEZE),
     low: Act::new(full_bellows).marks(loops).hit(BITE),
     wears: Some(ruffed),
 };
@@ -881,6 +881,9 @@ fn polka(fx: &mut Fx, s: &Strike) {
     if b < 0.0 {
         dents(fx, s);
     }
+    if b > -0.5 {
+        fx.no_ring();
+    }
     let in_it = w.ball.filter(|_| w.gone.is_none_or(|g| b < g));
     if let Some(ball) = in_it {
         fx.pose(ball, rides(s));
@@ -1305,6 +1308,10 @@ fn squeezebox(fx: &mut Fx, s: &Strike) {
     if b < -3.0 {
         return;
     }
+    if b > -2.4 {
+        // (whom it means is the one who stands in it)
+        fx.no_ring();
+    }
     // it opens behind it like a blind, takes one deep breath, and shuts
     let lands = ring(s.since(-3.0), 3.0, 0.25);
     let opens = pop(s.on(-2.4, -2.0));
@@ -1475,7 +1482,8 @@ fn squeezebox(fx: &mut Fx, s: &Strike) {
             off: (at.0 - c.0, at.1 - c.1),
             squash: stretch,
             way: axis,
-            size,
+            // (a ball's first glass is bigger than a plain one: no end of it may look out of its folds)
+            size: size * (1.0 - 0.1 * k),
             ..Pose::REST
         },
     );
@@ -1509,6 +1517,47 @@ fn squeezebox(fx: &mut Fx, s: &Strike) {
         fx.scraps(up(c, MID + 0.6), since, 0.55, 9, 5.5, PLEAT, s.seed + 50);
         fx.scraps(up(c, MID + 0.6), since, 0.5, 5, 5.0, PEARL, s.seed + 60);
         button(fx, s, (c.0 - 0.9 * d, c.1 + 1.2), -d, ROUND, 2.4, 1.0);
+    }
+}
+
+/// What it leaves: where the shut accordion was set down at the enemy's feet, the print of its keys.
+fn set_down(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let c = s
+        .blows
+        .first()
+        .filter(|q| q.slot == 0)
+        .map_or_else(|| struck(shot), |q| q.at);
+    let c = (c.0, c.1 + 2.75);
+    if !fx.seen(c, 3.5) {
+        return;
+    }
+    let (w, th) = END;
+    fx.press(
+        &[
+            (c.0 - w, c.1 - th + 0.3),
+            (c.0 - w + 0.32, c.1 - th),
+            (c.0 + w - 0.32, c.1 - th),
+            (c.0 + w, c.1 - th + 0.3),
+            (c.0 + w, c.1 + th - 0.3),
+            (c.0 + w - 0.32, c.1 + th),
+            (c.0 - w + 0.32, c.1 + th),
+            (c.0 - w, c.1 + th - 0.3),
+        ],
+        0.5,
+    );
+    let mut pen = fx.stain();
+    for i in 0..10 {
+        let x = lerp(0.35 - w, w - 0.35, f64::from(i) / 9.0);
+        for side in [-1.0, 1.0] {
+            pen.line(
+                (c.0 + x, c.1 + 0.1 * side),
+                (c.0 + x, c.1 + 0.55 * side),
+                0.13,
+                PEARL_LO,
+                0.4,
+            );
+        }
     }
 }
 
