@@ -6,12 +6,12 @@
 //! - LOW, SUBSONIC (every ball): the page ripples like water under every enemy ball.
 //!
 //! What is drawn: it takes three gulps of air and blows its own bell off. The first time the bell bangs on whom it hits,
-//! mouth first, and tolls; the second only a soap bubble comes out and sits down there, pop, and the bell drops from above;
-//! the third the bell falls to pieces, its clapper flies to one neighbour and its ring to the other, and it swings and does
-//! not ring. In a felt hat it throws a mug full of orange soda (oom) and a pretzel (pah). A castle of brass shuts round
-//! every ball of its side, four sides on four beats; the drawbridge falls on the enemy across the page, tosses it, carries
-//! it to the gate, and the portcullis drops before its nose. And the enemies' half is a swimming pool: in bathing cap and
-//! goggles the tuba bounces three times on a springboard and does a belly flop.
+//! mouth first, and tolls; the second only a soap bubble comes out, takes the enemy in and floats up with it, and the bell
+//! drops on both from above; the third the bell falls to pieces, its clapper flies to one neighbour and its ring to the
+//! other, and it swings and does not ring. In a felt hat it throws a mug full of orange soda (oom) and a pretzel (pah). A
+//! castle of brass shuts round every ball of its side, four sides on four beats; the drawbridge falls on the enemy across
+//! the page, tosses it, carries it to the gate, and the portcullis drops before its nose. And the enemies' half is a
+//! swimming pool: in bathing cap and goggles the tuba bounces three times on a springboard and does a belly flop.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -77,6 +77,8 @@ enum Load {
 
 /// When the bell goes that hung fire behind the bubble, beats from the one: it is down on the next beat.
 const HICCUP: f64 = 0.45;
+/// When it comes down on the bubble, which bursts.
+const BURSTS: f64 = 0.86;
 
 fn the_bell(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -330,8 +332,8 @@ fn pieces(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     }
 }
 
-/// The soap bubble: it is all that comes out, and takes its time; it sits down on the ball and bursts, as they do. That was
-/// all? It was not: the bell comes after it, from above.
+/// The soap bubble: it is all that comes out, and takes its time; it takes the enemy in, and up they float, ever so softly.
+/// That was all? It was not: the bell comes after it, from above.
 fn bubble(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let first = s.blows.iter().find(|b| b.slot == 0);
     let (touch, way) = shot.at(1.0);
@@ -352,9 +354,27 @@ fn bubble(fx: &mut Fx, s: &Strike, shot: &Shot) {
     if shot.age < 0.0 {
         return;
     }
-    let burst = seg(s.now, 0.07, 0.36);
+    // (whoever still stands is in it, and floats, till the bell is there)
+    let rider = first.filter(|b| !b.popped && !b.shielded);
+    let ends = if rider.is_some() { s.since(BURSTS) } else { s.now - 0.07 };
+    let floats = eio(s.on(0.04, 0.55)) * (1.0 - ei(s.on(BURSTS, 1.0)));
+    let drift = (0.34 * sin(PI * 1.6 * s.b) * floats, -1.25 * floats);
+    if let Some(b) = rider.filter(|_| s.b < 1.0) {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: drift,
+                lift: 1.6 * floats,
+                roll: 24.0 * sin(PI * 1.6 * s.b) * floats,
+                ..Pose::REST
+            },
+        );
+    }
+    let c0 = c;
+    let c = (c.0 + drift.0, c.1 + drift.1);
+    let burst = seg(ends, 0.0, 0.29);
     if burst <= 0.0 {
-        soap(fx, c, BIG, s.t, 1.0);
+        soap(fx, c, BIG * (1.0 + 0.12 * floats), s.t, 1.0);
     } else if burst < 1.0 {
         for i in 0..12u64 {
             let a = i as f64 * TAU / 12.0 + 0.2;
@@ -369,7 +389,8 @@ fn bubble(fx: &mut Fx, s: &Strike, shot: &Shot) {
             );
         }
     }
-    fx.splash(up(c, 2.0), None, s.now - 0.07, 0.5, 8, 4.5, hex(0xd9f6ff), s.seed + 3);
+    fx.splash(up(c, 2.0), None, ends, 0.5, 8, 4.5, hex(0xd9f6ff), s.seed + 3);
+    let c = c0;
     // the bell, after all
     let hung = s.since(HICCUP);
     if hung < 0.0 {
