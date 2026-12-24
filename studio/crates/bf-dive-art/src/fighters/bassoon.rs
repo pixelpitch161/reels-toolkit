@@ -1565,7 +1565,11 @@ fn beside_edge(s: &Scene, q: Sq, n: f64) -> (f64, f64) {
     let p = s.at(q);
     let (on, behind) = who_is_there(s, p);
     if n != 2.0 {
-        return (0.0, -48.0 * on);
+        // (on the next square to the back, if that is at the edge too: there one sees his feet)
+        let over = if n == 0.0 { 1 } else { -1 };
+        let (c, r) = (i32::from(q.c), i32::from(q.r) - 1);
+        let edge = s.geo.on(c, r) && !s.geo.on(c + over, r);
+        return (0.0, if edge { -98.0 * on } else { -48.0 * on });
     }
     // (to the side where there is an edge too and where fewer stand)
     let side = inward(s, up(p, 0.0));
