@@ -806,14 +806,14 @@ fn planted(fx: &mut Fx, s: &Strike, b: &Blow, from: P, big: f64) {
     let head = if b.popped {
         (b.at.0, b.at.1 + 0.75)
     } else {
-        // (askew to the left: the number stands on the right)
-        (b.at.0 - 0.26, b.at.1 - 0.84)
+        // (askew to the shooter's side: the number stands on the other)
+        (b.at.0 - 0.26 * s.dir(), b.at.1 - 0.84)
     };
-    let lean = if b.popped { 0.0 } else { -0.26 };
+    let lean = if b.popped { 0.0 } else { -0.26 * s.dir() };
     let p = along(from, head, u);
     let lands = ring(b.age - 0.2, 2.5, 0.6) * f64::from(u8::from(b.age > 0.2));
     let k = big * grows * gone;
-    let roll = lerp(-2.6, lean, u) + 0.2 * lands + 0.17 * nod;
+    let roll = lerp(-2.6 * s.dir(), lean, u) + 0.2 * lands + 0.17 * nod;
     let mut t =
         Tool::new(Place::facing(up(p, MID + 0.2 + 2.0 * bump(u)), roll).scaled(1.0 - 0.06 * nod, 1.0 + 0.1 * nod));
     tree_in(&mut t, (0.0, 0.0), k);
