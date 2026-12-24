@@ -19,6 +19,7 @@ use egui::{
 
 use crate::model::JobId;
 use crate::model::desk::RecipeRow;
+use crate::model::draft::game_prefix;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, Job, JobState, StepKey, StepLine, StepState, step_order};
 use crate::state::{Action, QueueAction, ViewModel};
@@ -134,12 +135,6 @@ fn child(ui: &mut Ui, rect: Rect, salt: &str, layout: Layout) -> Ui {
     child
 }
 
-/// The width a button labelled `label` takes: the label and 10 at each side.
-fn button_w(ui: &Ui, label: &str) -> f32 {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), body(), TEXT).size().x;
-    (w + 20.0).ceil()
-}
-
 /// The height of one line of `font`.
 fn line_h(ui: &Ui, font: &egui::FontId) -> f32 {
     ui.fonts_mut(|f| f.row_height(font))
@@ -166,7 +161,7 @@ pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
         vm.settings.output_folder.display()
     );
-    let change = button_w(c, "Change folder");
+    let change = buttons::width(c, "Change folder");
     let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
     fields::read_field(c, "Saves to", &folder, field_w);
     c.add_space(LABEL_GAP);
@@ -424,10 +419,7 @@ fn row_state(job: &Job) -> RowState {
         },
         JobState::Done { seconds, .. } => {
             let words = if seconds.is_finite() && *seconds >= 0.0 {
-                format!(
-                    "Done in {} s. All checks passed.",
-                    wording::thousands(seconds.round() as u64)
-                )
+                format!("Done in {}. All checks passed.", wording::took(seconds.round() as u64))
             } else {
                 "Done. All checks passed.".to_string()
             };
@@ -453,7 +445,11 @@ fn job_row(
     let width = ui.available_width();
     // The row's inside, as `object_row` pads it (10 at each side).
     let inside_w = (width - 20.0).max(0.0);
-    let offers_w: f32 = state.offers.iter().map(|(label, _)| button_w(ui, label)).sum::<f32>()
+    let offers_w: f32 = state
+        .offers
+        .iter()
+        .map(|(label, _)| buttons::width(ui, label))
+        .sum::<f32>()
         + GAP * state.offers.len().saturating_sub(1) as f32;
     let text_w = (inside_w - THUMB.0 - JOB_GAP - offers_w - JOB_GAP).max(0.0);
     let title_h = line_h(ui, &section());
@@ -466,9 +462,14 @@ fn job_row(
             .map(|t| wrapped_h(ui, t.text(), body(), text_w).max(body_h))
             .sum::<f32>(),
     };
-    // The title line: a fighter's bar (4 wide), the title, the other bar and the theme and seed, 6 apart. When it
-    // does not fit (a small window), the theme and seed go on a line of their own under the title.
-    let about = format!("{}, seed {}", job.spec.theme, job.spec.seed);
+    // The title line: a fighter's bar (4 wide), the title, the other bar and the theme and seed (a Bar Fight's after
+    // its game), 6 apart. When it does not fit (a small window), they go on a line of their own under the title.
+    let about = format!(
+        "{}{}, seed {}",
+        game_prefix(job.spec.game()),
+        job.spec.theme,
+        job.spec.seed
+    );
     let text_width = |text: &str, font: egui::FontId| ui.painter().layout_no_wrap(text.to_owned(), font, TEXT).size().x;
     let title_line_w = 2.0 * 4.0 + 3.0 * 6.0 + text_width(&job.spec.title, section()) + text_width(&about, small());
     let about_h = if title_line_w > text_w {

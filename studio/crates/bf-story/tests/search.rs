@@ -621,13 +621,19 @@ fn the_close_finish_filter() {
 #[test]
 fn the_ability_filter() {
     let c = candidate(1);
-    let f = |name: &str| Filters {
-        ability: Some(name.to_string()),
+    let f = |moves: &[(usize, &str)]| Filters {
+        ability: Some(moves.iter().map(|&(who, name)| (who, name.to_string())).collect()),
         ..all()
     };
-    assert!(f("SAD TROMBONE").keep(&c));
-    assert!(!f("PICCOLO").keep(&c), "an ability nobody used");
-    assert!(!f("SAD").keep(&c), "the whole name");
+    assert!(f(&[(1, "SAD TROMBONE")]).keep(&c));
+    assert!(!f(&[(0, "PICCOLO")]).keep(&c), "an ability nobody used");
+    assert!(!f(&[(1, "SAD")]).keep(&c), "the whole name");
+    assert!(!f(&[(0, "SAD TROMBONE")]).keep(&c), "the other fighter's");
+    assert!(
+        f(&[(1, "LOOK DOWN"), (1, "SAD TROMBONE")]).keep(&c),
+        "either name of a move"
+    );
+    assert!(!f(&[]).keep(&c), "a move nobody has");
 }
 
 #[test]
@@ -691,7 +697,7 @@ fn filters_add_up() {
         min_lead_changes: Some(2),
         close_finish: false,
         comeback: false,
-        ability: Some("FLUTTER TONGUE".to_string()),
+        ability: Some(vec![(0, "FLUTTER TONGUE".to_string())]),
         show_misfits: false,
     };
     assert!(f.keep(&c));

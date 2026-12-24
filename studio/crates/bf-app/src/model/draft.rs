@@ -237,6 +237,15 @@ pub fn game_name(game: Game) -> &'static str {
     }
 }
 
+/// What a line about a fight begins with, so that it says its game: "Bar Fight · ", and nothing for Boxing, whose lines
+/// stay as they were.
+pub fn game_prefix(game: Game) -> String {
+    match game {
+        Game::Boxing => String::new(),
+        other => format!("{} · ", game_name(other)),
+    }
+}
+
 /// Whether `value` is its type's default (a field left out when it is saved: a draft's, a boxing record's game).
 pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()

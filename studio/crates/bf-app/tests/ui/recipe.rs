@@ -368,7 +368,7 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
     harness.run();
     harness.get_by_label("Bar Fight").click();
     harness.run();
-    let sentence = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+    let sentence = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set \
                     the Mode to Boxing.";
     let at: Vec<Rect> = harness.query_all_by_label(sentence).map(|n| n.rect()).collect();
     assert!(
@@ -423,7 +423,7 @@ fn the_mode_row_switches_the_game() {
     assert!(!has(&harness, recipe_screen::BALLS_A_SIDE));
 }
 
-/// The Page row (design 8.2): the page before the first turn, and the Cover and Mix sliders with their ends in words.
+/// The Page row (design 8.2): the page before the first turn, and the Cover and Note heads sliders with their ends in words.
 /// A drag is held until it is let go of, and the page stays on screen while each step's is drawn; an arrow key steps
 /// and lets go.
 #[test]
@@ -521,7 +521,7 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         "an arrow key lets go: {:?}",
         harness.state().log
     );
-    assert!(has(&harness, "Cover 100% · Mix 45%"), "the row's line");
+    assert!(has(&harness, "Cover 100% · Note heads 45%"), "the row's line");
 }
 
 #[test]

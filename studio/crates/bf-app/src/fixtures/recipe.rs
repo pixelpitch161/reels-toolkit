@@ -93,6 +93,7 @@ pub fn rematch() -> ViewModel {
         id,
         VideoFacts {
             game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: "colosseum".to_string(),
             mood: None,
             folder: None,

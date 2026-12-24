@@ -797,6 +797,7 @@ fn summary(text: &str) -> Result<FightSummary, String> {
                 handicap: ff.handicap.clone(),
                 game: ff.game,
             },
+            page: (ff.game == bf_core::fightfile::Game::BarFight).then_some(ff.bar),
             venue: ff.picture.venue.clone(),
             mood: (ff.picture.venue == bf_core::fightfile::VENUES[1]).then(|| ff.picture.venue_mood.clone()),
         }),

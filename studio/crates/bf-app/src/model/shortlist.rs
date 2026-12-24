@@ -1,5 +1,7 @@
 //! The seed shortlist and the filters it is shown through.
 
+use bf_core::fightfile::Game;
+
 use super::story::StoryView;
 
 /// How a fight must end to pass the filters.
@@ -8,6 +10,8 @@ pub enum Finish {
     Any,
     Close,
     Comeback,
+    /// Bar Fight only: the winners kept much of their HP.
+    Stomp,
 }
 
 /// The shortlist's filters. The engine applies them; the interface only stores and shows them.
@@ -15,7 +19,7 @@ pub enum Finish {
 pub struct FilterSpec {
     /// Only fights won by this fighter (0 or 1).
     pub winner: Option<usize>,
-    /// The K.O. must land between these seconds.
+    /// Boxing's K.O. must land between these seconds ([`FilterSpec::ko_window`]).
     pub ko: (f64, f64),
     pub min_lead_changes: u32,
     pub finish: Finish,
@@ -40,6 +44,15 @@ impl Default for FilterSpec {
 }
 
 impl FilterSpec {
+    /// The seconds the K.O. of a fight of `game` must land between, both included: Boxing's as they are set. A Bar Fight's
+    /// can only land on the turns of its own window, so that is it, whatever is set for Boxing.
+    pub fn ko_window(&self, game: Game) -> (f64, f64) {
+        match game {
+            Game::Boxing => self.ko,
+            Game::BarFight => bf_barfight::time::KO_WINDOW,
+        }
+    }
+
     /// The lead changes a Bar Fight must have to fit while these filters are on: Bar Fight's beat sheet's own two,
     /// or one when the filters ask for fewer (the desk's "Also accept 1 lead change"); a Bar Fight with none never
     /// fits. So in a Bar Fight these filters choose the fights as well as show them: another number here is another
@@ -90,6 +103,16 @@ mod tests {
                 show_outside: false,
             }
         );
+    }
+
+    #[test]
+    fn each_game_has_its_ko_window() {
+        let spec = FilterSpec {
+            ko: (50.0, 51.0),
+            ..FilterSpec::default()
+        };
+        assert_eq!(spec.ko_window(Game::Boxing), (50.0, 51.0));
+        assert_eq!(spec.ko_window(Game::BarFight), bf_barfight::time::KO_WINDOW);
     }
 
     #[test]

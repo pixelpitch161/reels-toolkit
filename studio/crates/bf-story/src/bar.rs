@@ -92,6 +92,9 @@ pub struct TurnMark {
     pub pops: u8,
     /// Of `pops`, its own side's balls.
     pub own_pops: u8,
+    /// The ball its hardest hit fell on: its side (0 for A, 1 for B) and its place among its side's balls, from 0. `None`
+    /// where no hit took anything off a ball.
+    pub struck: Option<(u8, u8)>,
     /// The special it fired: its level (2 or 3, 0 for the low special) and its name, as its fighter's kit has it.
     pub special: Option<(u8, String)>,
     /// Whether one of its hits was the K.O.: it popped the loser's last ball.
@@ -171,6 +174,8 @@ struct Tally {
     pops: u8,
     /// Of `pops`, its own side's.
     own_pops: u8,
+    /// The hardest of them that took something off a ball: the HP and the ball, its place in the match's list.
+    hardest: Option<(f64, usize)>,
 }
 
 /// The story of the match `m` (see the module's notes): who won and when the K.O. counts, the lead on the sides'
@@ -222,6 +227,9 @@ pub fn bar_story(m: &Match) -> Story {
             if h.friendly {
                 t.friendly += h.damage;
             }
+            if h.damage > t.hardest.map_or(0.0, |(damage, _)| damage) {
+                t.hardest = Some((h.damage, h.ball));
+            }
             if h.popped {
                 t.pops = t.pops.saturating_add(1);
                 if h.friendly {
@@ -267,6 +275,9 @@ pub fn bar_story(m: &Match) -> Story {
             friendly: t.friendly,
             pops: t.pops,
             own_pops: t.own_pops,
+            struck: t
+                .hardest
+                .map(|(_, b)| (u8::from(m.balls[b].side == Side::B), m.balls[b].idx)),
             special,
             ko: ko_from == Some(turn.n),
             cover_only: turn.ball.is_some() && t.hits == 0 && turn.traces.iter().any(|tr| !tr.contacts.is_empty()),
