@@ -753,7 +753,7 @@ fn well_done(fx: &mut Fx, s: &Strike, b: &Blow) {
     if gone {
         // only a lump of coal is left to turn, and that falls to dust
         if s.b > 0.6 && s.b < DOWN {
-            let k = 0.75 * pop(s.on(0.6, 0.9));
+            let k = pop(s.on(0.6, 0.9));
             let mut t = Tool::new(Place::facing(up(b.at, 1.0 + lift), TAU * u).scaled(k, k));
             t.slab(&jag((0.0, 0.0), 0.95, s.seed), SOOT);
             t.slab(&jag((-0.16, 0.18), 0.5, s.seed + 1), hex(0x4e3c3a)).flat();
@@ -1567,6 +1567,8 @@ const PLOCK: f64 = 2.5;
 /// How big the rocket is and how far its nose is before its middle; how big the bottle is, and how far from its foot the
 /// rocket's middle sits in it.
 const ROCKET: f64 = 1.0;
+/// And as it strikes: it has come nearer to the eye.
+const FLIES: f64 = 1.24;
 const NOSE: f64 = 1.55;
 const BOTTLED: f64 = 0.92;
 const SITS: f64 = 3.65;
@@ -1689,7 +1691,7 @@ fn horn_rip(fx: &mut Fx, s: &Strike) {
 /// It goes: once head over heels, as they do, and then straight into the ball.
 fn flight(fx: &mut Fx, s: &Strike, foot: P, aims: f64, c: P) {
     let from = off(foot, aims, SITS, 0.0);
-    let to = off(c, aims, -0.95 - NOSE * ROCKET, 0.0);
+    let to = off(c, aims, -0.95 - NOSE * FLIES, 0.0);
     // (the loop goes round up the page)
     let side = if cos(aims) >= 0.0 { -1.0 } else { 1.0 };
     let at = |u: f64| {
@@ -1699,16 +1701,17 @@ fn flight(fx: &mut Fx, s: &Strike, foot: P, aims: f64, c: P) {
         off(p, aims, 1.55 * sin(a), side * 1.55 * (1.0 - cos(a)))
     };
     let u = s.on(GOES, 0.0);
+    let k = lerp(ROCKET, FLIES, eo(u));
     let way = angle(at((u - 0.03).max(0.0)), at((u + 0.03).min(1.0)));
     let tail: Vec<P> = (0..=16)
         .map(|i| {
             let v = (u - 0.45 * (1.0 - f64::from(i) / 16.0)).max(0.0);
             let way = angle(at((v - 0.03).max(0.0)), at((v + 0.03).min(1.0)));
-            off(at(v), way, -1.15 * ROCKET, 0.0)
+            off(at(v), way, -1.15 * k, 0.0)
         })
         .collect();
     burning(fx, s, &tail, way, MID + 0.5);
-    rocket(fx, up(at(u), MID + 0.8), way, s.dir(), ROCKET, 1.0);
+    rocket(fx, up(at(u), MID + 0.8), way, s.dir(), k, 1.0);
 }
 
 /// The rocket with the ball on its nose, from the one to the bang: it turns up, and up it goes, straight at the lens, a
@@ -1722,12 +1725,12 @@ fn climbs(fx: &mut Fx, s: &Strike, aims: f64) {
     let short = lerp(1.0, 0.72, steep);
     let lift = 7.5 * u * (0.4 + 0.6 * u);
     let k = 1.0 + 0.075 * lift;
-    let mid = off(p, way, -(0.9 + NOSE * ROCKET * short) * k, 0.0);
-    let end = off(mid, way, -1.15 * ROCKET * short * k, 0.0);
+    let mid = off(p, way, -(0.9 + NOSE * FLIES * short) * k, 0.0);
+    let end = off(mid, way, -1.15 * FLIES * short * k, 0.0);
     let from = off(struck(s), aims, -2.0, 0.0);
     let tail = curve(from, off(end, way, -1.6 * u, 0.0), end, 12);
     burning(fx, s, &tail, way, LOW + 0.4);
-    rocket(fx, up(mid, LOW + 0.6), way, s.dir(), ROCKET * k, short);
+    rocket(fx, up(mid, LOW + 0.6), way, s.dir(), FLIES * k, short);
     let Some(b) = carried(s) else { return };
     fx.pose(
         b.ball,
