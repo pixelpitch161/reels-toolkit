@@ -14,7 +14,8 @@
 //! goggles the tuba bounces three times on a springboard and does a belly flop.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    smooth,
 };
 use bf_picture::page::strike::{
     Act, BRASS, BRASS_HI, BRASS_LO, Blow, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SMOKE, Shot, Show, Strike,
@@ -166,7 +167,11 @@ fn toll(fx: &mut Fx, s: &Strike, touch: P, way: f64, age: f64, broken: bool) {
     let room = |side: f64| {
         let p = off(rest(side, 1.0, 1.0), way, -1.2, 0.0);
         let near = s.foes.iter().chain(&s.mates).map(|b| dist(b.at, p)).fold(9.0, f64::min);
-        near + if (1.0..s.page.1 - 1.0).contains(&p.1) { 0.0 } else { -3.0 }
+        near + if (1.0..s.page.1 - 1.0).contains(&p.1) {
+            0.0
+        } else {
+            -3.0
+        }
     };
     let side = if room(1.0) >= room(-1.0) { 1.0 } else { -1.0 };
     let p = rest(side, fly, rolls);
@@ -836,10 +841,7 @@ impl Castle {
 
     /// Where the corner `(x, y)` (each -1 or 1, `x` toward the gate) stands, moved out with its side by `u`.
     fn corner(&self, x: f64, y: f64, out: P) -> P {
-        (
-            self.at.0 + self.dir * (x * KEEP + out.0),
-            self.at.1 + y * KEEP + out.1,
-        )
+        (self.at.0 + self.dir * (x * KEEP + out.0), self.at.1 + y * KEEP + out.1)
     }
 
     fn draw(&self, fx: &mut Fx) {
@@ -849,7 +851,10 @@ impl Castle {
         let s = self.shake;
         // the far wall and its two towers, under the ball
         if shown(0) {
-            let mut t = Tool::new(Place::facing(up((self.at.0, self.at.1 - KEEP - gone(0)), LOW + 0.1), 0.0));
+            let mut t = Tool::new(Place::facing(
+                up((self.at.0, self.at.1 - KEEP - gone(0)), LOW + 0.1),
+                0.0,
+            ));
             battlement(&mut t, KEEP, warm(STONE), warm(SHADE), warm(TEETH));
             fx.tool(t);
         }
@@ -860,7 +865,13 @@ impl Castle {
             t.bar(-0.27, -KEEP, 0.27, KEEP, warm(STONE));
             for i in 0..4 {
                 let y = -KEEP + 0.42 + 0.81 * f64::from(i);
-                t.bar(-0.27, y - 0.2, -0.27 + 0.54, y + 0.2, warm(if i % 2 == 0 { TEETH } else { SHADE }));
+                t.bar(
+                    -0.27,
+                    y - 0.2,
+                    -0.27 + 0.54,
+                    y + 0.2,
+                    warm(if i % 2 == 0 { TEETH } else { SHADE }),
+                );
             }
             fx.tool(t);
         }
@@ -873,25 +884,56 @@ impl Castle {
             fx.tool(t);
         }
         if shown(0) {
-            tower(fx, self.corner(-1.0, -1.0, (0.0, -gone(0))), LOW + 0.3, s, self.wave * self.dir, self.hot);
+            tower(
+                fx,
+                self.corner(-1.0, -1.0, (0.0, -gone(0))),
+                LOW + 0.3,
+                s,
+                self.wave * self.dir,
+                self.hot,
+            );
         }
         if shown(3) {
-            tower(fx, self.corner(1.0, -1.0, (gone(3), 0.0)), LOW + 0.3, -s, self.wave * self.dir, self.hot);
+            tower(
+                fx,
+                self.corner(1.0, -1.0, (gone(3), 0.0)),
+                LOW + 0.3,
+                -s,
+                self.wave * self.dir,
+                self.hot,
+            );
             if self.gate > 0.03 {
                 self.grille(fx, warm(BRASS_HI));
             }
         }
         // the near wall, before the ball
         if shown(2) {
-            let mut t = Tool::new(Place::facing(up((self.at.0, self.at.1 + KEEP + gone(2)), MID + 0.3), 0.0));
+            let mut t = Tool::new(Place::facing(
+                up((self.at.0, self.at.1 + KEEP + gone(2)), MID + 0.3),
+                0.0,
+            ));
             battlement(&mut t, KEEP, warm(STONE), warm(SHADE), warm(TEETH));
             fx.tool(t);
         }
         if shown(1) {
-            tower(fx, self.corner(-1.0, 1.0, (-gone(1), 0.0)), MID + 0.4, -s, self.wave * self.dir, self.hot);
+            tower(
+                fx,
+                self.corner(-1.0, 1.0, (-gone(1), 0.0)),
+                MID + 0.4,
+                -s,
+                self.wave * self.dir,
+                self.hot,
+            );
         }
         if shown(2) {
-            tower(fx, self.corner(1.0, 1.0, (0.0, gone(2))), MID + 0.4, s, self.wave * self.dir, self.hot);
+            tower(
+                fx,
+                self.corner(1.0, 1.0, (0.0, gone(2))),
+                MID + 0.4,
+                s,
+                self.wave * self.dir,
+                self.hot,
+            );
         }
     }
 
@@ -932,7 +974,12 @@ fn tower(fx: &mut Fx, p: P, h: f64, roll: f64, wave: f64, hot: f64) {
     t.bar(-0.05, 1.1, 0.05, 1.98, IRON).flat();
     let way = if wave.abs() > 2.0 { wave.signum() } else { 1.0 };
     t.slab(
-        &[(0.05, 2.0), (0.42 * way, 1.86 + 0.08 * wave), (0.86 * way, 1.74 - 0.1 * wave), (0.05, 1.52)],
+        &[
+            (0.05, 2.0),
+            (0.42 * way, 1.86 + 0.08 * wave),
+            (0.86 * way, 1.74 - 0.1 * wave),
+            (0.05, 1.52),
+        ],
         PENNANT,
     )
     .flat();
@@ -1034,7 +1081,12 @@ fn brass_wall(fx: &mut Fx, s: &Strike) {
             castle.shake += 0.16 * ring(age - 0.16, 7.0, 0.3);
             let u = seg(age, 0.16, 0.6);
             if u > 0.0 && u < 1.0 {
-                let an = [-PI / 2.0, PI / 2.0 + PI / 2.0 * s.dir(), PI / 2.0, PI / 2.0 - PI / 2.0 * s.dir()][i];
+                let an = [
+                    -PI / 2.0,
+                    PI / 2.0 + PI / 2.0 * s.dir(),
+                    PI / 2.0,
+                    PI / 2.0 - PI / 2.0 * s.dir(),
+                ][i];
                 for side in [-0.5, 0.0, 0.5] {
                     let p = polar(g.at, an + side, 2.0 + 0.8 * eo(u));
                     fx.puff(up(p, 0.4), 0.5, SMOKE, u, seed + i as u64);
@@ -1197,7 +1249,14 @@ fn ride(fx: &mut Fx, s: &Strike, b: &Blow, bridge: &Bridge, gate: P) {
         let (p, high) = bridge.at(u, 0.0);
         let near = ei(s.on(SHUTS - 0.3, SHUTS));
         let p = along(p, stop, near);
-        fx.streaks(up(p, MID - 0.2), bridge.way + PI, 3.0 * s.on(SLIDES, SHUTS), 0.8, WHITE, 0.8);
+        fx.streaks(
+            up(p, MID - 0.2),
+            bridge.way + PI,
+            3.0 * s.on(SLIDES, SHUTS),
+            0.8,
+            WHITE,
+            0.8,
+        );
         fx.pose(
             b.ball,
             Pose {
@@ -1226,11 +1285,25 @@ fn ride(fx: &mut Fx, s: &Strike, b: &Blow, bridge: &Bridge, gate: P) {
             ..Pose::REST
         },
     );
-    fx.star(up((stop.0 - 0.8 * s.dir(), stop.1), LOW + 0.5), 2.4, TEETH, hangs, s.seed + 5);
+    fx.star(
+        up((stop.0 - 0.8 * s.dir(), stop.1), LOW + 0.5),
+        2.4,
+        TEETH,
+        hangs,
+        s.seed + 5,
+    );
     fx.shock(stop, 3.4, seg(hangs, 0.0, 0.35), BRASS_HI);
     for side in [-1.0, 1.0] {
         let a = PI / 2.0 * side;
-        fx.arc3(up(stop, MID + 0.5), 1.6 + 1.4 * seg(hangs, 0.0, 0.2), a - 0.5, a + 0.5, 0.16, WHITE, fade(hangs, 0.3));
+        fx.arc3(
+            up(stop, MID + 0.5),
+            1.6 + 1.4 * seg(hangs, 0.0, 0.2),
+            a - 0.5,
+            a + 0.5,
+            0.16,
+            WHITE,
+            fade(hangs, 0.3),
+        );
     }
     fx.dust(b.at, 1.4, seg(s.since(HOME), 0.0, 0.35), s.seed + 11);
 }
@@ -1271,7 +1344,11 @@ fn castles(fx: &mut Fx, w: &Worn) {
                 let an = an + 0.5 + 0.55 * j as f64;
                 let p = polar(w.at, an, KEEP + (1.0 + 2.6 * rnd(w.seed, 30 + 2 * i + j)) * eo(fly));
                 let mut t = Tool::new(
-                    Place::facing(up(p, 0.4 + 2.6 * bump(fly)), 5.0 * rnd2(w.seed, 40 + 2 * i + j) * eo(fly)).scaled(left, left),
+                    Place::facing(
+                        up(p, 0.4 + 2.6 * bump(fly)),
+                        5.0 * rnd2(w.seed, 40 + 2 * i + j) * eo(fly),
+                    )
+                    .scaled(left, left),
                 );
                 t.bar(-0.46, -0.34, 0.46, 0.3, SHADE).bar(-0.46, 0.0, 0.46, 0.34, STONE);
                 fx.tool(t);
@@ -1307,9 +1384,8 @@ fn printed(fx: &mut Fx, s: &Strike) {
         return;
     }
     let long = dist(gate, end).min(5.2);
-    let quad = |x0: f64, x1: f64, y0: f64, y1: f64| {
-        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| off(end, way, x, y))
-    };
+    let quad =
+        |x0: f64, x1: f64, y0: f64, y1: f64| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| off(end, way, x, y));
     fx.press(&quad(-long, 0.0, -WIDE, WIDE), 0.5);
     let mut pen = fx.stain();
     for i in 0..4 {
@@ -1386,7 +1462,10 @@ fn pool(fx: &mut Fx, s: &Strike, c: P, r: f64) {
     if full <= 0.01 {
         return;
     }
-    let (near, far) = (0.5 * s.page.0 + 0.4 * s.dir(), if s.side == 0 { s.page.0 - 0.7 } else { 0.7 });
+    let (near, far) = (
+        0.5 * s.page.0 + 0.4 * s.dir(),
+        if s.side == 0 { s.page.0 - 0.7 } else { 0.7 },
+    );
     let (x0, x1) = (near.min(far), near.max(far));
     let (y0, y1) = (0.7, s.page.1 - 0.7);
     // (its corners are round)
@@ -1501,8 +1580,16 @@ fn springboard(fx: &mut Fx, s: &Strike) {
     // the board, its last part in rubber
     let line = |u: f64| (4.9 * u - 0.1, -bend * u * u);
     let part = |a: f64, b: f64, over: f64, under: f64| -> Vec<P> {
-        let mut pts: Vec<P> = (0..=8).map(|i| line(lerp(a, b, f64::from(i) / 8.0))).map(|p| (p.0, p.1 + over)).collect();
-        pts.extend((0..=8).rev().map(|i| line(lerp(a, b, f64::from(i) / 8.0))).map(|p| (p.0, p.1 - under)));
+        let mut pts: Vec<P> = (0..=8)
+            .map(|i| line(lerp(a, b, f64::from(i) / 8.0)))
+            .map(|p| (p.0, p.1 + over))
+            .collect();
+        pts.extend(
+            (0..=8)
+                .rev()
+                .map(|i| line(lerp(a, b, f64::from(i) / 8.0)))
+                .map(|p| (p.0, p.1 - under)),
+        );
         pts
     };
     t.slab(&part(0.0, 1.0, 0.2, 0.3), BOARD);
@@ -1568,7 +1655,15 @@ fn bounces(fx: &mut Fx, s: &Strike) {
     );
     let k = 1.0 + 0.075 * lift;
     let on = pop(s.on(-4.0, -3.7));
-    cap(fx, p, k * on.max(0.05), 1.0 + squash, roll.to_radians(), MID + 0.6, false);
+    cap(
+        fx,
+        p,
+        k * on.max(0.05),
+        1.0 + squash,
+        roll.to_radians(),
+        MID + 0.6,
+        false,
+    );
     if s.b >= AWAY {
         fx.streaks(up((p.0, p.1 + 1.2), MID), -PI / 2.0, 6.0, 1.6, WHITE, 0.9);
     }
@@ -1589,13 +1684,26 @@ fn cap(fx: &mut Fx, c: P, k: f64, flat: f64, roll: f64, h: f64, off: bool) {
     dome.extend([(-0.55, low + 0.12), (0.0, low + 0.2), (0.55, low + 0.12)]);
     t.slab(&dome, CAP);
     // a white stripe from its front to its back
-    t.slab(&[(-0.2, low + 0.16), (-0.17, 1.08), (0.17, 1.08), (0.2, low + 0.16)], STRIPE)
+    t.slab(
+        &[(-0.2, low + 0.16), (-0.17, 1.08), (0.17, 1.08), (0.2, low + 0.16)],
+        STRIPE,
+    )
+    .flat();
+    t.taper(&[(-0.78, 0.62), (-0.5, 0.86)], 0.06 * k, 0.06 * k, STRIPE)
         .flat();
-    t.taper(&[(-0.78, 0.62), (-0.5, 0.86)], 0.06 * k, 0.06 * k, STRIPE).flat();
     // the goggles: a strap, two blue glasses with the light in them
     let y = low + 0.2;
     t.taper(
-        &smooth(&[(-1.04, y - 0.12), (-0.5, y + 0.02), (0.0, y + 0.06), (0.5, y + 0.02), (1.04, y - 0.12)], 3),
+        &smooth(
+            &[
+                (-1.04, y - 0.12),
+                (-0.5, y + 0.02),
+                (0.0, y + 0.06),
+                (0.5, y + 0.02),
+                (1.04, y - 0.12),
+            ],
+            3,
+        ),
         0.1 * k,
         0.1 * k,
         hex(0x2c2f55),
@@ -1669,7 +1777,15 @@ fn flops(fx: &mut Fx, s: &Strike, c: P, r: f64) {
         let k = r * lerp(0.62, 0.42, seg(under, 0.35, 1.0));
         let bob = 0.12 * sin(s.t * 5.0);
         let own = seg(under, 0.35, 0.8);
-        cap(fx, (c.0, c.1 + 0.4 * k + bob), k, 0.85, 0.16 * sin(s.t * 3.1), MID + 0.5, own > 0.5);
+        cap(
+            fx,
+            (c.0, c.1 + 0.4 * k + bob),
+            k,
+            0.85,
+            0.16 * sin(s.t * 3.1),
+            MID + 0.5,
+            own > 0.5,
+        );
     }
     // and it is back on its mat, wet through
     if s.b > SINKS.1 {
@@ -1703,7 +1819,9 @@ fn lies(fx: &mut Fx, s: &Strike, p: P, r: f64, flat: f64, under: f64) {
     if s.age >= 0.0 {
         let pink = seg(s.age, 0.05, 0.5) * (1.0 - 0.6 * under);
         let mut t = Tool::new(Place::facing(up(p, MID + 0.1), 0.0).scaled(r * wide, r * tall));
-        t.oval((0.0, -0.12), 0.8, 0.74, SORE).glass((0.5 * pink).max(0.01)).flat();
+        t.oval((0.0, -0.12), 0.8, 0.74, SORE)
+            .glass((0.5 * pink).max(0.01))
+            .flat();
         if under > 0.0 {
             t.oval((0.0, 0.0), 1.06, 1.06, POOL).glass(0.9 * under);
         }
@@ -1731,6 +1849,14 @@ fn thrown(fx: &mut Fx, s: &Strike, b: &Blow, c: P) {
         }
         return;
     }
+    // the water throws every ball up, a fountain under each
+    fx.crown(
+        up(b.at, LOW),
+        2.1,
+        seg(b.now, -0.05, 0.5),
+        SHINE,
+        s.seed + 20 + b.i as u64,
+    );
     if b.popped || !first {
         return;
     }
@@ -1773,7 +1899,11 @@ fn flopped(fx: &mut Fx, s: &Strike) {
     };
     let mut pen = fx.paper();
     pen.poly(&dome(0.1), INK, 0.95).poly(&dome(0.0), CAP, 1.0);
-    pen.poly(&[(-0.2, 0.05), (-0.17, 1.08), (0.17, 1.08), (0.2, 0.05)].map(at), STRIPE, 1.0);
+    pen.poly(
+        &[(-0.2, 0.05), (-0.17, 1.08), (0.17, 1.08), (0.2, 0.05)].map(at),
+        STRIPE,
+        1.0,
+    );
     pen.line(at((-1.0, 0.1)), at((1.0, 0.1)), 0.2 * k, hex(0x2c2f55), 1.0);
     for x in [-0.36, 0.36] {
         pen.oval(at((x, 0.16)), 0.36 * k, 0.26 * k, 0.0, hex(0x2c2f55), 1.0)
