@@ -50,7 +50,7 @@ pub(super) fn acts(key: &str) -> Option<[Act; 4]> {
 fn drumhead_rings(fight: &mut Fight, me: usize, q: At) {
     fight.show_landing(me, q, 2);
     let foes = fight.near_to(me, q, 2);
-    let rings: Vec<(usize, u8)> = foes.into_iter().map(|v| (v, fight.dist(q, fight.at(v)))).collect();
+    let rings: Vec<(usize, u8)> = foes.into_iter().map(|v| (v, fight.far(q, v))).collect();
     for (foe, ring) in rings {
         fight.later(0.5 * f64::from(ring), |fight| {
             fight.hit(me, foe, [0.95, 0.55, 0.32][usize::from(ring)]);

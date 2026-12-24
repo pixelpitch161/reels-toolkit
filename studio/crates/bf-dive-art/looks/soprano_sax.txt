@@ -1,0 +1,17 @@
+# Hive mind: a swatter from above, an arrow in a line, a fist next to it
+* hive mind; SOPRANO SAX:a>1,4,a>1,3 | TUBA; plain 0,3 | 3,3; 1: -1.75..9.25 /0.5
+a fist; SOPRANO SAX:a>2,2 | TUBA; plain 0,2 | 3,2; 1: -3.75..2.25 /0.25
+an arrow through two; SOPRANO SAX:a + OBOE | FLUTE + HARP; plain 0,3 0,1 | 2,3 4,3; 1: -1..2 /0.25
+# SWELL: it swells, and an arrow hits it twice; somebody is squeezed aside; a bridge is too narrow; the air goes out
+* swell; SOPRANO SAX:2>1,3,a>1,2 | TUBA; plain 0,3 | 3,2; 1: -3.75..9.25 /0.5
+squeezed aside; SOPRANO SAX:2>2,3 + OBOE | TUBA + HARP; plain 0,3 0,5 | 5,0 4,0; 1: -1..2 /0.25
+too big for a bridge; SOPRANO SAX:2 + OBOE | TUBA:>2,3 + HARP; bridge 1,1 0,0 | 2,2 3,2; 1: -1..4 /0.5
+the air goes out; SOPRANO SAX:2>1,3,- | TUBA:-,-; plain 0,3 | 3,2; 1: 12..15 /0.25
+# BUZZ OFF
+* buzz off; SOPRANO SAX:3>3,4 + OBOE | TUBA + HARP; plain 2,4 1,4 | 0,1 5,2; 1: -3.75..2.75 /0.5
+one alone; SOPRANO SAX:3>1,3 | TUBA; plain 0,3 | 4,0; 1: -3.75..2.75 /0.5
+buzz off round gaps; SOPRANO SAX:3>3,3 | TUBA; stones 3,3 | 0,0; 1: -3.75..2.75 /0.5
+buzz off round a pit; SOPRANO SAX:3>0,3 + OBOE | TUBA + HARP; pit 0,3 0,4 | 5,0 5,5; 1: -3.75..2.75 /0.5
+# TAKE FIVE: five hornets, one is swatted, and what is left is one again
+* take five; SOPRANO SAX:-,-,low>1,3 + OBOE | TUBA:-,-,a>3,3 + EUPHONIUM:low>3,1,-; plain 1,3 0,5 | 3,3 3,1; 9: -3.75..7.25 /0.5
+take five, the end; SOPRANO SAX:low,- | TUBA:-,-; plain 0,3 | 2,2; 1: 5..14 /0.5
