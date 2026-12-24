@@ -7,9 +7,10 @@
 //!
 //! What is drawn, out of its Boxing forge (red-hot steel on black iron) and the opera that goes with it: a chain that it
 //! whirls overhead until it nearly takes off, with a sword on it, a red-hot horseshoe that comes down round the ball like a
-//! ringer, or the smith's tongs that turn him over, and in the end it gets the same itself; riders in silver, helmets shut,
-//! on white horses with manes of fire; five shields in a row like roof tiles, spears between them, and when they fall flat
-//! there stands one small pig that carried them all; and an anvil split by the sword, whose cracks run out full of white-hot
+//! ringer, or, by mistake, its lunch: a string of sausages with a ham on the end, which slaps him, winds itself round him, and
+//! he eats it up and gets fat; and in the end it gets the same itself; riders in silver, helmets shut,
+//! on white horses with manes of fire; three great shields side by side, spears between them, and all there is behind them is
+//! one pig in a winged helmet, which finds that out when they fall flat; and an anvil split by the sword, whose cracks run out full of white-hot
 //! metal and dip everybody in silver.
 
 use super::horn::{blaze, drawing, flare, is_gone, lick, smoke};
@@ -94,8 +95,8 @@ enum Made {
     Sword,
     /// A red-hot horseshoe, which comes down round the ball: a ringer.
     Shoe,
-    /// The smith's tongs, which take hold of him, turn him over and put him back.
-    Tongs,
+    /// Its lunch, by mistake: the chain is a string of sausages, and on its end is a ham.
+    Ham,
 }
 
 impl Made {
@@ -103,8 +104,13 @@ impl Made {
         match s.nth % 3 {
             0 => Made::Sword,
             1 => Made::Shoe,
-            _ => Made::Tongs,
+            _ => Made::Ham,
         }
+    }
+
+    /// How far from the thrower's middle its near end is while it is whirled (so that one sees some of the sausages).
+    fn arm(self) -> f64 {
+        if self == Made::Ham { 2.9 } else { 0.75 }
     }
 
     /// How far ahead of where the sword's middle would be its own middle is while it is whirled.
@@ -112,7 +118,7 @@ impl Made {
         match self {
             Made::Sword => 0.0,
             Made::Shoe => 0.3,
-            Made::Tongs => 1.5,
+            Made::Ham => 0.3,
         }
     }
 }
@@ -144,7 +150,9 @@ impl Swing {
         let ends = match made {
             Made::Sword if shot.on == On::Ball => 4.1,
             Made::Sword => 0.9,
-            // (the others stay round what they have caught until the chain is taut)
+            // (the ham bounces off him)
+            Made::Ham => -TIP - 0.5,
+            // (the horseshoe stays round what it has caught until the chain is taut)
             _ => -TIP,
         };
         let ends = off(touch, way, ends, 0.0);
@@ -169,7 +177,7 @@ impl Swing {
         let round = match made {
             Made::Sword => [2.5, 2.0, 1.55],
             Made::Shoe => [2.5, 1.7, 0.0],
-            Made::Tongs => [2.9, 2.9, made.rest()],
+            Made::Ham => [2.9, 2.4, 1.9],
         };
         keys.push((b + 0.9, last + spin * 4.2, round[0], MID + 1.4));
         keys.push((b + 1.35, last + spin * 9.0, round[1], MID + 1.0));
@@ -189,31 +197,12 @@ impl Swing {
         self.keys[self.keys.len() - 1].0
     }
 
-    /// How far open the tongs are: they snap at the air on every half beat as they are whirled, and shut on each ball, and on
-    /// their own thrower.
-    fn grips(&self, s: &Strike) -> f64 {
-        let b = s.b;
-        let mut open: f64 = if b < LETS_GO {
-            0.25 + 0.75 * (2.0 * b).rem_euclid(1.0)
-        } else {
-            1.0
-        };
-        // (who is gone at the first bite: they bite the air)
-        let bare = s.blows.iter().any(|x| x.slot == 0 && x.popped);
-        let shut = |at: f64, long: f64, to: f64| {
-            let u = pop(seg(b, at - 0.08, at)) * (1.0 - seg(b, at + long, at + long + 0.12));
-            lerp(1.0, to, u)
-        };
-        open = open.min(shut(0.0, TAUT + 0.05, if bare { -0.3 } else { 0.0 }));
-        for x in s.blows.iter().filter(|x| x.slot > 0) {
-            open = open.min(shut(lands(x), 0.05, 0.0));
-        }
-        open.min(shut(self.wound(), 0.42, 0.0))
-    }
-
-    /// How far ahead of that sword's middle the middle of a horseshoe or of what the tongs hold is at the beat `b`: right in
-    /// the ball while they are round it.
+    /// How far ahead of that sword's middle the middle of a horseshoe is at the beat `b`: right in the ball while it is round
+    /// it. (A ham's stays where it is.)
     fn ahead(&self, b: f64) -> f64 {
+        if self.made == Made::Ham {
+            return self.made.rest();
+        }
         let home = match self.made {
             Made::Shoe => 1.0 - eio(seg(b, self.wound() - 0.9, self.wound())),
             _ => 1.0,
@@ -233,12 +222,12 @@ impl Swing {
             let u = seg(b, -3.55, LETS_GO);
             let a = self.way - self.spin * TAU * 2.5 * (1.0 - pow(u, 1.8));
             return Sword {
-                mid: polar(self.me, a, 0.75 + TIP - 0.35 * (1.0 - u)),
+                mid: polar(self.me, a, self.made.arm() + TIP - 0.35 * (1.0 - u)),
                 points: a,
                 h: MID + 1.0 + 1.4 * u * u,
             };
         }
-        let let_go = dist(self.me, polar(self.me, self.way, 0.75 + 2.0 * TIP));
+        let let_go = self.made.arm() + 2.0 * TIP;
         if b < TAUT {
             let far = dist(self.me, self.touch);
             let u = seg(b, LETS_GO, 0.0);
@@ -261,13 +250,8 @@ impl Swing {
         let home = seg(b, self.wound() - 0.9, self.wound());
         Sword {
             mid: polar(self.me, a, r),
-            // (it drags behind its chain, and lies round the ball in the end; the tongs have come to fetch him)
-            points: a + self.spin
-                * lerp(
-                    -0.35 * seg(b, TAUT, TAUT + 0.3),
-                    if self.made == Made::Tongs { PI } else { 0.5 * PI },
-                    eio(home),
-                ),
+            // (it drags behind its chain, and lies round the ball in the end)
+            points: a + self.spin * lerp(-0.35 * seg(b, TAUT, TAUT + 0.3), 0.5 * PI, eio(home)),
             h: lerp(p.3, q.3, u),
         }
     }
@@ -279,7 +263,7 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
     let w = Swing::new(s, shot, made);
     let wound = w.wound();
     let gone = s.on(wound + 1.1, wound + 1.5);
-    let hot = eio(s.on(-3.4, -1.2)) * (1.0 - s.on(wound, wound + 1.0)) * if made == Made::Tongs { 0.2 } else { 1.0 };
+    let hot = eio(s.on(-3.4, -1.2)) * (1.0 - s.on(wound, wound + 1.0)) * if made == Made::Ham { 0.0 } else { 1.0 };
     let drops = 1.0 - ei(s.on(-4.0, -3.6));
     let mut at = w.at(s.b.min(wound));
     at.h += 5.0 * drops;
@@ -287,7 +271,7 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
     let falls = match made {
         Made::Sword => seg(s.b, wound + 0.12, wound + 0.5),
         Made::Shoe => 0.0,
-        Made::Tongs => seg(s.b, wound + 0.4, wound + 0.8),
+        Made::Ham => seg(s.b, wound + 0.12, wound + 0.5),
     };
     if made == Made::Shoe && s.b > wound {
         // round and round its own thrower like a hoop, and down it drops
@@ -322,7 +306,7 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
                     (off(q.mid, q.points, x, 0.0), 0.62 * fast * pow(u, 0.7))
                 })
                 .collect();
-            let col = if made == Made::Tongs { IRON_HI } else { HOT };
+            let col = if made == Made::Ham { RIND } else { HOT };
             fx.band(at.h - 0.05, pts, col, 0.38, false, 0.75);
         }
         if (LETS_GO..TAUT).contains(&s.b) {
@@ -340,7 +324,7 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
         let pommel = match made {
             Made::Sword => off(at.mid, at.points, -POMMEL, 0.0),
             Made::Shoe => off(c, at.points, -1.6, 0.0),
-            Made::Tongs => off(c, at.points, -3.3, 0.0),
+            Made::Ham => off(c, at.points, -2.15, 0.0),
         };
         hangs(fx, s, &w, pommel, at.h - 0.1);
         match made {
@@ -350,20 +334,24 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
                 iron_shoe(&mut t, 1.42 * k, k, hot);
                 fx.tool(t);
             }
-            Made::Tongs => {
-                let grips = w.grips(s);
-                // (they turn over with what they have)
-                let twist = |b: f64| eio(seg(s.b, b + 0.06, b + 0.4));
-                let turned = if s.b < TAUT + 0.3 { twist(0.0) } else { twist(wound) };
-                let flat = cos(PI * turned).abs().max(0.3);
-                let mut t = Tool::new(Place::along(up(c, at.h), at.points).scaled(k, k * flat));
-                tongs(&mut t, k, grips);
-                fx.tool(t);
+            Made::Ham => {
+                // (it wobbles at every slap)
+                let slap = (s.blows.iter())
+                    .filter(|b| b.landed())
+                    .map(|b| ring(b.age, 7.0, 0.5))
+                    .fold(0.0, |m: f64, x| if x.abs() > m.abs() { x } else { m });
+                let flat = 0.3 * f64::from(s.age == 0.0 && s.b >= 0.0);
+                let place = Place::along(up(c, at.h), at.points);
+                ham(
+                    fx,
+                    place.scaled(k * (1.0 - 0.2 * slap - flat), k * (1.0 + 0.24 * slap + 0.6 * flat)),
+                    k,
+                );
             }
         }
         fx.lit(up(c, 2.0), GLOW, 0.9 * hot, 2.8);
         // sparks off its tip as it whirls
-        if s.b < LETS_GO && fast > 0.1 && made != Made::Tongs {
+        if s.b < LETS_GO && fast > 0.1 && made != Made::Ham {
             let new = drawing(s.t);
             for i in 0..3u64 {
                 let q = w.at(s.b - 0.05 * i as f64);
@@ -388,7 +376,8 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
         let far = dist(s.me, q.mid) - POMMEL;
         for i in 0..3 {
             let p = polar(s.me, angle(s.me, q.mid), lerp(2.0, far, f64::from(i) / 2.0));
-            fx.star(up(p, MID + 0.9), 0.9, IRON_HI, taut, s.seed + i as u64);
+            let col = if made == Made::Ham { SKIN_HI } else { IRON_HI };
+            fx.star(up(p, MID + 0.9), 0.9, col, taut, s.seed + i as u64);
         }
     }
     thrower(fx, s, &w);
@@ -396,33 +385,156 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
         match made {
             Made::Sword => cut(fx, s, b, &w),
             Made::Shoe => branded(fx, s, b, &w),
-            Made::Tongs => turned_over(fx, s, b),
+            Made::Ham => fed(fx, s, b, &w),
         }
     }
 }
 
-/// The smith's tongs on `t`'s own page, the middle of what they hold at its origin, their jaws ahead: `open` 0 is shut round a
-/// ball, 1 wide open.
-fn tongs(t: &mut Tool, k: f64, open: f64) {
-    let rivet = (-1.75, 0.0);
-    for side in [-1.0, 1.0] {
-        let c = |x: f64, y: f64| off(rivet, side * 0.46 * open, x, side * y);
-        let grip = [c(0.1, 0.0), c(-0.7, -0.34), c(-1.55, -0.42)];
-        t.taper(&smooth(&grip, 4), 0.2 * k, 0.15 * k, IRON_HI).metal();
-        t.dot(grip[2], 0.21 * k, hex(0xc4302a));
-        let jaw = [
-            c(-0.1, 0.0),
-            c(0.4, 0.78),
-            c(1.1, 1.27),
-            c(1.95, 1.3),
-            c(2.65, 0.92),
-            c(2.95, 0.5),
-        ];
-        t.taper(&smooth(&jaw, 4), 0.25 * k, 0.19 * k, IRON_HI).metal();
-        t.dot(jaw[5], 0.23 * k, mix(IRON_HI, WHITE, 0.4)).metal();
+/// A ham's rind, its fat and its meat; the skin of a sausage, and where the lamp falls on it.
+const RIND: Col = hex(0xe8785c);
+const FAT: Col = hex(0xfff1dc);
+const MEAT: Col = hex(0xff9c98);
+const SKIN: Col = hex(0xf0655a);
+const SKIN_HI: Col = hex(0xffd9c4);
+
+/// A ham at `place`, its middle at the origin, its cut face ahead, its bone behind, `k` of its size.
+fn ham(fx: &mut Fx, place: Place, k: f64) {
+    if k < 0.05 {
+        return;
     }
-    t.dot(rivet, 0.34 * k, IRON).metal();
-    t.dot(rivet, 0.14 * k, IRON_LO).flat();
+    let mut t = Tool::new(place);
+    for y in [-0.21, 0.21] {
+        t.dot((-2.08, y), 0.27, FAT);
+    }
+    t.taper(&[(-2.0, 0.0), (-0.9, 0.0)], 0.2, 0.26, FAT);
+    t.taper(&[(-1.15, 0.0), (0.3, 0.0)], 0.46, 1.14, RIND);
+    t.oval((0.32, 0.0), 1.02, 1.17, RIND);
+    // scored crosswise, as one does it for the oven
+    for i in 0..3 {
+        let x = -0.7 + 0.42 * f64::from(i);
+        let h = 0.62 + 0.18 * f64::from(i);
+        for side in [-1.0, 1.0] {
+            t.taper(
+                &[(x - 0.2, -side * h * 0.85), (x + 0.42, side * h * 0.85)],
+                0.05,
+                0.05,
+                hex(0xa8402f),
+            )
+            .flat();
+        }
+    }
+    t.oval((0.92, 0.0), 0.56, 1.0, FAT);
+    t.oval((0.97, 0.0), 0.42, 0.78, MEAT).flat();
+    t.oval((0.98, 0.02), 0.15, 0.24, FAT);
+    t.oval((-0.05, 0.72), 0.42, 0.13, SKIN_HI).flat();
+    fx.tool(t);
+}
+
+/// One sausage of a string round `c`, lying along `a`.
+fn sausage(t: &mut Tool, c: P, a: f64, k: f64, up_: f64) {
+    let q = |on: f64, side: f64| off(c, a, on * k, side * k);
+    t.taper(&[q(-0.32, 0.0), q(0.0, 0.07), q(0.32, 0.0)], 0.27 * k, 0.27 * k, SKIN);
+    t.taper(
+        &[q(-0.24, -0.1 * up_), q(0.22, -0.1 * up_)],
+        0.07 * k,
+        0.07 * k,
+        SKIN_HI,
+    )
+    .flat();
+}
+
+/// A string of sausages along `pts` at the height `h`, `k` big.
+fn sausages(fx: &mut Fx, h: f64, pts: &[P], k: f64) {
+    let long: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
+    if long < 0.4 {
+        return;
+    }
+    let n = (long / (0.92 * k)).round().max(1.0) as u32;
+    let mut t = Tool::new(Place::page(h));
+    for i in 0..n {
+        let (c, a) = along_path(pts, (f64::from(i) + 0.5) / f64::from(n));
+        if i > 0 {
+            let (p, _) = along_path(pts, f64::from(i) / f64::from(n));
+            t.dot(p, 0.13 * k, FAT);
+        }
+        sausage(&mut t, c, a, k, cos(a).signum());
+    }
+    fx.tool(t);
+}
+
+/// How many sausages stay round a ball, and the beat it eats the first of them on, one a sixteenth.
+const LINKS: usize = 8;
+const EATS: f64 = 1.5;
+
+/// What the string does to the first ball: it winds itself round him like a garland; he looks at it, and eats it up, and gets
+/// fatter with every one. (Where there is no ball any more it lies on the mat.)
+fn fed(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
+    if b.shielded || b.slot > 0 {
+        return;
+    }
+    let gone = is_gone(s, b.ball);
+    let eaten = if gone {
+        0.0
+    } else {
+        ((s.b - EATS) / 0.25 + 1.0).max(0.0).floor()
+    };
+    let left = LINKS.saturating_sub(eaten as usize);
+    let wraps = s.on(0.04, 0.5);
+    let small = if gone { 1.0 - ei(s.on(3.0, 3.5)) } else { 1.0 };
+    let n = ((LINKS as f64 * wraps).ceil() as usize).min(left);
+    if n > 0 && small > 0.05 && wraps > 0.0 {
+        let r = if gone { 1.0 } else { 1.22 };
+        let mut t = Tool::new(Place::page(MID + 0.35));
+        for i in 0..n {
+            // from where it hit him, round and round
+            let a = w.way + PI + w.spin * TAU * (i as f64 + 0.5) / LINKS as f64;
+            let c = polar(b.at, a, r * small);
+            sausage(
+                &mut t,
+                c,
+                a + 0.5 * PI,
+                1.05 * small,
+                if sin(a) > 0.0 { 1.0 } else { -1.0 },
+            );
+        }
+        fx.tool(t);
+    }
+    if gone {
+        return;
+    }
+    let bites = eaten.min(LINKS as f64);
+    let done = EATS + 0.25 * LINKS as f64;
+    let bite = if s.b >= EATS && s.b < done {
+        fade(s.since(EATS + 0.25 * ((s.b - EATS) / 0.25).floor()), 0.1)
+    } else {
+        0.0
+    };
+    let thin = ei(s.on(done, done + 0.3));
+    fx.pose(
+        b.ball,
+        Pose {
+            size: 1.0 + 0.048 * bites * (1.0 - thin),
+            squash: -0.2 * bite - 0.2 * ring(s.age, 5.0, 0.4) + 0.12 * ring(s.since(done), 3.0, 0.4),
+            way: if s.b < EATS { w.way } else { PI / 2.0 },
+            ..Pose::REST
+        },
+    );
+    // the crumbs
+    if s.b >= EATS && s.b < done + 0.3 {
+        for i in 0..LINKS {
+            let at = EATS + 0.25 * i as f64;
+            fx.chips(
+                up(b.at, MID + 0.8),
+                None,
+                s.since(at),
+                0.4,
+                3,
+                5.0,
+                SKIN,
+                s.seed + 70 + i as u64,
+            );
+        }
+    }
 }
 
 /// What the horseshoe does to a ball: it has been round it, and its print glows on the glass and steams until it is cold;
@@ -487,28 +599,6 @@ fn branded(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
     }
 }
 
-/// What the tongs do to a ball: turned over, set down on its head, and there it stands until it has found out.
-fn turned_over(fx: &mut Fx, s: &Strike, b: &Blow) {
-    let again = |o: &Blow| o.ball == b.ball && o.slot < b.slot;
-    if b.shielded || is_gone(s, b.ball) || s.blows.iter().any(again) {
-        return;
-    }
-    let since = b.age / s.beat;
-    let (over, back) = (seg(since, 0.06, 0.4), s.on(2.5, 2.9));
-    let shakes = s.on(2.2, 2.3) * f64::from(s.b < 2.5);
-    fx.pose(
-        b.ball,
-        Pose {
-            off: (0.09 * sin(s.t * 45.0) * shakes, 0.0),
-            lift: 0.8 * bump(over) + 1.5 * bump(back),
-            roll: s.dir() * 180.0 * (eio(over) + eio(back)),
-            ..Pose::REST
-        },
-    );
-    fx.dust(b.at, 1.5, (since - 0.4) / 0.8, s.seed + 50 + b.i as u64);
-    fx.dust(b.at, 1.5, s.on(2.9, 3.6), s.seed + 60 + b.i as u64);
-}
-
 /// A free place on the page beside the thrower, for the sword to drop on.
 fn beside(s: &Strike) -> P {
     let mut best = (f64::MIN, s.me);
@@ -537,13 +627,6 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
     let spins = eio(seg(s.b, wound - 0.9, wound + 0.1));
     let dizzy = seg(s.b, wound, wound + 0.3) * (1.0 - s.on(wound + 1.0, wound + 1.2));
     let bursts = fade(s.since(wound + 1.1), 0.3);
-    // (the tongs do to it what they did to them)
-    let over = if w.made == Made::Tongs {
-        eio(s.on(wound + 0.06, wound + 0.4)) + eio(s.on(wound + 1.1, wound + 1.4))
-    } else {
-        0.0
-    };
-    let hops = 0.8 * bump(s.on(wound + 0.06, wound + 0.4)) + 1.2 * bump(s.on(wound + 1.1, wound + 1.4));
     let drop = seg(s.b, LETS_GO, LETS_GO + 0.22);
     let lift = 1.5 * pow(whirl, 4.0) * (1.0 - ei(drop))
         + if s.b > LETS_GO {
@@ -561,19 +644,12 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
                 sway.0 + yanked.0 + up_ * cos(s.t * 11.0),
                 sway.1 + yanked.1 + up_ * sin(s.t * 11.0),
             ),
-            lift: if s.b < TAUT {
-                lift
-            } else if w.made == Made::Tongs {
-                hops
-            } else {
-                0.0
-            },
+            lift: if s.b < TAUT { lift } else { 0.0 },
             squash: -0.24 * yank + 0.22 * bursts,
             way: if yank > 0.0 { w.way } else { 0.0 },
             size: 1.0 + 0.12 * bursts,
             roll: w.spin * (360.0 * spins + 16.0 * whirl * sin(s.t * 20.0)) * f64::from(u8::from(spins < 1.0))
-                + 10.0 * dizzy * sin(s.t * 13.0)
-                + 180.0 * over,
+                + 10.0 * dizzy * sin(s.t * 13.0),
             glow: 0.4 * whirl,
             ..Pose::REST
         },
@@ -583,7 +659,7 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
     let c = (s.me.0 + up_ * cos(s.t * 11.0), s.me.1 + up_ * sin(s.t * 11.0));
     if s.b < wound + 1.1 {
         for (i, y) in [0.52, -0.42].into_iter().enumerate() {
-            if w.made != Made::Sword {
+            if w.made == Made::Shoe {
                 break;
             }
             let on = seg(s.b, wound - 0.75 + 0.4 * i as f64, wound - 0.45 + 0.4 * i as f64);
@@ -596,7 +672,12 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
                     8,
                 );
                 let n = 1 + ((line.len() - 1) as f64 * on).round() as usize;
-                chain(fx, MID + 0.3 + 0.05 * i as f64, &line[..n.min(line.len())], 0.72);
+                let line = &line[..n.min(line.len())];
+                if w.made == Made::Ham {
+                    sausages(fx, MID + 0.3 + 0.05 * i as f64, line, 0.8);
+                } else {
+                    chain(fx, MID + 0.3 + 0.05 * i as f64, line, 0.72);
+                }
             }
         }
         // a bonk on the head, and little stars go round it
@@ -610,7 +691,7 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
                 fx.tool(t);
             }
         }
-    } else if w.made == Made::Sword {
+    } else if w.made != Made::Shoe {
         fx.chips(
             up(c, MID + 0.5),
             None,
@@ -618,7 +699,7 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
             0.7,
             12,
             8.0,
-            IRON,
+            if w.made == Made::Ham { SKIN } else { IRON },
             s.seed + 12,
         );
     }
@@ -661,7 +742,12 @@ fn hangs(fx: &mut Fx, s: &Strike, w: &Swing, pommel: P, h: f64) {
         0.0,
         -w.spin * 0.16 * long * sweeps + slack + shiver,
     );
-    chain(fx, h, &curve(from, mid, pommel, 18), 1.0);
+    let line = curve(from, mid, pommel, 18);
+    if w.made == Made::Ham {
+        sausages(fx, h, &line, 1.0);
+    } else {
+        chain(fx, h, &line, 1.0);
+    }
 }
 
 /// An iron chain through `pts` at the height `h`: links lying flat and standing on edge by turns, `k` their size.
@@ -1341,15 +1427,17 @@ fn hoofprints(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- SHIELD CHARGE: five shields like roof tiles, spears between them, and who holds it all up
+// ---- SHIELD CHARGE: three great shields side by side, spears between them, and who runs behind them
 
 /// When the wall is locked, when it goes, beats from the one; how far the heap before it reaches as it arrives.
 const LOCKS: f64 = -1.5;
 const CHARGES: f64 = -1.0;
-const HEAP: f64 = 2.3;
+const HEAP: f64 = 1.9;
 /// Where in the wall each of its shields stands, across its way, and how big one is.
-const RANKS: [f64; 5] = [-2.04, -1.02, 0.0, 1.02, 2.04];
-const SHIELD_R: f64 = 1.08;
+const RANKS: [f64; 3] = [-1.95, 0.0, 1.95];
+const SHIELD_R: f64 = 1.5;
+/// How far behind the wall the pig runs.
+const BEHIND: f64 = 1.9;
 /// When the first of them falls flat, how long after it the next one does, and when the pig takes to its heels.
 const TUMBLES: f64 = 0.45;
 const NEXT: f64 = 0.13;
@@ -1362,7 +1450,7 @@ fn wall_at(s: &Strike, shot: &Shot, b: f64) -> (P, f64) {
     let far = dist(s.me, touch) - HEAP;
     let start = 2.5f64.min(0.6 * far);
     let u = seg(b, CHARGES, 0.0);
-    let past = 0.9 * eo(seg(b, 0.0, 0.3));
+    let past = 0.7 * eo(seg(b, 0.0, 0.3));
     (polar(s.me, way, lerp(start, far, 0.35 * u + 0.65 * u * u) + past), way)
 }
 
@@ -1386,12 +1474,29 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
         );
         for i in 0..6u64 {
             let u = (s.t * 2.6 + i as f64 / 6.0).fract();
-            let p = off(at, way, -0.6 - 1.4 * u, 2.4 * rnd2(s.seed + drawing(s.t) / 3, 20 + i));
+            let p = off(at, way, -3.2 - 1.6 * u, 1.6 * rnd2(s.seed + drawing(s.t) / 3, 20 + i));
             smoke(fx, up(p, 0.8), 0.8, hex(0xd9c7a8), u, s.seed + i);
         }
     }
     if !apart {
         let shake = 0.35 * ring(s.since(LOCKS), 9.0, 0.25);
+        // who runs behind it, its helmet's wings over the edge of the shields
+        let there = pop(s.on(LOCKS - 0.1, LOCKS + 0.25));
+        if there > 0.05 {
+            let trots = s.t * 5.0 * f64::from(s.b > CHARGES);
+            let hop = 0.35 * sin(TAU * trots).abs() * f64::from(s.b < 0.0) + 0.6 * bump(s.on(LOCKS, LOCKS + 0.4));
+            let p = off(at, way, -BEHIND, 0.0);
+            let bangs = 0.3 * fade(s.age, 0.25) * f64::from(s.b >= 0.0);
+            let looks = cos(way);
+            piglet(
+                fx,
+                up((p.0, p.1 - 0.35 * hop), LOW + hop),
+                PIG * there,
+                looks,
+                bangs,
+                trots,
+            );
+        }
         spears(fx, s, at, way);
         for (i, across) in RANKS.into_iter().enumerate() {
             // one comes up every half beat, and joins the others going round the shooter
@@ -1400,7 +1505,7 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
             if shown <= 0.0 {
                 continue;
             }
-            let round = way + PI + TAU * i as f64 / 5.0 + 2.2 * (s.b + 4.0);
+            let round = way + PI + TAU * i as f64 / 3.0 + 2.2 * (s.b + 4.0);
             let circles = polar(s.me, round, 2.0);
             let stands = off(at, way, 0.0, across * (1.0 + 0.4 * shake));
             let c = (lerp(circles.0, stands.0, locked), lerp(circles.1, stands.1, locked));
@@ -1427,7 +1532,7 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
     }
     // the shooter pushes from behind
     let pushes = s.on(CHARGES - 0.1, CHARGES + 0.2) * (1.0 - s.on(0.6, 1.4));
-    let counts = [-4.0, -3.5, -3.0, -2.5, -2.0]
+    let counts = [-4.0, -3.5, -3.0]
         .map(|b| fade(s.since(b), 0.25))
         .into_iter()
         .fold(0.0, f64::max);
@@ -1546,8 +1651,8 @@ fn folds(s: &Strike, front: f64) -> Vec<(Vec<P>, Col, Vec<Vec<P>>)> {
         .map(|(j, (k, col))| {
             let edge: Vec<P> = (0..=10u64)
                 .map(|i| {
-                    let y = lerp(-2.75, 2.75, i as f64 / 10.0) * (0.55 + 0.45 * k);
-                    let bow = 1.0 - pow(y / 3.2, 2.0);
+                    let y = lerp(-3.1, 3.1, i as f64 / 10.0) * (0.55 + 0.45 * k);
+                    let bow = 1.0 - pow(y / 3.6, 2.0);
                     (front * k * bow * (0.86 + 0.22 * rnd(s.seed + j as u64, 40 + i)), y)
                 })
                 .collect();
@@ -1565,7 +1670,7 @@ fn folds(s: &Strike, front: f64) -> Vec<(Vec<P>, Col, Vec<Vec<P>>)> {
         .collect()
 }
 
-/// What the wall pushes before it: the staves crumpled up like a rug, notes and all, more with every ball of its way.
+/// What the wall pushes before it: the staves crumpled up like a rug, more with every ball of its way.
 fn heap(fx: &mut Fx, s: &Strike, shot: &Shot, at: P, way: f64) {
     let grown = eo(seg(s.b, CHARGES, -0.15));
     let (touch, _) = shot.at(1.0);
@@ -1577,42 +1682,23 @@ fn heap(fx: &mut Fx, s: &Strike, shot: &Shot, at: P, way: f64) {
             t.taper(&line, 0.03, 0.03, PRINT).flat();
         }
     }
-    // the notes it has swept up stick out of it, thrown about
-    for i in 0..5u64 {
-        if grown < 0.15 * i as f64 {
-            break;
-        }
-        let y = lerp(-1.9, 1.9, i as f64 / 4.0) + 0.3 * rnd2(s.seed, 50 + i);
-        let x = (0.55 + 0.4 * rnd(s.seed, 55 + i)) * lerp(0.8, HEAP, grown) * (1.0 - pow(y / 3.4, 2.0));
-        let a = 1.2 * rnd2(s.seed, 60 + i) + 0.25 * sin(s.t * 21.0 + i as f64);
-        let c = |u: f64, v: f64| off((x, y), a, u, v);
-        t.rod(c(0.36, 0.1), c(0.42, 1.55), 0.075, INK);
-        t.taper(&[c(-0.14, -0.05), c(0.16, 0.05)], 0.33, 0.33, INK).metal();
-        if i % 2 == 0 {
-            t.slab(
-                &[c(0.42, 1.55), c(1.0, 0.95), c(0.86, 0.55), c(0.78, 0.98), c(0.42, 1.2)],
-                INK,
-            );
-        }
-    }
     fx.tool(t);
     if s.b < 0.0 {
         fx.scraps(
             up(off(at, way, HEAP * grown, 0.0), 1.6),
             (s.b - CHARGES) * s.beat,
             1.0,
-            14,
+            7,
             9.0,
             SCRAP,
             s.seed + 70,
         );
     } else {
-        fx.scraps(up(touch, 1.6), s.age, 1.2, 22, 12.0, SCRAP, s.seed + 71);
-        fx.chips(up(touch, 1.6), Some(way), s.age, 1.1, 12, 13.0, INK, s.seed + 72);
+        fx.scraps(up(touch, 1.6), s.age, 1.2, 9, 12.0, SCRAP, s.seed + 71);
     }
 }
 
-/// The wall falls flat, one shield after the other, and there stands who carried all of it: one small pig in a helmet much
+/// The wall falls flat, one shield after the other, and there stands all there is behind it: one pig in a helmet much
 /// too big for it. It looks round for its wall, loses sight of everything, and bolts; the shields roll after it.
 fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let (at, way) = wall_at(s, shot, TUMBLES);
@@ -1645,7 +1731,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let falls = seg(s.b, t0, t0 + 0.3);
         let clang = s.since(t0 + 0.3);
         // they fan out over the crumpled paper before them
-        let (from, lies) = (off(at, way, 0.0, across), off(at, way, 0.95, 1.38 * across));
+        let (from, lies) = (off(at, way, 0.0, across), off(at, way, 0.4, 1.3 * across));
         let u = ei(falls);
         let p = (lerp(from.0, lies.0, u), lerp(from.1, lies.1, u));
         let t1 = BOLTS + 0.22 + 0.1 * i as f64;
@@ -1657,7 +1743,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         }
         if rolls <= 0.0 {
             // the wall's own spears lie under it
-            if i < 4 {
+            if i < RANKS.len() - 1 {
                 let y = 0.5 * (across + RANKS[i + 1]);
                 let slides = eo(falls);
                 let c = off(at, way, -1.0 + 0.7 * slides, y * (1.0 + 0.3 * slides));
@@ -1685,7 +1771,8 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         }
     }
     let bolts = runs(BOLTS);
-    let p = polar(off(at, way, -0.35, 0.0), home, bolts);
+    let steps = lerp(-BEHIND, -0.55, eio(s.on(TUMBLES + 0.1, 0.95)));
+    let p = polar(off(at, way, steps, 0.0), home, bolts);
     if on_page(p) {
         let trots = if bolts > 0.0 { s.t * 7.0 } else { 0.0 };
         let hop = if bolts > 0.0 {
@@ -1697,7 +1784,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let looks = keyed(
             s.b,
             &[
-                (1.0, 0.0),
+                (0.9, cos(way)),
                 (1.15, -1.0),
                 (1.4, -1.0),
                 (1.55, 1.0),
@@ -1706,9 +1793,7 @@ fn tumbles(fx: &mut Fx, s: &Strike, shot: &Shot) {
             ],
         );
         let slips = eo(s.on(1.95, 2.05)) - 0.12 * bump(s.on(2.05, 2.2));
-        // (it draws itself up as they fall)
-        let k = 1.12 * lerp(0.45, 1.0, pop(s.on(0.6, 0.95)));
-        piglet(fx, up((p.0, p.1 - 0.35 * hop), LOW + hop), k, looks, slips, trots);
+        piglet(fx, up((p.0, p.1 - 0.35 * hop), LOW + hop), PIG, looks, slips, trots);
         if bolts > 0.3 {
             for i in 0..4u64 {
                 let u = (s.t * 3.4 + i as f64 / 4.0).fract();
@@ -1736,6 +1821,9 @@ fn keyed(b: f64, keys: &[(f64, f64)]) -> f64 {
     }
     at
 }
+
+/// How big the pig is.
+const PIG: f64 = 1.32;
 
 /// The one behind the wall, its middle at `at`: a round pink pig in a winged silver helmet as big as itself. `looks` to which
 /// side (-1 to 1), `slips` how far the helmet is down over its eyes, `trots` its steps.
@@ -1920,10 +2008,13 @@ const CLEAVER: f64 = 1.25;
 const MOLTEN: [Col; 4] = [hex(0xd9a441), hex(0xffd978), hex(0xfff0bf), hex(0xfffdf2)];
 const SILVER: Col = hex(0xdfe5f0);
 const LEAD: Col = hex(0x8b91a4);
+/// The anvil: brighter than its other iron, for the lamp is down as it lands.
+const BLOCK: Col = hex(0xa7b1ca);
+const BLOCK_HI: Col = hex(0xe9eefa);
 
-/// Where the anvil's middle comes down: on the shooter's side of those it strikes and a little lower, where the camera has
-/// them all, and as far from every ball as there is room.
-fn middle(s: &Strike) -> P {
+/// Where the anvil's middle comes down: on the shooter's side of those it strikes, as near to them as there is room, where
+/// the camera has them all; and which way its horn points, away from them.
+fn middle(s: &Strike) -> (P, f64) {
     let struck: Vec<P> = if s.blows.is_empty() {
         s.foes.iter().map(|b| b.at).collect()
     } else {
@@ -1933,27 +2024,30 @@ fn middle(s: &Strike) -> P {
     let c = struck.iter().fold((0.0, 0.0), |c, p| (c.0 + p.0 / n, c.1 + p.1 / n));
     let to_me = if s.me.0 >= c.0 { 1.0 } else { -1.0 };
     let mut best = (f64::MIN, (0.5 * s.page.0, 0.5 * s.page.1));
-    for i in 0..9 {
+    for i in 0..11 {
         for j in 0..13 {
-            let (dx, dy) = (3.0 + 0.5 * f64::from(i), -1.6 + 0.5 * f64::from(j));
+            let (dx, dy) = (2.0 + 0.5 * f64::from(i), -1.6 + 0.5 * f64::from(j));
             let p = (c.0 + to_me * dx, c.1 + dy);
             if !(3.4..s.page.0 - 3.4).contains(&p.0) || !(4.2..s.page.1 - 2.2).contains(&p.1) {
                 continue;
             }
-            // (from the ball's middle to the iron, which lies 6 wide once it is split, its horn to the right)
+            // (from the ball's middle to the iron, which lies 6 wide once it is split, more of it on its horn's side)
             let room = (s.foes.iter().chain(&s.mates))
                 .map(|b| {
                     let out = |d: f64, half: f64| (d.abs() - half).max(0.0);
-                    dist((0.0, 0.0), (out(b.at.0 - p.0 - 0.6, 3.1), out(b.at.1 - p.1, 1.4)))
+                    dist(
+                        (0.0, 0.0),
+                        (out(b.at.0 - p.0 - 0.5 * to_me, 3.2), out(b.at.1 - p.1, 1.4)),
+                    )
                 })
-                .fold(1.5, f64::min);
-            let score = room - 0.09 * (dx - 4.5).abs() - 0.08 * (dy - 1.0).abs();
+                .fold(1.4, f64::min);
+            let score = room - 0.22 * (dx - 2.5).abs() - 0.08 * (dy - 1.0).abs();
             if score > best.0 {
                 best = (score, p);
             }
         }
     }
-    best.1
+    (best.1, to_me)
 }
 
 /// The outline of the anvil's left and right halves on its own page, its foot's middle at the origin, split where the
@@ -1996,7 +2090,7 @@ const RIGHT: [P; 17] = [
 
 fn anvil(fx: &mut Fx, s: &Strike) {
     fx.dim(0.5 * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(2.0, 3.4))));
-    let c = middle(s);
+    let (c, horn) = middle(s);
     let foot = (c.0, c.1 + 1.35);
     // its shadow first, then it: the page jumps
     let falls = s.on(-4.0, LANDS);
@@ -2030,13 +2124,14 @@ fn anvil(fx: &mut Fx, s: &Strike) {
         let open = if split > 0.0 { pop(seg(split, 0.0, 0.3)) } else { 0.0 };
         let hot = s.on(-2.4, SPLITS);
         for (side, half) in [(-1.0, &LEFT[..]), (1.0, &RIGHT[..])] {
-            let turned = side * (0.30 * open + 0.22 * sinks);
-            let base = (foot.0 + side * (0.55 * open), foot.1 + y + 0.9 * sinks);
+            let out = side * horn;
+            let turned = out * (0.30 * open + 0.22 * sinks);
+            let base = (foot.0 + out * (0.55 * open), foot.1 + y + 0.9 * sinks);
             // (it swings about its foot's outer corner)
-            let place =
-                Place::facing(up(base, h), turned).scaled(HUGE * (1.0 - 0.45 * sinks), HUGE * (1.0 - 0.75 * sinks));
+            let place = Place::facing(up(base, h), turned)
+                .scaled(horn * HUGE * (1.0 - 0.45 * sinks), HUGE * (1.0 - 0.75 * sinks));
             let mut t = Tool::new(place);
-            t.slab(half, mix(IRON, INK, 0.7 * sinks));
+            t.slab(half, mix(BLOCK, INK, 0.7 * sinks));
             let top: &[P] = if side < 0.0 {
                 &[(0.1, 2.75), (-0.06, 2.42), (-2.1, 2.42), (-2.1, 2.75)]
             } else {
@@ -2049,7 +2144,7 @@ fn anvil(fx: &mut Fx, s: &Strike) {
                     (1.5, 2.75),
                 ]
             };
-            t.slab(top, mix(IRON_HI, INK, 0.6 * sinks)).metal();
+            t.slab(top, mix(BLOCK_HI, INK, 0.6 * sinks)).metal();
             if side < 0.0 {
                 t.bar(-1.85, 2.0, -1.45, 2.3, IRON_LO).flat();
             }
@@ -2182,7 +2277,7 @@ fn crack(s: &Strike, b: &Blow, foot: P) -> (Vec<P>, f64) {
 
 /// The cracks: black lips, and metal running in them that is white with heat; it cools to a silver vein, and stays.
 fn lava(fx: &mut Fx, s: &Strike) {
-    let c = middle(s);
+    let (c, _) = middle(s);
     let foot = (c.0, c.1 + 1.35);
     if s.b > LANDS {
         // the dent it made

@@ -8,9 +8,10 @@
 //! Everybody makes viola jokes, so it makes its own, with a straight face and the timing of a clock: nothing hurries, and
 //! the laugh comes on the beat. What is drawn:
 //!
-//! - Ordinary: a wooden metronome hops from its own head onto the enemy's, clamps itself fast, tick, tock, prints a rest for
-//!   every beat they both wait, and ticks faster; then its front falls off, and what was in it stands over the page for all to
-//!   see and strikes: a brass weight on a spring, a cuckoo, or the two bells of an alarm clock. They take turns.
+//! - Ordinary: a clock hops from its own head onto the enemy's, holds on, tick, tock, prints a rest for every beat they both
+//!   wait, and ticks faster; then it goes off. Three clocks take turns: a wooden metronome (its front falls off, and a brass
+//!   weight on a spring hangs over the page and strikes), a cuckoo clock with its two weights left and right of the ball (the
+//!   cuckoo calls twice, looks at the ball and pecks), and a round alarm clock (it rings, hops up and comes down on the ball).
 //! - DOUBLE STOP: two bows are a pair of chopsticks, which pick the enemy up, dunk it in a saucer of ink and put it back very
 //!   neatly.
 //! - MELODY AT LAST: it has the tune at last, and it is a music box. The place on its pin is empty; so the enemy is put on it,
@@ -97,6 +98,8 @@ const HOPS: f64 = -1.45;
 /// turned, and whether its front is still on.
 #[derive(Clone, Copy)]
 struct Metronome {
+    /// Which of the three clocks it is: 0 a metronome, 1 a cuckoo clock, 2 an alarm clock.
+    kind: usize,
     arm: f64,
     claws: f64,
     key: f64,
@@ -124,6 +127,11 @@ fn swing(b: f64) -> f64 {
 /// The metronome with the middle of its foot at `place`: a varnished pyramid with a pale face, a teal key, brass feet that
 /// hold on to what it stands on, and the steel arm with its brass weight.
 fn metronome(fx: &mut Fx, place: Place, m: Metronome) {
+    match m.kind {
+        1 => return cuckoo_clock(fx, place, m),
+        2 => return alarm_clock(fx, place, m, 0.0),
+        _ => {}
+    }
     let mut t = Tool::new(place);
     let open = 1.0 - m.claws;
     for side in [-1.0, 1.0] {
@@ -174,6 +182,136 @@ fn metronome(fx: &mut Fx, place: Place, m: Metronome) {
     )
     .metal();
     t.dot(foot, 0.17, BRASS).metal();
+    fx.tool(t);
+}
+
+/// A white dial round `c`, `r` out: four strokes, and its two hands, `turned` round by now.
+fn dial(t: &mut Tool, c: P, r: f64, turned: f64) {
+    t.dot(c, r, hex(0xfffaf0)).flat();
+    for i in 0..4 {
+        let a = f64::from(i) * PI / 2.0;
+        t.taper(
+            &[polar(c, a, 0.72 * r), polar(c, a, 0.9 * r)],
+            0.075 * r,
+            0.075 * r,
+            TEAL_LO,
+        )
+        .flat();
+    }
+    for (a, long, w) in [
+        (PI / 2.0 - turned, 0.72, 0.075),
+        (PI / 2.0 + 0.9 - turned / 12.0, 0.48, 0.11),
+    ] {
+        t.taper(
+            &[polar(c, a + PI, 0.12 * r), polar(c, a, long * r)],
+            w * r,
+            0.7 * w * r,
+            INK,
+        )
+        .flat();
+    }
+    t.dot(c, 0.11 * r, BLUSH).flat();
+}
+
+/// The cuckoo clock with the middle of its foot at `place`: a pale little house under a teal roof, a white dial, a door in its
+/// gable, and its two brass pine cones hang left and right of the ball it stands on, one up as the other goes down.
+fn cuckoo_clock(fx: &mut Fx, place: Place, m: Metronome) {
+    let mut t = Tool::new(place);
+    let pale = hex(0xf7dfb4);
+    for side in [-1.0, 1.0] {
+        let y = -1.05 + 0.45 * side * m.arm / 0.74 + 0.75 * (1.0 - m.claws);
+        let x = side * (1.36 + 0.3 * (1.0 - m.claws));
+        t.taper(&[(side * 1.05, 0.45), (x, y + 0.45)], 0.06, 0.06, SILVER);
+        t.oval((x, y), 0.34, 0.56, BRASS).metal();
+        for i in 0..3 {
+            let v = y + 0.26 - 0.26 * f64::from(i);
+            t.taper(
+                &[(x - 0.26, v + 0.08), (x, v - 0.06), (x + 0.26, v + 0.08)],
+                0.045,
+                0.045,
+                BRASS_LO,
+            )
+            .flat();
+        }
+    }
+    t.slab(
+        &[(-1.12, 0.06), (1.12, 0.06), (1.12, 1.6), (0.0, 2.72), (-1.12, 1.6)],
+        pale,
+    );
+    t.bar(-1.3, -0.1, 1.3, 0.22, VARNISH_HI);
+    dial(&mut t, (0.0, 0.94), 0.62, m.key);
+    // the door in its gable: two shutters, and it is dark behind them
+    let open = f64::from(!m.front);
+    t.slab(
+        &[(-0.3, 1.62), (0.3, 1.62), (0.3, 2.12), (0.0, 2.36), (-0.3, 2.12)],
+        INK,
+    )
+    .flat();
+    for side in [-1.0, 1.0] {
+        let x = side * lerp(0.02, 0.32, open);
+        let to = side * lerp(0.3, 0.62, open);
+        t.slab(&[(x, 1.62), (to, 1.62), (to, 2.12), (x, lerp(2.34, 2.12, open))], TEAL);
+    }
+    for side in [-1.0, 1.0] {
+        t.taper(&[(0.0, 2.92), (side * 0.8, 2.12), (side * 1.62, 1.3)], 0.24, 0.2, TEAL);
+        t.taper(
+            &[(side * 0.12, 3.0), (side * 0.8, 2.32), (side * 1.55, 1.56)],
+            0.08,
+            0.06,
+            TEAL_HI,
+        )
+        .flat();
+    }
+    t.dot((0.0, 3.02), 0.26, BLUSH);
+    fx.tool(t);
+}
+
+/// The alarm clock with its feet at `place`: round and teal, a white dial, two brass bells with a hammer between them, which
+/// come off in the end, `loose`.
+fn alarm_clock(fx: &mut Fx, place: Place, m: Metronome, loose: f64) {
+    let c = (0.0, 1.2);
+    let mut t = Tool::new(place);
+    let open = 1.0 - m.claws;
+    for side in [-1.0, 1.0] {
+        t.taper(
+            &[
+                (side * 0.6, 0.45),
+                (side * (0.98 + 0.25 * open), -0.2),
+                (side * (1.1 + 0.35 * open), -0.62),
+            ],
+            0.18,
+            0.15,
+            BRASS,
+        )
+        .metal();
+    }
+    // the bells on their stalks, and the hammer that goes from one to the other
+    for side in [-1.0, 1.0] {
+        let struck = (side * m.arm / 0.6).max(0.0);
+        let at = (
+            side * (0.92 + 0.1 * struck + 2.4 * loose),
+            2.62 + 0.05 * struck + 1.6 * loose - 2.8 * loose * loose,
+        );
+        let turned = -side * (0.55 + 0.14 * struck + 2.0 * loose);
+        let (x, y) = (cos(turned), sin(turned));
+        let q = |p: P| (at.0 + p.0 * x - p.1 * y, at.1 + p.0 * y + p.1 * x);
+        if loose <= 0.0 {
+            t.taper(&[(side * 0.55, 1.9), at], 0.13, 0.13, SILVER).metal();
+        }
+        let dome: Vec<P> = (0..=12)
+            .map(|i| PI * f64::from(i) / 12.0)
+            .map(|a| q((0.78 * cos(a), 0.74 * sin(a) - 0.1)))
+            .collect();
+        t.slab(&dome, BRASS).metal();
+        t.taper(&[q((-0.8, -0.1)), q((0.8, -0.1))], 0.11, 0.11, BRASS_HI);
+        t.dot(q((0.0, 0.76)), 0.15, BRASS_LO);
+    }
+    let head = (0.42 * m.arm / 0.6, 3.16);
+    t.taper(&[(0.0, 2.1), head], 0.08, 0.08, SILVER).metal();
+    t.dot(head, 0.24, BLUSH);
+    t.dot(c, 1.3, TEAL);
+    t.dot(c, 1.06, TEAL_LO).flat();
+    dial(&mut t, c, 0.98, m.key);
     fx.tool(t);
 }
 
@@ -258,6 +396,7 @@ fn tick(fx: &mut Fx, at: P, arm: f64, since: f64) {
 fn counting_rests(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let d = s.dir();
+    let kind = s.nth % 3;
     let stuck = s.given.iter().find(|g| g.what == Wear::Left);
     let from = over(s.me, 0.0, HEAD);
     let to = stuck.map_or_else(|| shot.at(1.0).0, |g| over(g.at, 0.0, HEAD));
@@ -270,6 +409,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
             let place = Place::facing(up(from, MID + 0.8), lean(s.me))
                 .scaled(grown * (1.0 + 0.16 * duck), grown * (1.0 - 0.26 * duck));
             let m = Metronome {
+                kind,
                 arm: swing(s.b),
                 claws: 1.0 - duck,
                 key,
@@ -297,6 +437,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
         let spun = leans + d * TAU * eio(seg(u, 0.05, 0.9));
         let mid = polar(at, spun - PI / 2.0, -1.3 * bump(u));
         let m = Metronome {
+            kind,
             arm: swing(s.b),
             claws: 1.0 - bump(u),
             key: 0.0,
@@ -318,6 +459,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
                 fx,
                 place,
                 Metronome {
+                    kind,
                     arm: swing(s.b) * (1.0 - falls),
                     claws: 0.0,
                     key: 0.0,
@@ -411,18 +553,24 @@ fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
     let roll = leans + 0.07 * arm * (1.0 - rattle) + 0.13 * rattle * sin(s.t * 80.0);
     let place =
         Place::facing(up(at, MID + 0.8 + jump), roll).scaled(BIG * (1.0 + 0.12 * clamp), BIG * (1.0 - 0.2 * clamp));
-    if kind == 2 {
-        bells(fx, place, pop(out), arm, eo(seg(struck, 0.0, 0.5 * s.beat)));
-    }
     // (once it has gone off what is left of it is worn: [`ticking`])
     if g.ended.is_none() {
+        // (a clock's hands go on with the beats, and round and round as it hurries)
+        let hands = 0.5 * b + 5.0 * (b - HURRIES).max(0.0);
         metronome(
             fx,
             place,
             Metronome {
+                kind,
                 arm,
                 claws: 1.0 - jump.min(1.0),
-                key: if ding > 0.0 { 9.0 * ding } else { 0.0 },
+                key: if kind > 0 {
+                    hands
+                } else if ding > 0.0 {
+                    9.0 * ding
+                } else {
+                    0.0
+                },
                 front: ding < 0.0,
             },
         );
@@ -436,8 +584,10 @@ fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
         tick(fx, g.at, hurried, beat * s.beat);
         return;
     }
-    face(fx, foot, if leans.abs() > 0.1 { -leans.signum() } else { side }, ding);
-    let from = over(g.at, 0.0, HEAD + 1.3 + jump);
+    if kind == 0 {
+        face(fx, foot, if leans.abs() > 0.1 { -leans.signum() } else { side }, ding);
+    }
+    let from = over(g.at, 0.0, HEAD + if kind == 1 { 2.05 } else { 1.3 } + jump);
     // over the bare page beside the ball it stands, and strikes on four; after that it goes back in
     let beside = over(g.at, 3.3 * side, HEAD + 1.0);
     let nod = 0.3 * sin(TAU * 2.0 * b) * seg(b, OUT, OUT + 0.1);
@@ -473,7 +623,7 @@ fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
                 for i in 0..3 {
                     let own = (3.0 * s.t + f64::from(i) / 3.0).fract();
                     for on in [-1.0, 1.0] {
-                        let c = place.point((1.9 * on, 2.4));
+                        let c = place.point((1.5 * on, 2.7));
                         let a = leans - PI / 2.0 + 1.05 * on;
                         fx.arc3(
                             up(c, MID + 1.0),
@@ -521,12 +671,17 @@ fn ticking(fx: &mut Fx, w: &Worn) {
     let roll = lean(w.at) - side * (1.5 * falls - bounce);
     let place = Place::facing(up(at, MID + 0.8), roll).scaled(BIG * left, BIG * left);
     let still = Metronome {
+        kind: w.nth % 3,
         arm: 0.4 * sin(14.0 * gone) * fade(gone, 1.1),
         claws: 1.0,
-        key: 0.0,
+        key: 9.0,
         front: false,
     };
-    metronome(fx, place, still);
+    if still.kind == 2 {
+        alarm_clock(fx, place, still, eo(seg(gone, 0.0, 0.5 * w.beat)));
+    } else {
+        metronome(fx, place, still);
+    }
 }
 
 /// Its front, `since` seconds after it fell off: it comes at the viewer, turning over.
@@ -616,37 +771,6 @@ fn cuckoo(fx: &mut Fx, p: P, q: P, way: f64, calls: f64, k: f64) {
 
 /// The yellow of a beak.
 const BEAK: Col = hex(0xffb42e);
-
-/// Two brass bells, one on each side of the metronome that stands at `place`, `k` of them out: its arm is the hammer between
-/// them, and the one it strikes (`arm`, as in [`Metronome`]) swings away from it. In the end they come `loose`.
-fn bells(fx: &mut Fx, place: Place, k: f64, arm: f64, loose: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let mut t = Tool::new(place);
-    for side in [-1.0, 1.0] {
-        let struck = (side * arm / 0.6).max(0.0);
-        let c = (
-            side * (0.5 + (1.15 + 0.12 * struck) * k + 2.6 * loose),
-            2.05 + 0.12 * k + 1.4 * loose - 2.6 * loose * loose,
-        );
-        let turned = -side * (0.3 + 0.22 * struck + 2.0 * loose);
-        let (x, y) = (cos(turned), sin(turned));
-        let at = |p: P| (c.0 + (p.0 * x - p.1 * y) * k, c.1 + (p.0 * y + p.1 * x) * k);
-        if loose <= 0.0 {
-            t.taper(&[(side * 0.4, 1.7), at((0.0, 0.1))], 0.13, 0.13, SILVER)
-                .metal();
-        }
-        let dome: Vec<P> = (0..=14)
-            .map(|i| PI * f64::from(i) / 14.0)
-            .map(|a| at((1.08 * cos(a), 1.06 * sin(a) - 0.1)))
-            .collect();
-        t.slab(&dome, BRASS).metal();
-        t.taper(&[at((-1.14, -0.1)), at((1.14, -0.1))], 0.15 * k, 0.15 * k, BRASS_HI);
-        t.dot(at((0.0, 1.06)), 0.2 * k, BRASS_LO);
-    }
-    fx.tool(t);
-}
 
 // ---- DOUBLE STOP: a pair of chopsticks
 

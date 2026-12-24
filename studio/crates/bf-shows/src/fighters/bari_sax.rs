@@ -4,8 +4,9 @@
 //! - Ordinary, Wrecking ball (curve, area): a crane swings its load over you, and you duck; back over you, and you duck; and
 //!   into you on the one. It swings on, up toward the eye, down on the table beside you, so that your neighbours hop, and back
 //!   over you. By turns there hangs on the hook the iron ball (you lie flat till it hangs still, get up, and knock your forehead on it),
-//!   the iron guard dog by its collar, legs rowing (it takes you along in its teeth until it has to bark), and a magnet
-//!   (you stick to it, till it is switched off). (Boxing's wrecking ball, with Boxing's timing.)
+//!   the site's blue privy (its door flies open, and there sits the iron guard dog with its newspaper; it shuts the door again;
+//!   the paper lies across you), and a magnet (you stick to it, till it is switched off). (Boxing's wrecking ball, with Boxing's
+//!   timing.)
 //! - LV2, GROWL (big ring): an iron guard dog wants you, and its chain is just too short. It barks. You come nearer, and
 //!   dance before its nose. Then the peg comes out of the ground: it has you, and shakes you left, right, left. (New.)
 //! - LV3, SKANK (off the beat): a pile driver over you. You know how music goes and duck at every beat; on the beat it only
@@ -16,7 +17,7 @@
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin, turn,
+    rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SILVER, Show, Stand, Strike, Tool, WHITE,
@@ -151,22 +152,17 @@ fn sees_stars(fx: &mut Fx, s: &Strike, b: &Blow, k: f64) {
     }
 }
 
-/// The marks of a sound: three wedges out of `p` toward `way`, `u` of their life gone.
-fn shouts(fx: &mut Fx, p: P, way: f64, u: f64) {
+/// A bark out of `p` toward `way`, `u` of its life gone: three thick wedges.
+fn barks_at(fx: &mut Fx, p: P, way: f64, u: f64) {
     if u <= 0.0 || u >= 1.0 {
         return;
     }
     for j in -1..=1 {
-        let a = way + 0.5 * f64::from(j);
-        let q = |r: f64| polar(p, a, r + 0.8 * eo(u));
-        fx.band(
-            MID + 1.5,
-            [(q(0.0), 0.05), (q(0.9), 0.2 * (1.0 - u) + 0.03)],
-            WHITE,
-            0.4,
-            true,
-            1.0,
-        );
+        let a = way + 0.55 * f64::from(j);
+        let q = |r: f64| polar(p, a, r + 1.1 * eo(u));
+        let mut t = Tool::new(Place::page(MID + 1.5));
+        t.taper(&[q(0.0), q(1.25)], 0.07, 0.34 * (1.0 - u) + 0.05, CREAM).flat();
+        fx.tool(t);
     }
 }
 
@@ -174,9 +170,9 @@ fn shouts(fx: &mut Fx, p: P, way: f64, u: f64) {
 
 /// How big the crane's ball is.
 const BALL: f64 = 1.55;
-/// How big its dog is, and how far before its collar a ball lies in its jaws.
-const HOUND: f64 = 0.92;
-const NIP: f64 = 1.95 * HOUND;
+/// How far to each side of its middle the privy goes, and how far up its eye is.
+const WIDE: f64 = 1.3;
+const EYE: f64 = 2.75;
 /// When what holds you lets go of you.
 const FREE: f64 = 2.0;
 /// When the iron meets your forehead.
@@ -187,8 +183,8 @@ const TOK: f64 = 3.0;
 enum Load {
     /// The iron ball.
     Ball,
-    /// The iron guard dog, by its collar.
-    Dog,
+    /// The privy of the building site.
+    Privy,
     /// A magnet.
     Magnet,
 }
@@ -222,12 +218,12 @@ fn swings(s: &Strike, load: Load, b: f64) -> (P, f64) {
     // how far before the ball's rim it is as it hits
     let r = match load {
         Load::Ball => BALL,
-        Load::Dog => NIP - 1.0,
+        Load::Privy => WIDE,
         Load::Magnet => -0.2,
     };
     let hit = polar(c, angle(touch, c), -(1.0 + r));
-    // (past the one that swings it, never over it; the dog's body hangs behind its head)
-    let clear = if load == Load::Dog { 4.4 } else { BALL + 1.2 };
+    // (past the one that swings it, never over it)
+    let clear = if load == Load::Privy { 3.2 } else { BALL + 1.2 };
     let from = (dist(s.me, touch) - clear - r).max(3.0);
     let again = from.min(4.9);
     let goes = ei(on(
@@ -258,14 +254,17 @@ fn swings(s: &Strike, load: Load, b: f64) -> (P, f64) {
     let down = (c.0 + 3.1 * far, c.1 + if load == Load::Ball { 0.4 } else { -0.6 });
     let near = (c.0 - 3.0 * far, c.1 - 1.7);
     let hang = (c.0, c.1 - 1.0 - BALL - 0.12);
+    // (the privy is taller: higher over you, so that one sees both)
+    let (over, back) = if load == Load::Privy { (7.6, 6.2) } else { (6.2, 2.6) };
     let (at, h) = if b < 1.0 {
         let v = 2.0 * b - 1.0;
         let u = 0.5 + 0.5 * v * (0.5 + 0.5 * v * v);
-        (bend(hit, (0.5 * (hit.0 + down.0), c.1 - 6.2), down, u), 5.5 * bump(b))
+        let rise = if load == Load::Privy { 2.4 } else { 5.5 };
+        (bend(hit, (0.5 * (hit.0 + down.0), c.1 - over), down, u), rise * bump(b))
     } else if b < FREE {
         let u = eio(on(1.1, FREE));
         (
-            bend(down, (c.0, c.1 - 2.6), near, u),
+            bend(down, (c.0, c.1 - back), near, u),
             0.7 * bump(on(1.0, 1.2)) + 2.0 * bump(on(1.1, FREE)),
         )
     } else if load == Load::Ball {
@@ -292,49 +291,156 @@ fn beside(s: &Strike) -> f64 {
     }
 }
 
-/// The dog on the hook, its collar at `at`, looking along `way`, its jaws `open`, `long` as in [`dog`].
-fn hooked(fx: &mut Fx, at: P3, way: f64, open: f64, long: f64, t: f64) {
-    let flip = if cos(way) < 0.0 { -1.0 } else { 1.0 };
-    let k = HOUND;
-    let mut b =
-        Tool::new(Place::facing((at.0, at.1, at.2 - 0.02), 0.1 * flip * sin(5.0 * t)).scaled(flip * k * long, k));
-    let row = |i: f64| 0.55 * sin(13.0 * t + 1.6 * i);
-    // the tail, the far legs, the body, the near legs: all four row in the air
-    b.taper(
-        &[(-1.7, -2.9), (-2.4, -2.5), (-2.6, -1.8 + 0.3 * sin(17.0 * t))],
-        0.24 * k,
-        0.1 * k,
-        IRON_LO,
-    );
-    for (x, y, i) in [(-0.6, -1.5, 0.0), (-1.3, -3.1, 2.0)] {
-        let a = 0.35 + row(i);
-        let knee = (x + 0.9 * cos(a), y - 0.9 * sin(a + 0.9));
-        b.taper(
-            &[(x, y), knee, (knee.0 + 0.55, knee.1 - 0.15)],
-            0.3 * k,
-            0.24 * k,
-            IRON_LO,
+/// The privy's plastic, its door, its edges.
+const PLASTIC: Col = hex(0x2f9fe6);
+const DOOR_: Col = hex(0x9fe2ff);
+const EDGE: Col = hex(0xfafdff);
+
+/// The privy hanging by its eye, its middle at `at`, turned by `roll`; its door is on the side `d` of it, open by `open`, and
+/// then one sees who sits in it: `peers` is where he looks (-1 to 1) over his paper, `startled` how high it has jumped.
+fn privy(fx: &mut Fx, at: P3, roll: f64, d: f64, open: f64, peers: f64, startled: f64) {
+    let mut t = Tool::new(Place::facing(at, roll));
+    // the eye, the chimney of it, its feet
+    t.taper(&[(-0.55, 2.1), (0.0, EYE - 0.1), (0.55, 2.1)], 0.09, 0.09, HAZARD);
+    t.dot((0.0, EYE), 0.24, IRON).metal();
+    t.bar(0.72, 1.7, 1.02, 2.62, IRON);
+    t.bar(-WIDE - 0.12, -2.15, WIDE + 0.12, -1.85, TAR);
+    t.bar(-WIDE, -1.95, WIDE, 1.75, PLASTIC);
+    for side in [-1.0, 1.0] {
+        t.bar(side * WIDE - 0.13, -1.95, side * WIDE + 0.13, 1.75, EDGE);
+    }
+    t.slab(&[(-1.62, 1.6), (1.62, 1.6), (1.3, 2.22), (-1.3, 2.22)], EDGE);
+    let (x0, x1, y0, y1) = (-0.95, 0.95, -1.72, 1.42);
+    if open > 0.02 {
+        t.bar(x0, y0, x1, y1, hex(0x17324f)).flat();
+        // the seat, and on it the dog of the site: two ears, two eyes, and a newspaper
+        t.bar(-0.72, -1.7, 0.72, -1.0, EDGE);
+        let y = 0.16 * startled;
+        t.slab(&[(-0.62, 0.5 + y), (-0.56, 1.34 + y), (-0.12, 0.82 + y)], IRON);
+        t.slab(&[(0.62, 0.5 + y), (0.56, 1.34 + y), (0.12, 0.82 + y)], IRON);
+        t.slab(
+            &[
+                (-0.66, -0.2),
+                (0.66, -0.2),
+                (0.66, 0.72 + y),
+                (0.4, 0.92 + y),
+                (-0.4, 0.92 + y),
+                (-0.66, 0.72 + y),
+            ],
+            IRON,
         );
+        for side in [-1.0, 1.0] {
+            t.dot((0.3 * side, 0.46 + y), 0.24 + 0.05 * startled, HAZARD).hot();
+            t.dot((0.3 * side + 0.11 * peers, 0.46 + y), 0.1, TAR).flat();
+        }
+        let fold = 0.1 * startled;
+        t.slab(
+            &[(0.0, -1.32), (0.0, 0.1), (-0.9, 0.22 - fold), (-0.9, -1.2 - fold)],
+            EDGE,
+        );
+        t.slab(
+            &[(0.0, -1.32), (0.0, 0.1), (0.9, 0.22 - fold), (0.9, -1.2 - fold)],
+            CREAM,
+        );
+        for side in [-1.0, 1.0] {
+            for i in 0..4 {
+                let y = -0.12 - 0.26 * f64::from(i);
+                let long = if i == 3 { 0.45 } else { 0.74 };
+                t.taper(&[(side * 0.14, y), (side * long, y)], 0.05, 0.05, IRON_LO)
+                    .flat();
+            }
+        }
     }
-    b.taper(&[(-1.55, -0.2), (-1.5, -1.6), (-1.75, -2.9)], 0.95 * k, 0.72 * k, IRON);
-    b.oval((-1.15, -1.7), 0.32, 0.95, mix(IRON, WHITE, 0.35));
-    for y in [-0.9, -1.7, -2.5] {
-        b.dot((-1.95, y), 0.11 * k, IRON_LO).metal();
+    // the door, on its hinges at the side `d`: a moon cut out of it
+    let hinge = d * x1;
+    let turned = cos(PI * 0.8 * open);
+    let far = hinge - d * 1.9 * turned;
+    let skew = 0.22 * sin(PI * 0.8 * open);
+    let door = [(hinge, y0), (far, y0 - skew), (far, y1 + skew), (hinge, y1)];
+    t.slab(&door, DOOR_);
+    let on = |u: f64, v: f64| (lerp(hinge, far, u), lerp(y0 - skew * u, y1 + skew * u, v));
+    if turned.abs() > 0.15 {
+        let moon: Vec<P> = (0..=10)
+            .map(|i| PI * (0.5 + f64::from(i) / 10.0))
+            .map(|a| (0.53 + 0.27 * cos(a), 0.7 + 0.16 * sin(a)))
+            .chain((0..=8).map(|i| {
+                let a = PI * (1.5 - f64::from(i) / 8.0);
+                (0.53 + 0.08 * cos(a), 0.7 + 0.16 * sin(a))
+            }))
+            .map(|(u, v)| on(u, v))
+            .collect();
+        t.slab(&moon, INK).flat();
+        t.dot(on(0.86, 0.42), 0.13, HAZARD).flat();
     }
-    for (x, y, i) in [(-0.9, -1.2, 1.0), (-1.5, -2.9, 3.0)] {
-        let a = 0.35 + row(i);
-        let knee = (x + 1.0 * cos(a), y - 1.0 * sin(a + 0.9));
-        b.taper(&[(x, y), knee, (knee.0 + 0.6, knee.1 - 0.1)], 0.34 * k, 0.28 * k, IRON);
+    fx.tool(t);
+}
+
+/// What flies out of it: a roll of paper, over you and down on your other side, and its strip stays lying across you.
+fn paper_roll(fx: &mut Fx, s: &Strike, from: P, c: P, d: f64) {
+    let u = s.on(0.05, 1.0);
+    let left = 1.0 - ei(s.on(3.2, 3.8));
+    if u <= 0.0 || left <= 0.03 {
+        return;
     }
-    // the hook in its collar
-    b.taper(
-        &[(-1.75, 2.0), (-1.75, 1.35), (-1.35, 1.05), (-1.15, 1.4)],
-        0.15,
-        0.1,
-        HAZARD,
-    );
-    fx.tool(b);
-    dog(fx, at, way, open, k, long);
+    let to = (c.0 + 2.9 * d, c.1 + 1.5);
+    let top = (c.0 + 0.2 * d, c.1 - 1.5);
+    let start = (c.0 - 2.7 * d, c.1 + 1.0);
+    let way = |v: f64| along(along(start, top, v), along(top, to, v), v);
+    let start_now = along(from, start, eo(s.on(0.1, 0.8)));
+    let bounce = 0.7 * bump(s.on(1.0, 1.25)) + 0.25 * bump(s.on(1.25, 1.45));
+    let rolls = 1.7 * eo(s.on(1.0, 2.2));
+    // it runs under the balls, turning over and over like a streamer, and lies there
+    let n = 18;
+    let mut mid: Vec<(P, f64)> = (0..=n)
+        .map(|i| f64::from(i) / f64::from(n))
+        .map(|v| {
+            let p = way(u * v);
+            let p = along(start_now, p, seg(v, 0.0, 0.25));
+            let flutter = 0.16 * sin(9.0 * v - 9.0 * s.t) * (1.0 - s.on(0.9, 1.6));
+            ((p.0, p.1 + flutter), 0.52 * (0.68 + 0.32 * cos(13.0 * v + 1.0)) * left)
+        })
+        .collect();
+    let end = way(u);
+    if rolls > 0.0 {
+        mid.push(((end.0 + rolls * d, end.1 + 0.1 * rolls), 0.5 * left));
+    }
+    let edge = |side: f64| -> Vec<P> {
+        (0..mid.len())
+            .map(|i| {
+                let (p, q) = (mid[i.max(1) - 1].0, mid[(i + 1).min(mid.len() - 1)].0);
+                off(mid[i].0, angle(p, q), 0.0, side * mid[i].1)
+            })
+            .collect()
+    };
+    let (mut ribbon, back) = (edge(-1.0), edge(1.0));
+    ribbon.extend(back.iter().rev());
+    let mut t = Tool::new(Place::page(LOW + 0.5));
+    t.slab(&ribbon, EDGE).flat();
+    // (where one tears it off)
+    for i in (2..mid.len() - 1).step_by(3) {
+        let (p, a, w) = (mid[i].0, angle(mid[i - 1].0, mid[i + 1].0), mid[i].1);
+        for v in [-0.62, 0.0, 0.62] {
+            t.taper(
+                &[off(p, a, 0.0, (v - 0.18) * w), off(p, a, 0.0, (v + 0.18) * w)],
+                0.03,
+                0.03,
+                hex(0x9fb2c8),
+            )
+            .flat();
+        }
+    }
+    fx.tool(t);
+    let at = (end.0 + rolls * d, end.1 + 0.1 * rolls);
+    let mut t = Tool::new(Place::facing(
+        up(at, MID + 0.7 + 2.0 * bump(u) + bounce),
+        d * (7.0 * u + 1.6 * rolls),
+    ));
+    let r = (0.95 - 0.13 * rolls) * left;
+    t.dot((0.0, 0.0), r, EDGE);
+    t.dot((0.0, 0.0), 0.62 * r, hex(0xd4e0ee)).flat();
+    t.dot((0.0, 0.0), 0.34 * r, hex(0x9a6a44)).flat();
+    t.taper(&[(0.0, 0.62 * r), (0.0, r)], 0.04, 0.04, hex(0x9fb2c8)).flat();
+    fx.tool(t);
 }
 
 fn wrecking_ball(fx: &mut Fx, s: &Strike) {
@@ -342,21 +448,12 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
     let (touch, _) = shot.at(1.0);
     let c = target(s);
     let way = angle(s.me, touch);
-    let load = [Load::Ball, Load::Dog, Load::Magnet][s.nth % 3];
+    let load = [Load::Ball, Load::Privy, Load::Magnet][s.nth % 3];
     let hit = s.blows.first().filter(|b| !b.shielded);
     let gone = hit.is_none_or(|b| s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed()));
     let b = if s.age <= 0.0 { s.b.min(0.0) } else { s.b };
     let (at, high) = swings(s, load, b);
-    let sway = |b: f64| if b < 0.0 { 0.0 } else { 0.25 * sin(PI * b) };
-    // how the load is turned: the dog looks at you from both sides; the magnet hangs with its poles down, and turns them to you
-    let turned = if load == Load::Dog {
-        s.on(-1.68, -1.42) * (1.0 - s.on(-0.72, -0.5))
-    } else {
-        0.0
-    };
-    let long = (1.0 - 2.0 * turned).abs().max(0.2);
-    let into = turn(way, angle(touch, c), eio(s.on(-0.5, 0.0)));
-    let looks = if turned > 0.5 { way + PI } else { into } + if b > 0.0 { 0.5 * sway(b) * s.dir() } else { 0.0 };
+    // how the load is turned: the magnet hangs with its poles down, and turns them to you
     let toward = angle(touch, c) - PI / 2.0;
     let toward = if toward < -PI {
         toward + TAU
@@ -367,12 +464,8 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
     };
     let roll = toward * eio(s.on(-0.45, -0.05)) * (1.0 - eio(s.on(0.1, 0.9))) - 0.3 * s.dir() * bump(s.on(-2.5, -1.5))
         + 0.3 * s.dir() * bump(s.on(-1.5, -0.5));
-    // where a ball is that it holds, seen from where it is itself
-    let grip = |looks: f64, roll: f64| match load {
-        Load::Ball => (0.0, 0.0),
-        Load::Dog => polar((0.0, 0.0), looks, NIP),
-        Load::Magnet => (-0.8 * sin(roll), 0.8 * cos(roll)),
-    };
+    // where a ball is that the magnet holds, seen from where it is itself
+    let grip = |roll: f64| (-0.8 * sin(roll), 0.8 * cos(roll));
     let over = target(s);
     let sky = -14.0 * (1.0 - eo(s.on(-4.0, -3.3)));
     let tip = (over.0, over.1 - 9.5 + sky - 9.0 * ei(s.on(3.4, 4.0)));
@@ -381,36 +474,29 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
             cable(fx, high - 0.05, tip, (at.0, at.1 - 1.3 * BALL), 0.1);
             iron_ball(fx, up(at, high), BALL, true);
         }
-        Load::Dog => {
-            let snaps = |b0: f64| s.on(b0 - 0.45, b0 - 0.1) * (1.0 - s.on(b0 + 0.05, b0 + 0.12));
-            let barks = bump(s.on(FREE + 0.02, FREE + 0.3)) + bump(s.on(FREE + 0.4, FREE + 0.7));
-            let open = if s.b < -0.6 {
-                0.12 + 0.9 * snaps(-2.0).max(snaps(-1.0))
-            } else if gone && s.b > 0.0 {
-                // (nothing in it: it shuts, and shuts again)
-                1.0 - s.on(0.05, 0.15) + 0.5 * bump(s.on(0.5, 0.8)) + 0.9 * barks
-            } else if s.b < FREE {
-                lerp(0.12, 1.05, s.on(-0.6, -0.3)) - 0.32 * s.on(0.03, 0.2)
-            } else {
-                0.15 + 0.9 * barks
-            };
-            let flip = if cos(looks) < 0.0 { -1.0 } else { 1.0 };
-            cable(
-                fx,
-                high - 0.05,
-                tip,
-                (at.0 - 1.6 * HOUND * flip * long, at.1 - 1.9 * HOUND),
-                0.1,
+        Load::Privy => {
+            // it hangs aslant as it is swung; the bang tears its door open; the table shuts it, and opens it again; and in the
+            // end it is shut from within
+            let d = s.dir();
+            let sways = -0.42 * d * bump(s.on(-2.5, -1.5)) + 0.42 * d * bump(s.on(-1.5, -0.5))
+                - 0.3 * d * s.on(-0.35, 0.0) * (1.0 - s.on(0.0, 0.3))
+                + 0.3 * d * bump(s.on(0.1, 1.0))
+                - 0.3 * d * bump(s.on(1.05, FREE))
+                + 0.16 * d * ring(s.since(FREE).max(0.0), 2.2, 0.9) * f64::from(s.b > FREE);
+            let open = pop(seg(s.age, 0.0, 0.16)) * (1.0 - bump(s.on(0.88, 1.12))) * (1.0 - ei(s.on(2.45, 2.62)));
+            let startled = 1.0 - s.on(0.6, 0.9) + 0.8 * bump(s.on(1.0, 1.4));
+            let peers = if s.b < 1.2 { d } else { d * cos(TAU * 1.0 * (s.b - 1.5)) };
+            let place = Place::facing(up(at, high), sways);
+            cable(fx, high - 0.05, tip, place.point((0.0, EYE)), 0.1);
+            // (its hinge is on the far side, so that one looks in)
+            privy(fx, up(at, high), sways, d, open.clamp(0.0, 1.0), peers, startled);
+            fx.star(
+                up(place.point((-0.9 * d, 0.0)), high + 0.3),
+                1.0,
+                CREAM,
+                s.since(2.62),
+                s.seed + 7,
             );
-            hooked(fx, up(at, high), looks, open.clamp(0.0, 1.1), long, s.t);
-            for b0 in [-1.98, -0.98] {
-                // clack
-                let p = polar(swings(s, load, b0).0, if b0 < -1.5 { way } else { way + PI }, 2.2);
-                fx.star(up(p, high + 0.3), 0.8, SILVER, s.since(b0), s.seed + 7);
-            }
-            for b0 in [FREE + 0.05, FREE + 0.45] {
-                shouts(fx, polar(at, looks, 2.5 * HOUND), looks, s.on(b0, b0 + 0.35));
-            }
         }
         Load::Magnet => {
             let eye = Place::facing(up(at, high), roll).point((0.0, 4.2));
@@ -467,7 +553,7 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    if s.b > -2.5 && s.age < 0.0 && load == Load::Ball {
+    if s.b > -2.5 && s.age < 0.0 && load != Load::Magnet {
         // the wind of it
         let speed = bump(s.on(-2.5, -1.5)).max(bump(s.on(-1.5, -0.5))).max(s.on(-0.35, 0.0));
         let back = if s.b > -1.5 && s.b < -0.5 { way } else { way + PI };
@@ -501,6 +587,9 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
                 },
             );
         }
+    }
+    if load == Load::Privy && s.age > 0.0 {
+        paper_roll(fx, s, swings(s, load, 0.1).0, c, s.dir());
     }
     let Some(b) = hit else { return };
     if s.age <= 0.0 {
@@ -564,11 +653,28 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
         }
         return;
     }
+    if load == Load::Privy {
+        // off, head over heels, and back; it looks who that was; and at the paper it has on
+        let off_ = bump(seg(s.age, 0.0, 0.45));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: off((0.0, 0.0), way, 1.7 * off_, 0.0),
+                lift: 1.0 * bump(s.on(1.0, 1.35)),
+                roll: s.dir()
+                    * (360.0 * eo(seg(s.age, 0.0, 0.5)) - 14.0 * bump(s.on(1.7, 2.5)) + 10.0 * bump(s.on(2.6, 3.2))),
+                squash: 0.2 * ring(s.since(2.62), 3.0, 0.4) * f64::from(s.b > 2.62),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        return;
+    }
     // it has you, and takes you along; then it lets go, and you are home again
     let held = |b: f64| {
         let r = toward * (1.0 - eio(seg(b, 0.1, 0.9)));
         let (p, h) = swings(s, load, b);
-        let g = grip(into + 0.5 * sway(b) * s.dir(), r);
+        let g = grip(r);
         ((p.0 + g.0, p.1 + g.1), h)
     };
     let zero = held(0.0).0;
@@ -584,17 +690,8 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
             } else {
                 0.0
             },
-            roll: if load == Load::Dog {
-                25.0 * sin(9.0 * s.t) * (1.0 - home)
-            } else {
-                360.0 * home * s.dir()
-            },
-            squash: 0.3 * ring(s.since(FREE + 0.45), 3.0, 0.45)
-                + if load == Load::Magnet {
-                    -0.3 * ring(s.since(TOK), 2.0, 0.5)
-                } else {
-                    0.0
-                },
+            roll: 360.0 * home * s.dir(),
+            squash: 0.3 * ring(s.since(FREE + 0.45), 3.0, 0.45) - 0.3 * ring(s.since(TOK), 2.0, 0.5),
             way: PI / 2.0,
             ..Pose::REST
         },
@@ -602,7 +699,7 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
     if s.b > FREE + 0.45 {
         fx.dust(c, 1.5, s.since(FREE + 0.45) / 0.5, s.seed + 13);
     }
-    if load == Load::Magnet && s.b > TOK && s.b < 4.0 {
+    if s.b > TOK && s.b < 4.0 {
         fx.star(up((c.0, c.1 - 1.0), MID + 0.6), 0.9, CREAM, s.since(TOK), s.seed + 11);
     }
 }
@@ -628,10 +725,14 @@ fn scrap_iron(fx: &mut Fx, at: P3, i: u64, turn: f64, k: f64) {
 // ---- GROWL
 
 /// How big the dog's head is, and how far before its neck the ball lies in its jaws.
-const DOG: f64 = 1.12;
+const DOG: f64 = 1.28;
 const BITE: f64 = 1.95 * DOG;
 /// When the peg gives.
 const GIVES: f64 = -0.4;
+
+/// Its iron, polished: a dark page is all round it.
+const COAT: Col = hex(0xd3dcf0);
+const COAT_LO: Col = hex(0x8f9abb);
 
 /// The dog's iron head, its neck at `at`, looking along `way`, its jaws `open`, `k` big; `long` is how long it looks (it
 /// turns round by getting short, and long again the other way).
@@ -644,7 +745,7 @@ fn dog(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, long: f64) {
     let (upper, lower) = (0.52 * open, -0.6 * open);
     let jaw = |pts: &[P], a: f64| -> Vec<P> { pts.iter().map(|&p| spin(p, a)).collect() };
     // the ear behind, the tongue, the lower jaw with its teeth
-    t.slab(&[(-0.5, 1.0), (-0.05, 1.95), (0.3, 1.0)], IRON_LO);
+    t.slab(&[(-0.5, 1.0), (-0.05, 1.95), (0.3, 1.0)], COAT_LO);
     t.slab(
         &jaw(
             &[(0.0, -0.28), (1.45, -0.2), (1.62, 0.0), (1.3, 0.08), (0.0, 0.05)],
@@ -668,7 +769,7 @@ fn dog(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, long: f64) {
             ],
             lower,
         ),
-        IRON_LO,
+        COAT_LO,
     );
     // the skull, and the upper jaw with its teeth
     t.slab(
@@ -681,7 +782,7 @@ fn dog(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, long: f64) {
             (0.45, 0.0),
             (-0.2, -0.75),
         ],
-        IRON,
+        COAT,
     );
     for i in 0..5 {
         let x = 0.5 + 0.32 * f64::from(i);
@@ -703,11 +804,11 @@ fn dog(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, long: f64) {
             ],
             upper,
         ),
-        IRON,
+        COAT,
     );
     t.dot(spin((2.18, 0.7), upper), 0.26 * k, TAR);
     // its near ear, one angry eye, rivets
-    t.slab(&[(-1.1, 0.95), (-0.95, 2.05), (-0.3, 1.1)], IRON);
+    t.slab(&[(-1.1, 0.95), (-0.95, 2.05), (-0.3, 1.1)], COAT);
     t.slab(
         &jaw(&[(0.12, 1.0), (0.8, 0.62), (0.72, 0.46), (0.22, 0.6)], upper),
         HAZARD,
@@ -718,7 +819,7 @@ fn dog(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, long: f64) {
         TAR,
     );
     for (x, y) in [(-1.1, 0.4), (-1.1, -0.3), (-0.55, -0.45)] {
-        t.dot((x, y), 0.11 * k, IRON_LO).metal();
+        t.dot((x, y), 0.11 * k, COAT_LO).metal();
     }
     // its collar
     for y in [-0.7, 0.0, 0.7] {
@@ -862,7 +963,7 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
         );
     }
     for b0 in [-2.4, -2.05, -1.12] {
-        shouts(fx, polar(neck, way, 2.6 * DOG), way, s.on(b0 + 0.05, b0 + 0.45));
+        barks_at(fx, polar(neck, way, 2.5 * DOG), way, s.on(b0 + 0.05, b0 + 0.5));
     }
     fx.pose(
         s.who,
