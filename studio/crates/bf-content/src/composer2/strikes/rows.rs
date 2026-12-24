@@ -10,6 +10,9 @@
 //!   plays the tune then, the band steps back, and each of its notes is laid on by itself ([`super::ACT`]);
 //! - **what goes off** a bar later, of a shot that sticks or lies in wait.
 //!
+//! An ordinary attack comes back turn after turn, so it has up to three of these: the same joke with another ending each
+//! time ([`Row::again`]), by the number the picture goes by (`bf_picture::page::strike::nth`).
+//!
 //! A row is written in the chord of the moment ([`P`]), never in fixed notes, so it is in key in every song, and in
 //! beats, so it keeps its place at every tempo. The families have a file each. Every fighter a Bar Fight offers has a
 //! row; one that is not in the table yet is heard by its path: the figures of [`super`].
@@ -128,6 +131,8 @@ pub(super) struct Own {
     pub act: &'static [N],
     /// Whether the second act goes on where the blow pops its ball: it is the thing's own, or its shooter's.
     pub stays: bool,
+    /// What is heard in its place where the blow pops its ball, if that is something else.
+    pub alone: &'static [N],
     /// What goes off a bar later, from that moment.
     pub off: &'static [N],
     /// Where the band makes room: from beat to beat, and by how much, dB ([`OUT`]: it stops).
@@ -146,6 +151,7 @@ pub(super) const fn own(wind: &'static [N], blows: &'static [&'static [N]]) -> O
         blows,
         act: &[],
         stays: false,
+        alone: &[],
         off: &[],
         band: &[],
         under: 0.0,
@@ -164,6 +170,20 @@ impl Own {
             act,
             stays: true,
             ..self
+        }
+    }
+
+    /// Where the ball is popped, this happens in its place.
+    pub const fn alone(self, alone: &'static [N]) -> Own {
+        Own { alone, ..self }
+    }
+
+    /// What is heard after a blow that pops its ball.
+    pub fn gone(&self) -> &'static [N] {
+        if self.stays && self.alone.is_empty() {
+            self.act
+        } else {
+            self.alone
         }
     }
 
@@ -186,12 +206,28 @@ impl Own {
 pub(super) struct Row {
     pub fighter: &'static str,
     pub attacks: [Own; 4],
+    /// The ordinary one again, the second time and the third: the same attack with another ending.
+    pub again: &'static [Own],
 }
 
 /// How `fighter`'s four attacks are heard.
 const fn row(fighter: &'static str, attacks: [Own; 4]) -> Row {
-    Row { fighter, attacks }
+    Row {
+        fighter,
+        attacks,
+        again: &[],
+    }
 }
+
+impl Row {
+    /// The ordinary attack ends like this the second time and the third.
+    pub const fn again(self, again: &'static [Own]) -> Row {
+        Row { again, ..self }
+    }
+}
+
+/// How many endings an ordinary attack goes round, as the picture does.
+const ENDINGS: usize = 3;
 
 /// The table, a family after the other, in the kits' order.
 pub(super) const ROWS: [&[Row]; 6] = [
@@ -203,9 +239,10 @@ pub(super) const ROWS: [&[Row]; 6] = [
     &keys::ROWS,
 ];
 
-/// How `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its specials) is heard: `None` for one the table does not
-/// know.
-pub(super) fn attack(fighter: &str, attack: usize) -> Option<&'static Own> {
+/// How `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its specials) is heard after it was fired `before` times:
+/// `None` for one the table does not know.
+pub(super) fn attack(fighter: &str, attack: usize, before: usize) -> Option<&'static Own> {
     let row = ROWS.into_iter().flatten().find(|r| r.fighter == fighter)?;
-    row.attacks.get(attack)
+    let other = (before % ENDINGS).checked_sub(1).filter(|_| attack == 0);
+    other.and_then(|i| row.again.get(i)).or(row.attacks.get(attack))
 }

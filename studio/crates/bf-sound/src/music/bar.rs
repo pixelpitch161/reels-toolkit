@@ -16,7 +16,9 @@
 //!   crashing in under both. A second hit of the same shot is smaller; balls struck at the same moment are one blow;
 //! - **a pop**: a full blow, the ball's glass falling through the chord of that moment, and the next beat empty;
 //! - **the K.O.**: the biggest blow, held an eighth; everything winds down within a beat; two single strokes and a
-//!   pick-up; two bars of victory by the whole winning side, then the opening groove up to the last bar.
+//!   pick-up; two bars of victory by the whole winning side, then the opening groove up to the last bar;
+//! - **the last blow once more** ([`Replay`]), where the picture has the time for it: a whoosh, the band as if through a
+//!   wall, a slow drone and a heart, the K.O.'s own blow an octave lower and half as loud, a whoosh, and the band is back.
 //!
 //! The band's part is [`Bed::play_bar_fight`], which the layered beds of the Composed arrangement play
 //! (`music/layers.rs`); the sides' tunes and flights are Composer 2's written score ([`MusicCtx::written`]), which
@@ -30,8 +32,8 @@ use crate::music::{MusicCtx, MusicError, late, player};
 use crate::polish::Late;
 use crate::polish::blows::STRIKES;
 use crate::score::MIX_ROOM;
-use crate::synth;
 use crate::traits::{Bed, Sound};
+use crate::{heard, synth};
 
 /// Where the video loops nothing starts: a sound struck on sample 0 begins with a step that the end of the loop
 /// does not lead into, a click at the seam. The opening bar's first sounds, the band's and the sides', start this
@@ -60,6 +62,21 @@ pub struct BarScore {
     pub clinks: Vec<f64>,
     /// The first of the two victory bars after the K.O.
     pub victory: Option<usize>,
+    /// Where the picture shows the K.O. once more, if it does.
+    pub replay: Option<Replay>,
+}
+
+/// The last blow once more, between the winners' headline and their photo: a board sweeps across the screen and the
+/// picture goes back, the K.O. lands again in slow motion, another board and it is the present again. All in seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Replay {
+    /// When the picture goes back, and when it is the present again: the middles of the two boards' ways.
+    pub from: f64,
+    pub to: f64,
+    /// When the blow lands again.
+    pub again: f64,
+    /// When the band is back: on the beat the winners' photo lands on.
+    pub back: f64,
 }
 
 /// One turn of a [`BarScore`]: its aim bar and the hit bar after it.
@@ -380,6 +397,13 @@ pub fn score_bar(
         player::play_strikes(ctx, s, &strikes.notes[k], STRIKES[k], &mut mix)?;
     }
     mix.settle();
+    // (what they struck at the K.O. is heard once more: as it was before it winds down)
+    let struck = STRIKES.map(|bus| {
+        let of = score.replay.zip(score.ko).zip(mix.bus(bus));
+        of.map_or(Vec::new(), |((replay, (ko, _)), x)| {
+            heard::span(x, ko, ko + (replay.back - replay.again) / late::SLOWED).to_vec()
+        })
+    });
     if let Some(win) = winner {
         // the sides' music winds down with the band's
         for bus in sounds.iter().map(|s| s.bus(ctx)).chain(STRIKES.map(str::to_string)) {
@@ -390,7 +414,7 @@ pub fn score_bar(
         player::play_solo(ctx, sounds[win], &mut mix)?;
         mix.settle();
     }
-    let late = late::late(ctx, bed, score, strikes)?;
+    let late = late::late(ctx, bed, score, strikes, &struck)?;
     Ok((mix, late))
 }
 

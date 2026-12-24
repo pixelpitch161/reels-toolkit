@@ -64,6 +64,11 @@ const PRESSED: f64 = 3.0;
 /// What the blow bus sends to the room.
 const KIT_SEND: f64 = 0.1;
 
+/// What comes through a wall ([`Late::walls`]): the lows up to here, Hz; and how long the bed takes to go behind it, seconds
+/// (it is back at once).
+const WALL: f64 = 420.0;
+const GOES: f64 = 0.12;
+
 /// What a [`Ride`] moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
@@ -160,6 +165,9 @@ pub struct Late {
     /// The stretches of plain groove: where a side is heard over the band and nothing gives way, so where the two are
     /// weighed against each other.
     pub grooves: Vec<(f64, f64)>,
+    /// The stretches in which the bed is heard as if through a wall, from when to when, seconds: only its lows come
+    /// through. (How loud they are there is a [`Hush`]'s to say.)
+    pub walls: Vec<(f64, f64)>,
 }
 
 impl Late {
@@ -388,6 +396,32 @@ fn ridden(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, plan: &Plan, lat
     }
 }
 
+/// The bed behind the walls of `late`: the whole of it, `m`, and each of its buses, all through the same filter, so that they
+/// still add up.
+fn behind(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, late: &Late) {
+    if late.walls.is_empty() {
+        return;
+    }
+    let wall = butter_sos(FilterKind::Lp, &[WALL], 2, SRF);
+    let (goes, back) = (frames(GOES) as f64, frames(EASE) as f64);
+    for x in std::iter::once(m).chain(stems.values_mut()) {
+        for &(from, to) in &late.walls {
+            let (a, b) = (frames(from).min(x.len()), frames(to).min(x.len()));
+            // (the filter settles before it is heard)
+            let lead = a.saturating_sub(frames(GOES));
+            if a >= b {
+                continue;
+            }
+            let dull = dsp::sosfilt_stereo(&wall, &x[lead..b]);
+            for (i, (f, d)) in x[a..b].iter_mut().zip(&dull[a - lead..]).enumerate() {
+                let w = (i as f64 / goes).min((b - a - i) as f64 / back).min(1.0);
+                f[0] += w * (d[0] - f[0]);
+                f[1] += w * (d[1] - f[1]);
+            }
+        }
+    }
+}
+
 /// The mean square of the loudest `block` frames in a row of `weighed`.
 fn loudest(weighed: &[[f64; 2]], block: usize) -> f64 {
     let block = block.clamp(1, weighed.len().max(1));
@@ -441,6 +475,7 @@ pub(super) fn lay_on(
 ) {
     let n = m.len();
     ridden(m, stems, plan, late, &[]);
+    behind(m, stems, late);
     // the breaths and lids, measured on what the rides left. A side whose turns are the loud ones comes out of the rides
     // and from under the lids in another place over the band: it is put back, and what that lifts is held again
     let nothing = Late::default();
@@ -774,7 +809,7 @@ mod tests {
                     top: -38.0,
                 })
                 .to_vec(),
-            grooves: Vec::new(),
+            ..Late::default()
         };
         let strikes = [tone(n, 3.0, 0.5, 700.0, 0.01), tone(n, 6.0, 0.5, 400.0, 0.4)];
         lay_on(&mut m, &mut stems, strikes, &plan(), &late, [None; 2], 0.0);
@@ -799,5 +834,32 @@ mod tests {
                 own - rest
             );
         }
+    }
+
+    /// Behind a wall the bed has only its lows, before and after it nothing changes, and the buses still add up to it.
+    #[test]
+    fn behind_a_wall_the_bed_is_dull() {
+        let n = frames(6.0);
+        let drums = noise(n, 0.2, 3);
+        let side = tone(n, 0.0, 6.0, 1500.0, 0.2);
+        let mut m = drums.clone();
+        add(&mut m, &side, 1.0);
+        let before = m.clone();
+        let mut stems: BTreeMap<String, Stereo> = [("drums".to_string(), drums), ("a".to_string(), side)].into();
+        let late = Late {
+            walls: vec![(2.0, 4.0)],
+            ..Late::default()
+        };
+        behind(&mut m, &mut stems, &late);
+        for (from, to) in [(0.0, 2.0), (4.0, 6.0)] {
+            assert_eq!(heard::span(&m, from, to), heard::span(&before, from, to));
+        }
+        let high = (1200.0, 8000.0);
+        let share = |x: &[[f64; 2]]| heard::share(heard::span(x, 2.2, 3.9), high);
+        assert!(share(&m) < 0.3 * share(&before), "{} of {}", share(&m), share(&before));
+        for x in stems.values() {
+            add(&mut m, x, -1.0);
+        }
+        assert!(m.iter().flatten().all(|v| v.abs() < 1e-9));
     }
 }
