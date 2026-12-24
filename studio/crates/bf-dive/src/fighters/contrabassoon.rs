@@ -304,7 +304,8 @@ fn within_four(fight: &Fight, me: usize) -> Heads {
     fight.near(me, 4)
 }
 
-/// Tells how it `builds` the pipe: from where to where, and between whom. The `pipe` comes with the same.
+/// Tells how it `builds` the pipe: from where to where, and between whom. The `pipe` comes with the same, or it `breaks` at once
+/// (somebody went out).
 fn pipe_dream(fight: &mut Fight, me: usize, foe: usize) {
     fight.end_all(|by, own| by == me && matches!(own, All::Contrabassoon(Own::Pipe { .. })));
     let others = fight.near_to(me, fight.at(foe), FAR).only(|v| v != foe);
@@ -325,6 +326,8 @@ fn pipe_dream(fight: &mut Fight, me: usize, foe: usize) {
         };
         let pipe = between(fight, "pipe");
         fight.comes_to_stay(me, own, Span::Rounds(2), pipe);
+    } else {
+        fight.tell(me, say("breaks"));
     }
 }
 

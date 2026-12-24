@@ -10,7 +10,8 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => lefty_loosey(fx, s, p, b),
         Slot::Lv2 => the_washer_drops(fx, s, p, b),
-        _ => {}
+        Slot::Lv3 => pipe_dream(fx, s, p, b),
+        Slot::Low => royal_flush(fx, s, p, b),
     }
 }
 
@@ -18,6 +19,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "leak" => leak(fx, s, it, b),
         "washer" => washer(fx, s, it, b),
+        "pipe" => pipe(fx, s, it, b),
         _ => {}
     }
 }
@@ -25,7 +27,9 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => unscrewed(s, p, b, who),
-        _ => Body::SAME,
+        Slot::Lv2 => Body::SAME,
+        Slot::Lv3 => turns_the_wheel(p, b, who),
+        Slot::Low => flushed(s, p, b, who),
     }
 }
 
@@ -33,6 +37,8 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "leak" => wet(s, it, b, who),
         "washer" => washed(s, it, b, who),
+        "pipe" => (it.all("bulge").filter(|t| t.who.get(1) == Some(&who)))
+            .fold(Body::SAME, |all, t| all.and(hosed(b - t.b - RUNS))),
         _ => Body::SAME,
     }
 }
@@ -76,8 +82,72 @@ fn block(tool: &mut Tool, page: Place, pts: &[(f64, f64)], thick: f64, [dark, co
     tool.side(&top, col);
 }
 
-/// A stream of water along `throw`, from `tail` to `head` of its way (0 to 1), `r` thick at its head.
-fn stream(fx: &mut Fx, throw: &Throw, tail: f64, head: f64, r: f64) {
+/// A flat brass ring round a pipe, from `p` to `q` along it: the pipe is `inner` in radius and the ring `r`.
+fn collar(fx: &mut Fx, p: P3, q: P3, inner: f64, r: f64) {
+    let [dark, col, light]: Tones = [[168.0, 104.0, 30.0], BRASS, [252.0, 212.0, 108.0]];
+    let flat = |v: P3| (v.0, (v.2 - v.1) * std::f64::consts::FRAC_1_SQRT_2);
+    let axis = (q.0 - p.0, q.1 - p.1, q.2 - p.2);
+    let page = Place::axis(p, axis);
+    // (round the axis: the page's upright, and what is square to both)
+    let long = |v: P3| (v.0 * v.0 + v.1 * v.1 + v.2 * v.2).sqrt().max(1e-9);
+    let cross = |a: P3, b: P3| (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0);
+    let (a, u) = (page.x, page.y);
+    let w = cross(a, u);
+    let (lu, lw) = (long(u), long(w));
+    let disc = |c: P3, r: f64| -> Vec<P3> {
+        (0..14)
+            .map(|i| {
+                let (x, y) = polar((0.0, 0.0), f64::from(i) * dmath::TAU / 14.0, r);
+                let (x, y) = (x / lu, y / lw);
+                (
+                    c.0 + x * u.0 + y * w.0,
+                    c.1 + x * u.1 + y * w.1,
+                    c.2 + x * u.2 + y * w.2,
+                )
+            })
+            .collect()
+    };
+    let (one, two) = (disc(p, r), disc(q, r));
+    // its outline: the line round both faces, as they are seen
+    let mut all: Vec<P3> = one.iter().chain(&two).copied().collect();
+    all.sort_by(|a, b| {
+        flat(*a)
+            .0
+            .total_cmp(&flat(*b).0)
+            .then(flat(*a).1.total_cmp(&flat(*b).1))
+    });
+    let turns = |o: P3, a: P3, b: P3| {
+        let (o, a, b) = (flat(o), flat(a), flat(b));
+        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    };
+    let half = |pts: &mut dyn Iterator<Item = P3>| -> Vec<P3> {
+        let mut line: Vec<P3> = Vec::new();
+        for v in pts {
+            while line.len() > 1 && turns(line[line.len() - 2], line[line.len() - 1], v) <= 1e-6 {
+                line.pop();
+            }
+            line.push(v);
+        }
+        line.pop();
+        line
+    };
+    let mut round = half(&mut all.iter().copied());
+    round.extend(half(&mut all.iter().rev().copied()));
+    let mut t = Tool::new(Place::facing(between(p, q, 0.5), 0.0));
+    t.side(&round, col);
+    if (axis.1 + axis.2).abs() > 0.3 * long(axis) {
+        // the face that looks at us, and the pipe that comes out of it
+        let near = if axis.1 + axis.2 > 0.0 { q } else { p };
+        t.side(&disc(near, r), light).side(&disc(near, inner), COPPER[1]);
+    } else {
+        let low: Vec<P3> = round.iter().map(|v| (v.0, v.1, v.2.min(p.2 - 0.3 * r))).collect();
+        t.side(&low, dark);
+    }
+    fx.tool(t);
+}
+
+/// A stream of water along `throw`, from `tail` to `head` of its way (0 to 1), `r` thick at its head and `thin` of that at its tail.
+fn stream(fx: &mut Fx, throw: &Throw, tail: f64, head: f64, r: f64, thin: f64) {
     if head - tail < 0.02 {
         return;
     }
@@ -85,7 +155,7 @@ fn stream(fx: &mut Fx, throw: &Throw, tail: f64, head: f64, r: f64) {
     let pts: Vec<(P3, f64)> = (0..=N)
         .map(|i| {
             let k = i as f64 / N as f64;
-            (throw.at(lerp(tail, head, k)), r * (0.55 + 0.45 * k))
+            (throw.at(lerp(tail, head, k)), r * lerp(thin, 1.0, k))
         })
         .collect();
     fx.pipe(&pts, WATER[1], 0.45);
@@ -431,7 +501,7 @@ fn crown(fx: &mut Fx, at: P3, not: f64, b: f64, seed: u32) {
         let u = 1.3 * turn.rem_euclid(1.0);
         let set_off = b - u / 1.3 / 1.5;
         if (0.05..0.85).contains(&set_off) {
-            stream(fx, &fall, (u - 0.3).max(0.0), u.min(1.0), 12.0);
+            stream(fx, &fall, (u - 0.26).max(0.0), u.min(1.0), 13.0, 0.25);
         }
     }
     for i in 0..9u64 {
@@ -543,7 +613,14 @@ fn leak(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let from = up(polar(at, way, 48.0), 16.0);
         let (to, _) = s.side(foe, at);
         let fly = Throw::new(from, to, 74.0).in_view(s, 14.0);
-        stream(fx, &fly, seg(b, t.b - 0.1, t.b + 0.25), seg(b, t.b - SPOUTS, t.b), 13.0);
+        stream(
+            fx,
+            &fly,
+            seg(b, t.b - 0.1, t.b + 0.25),
+            seg(b, t.b - SPOUTS, t.b),
+            13.0,
+            0.6,
+        );
         let age = (b - t.b) * s.beat;
         fx.blow(
             to,
@@ -967,4 +1044,579 @@ fn washed(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         ring: seg(u, 0.0, 0.4),
         ..Body::SAME
     }
+}
+
+// ---- PIPE DREAM
+
+const COPPER: Tones = [[118.0, 48.0, 12.0], [222.0, 108.0, 26.0], [255.0, 196.0, 96.0]];
+/// How thick the pipe is, and its collars; and how far from a corner it starts to bend.
+const PIPE: (f64, f64) = (12.0, 17.0);
+const BEND: f64 = 17.0;
+/// The pieces clack together from the first beat on, one each quarter of a beat.
+const CLACKS: f64 = 0.25;
+/// How long a bulge runs through the pipe.
+const RUNS: f64 = 0.5;
+
+/// The corners of the pipe between two bells, `a` and `b`: along the longer way of the two in three pieces, with far too many turns
+/// aside, up and down. For one alone it goes round to its own side.
+fn plumbing(a: P3, b: P3) -> Vec<P3> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if dx.abs().max(dy.abs()) < 1.0 {
+        let at = |x: f64, y: f64, h: f64| (a.0 + x, a.1 + y, a.2 + h);
+        return vec![
+            a,
+            at(0.0, 0.0, 42.0),
+            at(0.0, -54.0, 42.0),
+            at(-80.0, -54.0, 42.0),
+            at(-80.0, -54.0, 108.0),
+            at(82.0, -54.0, 108.0),
+            at(82.0, -54.0, 40.0),
+            at(82.0, 40.0, 40.0),
+            at(82.0, 40.0, -44.0),
+            at(82.0, 0.0, -44.0),
+            at(40.0, 0.0, -44.0),
+        ];
+    }
+    let high = a.2.max(b.2);
+    let point = |along: f64, across: f64, aside: f64, h: f64| {
+        if dx.abs() >= dy.abs() {
+            // (to the back first: before the ball it would hide what is in there)
+            (a.0 + along * dx, a.1 + across * dy - aside, high + h)
+        } else {
+            (a.0 + across * dx + aside, a.1 + along * dy, high + h)
+        }
+    };
+    vec![
+        a,
+        point(0.0, 0.0, 0.0, 44.0),
+        point(0.0, 0.0, 58.0, 44.0),
+        point(0.3, 0.0, 58.0, 44.0),
+        point(0.3, 0.0, 58.0, 108.0),
+        point(0.3, 0.4, -52.0, 108.0),
+        point(0.7, 0.4, -52.0, 108.0),
+        point(0.7, 0.4, -52.0, 38.0),
+        point(0.7, 0.75, 44.0, 38.0),
+        point(1.0, 0.75, 44.0, 38.0),
+        point(1.0, 0.75, 44.0, 92.0),
+        point(1.0, 1.0, 0.0, 92.0),
+        b,
+    ]
+}
+
+/// The point `u` (0 to 1) of the way along the pipe.
+fn in_pipe(way: &[P3], u: f64) -> P3 {
+    let long = |w: &[P3]| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() + (w[0].2 - w[1].2).abs();
+    let mut left = u.clamp(0.0, 1.0) * way.windows(2).map(long).sum::<f64>();
+    for w in way.windows(2) {
+        let l = long(w);
+        if left <= l {
+            return between(w[0], w[1], left / l.max(1e-9));
+        }
+        left -= l;
+    }
+    way[way.len() - 1]
+}
+
+/// How a piece of the pipe is off its place: moved, and how much of its thickness there is.
+type Off = (P3, f64);
+
+/// Draws the pipe along `way`, each piece moved as `off` says, with its valve; `bulges` run in it, each at so much of its way.
+/// `turned`: how often the red wheel has been turned.
+fn draw_pipe(fx: &mut Fx, way: &[P3], off: impl Fn(usize) -> Off, bulges: &[f64], turned: f64) {
+    let fat = |p: P3| -> f64 {
+        let near = bulges.iter().map(|&u| {
+            let q = in_pipe(way, u);
+            let far = (p.0 - q.0).abs() + (p.1 - q.1).abs() + (p.2 - q.2).abs();
+            bump(seg(far, -70.0, 70.0))
+        });
+        17.0 * near.fold(0.0, f64::max)
+    };
+    let steps = if bulges.is_empty() { 1 } else { 4 };
+    // so far from `p` toward `q`
+    let toward = |p: P3, q: P3, far: f64| {
+        let long = (p.0 - q.0).abs() + (p.1 - q.1).abs() + (p.2 - q.2).abs();
+        between(p, q, (far / long.max(1.0)).min(0.5))
+    };
+    let n = way.len() - 1;
+    for i in 0..n {
+        let (by, k) = off(i);
+        if k <= 0.02 {
+            continue;
+        }
+        let (p, q) = (way[i], way[i + 1]);
+        let from = if i == 0 { p } else { toward(p, q, BEND) };
+        let to = if i + 1 == n { q } else { toward(q, p, BEND) };
+        let mut pts: Vec<P3> = (0..=steps)
+            .map(|j| between(from, to, f64::from(j) / f64::from(steps)))
+            .collect();
+        if let Some(&next) = way.get(i + 2) {
+            // (the elbow at its end)
+            pts.push(between(toward(q, p, 0.3 * BEND), toward(q, next, 0.3 * BEND), 0.5));
+            pts.push(toward(q, next, BEND));
+        }
+        let pts: Vec<(P3, f64)> = pts.into_iter().map(|p| (moved(p, by), k * (PIPE.0 + fat(p)))).collect();
+        fx.pipe(&pts, COPPER[1], 0.3);
+        for (at, on) in [(from, to), (to, from)] {
+            let ring = [toward(at, on, 0.0), toward(at, on, 11.0)].map(|p| moved(p, by));
+            collar(fx, ring[0], ring[1], k * (PIPE.0 + fat(at)), k * (PIPE.1 + fat(at)));
+        }
+    }
+    // the red wheel in its middle
+    let i = way.len() / 2 - 1;
+    let (by, k) = off(i);
+    if k > 0.9 {
+        let mid = moved(between(way[i], way[i + 1], 0.5), by);
+        red_wheel(fx, behind(mid, -18.0), turned, 1.0);
+    }
+}
+
+/// The red hand wheel of a valve at `at`.
+fn red_wheel(fx: &mut Fx, at: P3, turned: f64, size: f64) {
+    let mut t = Tool::sized(Place::facing(at, turned * dmath::TAU), size);
+    let ring: Vec<(f64, f64)> = (0..=20)
+        .map(|i| polar((0.0, 0.0), f64::from(i) * dmath::TAU / 20.0, 28.0))
+        .collect();
+    for i in 0..3 {
+        let ang = f64::from(i) * dmath::PI / 3.0;
+        t.rod(
+            polar((0.0, 0.0), ang, 27.0),
+            polar((0.0, 0.0), ang + dmath::PI, 27.0),
+            4.0,
+            PAINT[1],
+        );
+    }
+    t.taper(&ring, 6.5, 6.5, PAINT[1])
+        .dot((0.0, 0.0), 9.5, BRASS)
+        .dot((-2.0, 3.0), 3.5, [255.0, 240.0, 190.0]);
+    fx.tool(t);
+}
+
+/// Water that bursts out of a bell at `at`, `b` beats after that, with its hit.
+fn gush(fx: &mut Fx, s: &Scene, at: P3, b: f64, k: f64, seed: u32) {
+    if !(0.0..1.2).contains(&b) {
+        return;
+    }
+    let age = b * s.beat;
+    fx.blow(
+        up((at.0, at.1 + 6.0), at.2 + 10.0),
+        None,
+        WATER[2],
+        0.6 + 0.6 * k,
+        age,
+        seed.into(),
+    );
+    // lumps of water that fly off, up first
+    let lumps = (6.0 + 9.0 * k) as u64;
+    for i in 0..lumps {
+        let d = |n: u64| dice(seed, 700 + 10 * i + n);
+        let ang = (i as f64 * 0.382 + 0.1 * d(1)) * dmath::TAU;
+        let to = up(polar((at.0, at.1), ang, (58.0 + 62.0 * d(2)) * (0.7 + 0.4 * k)), 0.0);
+        let fly = Throw::new(at, to, 0.42 * at.2 + (30.0 + 60.0 * d(3)) * k);
+        let u = (b - 0.4 * d(4) * d(4)) / (0.62 + 0.1 * d(5));
+        if (0.0..1.25).contains(&u) {
+            stream(fx, &fly, (u - 0.2).max(0.0), u.min(1.0), 9.0 + 5.0 * k, 0.2);
+        }
+    }
+    if b < 0.6 {
+        for i in 0..7u64 {
+            let ang = (i as f64 + dice(seed, 930 + i)) * dmath::TAU / 7.0;
+            let (x, y) = polar((at.0, at.1), ang, 26.0);
+            let r = (13.0 + 7.0 * dice(seed, 940 + i)) * k * bump(seg(b, -0.12, 0.6));
+            blob(fx, (x, y, at.2 + 8.0), r);
+        }
+    }
+    puddle(fx, (at.0, at.1), 66.0 * k * there(b, 0.05, 1.2, 0.3), b, seed);
+}
+
+/// Whoever the water shoots out of, `b` beats after that: pressed down, and up again.
+fn hosed(b: f64) -> Body {
+    let k = hop(b, -0.04, 0.22) - 0.6 * hop(b, 0.22, 0.6);
+    Body {
+        squash: (1.0 + 0.24 * k, 1.0 - 0.24 * k),
+        roll: 9.0 * hop(b, 0.0, 0.7) * wave(2.0 * b),
+        ..Body::SAME
+    }
+}
+
+/// How often the plumber has turned the wheel by beat `b`: once and a half, just before the big one.
+fn wheel(b: f64) -> f64 {
+    1.5 * eo(seg(b, -0.75, -0.1))
+}
+
+/// Pieces of copper come flying from everywhere and clack together, the wheel turns, a bulge runs to either end.
+fn pipe_dream(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(t) = p.told("builds") else { return };
+    let [foe, other] = t.who[..] else { return };
+    let way = plumbing(s.top(foe), s.top(other));
+    let n = way.len() - 1;
+    // (the last one is there before the wheel turns)
+    let each = CLACKS * 9.0 / n as f64;
+    let clack = |i: usize| -3.0 + each * i as f64;
+    if b < 0.0 {
+        let off = |i: usize| {
+            let u = seg(b, clack(i) - 0.35, clack(i));
+            let ang = dice(p.sn, 800 + i as u64) * dmath::TAU;
+            let (x, y) = polar((0.0, 0.0), ang, 130.0 * (1.0 - u) * (1.0 - u));
+            ((x, y, 90.0 * (1.0 - u) * (1.0 - u)), eo(2.0 * u).min(1.0))
+        };
+        let u = seg(b, -0.55, 0.0);
+        let bulges = [0.5 - 0.5 * u, 0.5 + 0.5 * u];
+        draw_pipe(fx, &way, off, if u > 0.0 { &bulges } else { &[] }, wheel(b));
+        for (i, &at) in way.iter().skip(1).enumerate() {
+            let age = (b - clack(i)) * s.beat;
+            fx.star(behind(at, -14.0), 26.0, GOLD, age, u64::from(p.sn) + i as u64);
+        }
+        return;
+    }
+    if p.told("breaks").is_some() {
+        falls_apart(fx, &way, b, p.sn);
+    }
+    gush(fx, s, s.top(foe), b, 1.0, p.sn);
+    if other != foe {
+        gush(fx, s, s.top(other), b, 1.0, p.sn + 1);
+    }
+}
+
+/// The plumber spins as it turns the wheel; the water dents them both.
+fn turns_the_wheel(p: &Played, b: f64, who: usize) -> Body {
+    if who == p.who {
+        return Body {
+            roll: 360.0 * (1.0 - wheel(b) / 1.5) * f64::from(u8::from(b > -0.75 && b < 0.0)),
+            by: (0.0, 0.0, 16.0 * hop(b, -0.75, 0.0)),
+            ..Body::SAME
+        };
+    }
+    if p.told("builds").is_some_and(|t| t.who.contains(&who)) {
+        hosed(b)
+    } else {
+        Body::SAME
+    }
+}
+
+/// The pieces drop to the boards, `b` beats after the pipe was gone.
+fn falls_apart(fx: &mut Fx, way: &[P3], b: f64, seed: u32) {
+    if !(0.0..1.3).contains(&b) {
+        return;
+    }
+    let off = |i: usize| {
+        let d = |k: u64| dice(seed, 830 + 10 * i as u64 + k);
+        let u = seg(b, 0.1 * d(1), 0.55 + 0.1 * d(1));
+        let low = way[i].2.min(way[i + 1].2) - 12.0;
+        let (x, y) = polar((0.0, 0.0), d(2) * dmath::TAU, 60.0 * b.min(1.0) * d(3));
+        let bounce = 20.0 * hop(b, 0.65, 0.95);
+        ((x, y, bounce - low * u * u), 1.0 - seg(b, 0.95, 1.3))
+    };
+    draw_pipe(fx, way, off, &[], 1.5 + 0.8 * b);
+}
+
+/// The pipe between the two: a hit on one runs through it and bursts out of the other. As one of them moves it comes apart, and
+/// clacks together again behind.
+fn pipe(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let [one, two] = it.came.who[..] else { return };
+    let way = plumbing(s.top(one), s.top(two));
+    for (i, t) in it.all("bulge").enumerate() {
+        gush(
+            fx,
+            s,
+            s.top(t.who[1]),
+            b - t.b - RUNS,
+            (0.45 + t.n / 260.0).min(1.0),
+            it.id * 5 + i as u32,
+        );
+    }
+    if b >= it.goes {
+        falls_apart(fx, &way, b - it.goes, it.id);
+        return;
+    }
+    // how fast they move, 0 to 1
+    let runs = |f: usize| dist(s.foot_at(f, s.t - 0.13), s.foot_at(f, s.t + 0.13));
+    let apart = eo(seg(runs(one).max(runs(two)), 2.0, 60.0));
+    let off = |i: usize| {
+        let d = |k: u64| dice(it.id, 860 + 10 * i as u64 + k);
+        let (x, y) = polar((0.0, 0.0), d(1) * dmath::TAU, 46.0 * apart);
+        ((x, y, 34.0 * apart * (d(2) - 0.2)), 1.0 - 0.12 * apart)
+    };
+    let bulges: Vec<f64> = (it.all("bulge"))
+        .filter_map(|t| {
+            let u = after(b, t.b, RUNS)?;
+            Some(if t.who[0] == one { u } else { 1.0 - u })
+        })
+        .collect();
+    draw_pipe(fx, &way, off, &bulges, 1.5);
+}
+
+// ---- ROYAL FLUSH
+
+const CHINA: Tones = [[84.0, 98.0, 142.0], [150.0, 166.0, 204.0], [252.0, 252.0, 250.0]];
+const CHAIN: Tones = [[150.0, 92.0, 20.0], [244.0, 184.0, 50.0], [255.0, 236.0, 150.0]];
+/// When the plumber pulls the chain, and when the squares have sunk into the bowl; after the big beat it shuts again.
+const PULLS: f64 = -2.3;
+const OPEN: f64 = -1.9;
+const SHUTS: (f64, f64) = (0.35, 0.8);
+/// How much lower than the boards the water is.
+const DEEP: f64 = 18.0;
+/// How long they fall out of the sky.
+const FALLS: f64 = 0.4;
+
+/// How often the water has gone round by beat `b`, faster and faster.
+fn whirls(b: f64) -> f64 {
+    let t = (b - PULLS).clamp(0.0, 3.4);
+    0.52 * t * t
+}
+
+fn royal_flush(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(t) = p.told("bowl") else { return };
+    let mid = s.at(t.sq[0]);
+    let open = spring(seg(b, PULLS, OPEN)) * (1.0 - ei(seg(b, SHUTS.0, SHUTS.1)));
+    bowl(fx, mid, open, b);
+    the_chain(fx, s, p, b);
+    // glug
+    let age = b * s.beat;
+    let hole = (mid.0, mid.1 + DEEP);
+    fx.blow(
+        up((mid.0, mid.1 + 44.0), 30.0),
+        None,
+        [40.0, 120.0, 230.0],
+        1.3,
+        age,
+        p.sn.into(),
+    );
+    fx.splash(up(hole, 20.0), age, 0.6, 14, 330.0, WATER[1], p.sn.into());
+    let gulp = 120.0 * hop(b, 0.0, 0.62);
+    if gulp > 4.0 {
+        let mut t = Tool::new(Place::along(up(hole, 0.0), 0.0));
+        t.slab(
+            &[(-30.0, 0.0), (-14.0, 0.55 * gulp), (14.0, 0.55 * gulp), (30.0, 0.0)],
+            WATER[1],
+        )
+        .slab(&[(-18.0, 0.0), (-8.0, 0.6 * gulp), (4.0, 0.6 * gulp), (6.0, 0.0)], FOAM)
+        .dot((0.0, gulp), 25.0, WATER[1])
+        .dot((-8.0, gulp + 9.0), 9.0, WHITE);
+        fx.tool(t);
+    }
+    if let Some(u) = after(b, 0.0, 0.9) {
+        fx.shock(mid, 175.0, seg(u, 0.0, 0.7), WATER[2]);
+        for i in 0..7u64 {
+            let ang = (i as f64 + dice(p.sn, 20 + i)) * dmath::TAU / 7.0;
+            let r = (16.0 + 9.0 * dice(p.sn, 30 + i)) * bump(seg(u, -0.1, 0.8));
+            let (x, y) = polar(mid, ang, 20.0 + 26.0 * eo(u));
+            blob(fx, (x, y, 10.0 + 60.0 * bump(u)), r);
+        }
+    }
+    if let Some(u) = after(b, SHUTS.1 - 0.05, 0.6) {
+        fx.dust(mid, 80.0, u, p.sn.into());
+    }
+    // a shadow grows beside the plumber, and splat
+    for (i, t) in p.all("splat").enumerate() {
+        let (to, seed) = (s.at(t.sq[0]), p.sn * 5 + i as u32);
+        let near = seg(b, 0.1, t.b);
+        if b < t.b {
+            fx.floor()
+                .ellipse(to, 46.0 * near, 38.0 * near, INK, 0.65 * near.min(1.0));
+        }
+        let age = (b - t.b) * s.beat;
+        if age < 0.0 {
+            continue;
+        }
+        fx.scorch(to, 74.0, 0.75 * (1.0 - seg(b, t.b + 0.9, t.b + 1.8)), seed.into());
+        fx.blow(up((to.0, to.1 + 30.0), 18.0), None, GOLD, 1.35, age, seed.into());
+        fx.chips(up(to, 8.0), None, age, 0.7, 8, 300.0, CRUMB, seed.into());
+        fx.splash(up(to, 30.0), age, 0.6, 14, 330.0, WATER[1], seed.into());
+        puddle(fx, to, 78.0 * there(b, t.b, t.b + 1.7, 0.4), b, seed);
+        if let Some(u) = after(b, t.b, 0.9) {
+            fx.dust(to, 104.0, u, seed.into());
+        }
+    }
+}
+
+/// The white bowl round `mid` that three by three squares have sunk into, `open` 0 to 1, with its whirlpool. (Painted on the boards,
+/// so it ends where they end.)
+fn bowl(fx: &mut Fx, mid: (f64, f64), open: f64, b: f64) {
+    if open <= 0.02 {
+        return;
+    }
+    let mut pen = fx.floor();
+    let round = |r: f64, down: f64| -> Vec<(f64, f64)> {
+        (0..40)
+            .map(|i| {
+                let (x, y) = polar(mid, f64::from(i) * dmath::TAU / 40.0, r * open);
+                (x, y + down * open)
+            })
+            .collect()
+    };
+    // the rim; the wall, of which more shows at the back; the water, deeper down
+    for (r, down, col) in [
+        (157.0, 0.0, INK),
+        (152.0, 0.0, CHINA[2]),
+        (134.0, 0.0, INK),
+        (131.0, 1.0, CHINA[0]),
+        (124.0, 8.0, CHINA[1]),
+        (113.0, 18.0, WATER[0]),
+        (109.0, 19.0, WATER[1]),
+    ] {
+        pen.poly(&round(r, down), col, 1.0);
+    }
+    let turns = whirls(b) * dmath::TAU;
+    let arm = |of: f64, wide: f64, from: f64, to: f64| -> Vec<(f64, f64)> {
+        const N: usize = 14;
+        let at = |i: usize, more: f64| {
+            let u = i as f64 / N as f64;
+            let ang = of + turns - 3.6 * u + more;
+            let (x, y) = polar(mid, ang, lerp(from, to, u) * open);
+            (x, y + DEEP * open)
+        };
+        let out = (0..=N).map(|i| at(i, 0.0));
+        let back = (0..=N).rev().map(|i| at(i, wide));
+        out.chain(back).collect()
+    };
+    for i in 0..4 {
+        let of = f64::from(i) * dmath::PI / 2.0;
+        pen.poly(&arm(of, 0.52, 107.0, 20.0), WATER[2], 1.0);
+        pen.poly(&arm(of + 0.16, 0.20, 107.0, 20.0), FOAM, 1.0);
+        pen.poly(&arm(of - 0.46, 0.34, 107.0, 20.0), WATER[0], 1.0);
+    }
+    // the hole they all go down
+    let deep = 26.0 + 20.0 * seg(b, -0.6, 0.0);
+    pen.poly(&round(deep, DEEP), WATER[0], 1.0);
+    pen.poly(&round(0.74 * deep, DEEP + 2.0), INK, 1.0);
+}
+
+/// On which side of the plumber the chain hangs: where the bowl is not.
+fn beside(s: &Scene, p: &Played) -> f64 {
+    let bowl = p.told("bowl").map_or(0.0, |t| s.at(t.sq[0]).0);
+    if bowl > s.at(p.at).0 { -1.0 } else { 1.0 }
+}
+
+/// The golden chain with a wooden handle comes down beside the plumber, is pulled, and is gone.
+fn the_chain(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    if !(-3.5..-1.0).contains(&b) {
+        return;
+    }
+    let ((x, y, _), side) = (s.mid_at(p.who, p.one + b.min(PULLS) * s.beat), beside(s, p));
+    let x = x + 62.0 * side;
+    let top = headroom(s, (x, y, 0.0)) + 90.0;
+    let hangs = 150.0;
+    let h = lerp(top, hangs, spring(seg(b, -3.5, -2.75))) - 44.0 * hop(b, PULLS - 0.2, PULLS + 0.3)
+        + (top - hangs) * ei(seg(b, PULLS + 0.3, -1.1));
+    let at = (x, y + 10.0, h);
+    let mut t = Tool::new(Place::facing(at, 0.05 * wave(0.7 * b) * (1.0 - seg(b, -2.6, PULLS))));
+    let links = (((top - h) * 0.75 / 20.0).ceil() as i32).clamp(1, 32);
+    for i in 0..links {
+        let y = 44.0 + 20.0 * f64::from(i);
+        if i % 2 == 0 {
+            t.oval((0.0, y), 9.5, 14.0, CHAIN[1]).oval((0.0, y), 4.0, 8.0, CHAIN[0]);
+        } else {
+            t.rod((0.0, y - 11.0), (0.0, y + 11.0), 4.2, CHAIN[2]);
+        }
+    }
+    // the handle: turned wood under a golden cap
+    t.taper(&[(0.0, -26.0), (0.0, 16.0)], 19.0, 11.0, WOOD)
+        .dot((0.0, -28.0), 19.5, WOOD)
+        .taper(&[(-7.0, -30.0), (-5.0, 10.0)], 4.0, 2.5, [226.0, 172.0, 112.0])
+        .slab(
+            &[(-20.0, -14.0), (20.0, -14.0), (19.0, -7.0), (-19.0, -7.0)],
+            [112.0, 66.0, 32.0],
+        )
+        .taper(&[(0.0, 20.0), (0.0, 28.0)], 14.0, 10.0, CHAIN[1])
+        .metal();
+    fx.tool(t);
+}
+
+/// They swim round and round, go down in the middle and fall from the sky. The plumber pulls the chain, and steps aside in time.
+fn flushed(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(t) = p.told("bowl") else { return Body::SAME };
+    let mid = s.at(t.sq[0]);
+    let bare = s.mid(who);
+    let foot = (bare.0, bare.1);
+    if let Some(i) = t.who.iter().position(|&v| v == who) {
+        if (PULLS..0.0).contains(&b) {
+            // (evenly round the bowl, from wherever they stood)
+            let ang = (whirls(b) + i as f64 / t.who.len() as f64) * dmath::TAU + angle(mid, s.at(p.at)) + dmath::PI;
+            let far = 84.0 * (1.0 - ei(seg(b, -0.95, -0.12)));
+            let (x, y) = polar((mid.0, mid.1 + 10.0), ang, far);
+            let swims = eo(seg(b, PULLS + 0.1, OPEN + 0.2));
+            let down = lerp(
+                20.0 + 5.0 * wave(1.3 * b + 0.3 * i as f64),
+                100.0,
+                ei(seg(b, -0.3, 0.0)),
+            );
+            return Body {
+                roll: 20.0 * wave(1.1 * b + 0.2 * i as f64),
+                turn: -whirls(b) * 360.0,
+                ring: 1.0 - swims,
+                ..put(s, who, between(bare, (x, y, MID - down), swims))
+            };
+        }
+        let Some(lands) = p.all("splat").find(|t| t.who.first() == Some(&who)) else {
+            return Body::SAME;
+        };
+        if b < 0.0 || b > lands.b + 0.9 {
+            return Body::SAME;
+        }
+        let to = s.at(lands.sq[0]);
+        if b < lands.b - FALLS {
+            if b > 0.06 {
+                return Body::HIDDEN;
+            }
+            // (too small to see: its number stands where it comes down, not where it went)
+            return Body {
+                scale: 0.01,
+                ring: 0.0,
+                bar: 0.0,
+                ..put(s, who, up(to, 1.9 * MID))
+            };
+        }
+        if b < lands.b {
+            let u = seg(b, lands.b - FALLS, lands.b);
+            let from = headroom(s, up(to, 0.0)) + 160.0;
+            return Body {
+                squash: (0.86, 1.2),
+                ring: 0.0,
+                roll: 200.0 * (1.0 - u),
+                ..put(s, who, up(to, lerp(from, MID, u * u)))
+            };
+        }
+        // a pancake, and up again
+        let u = b - lands.b;
+        let flat = 1.0 - spring(seg(u, 0.3, 0.88));
+        return Body {
+            squash: (1.0 + 0.55 * flat, 1.0 - 0.66 * flat),
+            ring: 1.0,
+            ..Body::SAME
+        };
+    }
+    let mut all = Body::SAME;
+    if who == p.who {
+        // it jumps for the handle, and hops away from the shadow
+        all = all.and(Body {
+            by: (
+                20.0 * beside(s, p) * hop(b, PULLS - 0.45, PULLS + 0.35),
+                0.0,
+                52.0 * hop(b, PULLS - 0.45, PULLS + 0.12),
+            ),
+            squash: (
+                1.0 + 0.12 * hop(b, PULLS + 0.12, PULLS + 0.4),
+                1.0 - 0.12 * hop(b, PULLS + 0.12, PULLS + 0.4),
+            ),
+            ..Body::SAME
+        });
+        if let Some(t) = p.told("splat") {
+            let k = eo(seg(b, 0.38, 0.62)) * (1.0 - eo(seg(b, t.b + 0.5, t.b + 0.9)));
+            let (x, y) = polar((0.0, 0.0), angle(s.at(t.sq[0]), foot), 24.0 * k);
+            all = all.and(Body {
+                by: (x, y, 16.0 * hop(b, 0.38, 0.62)),
+                ..Body::SAME
+            });
+        }
+    }
+    // whoever else stands there bobs on the water
+    if dist(foot, mid) < 1.5 * Geo::SQ && (OPEN - 0.3..SHUTS.1).contains(&b) {
+        let k = there(b, OPEN - 0.3, SHUTS.1, 0.3);
+        all = all.and(Body {
+            by: (0.0, 0.0, k * (-14.0 + 5.0 * wave(1.1 * b + 0.2 * who as f64))),
+            roll: 9.0 * k * wave(0.9 * b + 0.3 * who as f64),
+            ..Body::SAME
+        });
+    }
+    all
 }
