@@ -740,11 +740,7 @@ pub(crate) mod tests {
     #[test]
     fn a_match_sounds_as_it_should() {
         let ff = bar_file(3);
-        // (a match with room for the last blow once more)
-        let m = (1..100)
-            .map(|seed| bar_match(&ff, seed).expect("a Bar Fight"))
-            .find(|m| BarSound::of(m).is_ok_and(|sound| sound.score.replay.is_some()))
-            .expect("a match that ends early enough");
+        let m = ko_match(&ff, 1);
         let st = build_bar_soundtrack(&m, &ff).expect("the soundtrack");
         assert_eq!(st.master.len(), bf_sound::NA);
         let heard = crate::bar_heard(&m, &ff, &st).expect("what is heard");
@@ -760,9 +756,19 @@ pub(crate) mod tests {
             assert!((over - bf_sound::polish::OVER_BAND).abs() <= 1.5, "{heard:#?}");
         }
         assert!(heard.alike.is_none_or(|a| a.by < 0.6));
+    }
 
-        // the last blow once more: far away it is all softer; the blow is half as loud as the first time, and the loudest
-        // thing there but the boards; on the photo's beat the band is back
+    /// The last blow once more, on the finished samples: far away it is all softer; the blow is half as loud as the
+    /// first time, and the loudest thing there but the boards; on the photo's beat the band is back.
+    #[test]
+    fn the_last_blow_sounds_once_more() {
+        let ff = bar_file(3);
+        // (a match that ends early enough to have it)
+        let m = (1..100)
+            .map(|seed| bar_match(&ff, seed).expect("a Bar Fight"))
+            .find(|m| BarSound::of(m).is_ok_and(|sound| sound.score.replay.is_some()))
+            .expect("a match that ends early enough");
+        let st = build_bar_soundtrack(&m, &ff).expect("the soundtrack");
         let sound = BarSound::of(&m).expect("the music's match");
         let replay = sound.score.replay.expect("the last blow once more");
         let weighed = bf_sound::heard::k_weight(&st.master);

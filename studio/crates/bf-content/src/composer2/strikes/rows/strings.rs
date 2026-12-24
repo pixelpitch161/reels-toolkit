@@ -737,7 +737,7 @@ pub(super) const ROWS: [Row; 10] = [
                     n(-2.0, 0.25, C(2)).by(HOPS_UP),
                     n(-1.0, 0.45, C(3)).by(UP_AND_DOWN),
                 ],
-                &[&[n(0.0, 0.12, C(2)).by(WOOD), n(0.13, 0.7, C(0)).by(HUMS)]],
+                &[&[n(0.0, 0.12, C(2)).by(WOOD), n(0.13, 0.7, C(2)).by(BOING)]],
             )
             .act(&[
                 n(0.95, 0.15, C(0)).with(&[L(0)]).by(WOOD),
