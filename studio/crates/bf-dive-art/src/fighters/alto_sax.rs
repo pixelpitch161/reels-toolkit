@@ -2,6 +2,7 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 
+use bf_picture::dive::air::{Band, Panes};
 use bf_picture::dive::tricks::*;
 
 use super::prelude::*;
@@ -11,7 +12,8 @@ pub static ART: Art = Art { play, stay, body, held };
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => shadow_boxing(fx, s, p, b),
-        Slot::Lv2 | Slot::Lv3 | Slot::Low => {}
+        Slot::Lv2 => laser_show(fx, s, p, b),
+        Slot::Lv3 | Slot::Low => {}
     }
 }
 
@@ -20,7 +22,8 @@ fn stay(_: &mut Fx, _: &Scene, _: &Stay, _: f64) {}
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => punched(s, p, b, who),
-        Slot::Lv2 | Slot::Lv3 | Slot::Low => Body::SAME,
+        Slot::Lv2 => pounces(s, p, b, who),
+        Slot::Lv3 | Slot::Low => Body::SAME,
     }
 }
 
@@ -94,6 +97,18 @@ fn lamp(fx: &mut Fx, at: P3, to: P3, k: f64, on: f64) {
     fx.tool(t);
 }
 
+/// A ray of light from `p` to `q`, `w` wide.
+fn ray(fx: &mut Fx, p: P3, q: P3, w: f64, col: V3, a: f64) {
+    let line = Band {
+        pts: (0..=8).map(|i| (between(p, q, f64::from(i) / 8.0), 0.5 * w)).collect(),
+        col,
+        core: 0.22,
+        ink: false,
+        a,
+    };
+    fx.band(line, 2);
+}
+
 /// The light between a lamp at `from` and an oval on the floor, sorted at `at`.
 fn cone(fx: &mut Fx, from: P3, r: f64, on: &[(f64, f64)], at: P3, k: f64) {
     let lens = (0..8).map(|i| {
@@ -103,7 +118,7 @@ fn cone(fx: &mut Fx, from: P3, r: f64, on: &[(f64, f64)], at: P3, k: f64) {
     let line: Vec<P3> = lens.chain(on.iter().map(|&p| up(p, 0.0))).collect();
     fx.panes(
         at,
-        bf_picture::dive::air::Panes {
+        Panes {
             edge: Vec::new(),
             panes: vec![(round_all(&line), [255.0, 250.0, 236.0], 0.34 * k)],
             glint: 0.0,
@@ -333,4 +348,240 @@ fn punched(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     Body::SAME
+}
+
+// ---- LASER SHOW
+
+/// When each pounce lands, how long it is in the air, and when the dot is gone for good.
+const LANDS: [f64; 3] = [-1.5, -0.5, 0.0];
+const LEAPS: [f64; 3] = [0.35, 0.35, 0.45];
+const DARK: f64 = -0.2;
+
+/// The four squares the cat is on, one after the other.
+fn stops(s: &Scene, p: &Played) -> Option<[(f64, f64); 4]> {
+    let t = p.told("dot")?;
+    let at = |i: usize| t.sq.get(i).map(|&q| s.at(q));
+    let (from, mut way) = (at(0)?, [at(1)?, at(2)?, at(3)?]);
+    if let Some(splat) = p.told("splat") {
+        way[2] = s.at(*splat.sq.get(1)?);
+    }
+    Some([from, way[0], way[1], way[2]])
+}
+
+/// Where the dot is on the floor.
+fn dot_at(stops: &[(f64, f64); 4], b: f64) -> Option<(f64, f64)> {
+    if !(-3.05..DARK).contains(&b) {
+        return None;
+    }
+    // (just before its paws)
+    let ahead = |i: usize| {
+        let (p, q) = (stops[i], stops[i + 1]);
+        if dist(p, q) < 1.0 { (p.0 + 64.0, p.1 + 10.0) } else { polar(p, angle(p, q), 66.0) }
+    };
+    let ways = [
+        (-2.0, 0.22, ahead(0), stops[1]),
+        (-1.64, 0.16, stops[1], ahead(1)),
+        (-1.0, 0.22, ahead(1), stops[2]),
+        (-0.64, 0.14, stops[2], ahead(2)),
+        (-0.46, 0.3, ahead(2), stops[3]),
+    ];
+    let mut at = ahead(0);
+    for (t, takes, p, q) in ways {
+        if b >= t {
+            at = along(p, q, eo(seg(b, t, t + takes)));
+        }
+    }
+    let (x, y) = polar((0.0, 0.0), dmath::TAU * 1.5 * b, 9.0);
+    Some((at.0 + x, at.1 + 0.7 * y))
+}
+
+fn laser_show(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let (Some(stops), Some(foe)) = (stops(s, p), p.foe()) else {
+        return;
+    };
+    let light = 1.0 - seg(b, 0.45, 1.0);
+    fx.out.dark = fx.out.dark.max(0.86 * eo(seg(b, -3.7, -3.4)) * light);
+    let me = s.top(p.who);
+    // first the great show, all colours at once: and then it is one little dot
+    if b < -3.0 {
+        let k = eo(seg(b, -3.8, -3.6));
+        let shut = ei(seg(b, -3.3, -3.0));
+        let to = dot_at(&stops, -3.0).unwrap_or(stops[0]);
+        for i in 0..8 {
+            let col = [ORCHID, [40.0, 214.0, 255.0], [70.0, 250.0, 110.0], [255.0, 206.0, 40.0]][i % 4];
+            let fan = 0.34 * i as f64 - 1.2 + 0.3 * wave(1.5 * b + 0.25 * i as f64);
+            let end = (
+                me.0 + 900.0 * dmath::sin(fan),
+                me.1 - 120.0 + 90.0 * (i % 2) as f64,
+                me.2 + 620.0 * dmath::cos(fan),
+            );
+            ray(fx, me, between(end, up(to, 2.0), shut), 14.0, col, 0.9 * k);
+        }
+    }
+    if let Some(dot) = dot_at(&stops, b) {
+        ray(fx, me, up(dot, 2.0), 5.0, ORCHID, 0.75);
+        fx.pool(dot, 52.0, ORCHID, 1.0);
+        fx.floor().disc(dot, 15.0, ORCHID, 1.0);
+        fx.light().disc(dot, 15.0, ORCHID, 0.8);
+        fx.light().disc(dot, 7.5, WHITE, 1.0);
+        fx.lit(up(dot, 20.0), ORCHID, 0.5, 130.0);
+    }
+    // (and there it is again)
+    let k = seg(b, 0.62, 0.68) * (1.0 - seg(b, 1.05, 1.1));
+    if k > 0.0 {
+        let top = s.top(foe);
+        let on = behind((top.0, top.1, top.2 - 10.0), -40.0);
+        ray(fx, me, on, 5.0, ORCHID, 0.75 * k);
+        fx.glow(on, 34.0, ORCHID, k);
+        let mut dot = Tool::sized(Place::facing(on, 0.0), k);
+        dot.oval((0.0, 0.0), 13.0, 9.0, ORCHID).flat().oval((0.0, 0.0), 6.0, 4.0, WHITE).flat();
+        fx.tool(dot);
+    }
+    let own = pounces(s, p, b, foe);
+    let i = LANDS.iter().position(|&t| b < t).unwrap_or(2);
+    let air = seg(b, LANDS[i] - LEAPS[i], LANDS[i] - LEAPS[i] + 0.12) * (1.0 - seg(b, 0.0, 0.05));
+    let look = match dot_at(&stops, b) {
+        Some(q) if air <= 0.0 => angle((s.mid(foe).0, s.mid(foe).1), q),
+        _ => angle(stops[i], stops[i + 1]),
+    };
+    let grown = spring(seg(b, -3.0, -2.6)) * (1.0 - ei(seg(b, 0.95, 1.1)));
+    cat(fx, s, foe, &own, look, air, grown, b);
+    if let Some(age) = after(b, 0.0, 1.5) {
+        let age = age * s.beat;
+        let at = if p.told("splat").is_some_and(|t| t.who.len() > 1) { up(stops[3], 60.0) } else { up(stops[3], 14.0) };
+        fx.blow(at, None, ORCHID, 1.2, age, u64::from(p.sn));
+    }
+}
+
+/// What makes a cat of the ball of `foe`: two ears, a tail and two paws, `grown` 0 to 1. It looks toward `look`, and `air` is how
+/// far it is stretched out in a leap.
+#[allow(clippy::too_many_arguments)]
+fn cat(fx: &mut Fx, s: &Scene, foe: usize, own: &Body, look: f64, air: f64, grown: f64, b: f64) {
+    if grown <= 0.02 {
+        return;
+    }
+    let mid = s.mid(foe);
+    let fur = s.color(foe);
+    let (dark, pale) = (mix(fur, INK, 0.45), mix(fur, WHITE, 0.45));
+    let tilt = own.roll.to_radians();
+    // (a point of its ball, right and up from its middle, wherever that is and however flat)
+    let on = |x: f64, y: f64| {
+        let (x, y) = polar((0.0, 0.0), angle((0.0, 0.0), (x, -y)) + tilt, dist((0.0, 0.0), (x, y)));
+        (x * own.squash.0, (42.0 - y) * own.squash.1 - 42.0)
+    };
+    let mut ears = Tool::new(Place::facing(behind(mid, 6.0), 0.0));
+    for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+        // (they flick, first one and then the other)
+        let flick = 9.0 * hop((b + 0.5 * i as f64).rem_euclid(1.0), 0.0, 0.25);
+        let high = 40.0 + 36.0 * grown;
+        let ear = |wide: f64, k: f64| {
+            [
+                on(side * (30.0 - wide), 28.0 + 3.0 * k),
+                on(side * (30.0 + flick), lerp(34.0, high, k)),
+                on(side * (30.0 + 0.7 * wide), 18.0 + 3.0 * k),
+            ]
+        };
+        ears.slab(&ear(22.0, 1.0), fur);
+        ears.slab(&ear(11.0, 0.72), [255.0, 150.0, 190.0]).flat();
+    }
+    fx.tool(ears);
+    // its tail is on the other side of where it looks, and never still
+    let (lx, ly) = polar((0.0, 0.0), look, 1.0);
+    let back = if lx > 0.15 { -1.0 } else { 1.0 };
+    let sway = 16.0 * wave(b) + 7.0 * wave(3.0 * b);
+    let curve = |u: f64| {
+        let bow = |p: [(f64, f64); 3], u: f64| along(along(p[0], p[1], u), along(p[1], p[2], u), u);
+        if u < 0.6 {
+            bow([(26.0, -18.0), (92.0, -34.0), (86.0, 18.0)], u / 0.6)
+        } else {
+            bow([(86.0, 18.0), (81.0, 52.0), (104.0, 62.0)], (u - 0.6) / 0.4)
+        }
+    };
+    let tail: Vec<(P3, f64)> = (0..=12)
+        .map(|i| {
+            let u = f64::from(i) / 12.0;
+            let (x, y) = curve(u);
+            let (x, y) = (
+                back * (26.0 + (x - 26.0) * grown + sway * u * u),
+                (y + 18.0) * grown - 18.0 - 30.0 * air * u,
+            );
+            let (x, y) = on(x, y);
+            let at = (mid.0 + x, mid.1 - y * FRAC_1_SQRT_2, mid.2 + y * FRAC_1_SQRT_2);
+            (behind(at, 24.0), lerp(9.5, 7.0, u) * grown.min(1.0))
+        })
+        .collect();
+    fx.pipe(&tail[..10], fur, 0.0);
+    fx.pipe(&tail[9..], pale, 0.0);
+    // two paws, tucked in or stretched out for the dot
+    let mut paws = Tool::new(Place::facing(behind(mid, -30.0), 0.0));
+    for side in [-1.0, 1.0] {
+        let tucked = on(side * 17.0 + 12.0 * lx, -36.0);
+        let (x, y) = (lx, -ly * FRAC_1_SQRT_2);
+        let out = (52.0 * x - side * 14.0 * y, 52.0 * y + side * 14.0 * x + 8.0);
+        let c = along(tucked, out, air);
+        paws.oval(c, 12.0 * grown, 10.0 * grown, fur);
+        for toe in [-0.45, 0.45] {
+            paws.oval((c.0 + toe * 11.0, c.1 - 4.0), 1.8, 4.0, dark).flat();
+        }
+    }
+    fx.tool(paws);
+}
+
+/// It crouches before every leap, stretches in it, and comes down flat on its nose; or it hits the friend who is in its way and
+/// drops back.
+fn pounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let (Some(stops), Some(splat)) = (stops(s, p), p.told("splat")) else {
+        return Body::SAME;
+    };
+    let friend = splat.who.get(1).copied();
+    if friend == Some(who) {
+        let flat = if b < 0.0 { 0.0 } else { 1.0 - spring(seg(b, 0.1, 0.7)) };
+        return Body {
+            squash: (1.0 + 0.3 * flat, 1.0 - 0.45 * flat),
+            ..Body::SAME
+        };
+    }
+    if p.foe() != Some(who) {
+        return Body::SAME;
+    }
+    // (its bar would lie across its ears)
+    let mut own = Body {
+        bar: 1.0 - seg(b, -3.0, -2.8) * (1.0 - seg(b, 0.0, 0.1)),
+        ..Body::SAME
+    };
+    for i in 0..3 {
+        let (lands, takes) = (LANDS[i], LEAPS[i]);
+        let side = (stops[i + 1].0 - stops[i].0).signum();
+        let crouch = seg(b, lands - takes - 0.4, lands - takes - 0.15) * (1.0 - seg(b, lands - takes - 0.05, lands - takes));
+        own.squash.0 += 0.14 * crouch;
+        own.squash.1 -= 0.2 * crouch;
+        own.by.0 += 5.0 * crouch * wave(4.0 * b);
+        let flies = hop(b, lands - takes, lands);
+        own.squash.0 -= 0.1 * flies;
+        own.squash.1 += 0.1 * flies;
+        // (the dot goes out under its nose: it paddles in the air)
+        let paddles = if i == 2 { 16.0 * wave(3.5 * b) * seg(b, DARK - 0.02, DARK + 0.05) } else { 0.0 };
+        own.roll += (16.0 * side + paddles) * flies;
+        if i < 2 {
+            let down = hop(b, lands - 0.02, lands + 0.2);
+            own.squash.0 += 0.12 * down;
+            own.squash.1 -= 0.16 * down;
+        }
+    }
+    let mut falls = 0.0;
+    if friend.is_some() {
+        // over to its friend and off its head again
+        let (here, end) = (stops[2], stops[3]);
+        falls = 0.4;
+        let (u, back) = (seg(b, -LEAPS[2], 0.0), eo(seg(b, 0.0, falls)));
+        let k = u * (1.0 - back);
+        own.by.0 += (end.0 - here.0) * k;
+        own.by.1 += (end.1 - here.1) * k;
+        own.by.2 += 74.0 * k + 70.0 * bump(u) * f64::from(u8::from(b < 0.0)) + 30.0 * hop(b, 0.0, falls);
+    }
+    if b >= falls {
+        let flat = 1.0 - spring(seg(b, falls + 0.55, falls + 1.1));
+        own.squash = (1.0 + 0.5 * flat, 1.0 - 0.62 * flat);
+    }
+    own
 }
