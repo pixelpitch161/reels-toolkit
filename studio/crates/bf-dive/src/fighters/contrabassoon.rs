@@ -185,7 +185,7 @@ fn lefty_loosey(fight: &mut Fight, me: usize, aim: Aim) {
         at: on as u8,
         sn: fight.now.sn,
     };
-    fight.comes_to_stay(me, own, Span::Rounds(2), say("leak").at(on));
+    fight.comes_to_stay(me, own, Span::Rounds(2), say("leak").at(on).at(to).at(from));
 }
 
 // ---- SPIN CYCLE

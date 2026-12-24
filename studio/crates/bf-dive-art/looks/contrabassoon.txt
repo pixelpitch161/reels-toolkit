@@ -1,0 +1,6 @@
+# Lefty loosey: from the side, then the leak squirts when the plumber hits somebody else, and once in the back row
+* lefty loosey; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: -3.75..1.75 /0.5
+lefty close; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: -2.25..0.0 /0.25
+lefty pop; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: 0.0..1.375 /0.125
+the leak squirts; CONTRABASSOON:a>1,3,a>1,3 | TUBA:-,-; plain 0,3 | 3,3; 1: 7.25..10 /0.25
+lefty at the back; CONTRABASSOON:a>1,1 | TUBA; twin 0,1 | 2,0; 1: -3.5..2 /0.5
