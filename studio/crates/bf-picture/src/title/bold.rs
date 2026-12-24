@@ -425,6 +425,9 @@ impl TitleCard {
         if let Some(w) = &self.walk {
             return w.hides_fighters(t);
         }
+        if let Some(b) = &self.burst {
+            return b.hides_fighters(t);
+        }
         self.bold.as_ref().is_some_and(|b| b.landing.is_some()) && t < self.grid.bar
     }
 

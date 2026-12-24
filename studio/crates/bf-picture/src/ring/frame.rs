@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{LENS_BLUR, Picture, PictureCtx, SHARP, entrance};
+use super::{LENS_BLUR, Picture, PictureCtx, SHARP, entrance, remaster};
 use crate::camera::V3;
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -294,12 +294,10 @@ impl Picture {
         }
         let mut report = FrameReport::default();
         let t = f as f64 / f64::from(g.fps);
-        if let (None, Some(e), Some(w)) = (stop, &p.entrance, self.card.walk())
-            && w.covers(t)
-        {
-            // the Main Event's card covers the hall: there is nothing else to draw
+        if stop.is_none() && self.card.covers(t) {
+            // the hall's own card covers it: there is nothing else to draw
             let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
-            e.walk(p, &self.card, &mut out, &mut log, t);
+            self.draw_card(&mut out, &mut log, t);
             p.over_title(&mut out, t);
             return Rendered::Frame(out, log, report);
         }
@@ -352,7 +350,7 @@ impl Picture {
             }
         }
         // ---------------- ring skirt (front sides only face the camera)
-        if p.entrance.is_none() {
+        if !p.own_hall() {
             p.skirt(&mut fr, &cam, &l);
         }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
@@ -638,7 +636,7 @@ impl Picture {
             }
         }
         // the can + truss at the top of frame
-        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 && p.entrance.is_none() {
+        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 && !p.own_hall() {
             let can = |r: f64, col: V3, inten: f64| Glow {
                 x: s0.0,
                 y: s0.1,
@@ -664,11 +662,16 @@ impl Picture {
             *v = crate::np::clip(*v, 0.0, 255.0);
         }
         stage!(Stage::Beam, StagePic::F64(img64), None);
-        let main = p.entrance.is_some();
-        let (from, much) = if main { entrance::BLOOM } else { (225.0, 0.22) };
+        // (the arenas with their own halls have their own light)
+        let ((from, much), (contrast, sat), (edge, top)) = if p.entrance.is_some() {
+            (entrance::BLOOM, entrance::GRADE, (0.0, 0.0))
+        } else if p.remaster.is_some() {
+            (remaster::BLOOM, remaster::GRADE, remaster::EDGE)
+        } else {
+            ((225.0, 0.22), (0.18, 1.18), (0.45, 0.45))
+        };
         let img64 = post::bloom(&img64, from, much, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
-        let (contrast, sat) = if main { entrance::GRADE } else { (0.18, 1.18) };
         let mut img64 = post::grade(&img64, contrast, sat, 0.0, 1.0);
         if let Some(v) = &p.venue {
             for (i, c) in img64.data.iter_mut().enumerate() {
@@ -677,12 +680,7 @@ impl Picture {
         }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
-        // (the Main Event's hall has its own light)
-        let edge = if main { 0.0 } else { 0.45 };
-        let (vig, scrim) = (
-            post::vignette(edge, 0.55, 0.5, 0.47),
-            post::top_scrim(edge, 100.0, 90.0),
-        );
+        let (vig, scrim) = (post::vignette(edge, 0.55, 0.5, 0.47), post::top_scrim(top, 100.0, 90.0));
         for (i, c) in img64.data.iter_mut().enumerate() {
             // (what is in the arena's place has its own light: half the hall's darkness at the edges)
             let dark = vig.data[i / 3] * scrim.data[i / 3];
@@ -761,13 +759,20 @@ impl Picture {
         }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
-        match &p.entrance {
-            Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
-            None => self.card.draw_logged(&mut out, &mut log, t),
-        }
+        self.draw_card(&mut out, &mut log, t);
         p.over_title(&mut out, t);
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
+    }
+
+    /// The VS card, or what of it is there at `t`: drawn by the hall that has its own.
+    fn draw_card(&self, out: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let p = &self.p;
+        match (&p.entrance, &p.remaster) {
+            (Some(e), _) => e.walk(p, &self.card, out, log, t),
+            (_, Some(r)) => r.card(p, &self.card, out, log, t),
+            _ => self.card.draw_logged(out, log, t),
+        }
     }
 
     /// The subject points of frame `f` with the circle of confusion of each, in pixels: the port of the focus

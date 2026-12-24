@@ -43,6 +43,7 @@ pub(super) fn plan() -> HudPlan {
         bars: [(x0, x1, y0, y1), (WI - x1, WI - x0, y0, y1)],
         name_y: NAME_Y,
         tall: Some(NAME_W),
+        block: None,
     }
 }
 
