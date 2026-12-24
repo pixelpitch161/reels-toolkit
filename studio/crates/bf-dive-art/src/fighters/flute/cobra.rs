@@ -7,8 +7,8 @@ use crate::fighters::prelude::*;
 /// one sees her face.
 const HIGH: f64 = 0.86;
 const FRONT: f64 = 0.5;
-/// In a lunge she is never seen from further behind than this: the sine of the way she looks.
-const SEEN: f64 = 0.34;
+/// In a lunge one sees her from the side, whichever way she goes: the sine of the way her head and her hood look then.
+const SEEN: (f64, f64) = (0.24, 0.62);
 /// How far a page that faces the camera goes over the floor and up for one step up on it.
 const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
@@ -49,8 +49,11 @@ pub struct Pose {
     pub way: f64,
     /// How far her hood is open: 1 as wide as usual.
     pub hood: f64,
-    /// How far she has thrown herself forward: 0 upright, 1 lying in the air.
+    /// How far she has thrown herself forward: 0 upright, 1 at what she bites.
     pub thrust: f64,
+    /// What she bites, and the side she looks to on the screen as she does: 1 right, -1 left.
+    pub aim: P3,
+    pub side: f64,
     /// How far her mouth is open, 0 to 1.
     pub jaw: f64,
     /// How angry she is: her eyes.
@@ -134,32 +137,40 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
         return;
     }
     let (co, si) = (dmath::cos(p.way), dmath::sin(p.way));
-    // upright she keeps her face to the viewer and only turns it to the side
+    // upright she keeps her face to the viewer and only turns it to the side; in a lunge one sees her from the side, turned on
+    // the page to what she bites
     let aside = |much: f64| dmath::PI / 2.0 - much * dmath::atan2(co, (1.0 - co * co).max(0.0).sqrt());
-    // in a lunge all of her goes the way she means; away from the viewer one still sees her from the side
-    let way = if si >= SEEN {
-        p.way
-    } else {
-        dmath::atan2(SEEN, if co < 0.0 { -1.0 } else { 1.0 } * (1.0 - SEEN * SEEN).sqrt())
+    let turned = |from: f64, seen: f64| {
+        let way = dmath::atan2(seen, p.side * (1.0 - seen * seen).sqrt());
+        from + p.thrust * ((way - from + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI)
     };
-    let turned = |from: f64, k: f64| from + k * ((way - from + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI);
-    // from the basket's mouth to her head, on the page
     let up = |a: P3, b: P3| (b.0 - a.0, H * ((b.2 - a.2) - (b.1 - a.1)));
+    // from the basket's mouth to her head, on the page
     let to = up(p.from, p.head);
+    let steep = (to.1 / dmath::hypot(to.0, to.1).max(1.0)).clamp(0.0, 1.0);
+    // (in a lunge it lies between the way her neck goes and the way her head looks)
+    let one = |p: (f64, f64)| {
+        let l = dmath::hypot(p.0, p.1).max(1e-6);
+        (p.0 / l, p.1 / l)
+    };
+    let (neck_way, bites) = (one(to), one(up(p.head, p.aim)));
+    let lies = one((neck_way.0 + bites.0, neck_way.1 + bites.1));
     let hood = Part {
-        way: turned(aside(0.3), p.thrust),
-        nod: lerp(-0.08, 1.15, p.thrust),
+        way: turned(aside(0.3), SEEN.1),
+        nod: lerp(-0.08, lerp(0.9, 0.1, steep), p.thrust),
         size: 1.0,
         roll: p.lean,
     }
-    .along((0.0, 0.0, 1.0), to, p.thrust);
-    let head = Part {
-        way: turned(aside(0.58), p.thrust),
-        nod: lerp(0.1 + 0.15 * si, 0.3, p.thrust) - 0.42 * p.jaw,
-        size: 1.3,
+    .along((0.0, 0.0, 1.0), lies, p.thrust);
+    let mut head = Part {
+        way: turned(aside(0.58), SEEN.0),
+        nod: lerp(0.1 + 0.15 * si - 0.42 * p.jaw, 0.12, p.thrust),
+        size: lerp(1.3, 1.62, p.thrust),
         roll: p.lean,
     }
-    .along((1.0, 0.0, 0.0), to, p.thrust);
+    .along((1.0, 0.0, 0.0), up(p.head, p.aim), p.thrust);
+    // (what she bites is between her jaws)
+    head.roll -= 0.42 * p.side * p.jaw * p.thrust;
     // no more of her hood than is out of the basket
     let one = hood.page((0.0, 0.0, 1.0));
     let out = (dmath::hypot(to.0, to.1) - 12.0) / (p.size * dmath::hypot(one.0, one.1)).max(1e-6);
@@ -168,9 +179,10 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
         let (x, y) = hood.page((-6.0, 0.0, u));
         moved(p.head, (p.size * x, -H * p.size * y, H * p.size * y))
     };
-    neck(fx, p, ends(long * (HOOD[0].1 + 6.0)), ends(-4.0));
-    // (in a lunge her head is before whom she bites)
-    let at = behind(p.head, -10.0 - 20.0 * p.thrust);
+    neck(fx, p, ends(long * (HOOD[0].1 + 6.0)), ends(-4.0), lies);
+    // (in a lunge her head is before whom she bites, and always before her own neck)
+    let deeper = 0.5 * (p.from.1 + p.from.2 - p.head.1 - p.head.2);
+    let at = behind(p.head, -(10.0 + 20.0 * p.thrust).max(deeper + 14.0));
     let mut t = Tool::sized(Place::facing(at, 0.0), p.size);
     her_hood(&mut t, hood, p.hood, long);
     her_head(&mut t, head, p);
@@ -182,18 +194,19 @@ pub fn cobra(fx: &mut Fx, p: &Pose) {
 
 /// Out of the basket in an S up to where her hood begins, `z`, and behind it up to her head, `end`, with dark bands and hard
 /// corners; the rest of her lies in the basket in a ring.
-fn neck(fx: &mut Fx, p: &Pose, z: P3, end: P3) {
+fn neck(fx: &mut Fx, p: &Pose, z: P3, end: P3, lies: (f64, f64)) {
     const N: usize = 9;
     let (co, si) = (dmath::cos(p.way), dmath::sin(p.way));
     let a = moved(p.from, (0.0, -3.0, 3.0));
     let rise = (z.2 - a.2).max(20.0);
     let c1 = (a.0 - 90.0 * p.lean - 14.0 * co, a.1 - 10.0 * si, a.2 + 0.5 * rise);
     let c2 = (z.0 - 8.0 * co + 60.0 * p.lean, z.1 - 4.0 * si, z.2 - 0.42 * rise);
-    // (in a lunge it is stretched)
-    let straight = |u: f64| moved(between(a, z, u), (0.0, 0.0, 10.0));
+    // (in a lunge it goes up out of the basket and over in a bow, and comes to her hood the way that lies: `lies` on the page)
+    let bow = (0.5 * dmath::hypot(z.0 - a.0, H * ((z.2 - a.2) - (z.1 - a.1)))).max(66.0);
+    let on = |q: P3, x: f64, y: f64| moved(q, (x, -H * y, H * y));
     let (c1, c2) = (
-        between(c1, straight(0.35), p.thrust),
-        between(c2, straight(0.7), p.thrust),
+        between(c1, on(a, -0.4 * bow * p.side, bow), p.thrust),
+        between(c2, on(z, -bow * lies.0, -bow * lies.1), p.thrust),
     );
     let spot = |u: f64| -> P3 {
         let v = 1.0 - u;
@@ -382,7 +395,7 @@ fn her_head(t: &mut Tool, part: Part, p: &Pose) {
         |s: f64| (2.0, 20.0 * s, -10.0),
     );
     // the lower jaw hangs from the hinges
-    let drop = 0.95 * p.jaw;
+    let drop = lerp(0.95, 1.2, p.thrust) * p.jaw;
     let low = |(a, r, u): P3| {
         let (c, s) = (dmath::cos(drop), dmath::sin(drop));
         let (da, du) = (a - 2.0, u + 9.0);
@@ -414,6 +427,7 @@ fn her_head(t: &mut Tool, part: Part, p: &Pose) {
             );
     }
     // all of it dark first, a little bigger
+    let mut gap: Option<Vec<(f64, f64)>> = None;
     let mut faces: Vec<(Vec<P3>, V3)> = Vec::new();
     let mut face = |pts: Vec<P3>, stone: Stone| {
         let n = part.normal(&pts);
@@ -421,6 +435,11 @@ fn her_head(t: &mut Tool, part: Part, p: &Pose) {
             faces.push((pts, stone.lit(n)));
         }
     };
+    if p.jaw > 0.04 && p.thrust > 0.0 {
+        // (from the side: what one sees between her jaws)
+        let wedge = vec![(0.0, 0.0, -7.0), (36.0, 0.0, -3.0), low((32.0, 0.0, -8.0))];
+        gap = Some(wedge.into_iter().map(|q| part.page(q)).collect::<Vec<_>>());
+    }
     if p.jaw > 0.04 {
         // the inside of her mouth, then the lower jaw
         face(
@@ -460,6 +479,10 @@ fn her_head(t: &mut Tool, part: Part, p: &Pose) {
     for (pts, _) in &faces {
         let pts: Vec<(f64, f64)> = pts.iter().map(|&q| part.page(q)).collect();
         line(t, &pts, 2.6);
+    }
+    if let Some(pts) = gap {
+        line(t, &pts, 2.6);
+        t.slab(&pts, [150.0, 12.0, 44.0]).flat();
     }
     for (pts, col) in &faces {
         part.slab(t, pts, *col);
@@ -513,8 +536,9 @@ fn her_head(t: &mut Tool, part: Part, p: &Pose) {
     }
     if p.jaw > 0.15 {
         for s in [1.0, -1.0] {
-            let root = (28.0, 6.6 * s, -5.5);
-            let long = 15.0 * p.jaw.min(1.0);
+            // (from the side they are longer, and further back in her mouth)
+            let root = (lerp(28.0, 26.5, p.thrust), 6.6 * s, -5.5);
+            let long = lerp(15.0, 21.0, p.thrust) * p.jaw.min(1.0);
             let pts = [
                 (root.0 - 4.5, root.1, root.2),
                 (root.0 + 4.5, root.1, root.2),

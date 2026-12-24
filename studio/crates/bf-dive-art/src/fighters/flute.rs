@@ -260,14 +260,25 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let way = angle(q, foot);
         let since = b - t.b;
         let back = hop(since, -REARS, -REACHES);
+        // (she holds on for a moment)
         let out = if since < 0.0 {
             ei(seg(since, -REACHES, 0.0))
         } else {
-            1.0 - eo(seg(since, 0.16, 0.8))
+            1.0 - eo(seg(since, 0.34, 0.88))
         };
-        let on = up(polar(foot, way, -0.62 * MID), MID + 10.0);
-        // (her head's length before it)
-        let head = up(polar((on.0, on.1), way, -34.0), on.2 + 6.0);
+        // she comes from the side, a little from above: over it stands its number, which would cover her head
+        let (co, si) = (dmath::cos(way), dmath::sin(way));
+        let side = if co.abs() > 0.1 {
+            co.signum()
+        } else {
+            // (right before or behind her: from the stage's middle)
+            (foot.0 - 0.5 * (s.geo.x0 + s.geo.x1())).signum()
+        };
+        let aim = up(foot, MID);
+        let steep = lerp(0.15, 0.35, seg(si, -0.8, 0.0));
+        let (dx, dy) = (74.0 * side * dmath::cos(steep), 0.7 * 74.0 * dmath::sin(steep));
+        let head = moved(aim, (-dx, -dy, dy));
+        (she.aim, she.side) = (aim, side);
         she.way = turned(she.way, way, seg(since, -REARS, -0.2) * (1.0 - seg(since, 0.5, 0.9)));
         let rest = moved(
             she.head,
@@ -279,8 +290,8 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
         she.head = between(rest, head, out);
         she.thrust = out;
-        she.hood *= (1.0 + 0.16 * back) * lerp(1.0, 0.5, out);
-        she.jaw = (0.7 * back).max(if since < 0.0 { out } else { 0.35 * out });
+        she.hood *= (1.0 + 0.16 * back) * lerp(1.0, 0.8, out);
+        she.jaw = (0.7 * back).max(if since < 0.0 { out } else { 0.8 * out });
         she.anger = 1.0 - seg(since, 0.5, 0.9);
         she.lean *= 1.0 - out;
         she.tongue *= 1.0 - out.max(back);
@@ -292,17 +303,12 @@ fn cobra_on_guard(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let foot = s.foot_at(who, it.from + t.b * s.beat);
         let (way, age) = (angle(q, foot), (b - t.b) * s.beat);
         let at = up(polar(foot, way, -0.8 * MID), MID + 10.0);
-        fx.blow(
-            at,
-            Some(way),
-            MINT,
-            0.85,
-            age,
-            u64::from(it.id) * 3 + (t.b * 4.0) as u64,
-        );
-        // one long white lunge
+        let seed = u64::from(it.id) * 3 + (t.b * 4.0) as u64;
+        fx.blow(at, Some(way), MINT, 0.85, age, seed);
+        // one long white lunge at whoever else she gets with it
+        let hers = bite.is_some_and(|x| x.b == t.b && x.who == t.who);
         let k = 1.0 - seg(b, t.b + 0.02, t.b + 0.4);
-        if b >= t.b - 0.06 && k > 0.0 {
+        if b >= t.b - 0.06 && k > 0.0 && !hers {
             let from = up(q, 86.0);
             let pts: Vec<P3> = (0..=8).map(|i| between(from, at, f64::from(i) / 8.0)).collect();
             fx.trail(&pts, 30.0 * k, WHITE, 0.8 * k);
@@ -356,7 +362,8 @@ fn basket(fx: &mut Fx, at: P3, size: f64, roll: f64, off: f64, tall: f64) {
     if (0.001..1.0).contains(&off) {
         // it flies off, spinning, and is gone
         let far = (52.0 * off, -20.0 * off, 0.7 * top + 120.0 * off * (1.6 - off));
-        let mut lid = Tool::sized(Place::facing(moved(at, far), 7.0 * off), size * (1.0 - ei(off)));
+        let place = Place::facing(behind(moved(at, far), 90.0 * off.min(0.5)), 7.0 * off);
+        let mut lid = Tool::sized(place, size * (1.0 - ei(off)));
         lid.oval((0.0, 0.0), 34.0, 19.0, CANE)
             .oval((0.0, 4.0), 24.0, 13.0, mix(CANE, WHITE, 0.3))
             .dot((0.0, 12.0), 5.5, DARK);
@@ -403,12 +410,17 @@ fn turned(a: f64, b: f64, k: f64) -> f64 {
     a + k * ((b - a + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI)
 }
 
+/// How high she stands over the rim of the basket at floor point `q`: as high as there is room.
+fn tall(s: &Scene, q: (f64, f64)) -> f64 {
+    128.0f64.min(headroom(s, up(q, 0.0)) - 26.0)
+}
+
 /// She sways upright out of the basket at floor point `q`, `k` of her height, looking `way`.
 fn rears(s: &Scene, q: (f64, f64), k: f64, way: f64, b: f64) -> cobra::Pose {
     let sway = wave(0.5 * b);
     // (its mouth is drawn so far up the page)
     let rim = RIM * std::f64::consts::FRAC_1_SQRT_2;
-    let tall = 128.0f64.min(headroom(s, up(q, 0.0)) - 26.0);
+    let tall = tall(s, q);
     let tick = b.rem_euclid(1.0);
     // she leans aside for whoever stands right behind her
     let spot = (q.0, q.1 - 100.0);
@@ -427,6 +439,8 @@ fn rears(s: &Scene, q: (f64, f64), k: f64, way: f64, b: f64) -> cobra::Pose {
         way,
         hood: 1.0 + 0.09 * (1.0 - seg(tick, 0.0, 0.5)),
         thrust: 0.0,
+        aim: up(q, 0.0),
+        side: 1.0,
         jaw: 0.0,
         anger: 0.0,
         lean: 0.1 * sway + 0.2 * k * aside,

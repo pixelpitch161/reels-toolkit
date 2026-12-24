@@ -2,6 +2,9 @@
 * charm; FLUTE:a>3,4 | TUBA; plain 0,4 | 2,2; 1: -3.75..1.75 /0.5
 # FLUTTER TONGUE: she bites at once, and later whoever steps in
 * cobra; FLUTE:2>1,1 | TUBA:>3,3; plain 1,2 | 4,3; 1: -3.5..5.25 /0.5
+cobra bites to the front in small steps; FLUTE:2>1,1 | TUBA:>3,3; plain 1,2 | 4,3; 1: 2.25..3.95 /0.125
+cobra bites two in small steps; FLUTE:2 + HARP | TUBA + OBOE; plain 0,3 5,5 | 3,2 1,2; 1: -0.4..1.2 /0.125
+cobra bites to the back; FLUTE:2 + HARP | TUBA + OBOE; plain 2,3 5,5 | 3,0 1,0; 1: -0.4..1.2 /0.125
 # SNAKES AND LADDERS: somebody is on its head, somebody climbs up, and it goes
 * snakes and ladders; FLUTE:3>1,2 | TUBA; plain 1,1 | 4,1; 1: -3.5..2.25 /0.5
 the ladder; FLUTE:3>1,2 + HARP:>0,1 | TUBA:>0,0 + OBOE; plain 1,1 0,3 | 4,1 4,4; 1: 4..9.5 /0.5
