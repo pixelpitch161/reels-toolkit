@@ -26,7 +26,7 @@ const ROW_H: i32 = 9;
 /// And the column no line of the sign goes past.
 const OUTER: i32 = SAFE.0;
 const MOVE_X: i32 = OUTER + 24;
-const INNER: i32 = 162;
+const INNER: i32 = 163;
 /// The inner end of the health number, and the least room between it and the name.
 const NUMBER_X: i32 = 160;
 /// How much room a name has.
@@ -255,11 +255,11 @@ pub(super) fn sign(
     // the record
     if let Some(r) = &s.record {
         let w = line_w(r, false);
-        let mut at = if k == 0 { INNER - 3 - w } else { WI - INNER + 3 } + dx;
+        let mut at = if k == 0 { INNER - 4 - w } else { WI - INNER + 4 } + dx;
         let (mut wins, x0) = (true, at);
-        let y = pen.y(f64::from(INNER - 3 - w / 2), RECORD_Y + s.hop);
+        let y = pen.y(f64::from(INNER - 4 - w / 2), RECORD_Y + s.hop);
         // a long one (from ten wins on) has its own plate over the end of the bar
-        let room = INNER - 3 - BAR.1;
+        let room = INNER - 4 - BAR.1;
         if w > room {
             for x in BAR.1 - (w - room) - 2..BAR.1 + 1 {
                 for row in BAR.2 - 1..=BAR.3 {
