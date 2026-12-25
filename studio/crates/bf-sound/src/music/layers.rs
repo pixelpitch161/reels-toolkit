@@ -848,7 +848,7 @@ impl LayeredBed {
         let mut hats = self.groove_hits(i, d, &[], false, bar);
         hats.retain(|h| h.midi == hat);
         if hats.is_empty() {
-            let vel = |s: u32| if s % 4 == 0 { 0.55 } else { 0.45 };
+            let vel = |s: u32| if s.is_multiple_of(4) { 0.55 } else { 0.45 };
             hats = (0..16).step_by(2).map(|s| hit(s, hat, 1.0, vel(s))).collect();
         }
         for (n, h) in hats.into_iter().enumerate() {
