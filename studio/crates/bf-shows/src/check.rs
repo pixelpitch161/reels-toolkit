@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
-use bf_barfight::{Hit, Match, Turn};
+use bf_barfight::{Hit, Match, Side, Turn};
 use bf_content::build_bar_picture_with;
 use bf_core::fightfile::FightFile;
 use bf_picture::config::FPS;
@@ -70,6 +70,10 @@ impl Step {
 /// The least share of the frames in which the camera can be there that it has what an attack wants of it: less, and hardly
 /// anybody sees it.
 pub const SEEN: f64 = 0.35;
+/// Over how many of the fighter's matches that is counted besides the ones drawn, with one ball a side and with three: a
+/// few turns say little (the camera has what the BASS GUITAR's slingshot wants in seven frames of ten over many matches,
+/// and in none of some).
+const COUNTED: u64 = 40;
 
 /// How big the balls are close up, pixels.
 const CLOSE: f64 = 28.0;
@@ -137,7 +141,7 @@ pub fn check_show(
             )),
         }
     }
-    camera(show, &attacks, &cases, &mut all);
+    camera(name, show, &attacks, &cases, &mut all)?;
     let every = every.max(1);
     let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
     let mut costs = Vec::new();
@@ -174,23 +178,49 @@ pub fn check_show(
     Ok(all)
 }
 
-/// Adds to `all` how much the camera sees of what the attacks of `show` want of it, over the whole matches of `cases`.
-fn camera(show: &Show, attacks: &[(Which, &'static str)], cases: &[Case], all: &mut Checked) {
-    for (which, attack) in attacks.iter().filter(|(w, _)| show.act(*w).wish().is_some()) {
-        let (mut seen, mut turns, mut gone) = ([0, 0], 0, Vec::new());
-        for c in cases {
-            if gone.iter().any(|p| Arc::ptr_eq(p, &c.pic)) {
-                continue;
-            }
-            gone.push(Arc::clone(&c.pic));
-            let (m, me) = (c.pic.record(), c.pic.record().turns[c.k].side);
-            for (k, _, [there, of]) in wishes_seen(m, c.shows) {
-                if m.turns[k].side == me && turns::plays(&m.turns[k], *which) {
-                    seen = [seen[0] + there, seen[1] + of];
-                    turns += 1;
+/// Adds to `all` how much the camera sees of what the attacks of `show`, the fighter `name`'s, want of it: over the whole
+/// matches of `cases`, and over [`COUNTED`] more against its first opponent.
+fn camera(
+    name: &str,
+    show: &'static Show,
+    attacks: &[(Which, &'static str)],
+    cases: &[Case],
+    all: &mut Checked,
+) -> Result<(), String> {
+    let wishing: Vec<_> = (attacks.iter())
+        .filter(|(w, _)| show.act(*w).wish().is_some())
+        .collect();
+    let Some(vs) = turns::foes(name).next().filter(|_| !wishing.is_empty()) else {
+        return Ok(());
+    };
+    // what each of them has seen: its frames, those it could have seen, its turns
+    let mut told = vec![([0, 0], 0); wishing.len()];
+    let mut count = |m: &Match, me: Side, shows: Shows| {
+        for (k, _, [there, of]) in wishes_seen(m, shows) {
+            let turn = &m.turns[k];
+            for ((which, _), (seen, turns)) in wishing.iter().zip(&mut told) {
+                if turn.side == me && turns::plays(turn, *which) {
+                    *seen = [seen[0] + there, seen[1] + of];
+                    *turns += 1;
                 }
             }
         }
+    };
+    let mut gone: Vec<&Arc<BarPicture>> = Vec::new();
+    for c in cases {
+        if !gone.iter().any(|p| Arc::ptr_eq(p, &c.pic)) {
+            gone.push(&c.pic);
+            count(c.pic.record(), c.pic.record().turns[c.k].side, c.shows);
+        }
+    }
+    let shows = Shows([show, show_of(vs)]);
+    for balls in [1, 3] {
+        turns::matches(&turns::fight([name, vs], balls, 118.0)?, COUNTED, |m, _| {
+            count(m, Side::A, shows);
+            false
+        })?;
+    }
+    for ((_, attack), (seen, turns)) in wishing.into_iter().zip(told) {
         if (seen[0] as f64) < SEEN * seen[1] as f64 {
             all.faults.push(format!(
                 "{attack}: the camera has what it wants of it in {} of {} frames only",
@@ -199,6 +229,7 @@ fn camera(show: &Show, attacks: &[(Which, &'static str)], cases: &[Case], all: &
         }
         all.seen.push((attack, seen, turns));
     }
+    Ok(())
 }
 
 /// A turn that is looked for: its attack, how it ends, and which of three endings its show then has by turns.

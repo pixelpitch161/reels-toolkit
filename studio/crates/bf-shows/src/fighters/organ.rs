@@ -1614,15 +1614,22 @@ fn ghost_of(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
     } else {
         MID + 0.4
     };
-    let puffed = 1.0 + 0.22 * bump(seg(t, -0.06, 0.5)) - 0.12 * bump(seg(t, -0.35, -0.06));
+    // a chord's note that strikes the ball once more: the giant still stands behind it, and says boo once more
+    let more = (s.blows.iter())
+        .filter(|b| i == 2 && b.landed() && b.age < shot.age && dist(b.at, target) < 1.0)
+        .map(|b| b.age)
+        .reduce(f64::min);
+    let again = more.map_or(0.0, |age| 1.0 - seg(age / s.beat, 0.35, 0.7));
+    let puffed = 1.0 + 0.22 * bump(seg(t, -0.06, 0.5)) - 0.12 * bump(seg(t, -0.35, -0.06)) + 0.1 * again;
+    let says = (boo * (1.0 - seg(t, 0.6, 1.0))).max(scared).max(again);
     ghost(
         fx,
         up((c.0 + bob.0 * (1.0 - boo), c.1 + bob.1 * (1.0 - boo)), h),
         k * puffed,
         s.t,
         &Boo {
-            arms: (boo * (1.0 - seg(t, 0.6, 1.0))).max(scared),
-            mouth: (boo * (1.0 - seg(t, 0.6, 1.0))).max(scared),
+            arms: says,
+            mouth: says,
             lean,
             seen,
             look: if flees { s.dir() * s.on(2.2, 2.4) } else { 0.0 },
@@ -1632,6 +1639,9 @@ fn ghost_of(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
     );
     if i == 2 {
         fx.shock(target, 6.5, seg(shot.age, 0.0, 0.5), SHEET);
+    }
+    if let Some(age) = more {
+        fx.shock(target, 6.5, seg(age, 0.0, 0.5), SHEET);
     }
 }
 
