@@ -720,7 +720,7 @@ pub(crate) struct FightKey {
     /// start), without the dials the app sets; `None` in the other games. Its kind and its fighters are another match-up
     /// (described again).
     pub dive: Option<DiveSettings>,
-    /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
+    /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 31 is its 32).
     pub bars: u32,
     pub handicap: [f64; 2],
     /// The theme (which gives the key and scale, and whose chord loops `chord_loop` indexes), the chord loop and

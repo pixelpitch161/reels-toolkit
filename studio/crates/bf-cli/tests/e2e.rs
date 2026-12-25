@@ -1664,15 +1664,15 @@ fn bar_fight_sim_story_search() {
 }
 
 /// Every command that fights a Bar Fight fights it as one, never as boxing: a Bar Fight the engine cannot fight (here
-/// one under its 95 bpm) is refused in one line that names the field, and nothing is written; `story --rec` and
-/// `frame --rec`, which read a boxing recording, are refused for a Bar Fight.
+/// one so slow that no turn can end it in time) is refused in one line that names the field, and nothing is written;
+/// `story --rec` and `frame --rec`, which read a boxing recording, are refused for a Bar Fight.
 #[test]
 fn bar_fight_refuses_in_one_line() {
     let root = TempRoot::new("bar fight refused");
     let text = std::fs::read_to_string(bar_sample()).unwrap();
     assert!(text.contains("\ntempo_bpm = 118.0\n"), "the sample's tempo");
     let slow = root.join("slow.toml");
-    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 75.0\n")).unwrap();
+    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 71.0\n")).unwrap();
     let out = root.join("match.json");
     let png = root.join("frame.png");
     let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 6] = [
@@ -1687,7 +1687,7 @@ fn bar_fight_refuses_in_one_line() {
         let what = args[0].as_ref().to_string_lossy().into_owned();
         let said = ballfight(&root.0, args).refused(&what);
         assert!(
-            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 77 bpm)."),
+            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 73 bpm)."),
             "{what}: {said}"
         );
     }
@@ -1793,22 +1793,22 @@ fn refused_by_every_command(root: &TempRoot, ff: &Path, said: &str) {
 }
 
 /// `frame` draws a Bar Fight's frame from the match of its seed (the Bar Fight plan's Task 17): `--t` picks the frame
-/// showing then (the sample's K.O., 49.19 s, is in frame 1475), as `--frame` does by its number; the same frame drawn
-/// twice is the same bytes; `--up` writes it at the video's size; a seed with no K.O. has no video, so no frame.
+/// showing then (the sample's last ball pops at 49.05 s, in frame 1471), as `--frame` does by its number; the same frame
+/// drawn twice is the same bytes; `--up` writes it at the video's size; a seed with no K.O. has no video, so no frame.
 #[test]
 fn bar_fight_frame() {
     let root = TempRoot::new("bar fight frame");
     let (by_t, by_n, up) = (root.join("t.png"), root.join("n.png"), root.join("up.png"));
     let ran = ballfight(
         &root.0,
-        &[&"frame", &bar_sample(), &"--t", &"49.194", &"--out", &by_t, &"--json"],
+        &[&"frame", &bar_sample(), &"--t", &"49.054", &"--out", &by_t, &"--json"],
     )
     .ok("frame --t");
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
-    assert_eq!(v["seed"], 24, "the sample's seed: {v}");
-    assert_eq!(v["frame"], 1475, "{v}");
-    assert!((v["t"].as_f64().unwrap() - 1475.0 / 30.0).abs() < 1e-9, "{v}");
+    assert_eq!(v["seed"], 537, "the sample's seed: {v}");
+    assert_eq!(v["frame"], 1471, "{v}");
+    assert!((v["t"].as_f64().unwrap() - 1471.0 / 30.0).abs() < 1e-9, "{v}");
     assert_eq!(
         (v["width"].as_u64(), v["height"].as_u64()),
         (Some(360), Some(640)),
@@ -1817,11 +1817,12 @@ fn bar_fight_frame() {
     assert_eq!(png_size(&by_t), (360, 640));
     let said = ballfight(
         &root.0,
-        &[&"frame", &bar_sample(), &"--frame", &"1475", &"--out", &by_n],
+        &[&"frame", &bar_sample(), &"--frame", &"1471", &"--out", &by_n],
     )
     .ok("frame");
     assert!(
-        said.stdout.contains("Bar Fight frame 1475 (49.17 s) of seed 24: saved"),
+        said.stdout
+            .contains("Bar Fight frame 1471 (49.03 s) of seed 537: saved"),
         "{}",
         said.stdout
     );
@@ -1832,16 +1833,16 @@ fn bar_fight_frame() {
     )
     .ok("frame --up");
     assert_eq!(png_size(&up), (1080, 1920));
-    // the sample's seed 11 ends with no K.O.
-    let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"11", &"--json"]).ok("story");
-    assert!(story.json()["t_ko"].is_null(), "seed 11 has a K.O.: {}", story.stdout);
+    // the sample's seed 9 ends with no K.O.
+    let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"9", &"--json"]).ok("story");
+    assert!(story.json()["t_ko"].is_null(), "seed 9 has a K.O.: {}", story.stdout);
     let why = ballfight(
         &root.0,
         &[
             &"frame",
             &bar_sample(),
             &"--seed",
-            &"11",
+            &"9",
             &"--t",
             &"1",
             &"--out",
@@ -1849,7 +1850,7 @@ fn bar_fight_frame() {
         ],
     )
     .refused("frame of a seed with no K.O.");
-    assert!(why.contains("seed 11 has no K.O., so it has no video"), "{why}");
+    assert!(why.contains("seed 9 has no K.O., so it has no video"), "{why}");
     let why = ballfight(&root.0, &[&"frame", &bar_sample(), &"--t", &"61", &"--out", &"x.png"]).refused("--t 61");
     assert!(why.contains("61"), "{why}");
     assert_eq!(entries(&root.0), ["n.png", "t.png", "up.png"]);
@@ -1857,12 +1858,12 @@ fn bar_fight_frame() {
 
 /// `sound` of a Bar Fight (the Bar Fight plan's Task 18, and the final review's Minor 1): `--rec` and `--played`, which
 /// are boxing's, and a seed with no K.O. are refused before any work, and nothing is written. A seed's soundtrack is
-/// saved, with its levels and its K.O. judged by when it counts, as `story` counts it: the sample's seed 1 counts on
-/// turn 14's one, 53.13 s, inside the K.O. window, though its last pop lands later, after the window.
+/// saved, with its levels and its K.O. judged by when it counts, as `story` counts it: the sample's seed 130 counts on
+/// turn 13's one, 52.87 s, inside the K.O. window, though its last pop lands later, after the window.
 #[test]
 fn bar_fight_sound() {
     let root = TempRoot::new("bar fight sound");
-    let wav = root.join("seed 1.wav");
+    let wav = root.join("seed 130.wav");
     let played = root.join("played.json");
     let refused: [(&[&dyn AsRef<std::ffi::OsStr>], &str); 3] = [
         (
@@ -1874,8 +1875,8 @@ fn bar_fight_sound() {
             "--played saves the notes of a boxing fight's Composed parts; leave it out.",
         ),
         (
-            &[&"sound", &bar_sample(), &"--seed", &"11", &"--out", &wav],
-            "seed 11 has no K.O., so it has no video",
+            &[&"sound", &bar_sample(), &"--seed", &"9", &"--out", &wav],
+            "seed 9 has no K.O., so it has no video",
         ),
     ];
     for (args, why) in refused {
@@ -1889,7 +1890,7 @@ fn bar_fight_sound() {
     );
     let ran = ballfight(
         &root.0,
-        &[&"sound", &bar_sample(), &"--seed", &"1", &"--out", &wav, &"--json"],
+        &[&"sound", &bar_sample(), &"--seed", &"130", &"--out", &wav, &"--json"],
     )
     .ok("sound");
     let v = ran.json();
@@ -1918,7 +1919,7 @@ fn bar_fight_sound() {
         "{v}"
     );
     assert_eq!(v["game"], "bar_fight", "{v}");
-    assert_eq!(v["seed"], 1, "{v}");
+    assert_eq!(v["seed"], 130, "{v}");
     assert_eq!(v["frames"], 2_928_640, "{v}");
     assert_eq!(PathBuf::from(v["out"].as_str().unwrap()), wav, "{v}");
     assert_eq!(v["stems"], serde_json::json!([]), "{v}");
@@ -1927,21 +1928,21 @@ fn bar_fight_sound() {
     assert!(v["loop_join"]["smooth"].is_boolean(), "{v}");
     // every turn of this match fires something: its blow steps out of its breath, and the K.O. is the loudest of all
     let blows = v["blows"].as_array().unwrap();
-    assert_eq!(blows.len(), 14, "{v}");
+    assert_eq!(blows.len(), 13, "{v}");
     let level = |b: &serde_json::Value, key: &str| b[key].as_f64().unwrap();
     assert!(blows.iter().all(|b| level(b, "blow") > level(b, "breath")), "{v}");
     assert!(level(&v, "ko_over") > 0.0 && level(&v, "rise") > 0.0, "{v}");
     assert!((0.0..0.75).contains(&level(&v, "longest_silence")), "{v}");
     // the K.O. counts when the story says, inside the window, though its last pop lands after it
-    let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"1", &"--json"]).ok("story");
+    let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"130", &"--json"]).ok("story");
     assert_eq!(v["t_ko"], story.json()["t_ko"], "{v}");
-    assert_eq!(v["ko_turn"], 14, "{v}");
+    assert_eq!(v["ko_turn"], 13, "{v}");
     assert_eq!(v["ko_window"], serde_json::json!([48.5, 53.5]), "{v}");
     assert_eq!(v["in_ko_window"], true, "{v}");
     let (counts, landed) = (v["t_ko"].as_f64().unwrap(), v["t_ko_landed"].as_f64().unwrap());
     assert!((48.5..=53.5).contains(&counts) && landed > 53.5, "{v}");
     // a 16-bit stereo .wav of the video's frames: its 44-byte header, then 4 bytes a frame
-    assert_eq!(entries(&root.0), ["seed 1.wav"]);
+    assert_eq!(entries(&root.0), ["seed 130.wav"]);
     assert_eq!(std::fs::metadata(&wav).unwrap().len(), 44 + 4 * 2_928_640);
 }
 
@@ -1992,7 +1993,7 @@ fn bar_fight_check_and_clip() {
     no_panic(&ran.stderr);
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
-    assert_eq!(v["seed"], 24, "{v}");
+    assert_eq!(v["seed"], 537, "{v}");
     assert_eq!(check_names(&v), BAR_CHECKS[..9], "{v}");
     let pass = v["checks"]
         .as_array()
@@ -2016,7 +2017,7 @@ fn bar_fight_check_and_clip() {
         window["summary"]
             .as_str()
             .unwrap()
-            .contains("turn 13 counts at 49.19 s"),
+            .contains("turn 12 counts at 48.80 s"),
         "{window}"
     );
     let out = root.join("out");
@@ -2050,7 +2051,7 @@ fn bar_fight_check_and_clip() {
         .ok("render --frames");
         let v = ran.json();
         assert_eq!(v["game"], "bar_fight", "{v}");
-        assert_eq!(v["seed"], 24, "{v}");
+        assert_eq!(v["seed"], 537, "{v}");
         let folder = out.join("trumpet_vs_tuba_frames1470-1500");
         assert_eq!(PathBuf::from(v["folder"].as_str().unwrap()), folder, "{v}");
         assert_eq!(entries(&folder), ["trumpet_vs_tuba_frames1470-1500.mp4"]);
@@ -2083,7 +2084,7 @@ fn bar_fight_whole_render() {
     .ok("render");
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
-    assert_eq!(v["seed"], 24, "{v}");
+    assert_eq!(v["seed"], 537, "{v}");
     let folder = root.join("out").join("trumpet_vs_tuba");
     assert_eq!(PathBuf::from(v["folder"].as_str().unwrap()), folder, "{v}");
     assert_eq!(check_names(&v), BAR_CHECKS, "{v}");

@@ -5,7 +5,7 @@
 //! | --- | --- |
 //! | bar 1 to its beat 4¼ | the fight bill, played by the music's notes |
 //! | then, until the bar's end | it is torn away; its balls drop to the page, the rail comes down |
-//! | from bar 2's one | the match: the rail, the numbers, the slips ([`super::hud`]) |
+//! | from bar 2's one | the match: turn 1 aims; the rail, the numbers, the slips ([`super::hud`]) |
 //! | the K.O.'s bar | K.O.!, the blow's number, the losers' half of the rail breaks |
 //! | then, where there is time | the winners' headline, and a bar later the last blow once more ([`super::replay`]) |
 //! | then to the last bar | their photo, on it the ask |

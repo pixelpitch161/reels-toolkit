@@ -14,7 +14,7 @@ use bf_picture::title::INK;
 use bf_picture::ui::Kind;
 use bf_shows::{build_bar_picture, build_bar_picture_at};
 
-/// The Bar Fight sample: TRUMPET against TUBA, three a side; its seed ends by K.O. on turn 13.
+/// The Bar Fight sample: TRUMPET against TUBA, three a side; its seed ends by K.O. on turn 12.
 const SAMPLE: &str = include_str!("../../../fights/bar/trumpet_vs_tuba.toml");
 
 /// The radius the page draws a ball at, at its own size.

@@ -791,7 +791,7 @@ impl Draft {
 }
 
 /// The bar count `game` is played at when the desk asks for `bars` ([`Draft::game_bars`]): `bars`, but a Bar Fight's
-/// 30 is 31 (its two-bar turns ask for it; a Stage Dive's turns are one bar long and need nothing of the kind).
+/// 31 is 32 (its two-bar turns ask for it; a Stage Dive's turns are one bar long and need nothing of the kind).
 pub fn played_bars(game: Game, bars: u32) -> u32 {
     match game {
         Game::Boxing | Game::StageDive => bars,
@@ -804,7 +804,7 @@ pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
     game_tempo(draft.game, bars)
 }
 
-/// The tempo of `bars` bars in `game` (a Bar Fight's 30 bars are played at 31: [`played_bars`]).
+/// The tempo of `bars` bars in `game` (a Bar Fight's 31 bars are played at 32: [`played_bars`]).
 pub fn game_tempo(game: Game, bars: u32) -> f64 {
     bars_bpm(played_bars(game, bars))
 }

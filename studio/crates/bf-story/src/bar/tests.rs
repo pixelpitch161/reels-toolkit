@@ -184,7 +184,7 @@ enum Change {
     NoLv3,
 }
 
-/// The base match, 2 a side on a clock of `bars` bars, with `change`. At 30 bars it fits: TRUMPET (balls 0 and 1)
+/// The base match, 2 a side on a clock of `bars` bars, with `change`. At 31 bars it fits: TRUMPET (balls 0 and 1)
 /// leads from turn 1; TUBA (balls 2 and 3) takes the lead on turn 4; TRUMPET takes it back on turn 5, popping ball 2
 /// and hitting its own ball 1 on the way; TUBA's shot on turn 6 leaves 60 on ball 0 to go off at turn 7's aim; TUBA
 /// loses turn 8 (its last ball is frozen); TRUMPET's turn 9, its second FANFARE, only hits cover; TUBA takes the lead
@@ -227,7 +227,7 @@ fn base(bars: u32, change: Change) -> Match {
 /// shot did: turn 6's the 60 that went off on turn 7, turn 5's its friend's 50; turn 8 lost, turn 9 only hit cover.
 #[test]
 fn story_of_a_scripted_match() {
-    let m = base(30, Change::None);
+    let m = base(31, Change::None);
     let c = m.clock;
     let e = |n, k| c.eighth(n, k);
     let mark = |n: u32, side: u8, ball: u8, damage: f64| TurnMark {
@@ -335,7 +335,7 @@ fn story_of_a_scripted_match() {
 }
 
 /// The base match fits, and each of the four rules alone keeps a match that breaks it out, with its own miss in plain
-/// words: the K.O. outside the window (the same match at 28 bars, where turn 13's one is at 54.5 s), fewer lead changes
+/// words: the K.O. outside the window (the same match at 29 bars, where turn 13's one is at 54.7 s), fewer lead changes
 /// than two, a ball that never shot, a side that never fired its LV3.
 #[test]
 fn fits_needs_all_four() {
@@ -347,8 +347,8 @@ fn fits_needs_all_four() {
     };
     assert_eq!((&sheet, BarSheet::default()), (&want, want.clone()));
     // - 3 x 2 turns that hurt nobody - 3 x 2 specials that did not + 1.5 x 2 turns that hurt two balls + 3 (the HP lead
-    // changed at 42.7 s) + 200 / 40 (the last blow) - 0.5 x |50.83 - 51|; the winner was never behind in balls
-    let c = judge(&base(30, Change::None), &sheet);
+    // changed at 43.3 s) + 200 / 40 (the last blow) - 0.5 x |51.16 - 51|; the winner was never behind in balls
+    let c = judge(&base(31, Change::None), &sheet);
     assert_eq!(c.seed, 7);
     let fit = Verdict {
         fits: true,
@@ -357,10 +357,10 @@ fn fits_needs_all_four() {
     };
     assert_eq!(c.verdict, fit);
     for (m, miss) in [
-        (base(28, Change::None), "K.O. at 54.5 s (needs 48.5 to 53.5 s)"),
-        (base(30, Change::Quiet), "0 lead changes (needs 2)"),
-        (base(30, Change::Silent), "a TUBA ball never shot"),
-        (base(30, Change::NoLv3), "TRUMPET never fired its LV3"),
+        (base(29, Change::None), "K.O. at 54.7 s (needs 48.5 to 53.5 s)"),
+        (base(31, Change::Quiet), "0 lead changes (needs 2)"),
+        (base(31, Change::Silent), "a TUBA ball never shot"),
+        (base(31, Change::NoLv3), "TRUMPET never fired its LV3"),
     ] {
         let v = judge(&m, &sheet).verdict;
         assert!(!v.fits, "{miss}");
@@ -375,7 +375,7 @@ fn fits_needs_all_four() {
 #[test]
 fn the_score_counts_what_a_viewer_remembers() {
     let sheet = BarSheet::new();
-    let m = base(30, Change::None);
+    let m = base(31, Change::None);
     let st = bar_story(&m);
     let (names, plain) = (&m.names, Moments::default());
     let shot = bf_barfight::moments::Shot {
@@ -499,7 +499,7 @@ fn the_score_counts_what_a_viewer_remembers() {
 #[test]
 fn misses_come_in_order_in_plain_words() {
     let sheet = BarSheet::new();
-    let m = base(30, Change::None);
+    let m = base(31, Change::None);
     let mut st = bar_story(&m);
     st.t_ko = Some(47.3);
     st.lead_changes = 1;
@@ -587,8 +587,8 @@ fn stomp_scores_like_a_close_one() {
         (close.story.lead_changes, &close.story.lc_t, close.story.t_ko)
     );
     assert_eq!(stomp.verdict, close.verdict);
-    // 100 / 40 (the last blow) - 0.5 x |50.11 - 51|
-    assert_eq!(stomp.verdict.score, 2.05);
+    // 100 / 40 (the last blow) - 0.5 x |52.29 - 51|
+    assert_eq!(stomp.verdict.score, 1.86);
     let m = comeback(true);
     let (mut st, p) = (bar_story(&m), played(&m));
     for hp in [60.0, 5.0, 0.1, 100.0] {
@@ -628,9 +628,9 @@ fn sparring(bars: u32, turns: u32) -> Script {
 
 /// A late K.O. counts in its turn: one on a late eighth of the hit bar by the turn's one; one made by damage left to go
 /// off at the next turn's aim by when it lands there, a bar before that turn's one, and in the mark of the turn that
-/// left it. At 30 bars, whose K.O. turn is 13, damage left on turn 13 that pops TUBA's last ball at turn 14's aim, 52.87
-/// s, counts, though turn 14's one (54.9 s) is past the window; at 31 bars, damage left on turn 12 that pops TRUMPET's at
-/// turn 13's aim, 47.23 s, does not, though turn 13's one is in the window.
+/// left it. At 31 bars, whose K.O. turn is 13, damage left on turn 13 that pops TUBA's last ball at turn 14's aim, 53.13
+/// s, counts, though turn 14's one (55.1 s) is past the window; at 32 bars, damage left on turn 12 that pops TRUMPET's at
+/// turn 13's aim, 47.66 s, does not, though turn 13's one is in the window.
 #[test]
 fn late_pending_ko_counts_in_its_turn() {
     let sheet = BarSheet::new();
@@ -640,16 +640,16 @@ fn late_pending_ko_counts_in_its_turn() {
         misses.into_iter().find(|w| w.starts_with("K.O.") || w == "no K.O.")
     };
 
-    // the sixth eighth of turn 13 at 29 bars, at 53.9 s, on the turn's one at 52.59 s
-    let mut s = sparring(29, 12);
+    // the sixth eighth of turn 13 at 30 bars, at 54.1 s, on the turn's one at 52.87 s
+    let mut s = sparring(30, 12);
     s.turn(0, Play::Shot, &[(0, 1, 10.0), (5, 1, 1000.0)]);
     let c = s.m.clock;
     assert!(!window(s.m.t_ko.expect("a K.O.")));
     assert_eq!(bar_story(&s.m).t_ko, Some(c.t_one(13)));
     assert_eq!(ko_miss(&s.m), None);
 
-    // damage left on turn 13 at 30 bars goes off at turn 14's aim and pops TUBA's ball: the K.O. counts when it lands
-    let mut s = sparring(30, 12);
+    // damage left on turn 13 at 31 bars goes off at turn 14's aim and pops TUBA's ball: the K.O. counts when it lands
+    let mut s = sparring(31, 12);
     s.turn(0, Play::Shot, &[(0, 1, 10.0)]);
     s.turn_with(&[(1, 0, 2000.0)], None, Play::Over, &[]);
     let (m, c) = (&s.m, s.m.clock);
@@ -667,14 +667,14 @@ fn late_pending_ko_counts_in_its_turn() {
     assert_eq!((left.t, left.damage, left.pops, left.ko), (c.t_one(13), 940.0, 1, true));
     assert!(st.turns[..12].iter().all(|k| !k.ko && k.pops == 0));
 
-    // damage left on turn 12 at 31 bars goes off at turn 13's aim, 47.23 s, and pops TRUMPET's ball: too early
-    let mut s = sparring(31, 12);
+    // damage left on turn 12 at 32 bars goes off at turn 13's aim, 47.66 s, and pops TRUMPET's ball: too early
+    let mut s = sparring(32, 12);
     s.turn_with(&[(0, 1, 2000.0)], None, Play::Over, &[]);
     let (m, c) = (&s.m, s.m.clock);
     assert!(window(c.t_one(13)) && !window(c.t_aim(13)));
     let st = bar_story(m);
     assert_eq!((st.winner, st.t_ko), (Some(1), Some(c.t_aim(13))));
-    assert_eq!(ko_miss(m).as_deref(), Some("K.O. at 47.2 s (needs 48.5 to 53.5 s)"));
+    assert_eq!(ko_miss(m).as_deref(), Some("K.O. at 47.7 s (needs 48.5 to 53.5 s)"));
     assert_eq!(st.turns.len(), 12);
     assert_eq!((st.turns[11].damage, st.turns[11].ko), (950.0, true));
 }
@@ -705,7 +705,7 @@ fn a_shot_counts_its_pops_and_the_damage_it_left() {
 /// the story's full 100. A record with half a K.O. (which the engine never writes) has neither either.
 #[test]
 fn a_match_with_no_ko() {
-    let s = sparring(24, 12);
+    let s = sparring(25, 12);
     assert_eq!(s.m.clock.max_turns(), 12);
     let c = judge(&s.m, &BarSheet::new());
     assert_eq!((c.story.winner, c.story.t_ko, c.story.winner_hp), (None, None, 100.0));
@@ -878,7 +878,7 @@ fn fight_bar_refuses_what_is_no_number() {
 
 /// Bar Fight's balance aims at half the wins and at a mean K.O. on the K.O. turns' ones (a match with no K.O. at the
 /// video's end), in the band at 40 to 60 % and a bar either way: at 28 bars turn 12's two bars round its one at
-/// 50.11 s; at 31 bars, which has two K.O. turns, from turn 13's one to turn 14's. Its search runs six rounds and
+/// 52.29 s; at 32 bars, which has two K.O. turns, from turn 13's one to turn 14's. Its search runs six rounds and
 /// reports the measured handicap nearest the band's middle (ruling R44).
 #[test]
 fn the_balance_aims_at_the_ko_turns() {
@@ -897,24 +897,24 @@ fn the_balance_aims_at_the_ko_turns() {
     };
     let t = bar_balance_target(&c);
     assert_eq!(t, want);
-    assert!((t.ko - 50.11).abs() < 0.005, "{}", t.ko);
+    assert!((t.ko - 52.29).abs() < 0.005, "{}", t.ko);
     assert!((t.band_ko.0 - c.t_aim(12)).abs() < 1e-9 && (t.band_ko.1 - c.t_end(12)).abs() < 1e-9);
 
-    let c = clock(31);
+    let c = clock(32);
     assert_eq!(ko_turns(&c), [13, 14]);
     let t = bar_balance_target(&c);
     assert_eq!(t.ko, (c.t_one(13) + c.t_one(14)) / 2.0);
-    assert!((t.ko - 51.16).abs() < 0.005, "{}", t.ko);
+    assert!((t.ko - 51.47).abs() < 0.005, "{}", t.ko);
     assert!((t.band_ko.0 - c.t_one(13)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(14)).abs() < 1e-9);
     assert_eq!(
         (t.win_share, t.ko_by, t.band_win, t.no_ko, t.rounds, t.pick),
         (0.5, KoBy::Mean, (0.40, 0.60), Some(61.0), 6, Pick::BestMeasured)
     );
 
-    // no Bar Fight is played at 19 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
-    let c = clock(19);
+    // no Bar Fight is played at 18 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
+    let c = clock(18);
     assert!(ko_turns(&c).is_empty());
-    assert_eq!(bar_balance_target(&c).ko, 20.0 * c.bar);
+    assert!((bar_balance_target(&c).ko - 21.0 * c.bar).abs() < 1e-9);
 }
 
 /// The sample's pairing balances (ruling R44): three TRUMPETs against three TUBAs with the sample's cover, mix and
@@ -942,7 +942,7 @@ fn bar_balance_lands_in_band() {
             base.bar.mix,
             base.clock.bars
         ),
-        (&["TRUMPET".to_string(), "TUBA".to_string()], 3, 0.5, 0.5, 31)
+        (&["TRUMPET".to_string(), "TUBA".to_string()], 3, 0.5, 0.5, 30)
     );
     let (target, sheet) = (bar_balance_target(&base.clock), BarSheet::new());
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get());

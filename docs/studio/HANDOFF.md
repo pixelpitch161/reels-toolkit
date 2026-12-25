@@ -2126,10 +2126,12 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   and closes it). Ice steals the enemy's next turn, so a side can shoot twice in a row. Shots hit harder from 0:34 and
   again from 0:42. What a crash or a splash is drawn over it also hits, and SUDDEN DEATH's volley never pops the last ball
   but one. Nobody shoots only to open cover any more (records that say so still read). An LV3 is worth at least a tenth
-  more than its fighter's LV2 (`tune` keeps to it). A match in which a dome threw the last blow back is won by the side that did not shoot. The sides aim
-  from the first bar on (no lead-in), and a bar count at which only one side could land the K.O. is played one bar
-  longer or shorter (`time.rs`, `fit_bars`). `cargo run --release -p bf-barfight --example tune -- --table` prints how
-  the rules play (empty turns, wasted specials, who wins) beside their aims: judge a change of the rules by it.
+  more than its fighter's LV2 (`tune` keeps to it). A match in which a dome threw the last blow back is won by the side
+  that did not shoot. The first bar is the fight bill's alone: turn 1 aims from bar 2's one, when the bill has gone
+  (`time.rs`, `LEAD_IN`; Aedan, Dec 25, 2026: "In bar fight, the first attack shouldn't start before the intro card goes
+  away"). A bar count at which only one side could land the K.O. is played one bar longer or shorter (`fit_bars`).
+  `cargo run --release -p bf-barfight --example tune -- --table` prints how the rules play (empty turns, wasted
+  specials, who wins) beside their aims: judge a change of the rules by it.
 - **Giving a fighter its moves here,** only when Aedan asks for it. The Voice's commit, `8ac7c0e4d`, is the example.
   1. Its rows: its attack at the end of `docs/studio/bar-fight/attacks.csv`, and its LV2, LV3 and LOW, in that order, at
      the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms, with
@@ -2167,8 +2169,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   search key adds its game and settings (`fightfile/key.rs`). The sample is `studio/fights/bar/trumpet_vs_tuba.toml`.
 - **Where the code lives.**
   - `bf-core`: the two keys (`fightfile/`) and `turns.rs`, the two-bar clock any turn game can share (`Clock`, the
-    K.O. window `KO_WINDOW` and `fit_bars` for a game that starts in the video's second bar; Bar Fight, which starts in
-    the first, has its own of both in `bf_barfight::time`; the desk shows the bars it plays, `model/draft.rs`
+    K.O. window `KO_WINDOW` and `fit_bars` for a game that wants no more than one K.O. turn; Bar Fight, which wants two,
+    one of each side, has its own of both in `bf_barfight::time`; the desk shows the bars it plays, `model/draft.rs`
     `played_bars`).
   - `bf-barfight`, the engine (like `bf-sim` it depends only on `bf-core`, and `bf-core/tests/no_std_maths.rs` scans
     it): `Setup::from_fight_file` (`setup.rs`; `BarError` says in plain words why a file cannot be a Bar Fight),

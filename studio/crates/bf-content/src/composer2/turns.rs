@@ -103,8 +103,7 @@ pub fn write_turns(
         backing: [None, None],
     };
     let mut parts = writer::write_parts(&brief);
-    // only the shooter's side, in its own turn's bars; the opening (VS too) has the video's first bar to itself, so the
-    // first turn's tune starts in its hit bar
+    // only the shooter's side, in its own turn's bars; the opening (VS too) has the video's first bar to itself
     for (k, part) in parts.iter_mut().enumerate() {
         part.retain(|n| bar_of(n.s) > 0 && plan.tune(bar_of(n.s)) == Some(k));
     }

@@ -124,10 +124,10 @@ pub(crate) fn request_count(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Ve
 /// theme's `bars` range in whole bars (as wide as the line allows, at most 220) and the value field in bpm. The
 /// second, under the slider: the note "{bars} bars fit in 61 seconds", or, when the recommended bar count `suggested`
 /// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). In a Bar Fight the note
-/// says what the tempo does to the match ("134 bpm: 17 turns, the K.O. on turn 15.") and takes the whole line, for it is
-/// longer than the slider. Items keep the caller's item spacing between them.
+/// says what the tempo does to the match ("138 bpm: 17 turns, the K.O. on turn 14 or 15.") and takes the whole line, for
+/// it is longer than the slider. Items keep the caller's item spacing between them.
 ///
-/// The slider and the note show the bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26). An
+/// The slider and the note show the bars the game is played at (`Draft::game_bars`: a Bar Fight's 31 is its 32). An
 /// arrow key or a screen reader's step that lands on a count played as the one shown goes one further, so the
 /// keys never stick; the pointer sets the count it is at.
 pub(crate) fn tempo_controls(

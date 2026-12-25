@@ -1,14 +1,15 @@
 //! Bar Fight's clock (`docs/studio/2026-12-17-bar-fight-design.md` sections 5.3 and 9). The two-bar turns' clock is
-//! `bf_core::turns`, which every two-bar-turn game shares; what only Bar Fight has is here: it starts without a lead-in
-//! ([`LEAD_IN`]), its K.O. lands in its own window ([`KO_WINDOW`], [`ko_turns`]), and a bar count at which only one side
-//! could land it moves to one at which both can ([`fit_bars`]). [`clock_at`] is the clock of a fight's tempo. The timing
-//! of its opening bar ([`opening`]) and of its victory ([`victory_bar`]) are here too.
+//! `bf_core::turns`, which every two-bar-turn game shares; what only Bar Fight has is here: its first bar belongs to the
+//! fight bill alone ([`LEAD_IN`]), its K.O. lands in its own window ([`KO_WINDOW`], [`ko_turns`]), and a bar count at
+//! which only one side could land it moves to one at which both can ([`fit_bars`]). [`clock_at`] is the clock of a
+//! fight's tempo. The timing of its opening bar ([`opening`]) and of its victory ([`victory_bar`]) are here too.
 
 use bf_core::grid::loop_bpm;
 pub use bf_core::turns::Clock;
 
-/// The bars before turn 1 aims: none, so that its first hit lands two seconds into the video, on the one of bar 2.
-pub const LEAD_IN: u32 = 0;
+/// The bars before turn 1 aims: the fight bill's own, so that nobody starts anything before it has gone (Aedan,
+/// 2026-12-25). Turn 1 aims from bar 2's one, two seconds into the video, and hits on bar 3's.
+pub const LEAD_IN: u32 = 1;
 /// When the K.O. must land, in seconds of the 61 s video, both ends included: 0:48.5 to 0:53.5. Five seconds hold two
 /// turns, one of each side, at half the bar counts there are, so that either side can win (0:49 to 0:53 hold one at
 /// most counts, always the same side's); they leave 7.5 s for the winner and the loop.
@@ -100,7 +101,7 @@ pub struct Opening {
 /// the music plays the turn order, one note per ball, all of them within the first two beats; then VS on beat 3. With
 /// one ball a side the two notes go on the beats, with two on the eighths, with three and four on the sixteenths, so
 /// the bill has hardly been seen before it has begun to play itself. A quarter of a beat after beat 4 the bill is
-/// torn away, and turn 1's shot, which left under it, hits on the next bar's one.
+/// torn away, and it has gone when turn 1 starts to aim, on the next bar's one.
 ///
 /// The music (Composer 2's opening) and the bill (each ball and VS shown as the music plays them) both take their
 /// timing from here. A sixteenth is `Clock::bar / 16` seconds (a swinging band moves an off-beat note by a fraction of
@@ -130,16 +131,16 @@ pub fn victory_bar(t_ko: f64, clock: &Clock) -> usize {
 mod tests {
     use super::*;
 
-    /// A theme at 118 bpm snaps to 30 bars, where one turn lands in the K.O. window, so it plays at 31, where two do: the
-    /// first hit two seconds in, the K.O. on turn 13 (0:49.2) or 14 (0:53.1).
+    /// A theme at 118 bpm plays at the 30 bars it snaps to: the fight bill has the first of them, turn 1 aims two seconds
+    /// in and hits two seconds later, and the K.O. lands on turn 12 (0:48.8) or 13 (0:52.9).
     #[test]
-    fn a_theme_at_118_plays_at_31_bars() {
+    fn a_theme_at_118_plays_at_30_bars() {
         let clock = clock_at(118.0);
-        assert_eq!((clock.bars, clock.lead), (31, 0));
-        assert_eq!(clock, clock_of(31));
-        assert_eq!((clock.t_aim(1), clock.t_one(1)), (0.0, clock.bar));
-        assert!((clock.t_one(1) - 1.97).abs() < 0.01, "{}", clock.t_one(1));
-        assert_eq!((ko_turns(&clock), ko_mean(&clock)), (vec![13, 14], 13.5));
+        assert_eq!((clock.bars, clock.lead), (30, 1));
+        assert_eq!(clock, clock_of(30));
+        assert_eq!((clock.t_aim(1), clock.t_one(1)), (clock.bar, 2.0 * clock.bar));
+        assert!((clock.t_aim(1) - 2.03).abs() < 0.01, "{}", clock.t_aim(1));
+        assert_eq!((ko_turns(&clock), ko_mean(&clock)), (vec![12, 13], 12.5));
     }
 
     /// A turn is as loud as the clock says at its aim: *f*, *ff* from 0:34, *fff* from 0:42, both times included.
@@ -156,11 +157,11 @@ mod tests {
     fn fit_bars_lets_either_side_win() {
         #[rustfmt::skip]
         let table: [(u32, &[u32], &[u32]); 21] = [
-            (24, &[24], &[11]), (25, &[25], &[11]), (26, &[26], &[11]), (27, &[27], &[12]), (28, &[28], &[12]),
-            (29, &[29], &[13]), (30, &[31], &[13]), (31, &[31], &[13, 14]), (32, &[31], &[14]), (33, &[33], &[14]),
-            (34, &[34], &[15]), (35, &[36], &[15]), (36, &[36], &[15, 16]), (37, &[36, 38], &[16]),
-            (38, &[38], &[16, 17]), (39, &[38, 40], &[17]), (40, &[40], &[17, 18]), (41, &[41], &[17, 18]),
-            (42, &[41, 43], &[18]), (43, &[43], &[18, 19]), (44, &[44], &[18, 19]),
+            (24, &[24], &[10]), (25, &[25], &[10]), (26, &[26], &[11]), (27, &[27], &[11]), (28, &[28], &[12]),
+            (29, &[30], &[12]), (30, &[30], &[12, 13]), (31, &[30, 32], &[13]), (32, &[32], &[13, 14]),
+            (33, &[32], &[14]), (34, &[35], &[14]), (35, &[35], &[14, 15]), (36, &[35, 37], &[15]),
+            (37, &[37], &[15, 16]), (38, &[37, 39], &[16]), (39, &[39], &[16, 17]), (40, &[40], &[16, 17]),
+            (41, &[40, 42], &[17]), (42, &[42], &[17, 18]), (43, &[42, 44], &[18]), (44, &[44], &[18, 19]),
         ];
         for (bars, played, turns) in table {
             assert_eq!(ko_turns(&clock_of(bars)), turns, "{bars} bars");
@@ -191,22 +192,22 @@ mod tests {
     }
 
     /// The victory starts on the first bar line half a bar or more after the K.O.: a K.O. on the one of the clock's
-    /// bar 27 (turn 14's, at 31 bars) waits for bar 28, as one on its fifth eighth does (half a bar exactly), and one
-    /// an eighth later for bar 29. Where its two bars would run past the video's 31, it moves earlier, to bar 29.
+    /// bar 26 (turn 13's, at 30 bars) waits for bar 27, as one on its fifth eighth does (half a bar exactly), and one
+    /// an eighth later for bar 28. Where its two bars would run past the video's 30, it moves earlier, to bar 28.
     #[test]
     fn victory_follows_the_ko() {
-        let clock = clock_of(31);
-        assert_eq!((clock.bars, VICTORY_AFTER, VICTORY_BARS), (31, 0.5, 2));
+        let clock = clock_of(30);
+        assert_eq!((clock.bars, VICTORY_AFTER, VICTORY_BARS), (30, 0.5, 2));
         let at = |bars: f64| victory_bar(bars * clock.bar, &clock);
         #[rustfmt::skip]
         let want = [
-            (clock.t_one(14) / clock.bar, 28), (27.5, 28), (27.625, 29), (28.0, 29), (28.5, 29), (29.0, 29),
-            (30.875, 29), (0.0, 1),
+            (clock.t_one(13) / clock.bar, 27), (26.5, 27), (26.625, 28), (27.0, 28), (27.5, 28), (28.0, 28),
+            (29.875, 28), (0.0, 1),
         ];
         for (bars, v) in want {
             assert_eq!(at(bars), v, "a K.O. {bars} bars in");
         }
-        assert_eq!(victory_bar(clock.eighth(14, 4), &clock), 28);
-        assert_eq!(victory_bar(clock.eighth(14, 5), &clock), 29);
+        assert_eq!(victory_bar(clock.eighth(13, 4), &clock), 27);
+        assert_eq!(victory_bar(clock.eighth(13, 5), &clock), 28);
     }
 }

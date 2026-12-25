@@ -155,7 +155,7 @@ fn usable(rect: Rect) -> bool {
 /// makes no sense or it lies outside the video.
 fn turn_span(story: &StoryView, i: usize) -> Option<(f32, f32)> {
     let m = story.turns.get(i)?;
-    let bar = turn_bar(i, m.t)?;
+    let bar = turn_bar(story, i)?;
     let (from, to) = ((m.t as f32 - bar).max(0.0), (m.t as f32 + bar).min(DUR));
     (from < DUR && to > from).then_some((from, to))
 }
@@ -618,9 +618,10 @@ mod tests {
         }
     }
 
-    /// Five turns of a Bar Fight, one ball a side, whose bars are 2 s long: the left side's plain shot (100 shown HP), the
-    /// right side's shot that only hit cover, the left side's LV2 special popping a ball (500 HP, all there is), a turn the
-    /// right side lost, and the left side's K.O.: its low special popping two balls (150 HP).
+    /// Five turns of a Bar Fight, one ball a side, whose bars are 2 s long and whose first turn aims at 0 s: the left
+    /// side's plain shot (100 shown HP), the right side's shot that only hit cover, the left side's LV2 special popping a
+    /// ball (500 HP, all there is), a turn the right side lost, and the left side's K.O.: its low special popping two
+    /// balls (150 HP).
     fn story() -> StoryView {
         let mut turns = vec![
             turn(1, 0, 100.0),
@@ -645,7 +646,7 @@ mod tests {
             score: 1.0,
             fits: false,
             misses: Vec::new(),
-            t_fight: 2.0,
+            t_fight: 0.0,
             lead: Vec::new(),
             firsts: Vec::new(),
             hp_x: 10.0,
