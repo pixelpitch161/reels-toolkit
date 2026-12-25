@@ -513,8 +513,8 @@ pub(crate) mod tests {
         d
     }
 
-    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.27 and 1.02,
-    /// seed 24 (a K.O. in the window).
+    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.29 and 0.98,
+    /// seed 537 (a K.O. in the window).
     pub(crate) const BAR_SAMPLE: &str = include_str!("../../../../fights/bar/trumpet_vs_tuba.toml");
 
     /// [`BAR_SAMPLE`] as the desk opens it.

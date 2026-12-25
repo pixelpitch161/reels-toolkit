@@ -533,7 +533,7 @@ const DOWN_S: f64 = 1.2;
 fn pop_leaves_a_rest() {
     let mut pops = 0;
     // (in a few matches: each takes a picture of its own)
-    for (k, m) in MATCHES.iter().enumerate().step_by(16) {
+    for (k, m) in MATCHES.iter().enumerate().step_by(12) {
         let pic = picture(k);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let hits = (m.turns.iter()).flat_map(|turn| turn.hits.iter().map(move |h| (turn.n, h)));

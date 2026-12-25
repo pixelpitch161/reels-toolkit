@@ -652,7 +652,7 @@ pub(crate) mod bar_matches {
     use bf_barfight::Match;
 
     /// The sample Bar Fight (`studio/fights/bar/trumpet_vs_tuba.toml`): three TRUMPETs against three TUBAs at 118 bpm,
-    /// 30 bars, whose K.O. window holds turn 13's one (52.87 s).
+    /// 30 bars, whose K.O. window holds the ones of turns 12 and 13 (48.8 and 52.87 s).
     pub fn sample_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/bar/trumpet_vs_tuba.toml")
     }
@@ -664,8 +664,8 @@ pub(crate) mod bar_matches {
         crate::bar_match(&ff, &path, seed, true).expect("the sample is fought")
     }
 
-    /// SUB-CONTRABASS SAX against FLUTE on the sample's page, at 126 bpm (31 bars: the K.O. window holds turn 13's one,
-    /// 49.19 s, and turn 14's aim, 51.16 s) and even handicaps: the match of `seed`. SUB-CONTRABASS SAX's attack sticks:
+    /// SUB-CONTRABASS SAX against FLUTE on the sample's page, at 126 bpm (32 bars: the K.O. window holds turn 13's one,
+    /// 49.56 s, and turn 14's aim, 51.47 s) and even handicaps: the match of `seed`. SUB-CONTRABASS SAX's attack sticks:
     /// the damage it leaves on a ball goes off at the next turn's aim, and there it ends one match in six inside the window.
     pub fn sticky(seed: u64) -> Match {
         let path = sample_path();

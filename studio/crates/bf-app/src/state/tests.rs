@@ -2543,12 +2543,12 @@ fn game_change_redescribes() {
     assert!(sent(&fx).is_empty(), "{fx:?}");
 }
 
-/// A Bar Fight is never played at 30 bars, where only one side could land the K.O. (`bf_barfight::time::fit_bars`): the
-/// desk's 30 bars is the 31-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
-/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 30 bars opens at the bar count the game
-/// plays it at. Boxing keeps its 30 bars.
+/// A Bar Fight is never played at 31 bars, where only one side could land the K.O. (`bf_barfight::time::fit_bars`): the
+/// desk's 31 bars is the 32-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
+/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 31 bars opens at the bar count the game
+/// plays it at. Boxing keeps its 31 bars.
 #[test]
-fn bar_fight_avoids_30_bars() {
+fn bar_fight_avoids_31_bars() {
     use bf_barfight::time::{clock_at, ko_turns};
     use bf_core::turns::Clock;
 
@@ -2557,14 +2557,14 @@ fn bar_fight_avoids_30_bars() {
 
     let mut s = ready();
     regame(&mut s, |d| d.game = Game::BarFight);
-    s.dispatch(Action::SetBars(31));
+    s.dispatch(Action::SetBars(32));
     let before = s.generation();
-    let fx = s.dispatch(Action::SetBars(30));
-    assert_eq!(s.vm.draft.bars, 30);
-    assert_eq!(s.generation(), before, "the 31-bar fight still");
+    let fx = s.dispatch(Action::SetBars(31));
+    assert_eq!(s.vm.draft.bars, 31);
+    assert_eq!(s.generation(), before, "the 32-bar fight still");
     assert!(sent(&fx).is_empty(), "{fx:?}");
     let d = s.vm.draft.clone();
-    assert_eq!((d.game_bars(), d.tempo_bpm()), (31, tempo_of(&d, 31)));
+    assert_eq!((d.game_bars(), d.tempo_bpm()), (32, tempo_of(&d, 32)));
     for bars in 24..=44 {
         let draft = Draft { bars, ..d.clone() };
         let ff = fight_file(&draft).expect("a Bar Fight");
@@ -2572,24 +2572,24 @@ fn bar_fight_avoids_30_bars() {
         assert_eq!(clock.bars, draft.game_bars(), "the desk and the game agree at {bars}");
         assert!(!ko_turns(&clock).is_empty(), "{bars} bars");
     }
-    // 30 bars is 118.03 bpm and 31 bars 121.97: a typed 118 bpm is played at 31, as a file of that tempo is
-    assert_eq!(nearest_bars(&d, (24, 42), 118.0), 31);
+    // 31 bars is 121.97 bpm and 32 bars 125.90: a typed 122 bpm is played at 32, as a file of that tempo is
+    assert_eq!(nearest_bars(&d, (24, 42), 122.0), 32);
     let mut file = fight_file(&d).expect("a Bar Fight");
-    file.tempo_bpm = 118.0;
-    assert_eq!(draft_of(&file, &file.to_toml()).bars, 31);
+    file.tempo_bpm = 122.0;
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 32);
 
     let boxing = Draft {
         game: Game::Boxing,
         ..d
     };
-    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 118.0)), (30, 30));
-    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 30);
-    (file.tempo_bpm, file.game, file.bar) = (118.0, Game::Boxing, BarSettings::DEFAULT);
-    assert_eq!(draft_of(&file, &file.to_toml()).bars, 30);
+    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 122.0)), (31, 31));
+    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 31);
+    (file.tempo_bpm, file.game, file.bar) = (122.0, Game::Boxing, BarSettings::DEFAULT);
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 31);
     regame(&mut s, |d| d.game = Game::Boxing);
     let before = s.generation();
-    s.dispatch(Action::SetBars(31));
-    assert_eq!(s.generation(), before + 1, "in boxing 30 and 31 bars are two fights");
+    s.dispatch(Action::SetBars(32));
+    assert_eq!(s.generation(), before + 1, "in boxing 31 and 32 bars are two fights");
 }
 
 /// A Stage Dive's match feeds the fight, and another kind of fight or another fighter on a spot is a new match-up of the
@@ -4082,7 +4082,7 @@ fn a_health_check_starts_requests_in_its_own_game_only() {
             .get_in(&horn_trombone(), Game::BarFight, "1.25.0")
             .cloned()
             .unwrap();
-    assert_eq!(row.fed, "Bar Fight, 3 a side, cover 0.5, mix 0.5, 34 bars");
+    assert_eq!(row.fed, "Bar Fight, 3 a side, cover 0.5, mix 0.5, 35 bars");
     assert_eq!(s.vm.health.book.get(&horn_trombone(), "1.25.0").unwrap().fed, "34 bars");
     let horn_bar = s.request_draft(&horn_trombone(), Game::BarFight);
     assert_eq!(

@@ -11,7 +11,7 @@ use crate::kit::{Attack, Flight, KITS, Kit, Landing, kit};
 use crate::time::{clock_of, ko_turns};
 use crate::world::Pending;
 
-/// The set-up of the kits `a` and `b`, `balls` a side, the default cover and mix, on the clock of 30 bars (the K.O. on
+/// The set-up of the kits `a` and `b`, `balls` a side, the default cover and mix, on the clock of 31 bars (the K.O. on
 /// turn 13, so [`scale`] is `TEAM[balls - 1]`), with no handicap.
 fn setup_of(a: &'static Kit, b: &'static Kit, balls: u8, seed: u64) -> Setup {
     Setup {
@@ -21,7 +21,7 @@ fn setup_of(a: &'static Kit, b: &'static Kit, balls: u8, seed: u64) -> Setup {
             balls,
             ..BarSettings::DEFAULT
         },
-        clock: clock_of(30),
+        clock: clock_of(31),
         handicap: [1.0, 1.0],
         dmg_scale: 1.0,
         seed,
@@ -412,22 +412,22 @@ fn what_a_blow_is_made_of() {
         f.m.turns[0].hits[0].damage
     };
     let ones = [1.0; 3];
-    let one = blow(ones, 30, 1, false);
+    let one = blow(ones, 31, 1, false);
     assert!(spread_of(one, 130.0 * TEAM[0]), "{one}");
     for (got, want) in [
-        (blow([1.2, 1.0, 1.0], 30, 1, false), 1.2),
-        (blow([1.0, 1.5, 1.0], 30, 1, false), 1.5),
-        (blow([1.0, 1.0, 0.8], 30, 1, false), 0.8),
+        (blow([1.2, 1.0, 1.0], 31, 1, false), 1.2),
+        (blow([1.0, 1.5, 1.0], 31, 1, false), 1.5),
+        (blow([1.0, 1.0, 0.8], 31, 1, false), 0.8),
         (blow(ones, 44, 1, false), 13.0 / 18.5),
-        (blow(ones, 30, 1, true), WEAK),
-        // at 0:36 and at 0:44
-        (blow(ones, 30, 10, false), LOUD[1]),
-        (blow(ones, 30, 12, false), LOUD[2]),
+        (blow(ones, 31, 1, true), WEAK),
+        // at 0:37 and at 0:45
+        (blow(ones, 31, 10, false), LOUD[1]),
+        (blow(ones, 31, 12, false), LOUD[2]),
     ] {
         assert!((got / one - want).abs() < 1e-9, "{got} is not {want} of {one}");
     }
     assert_eq!(ko_turns(&clock_of(44)), [18, 19]);
-    assert_eq!((scale(&clock_of(30), 0), scale(&clock_of(30), 9)), (TEAM[0], TEAM[3]));
+    assert_eq!((scale(&clock_of(31), 0), scale(&clock_of(31), 9)), (TEAM[0], TEAM[3]));
 }
 
 /// Each blow draws its spread, within 15 % either way: 30 seeds' first blows are 30 numbers, some far to each side.

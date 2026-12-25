@@ -477,12 +477,12 @@ fn dive_ko(d: &Told) -> Option<usize> {
     d.marks.iter().position(|m| m.ko)
 }
 
-/// A bar's length in seconds, read off a Bar Fight's turn `i` (its place in the turns, from 0) whose first hit lands
-/// at `t` s: turn `n` (from 1) lands it `2 n - 1` bars after the game's lead-in (none), so the turn runs from `t` less a
-/// bar (its aim) to `t` and a bar (its end). None where that makes no sense: a time that is not a finite number above zero.
-pub fn turn_bar(i: usize, t: f64) -> Option<f32> {
-    let bars = bf_barfight::time::LEAD_IN as usize + 2 * i + 1;
-    let bar = (t / bars as f64) as f32;
+/// A bar's length in seconds, read off turn `i` (its place in the turns, from 0) of the Bar Fight `s`: turn `n` (from 1)
+/// lands its first hit `2 n - 1` bars after the fight starts, where turn 1 aims, so the turn runs from a bar before that
+/// hit (its aim) to a bar after it (its end). None where that makes no sense: a turn that is not there, or whose hit does
+/// not land after the fight's start.
+pub fn turn_bar(s: &StoryView, i: usize) -> Option<f32> {
+    let bar = ((s.turns.get(i)?.t - s.t_fight) / (2 * i + 1) as f64) as f32;
     (bar.is_finite() && bar > 0.0).then_some(bar)
 }
 
@@ -491,7 +491,7 @@ pub fn turn_bar(i: usize, t: f64) -> Option<f32> {
 fn ko_mark(s: &StoryView) -> Option<(usize, f32)> {
     ko(s)?;
     let i = s.turns.iter().position(|m| m.ko)?;
-    Some((i, turn_bar(i, s.turns[i].t)?))
+    Some((i, turn_bar(s, i)?))
 }
 
 /// Where a Bar Fight's K.O. turn `i` ends (its hit bar's end, or the K.O. when that comes later): the end of its
@@ -532,7 +532,7 @@ pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
         let moments = (s.turns.iter().enumerate())
             .filter(|(_, m)| m.pops > 0 || m.glasses > 0 || m.special.is_some())
             .filter_map(|(k, m)| {
-                let (t, bar) = (m.t as f32, turn_bar(k, m.t)?);
+                let (t, bar) = (m.t as f32, turn_bar(s, k)?);
                 Some((t - BAR_MARGIN, t + bar + BAR_MARGIN))
             });
         let ko_turn = (s.turns[i].t as f32 - bar, end);
@@ -898,8 +898,8 @@ mod tests {
         }
     }
 
-    /// A scripted Bar Fight, 3 a side, bars 2 s long: side A (odd turns) beats side B (even turns) at turn 13
-    /// (0:50) with 212 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
+    /// A scripted Bar Fight, 3 a side, bars 2 s long, turn 1 aiming at 0:00: side A (odd turns) beats side B (even turns)
+    /// at turn 13 (0:50) with 212 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
     /// one of B's balls in turns 5, 11 and 13 (the K.O.), B one of A's in turn 8; the specials are A's LV2 and LV3
     /// (turns 7 and 9) and B's LV2, LV3 and low (turns 8, 10 and 12); turn 3 only hits cover. It earns no tag.
     fn bar_view() -> StoryView {
@@ -927,7 +927,7 @@ mod tests {
             score: 3.0,
             fits: true,
             misses: Vec::new(),
-            t_fight: 2.0,
+            t_fight: 0.0,
             lead: vec![
                 (2.0, -9.0),
                 (6.0, -4.0),
@@ -1158,8 +1158,8 @@ mod tests {
                 assert!(inside(t), "{bars} bars: {what}, {t:.3} s, is in no span of {spans:?}");
             }
             // the bar each turn reads off its first hit, as the turn strip does
-            for (i, m) in s.turns.iter().enumerate() {
-                let read = turn_bar(i, m.t).expect("a bar");
+            for i in 0..s.turns.len() {
+                let read = turn_bar(&s, i).expect("a bar");
                 assert!(
                     (f64::from(read) - bar).abs() < 1e-5,
                     "{bars} bars, turn {}: {read}",
@@ -1167,9 +1167,16 @@ mod tests {
                 );
             }
         }
-        assert_eq!(turn_bar(0, f64::NAN), None);
-        assert_eq!(turn_bar(3, 0.0), None);
-        assert_eq!(turn_bar(3, -8.0), None);
+        // a fight that starts later has the same bars, and a turn that hits before it starts, or never, has none
+        let mut s = bar_view();
+        s.t_fight = 2.0;
+        s.turns.iter_mut().for_each(|m| m.t += 2.0);
+        assert!((0..13).all(|i| turn_bar(&s, i).is_some_and(|bar| near(bar, 2.0))));
+        assert_eq!(turn_bar(&s, 13), None);
+        for t in [2.0, -8.0, f64::NAN] {
+            s.turns[3].t = t;
+            assert_eq!(turn_bar(&s, 3), None, "{t}");
+        }
     }
 
     /// A Bar Fight card's three moments: the first ball popped, the hardest hit on another ball, the K.O., in their order.

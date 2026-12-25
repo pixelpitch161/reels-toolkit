@@ -100,7 +100,8 @@ fn points() -> Vec<(f64, f64)> {
 fn an_aim_is_a_lit_spot_in_a_coloured_night_and_never_stands_still() {
     for k in [1, 6] {
         let pic = picture(k);
-        // normal attacks (a special brings its own light), but the first turn's: over that one's aim lies the bill
+        // normal attacks (a special brings its own light), but the match's first: the camera stands on the opening picture
+        // through that one's aim
         let shots = played(&pic).filter(|turn| matches!(turn.play, Play::Shot));
         let mut colour = Vec::new();
         for turn in shots.skip(1).take(3) {

@@ -303,7 +303,7 @@ impl AppState {
 
     /// What feeds the fight of `d` apart from its pair and handicap, in words: "34 bars", and when either fighter's
     /// notes are its weapon "34 bars, big_top loop 1, music seed 7" (`FightKey`); a Bar Fight's start with the game
-    /// and its settings ("Bar Fight, 3 a side, cover 0.5, mix 0.5, 34 bars").
+    /// and its settings ("Bar Fight, 3 a side, cover 0.5, mix 0.5, 35 bars").
     fn fed_words(&self, d: &Draft) -> String {
         let Some(key) = self.key_of(d) else {
             return String::new();

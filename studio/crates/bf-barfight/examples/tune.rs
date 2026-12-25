@@ -4,7 +4,7 @@
 //! team size and cover.
 //!
 //! ```text
-//! cargo run --release -p bf-barfight --example tune -- [--bars 31] [--balls 3] [--cover 0.5] [--seeds 40] [--write]
+//! cargo run --release -p bf-barfight --example tune -- [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write]
 //!     [--rounds 6] [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1] [--only <FIGHTER>] [--table]
 //! ```
 //!
@@ -13,7 +13,7 @@
 //! special against its fighter's ordinary shot, who wins, how many seeds fit, each next to its aim. A change of the
 //! rules is judged by it.
 //!
-//! **The fighters.** It plays every ordered pair of the 50 kits at the setting given (the desk's by default: 31 bars,
+//! **The fighters.** It plays every ordered pair of the 50 kits at the setting given (the desk's by default: 30 bars,
 //! 3 a side, cover 0.5; the mix is always 0.5), `--seeds` matches a pair from seed `1 << 40` on, and prints each
 //! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, and what a
 //! firing of each of its specials took off the enemy next to its ordinary shot, then the K.O. turn histogram. With
@@ -29,7 +29,7 @@
 //! against each of the others from both sides, and no sweep. With `--write` the same rounds move its numbers alone and
 //! every other fighter's stay as they are, so no match without it changes: how a new fighter is tuned.
 //!
-//! **The sweep.** Then, at bars 24, 31, 36 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
+//! **The sweep.** Then, at bars 24, 30, 37 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
 //! 350 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
 //! table, so every kit is side A of 7 pairs and side B of 7, and no two pairs are the same two kits. At each setting it
 //! reports the most common K.O. turn, the share of matches whose K.O. falls on a K.O. turn ([`ko_turns`]) and
@@ -82,7 +82,7 @@ const ENOUGH: usize = 8;
 /// The cover's mix: the desk's default, at every setting.
 const MIX: f64 = 0.5;
 /// The sweep's bar counts.
-const SWEEP_BARS: [u32; 4] = [24, 31, 36, 44];
+const SWEEP_BARS: [u32; 4] = [24, 30, 37, 44];
 /// The sweep's cover amounts.
 const SWEEP_COVER: [f64; 3] = [0.0, 0.5, 1.0];
 /// The sweep's pairs: each kit against the kits this many places on in the table.
@@ -98,11 +98,11 @@ const ENDS: usize = 5;
 /// The table's pairs: each kit against the kit this many places on.
 const TABLE_STEP: usize = 23;
 /// The table's bar counts with two K.O. turns, at which either side can end it: whoever opens must not decide it.
-const TWO_KO_TURNS: [u32; 8] = [31, 36, 38, 40, 41, 43, 44, 45];
+const TWO_KO_TURNS: [u32; 8] = [30, 32, 35, 37, 39, 40, 42, 44];
 /// The file the powers are written to.
 const POWER_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/power.json");
 
-const USAGE: &str = "usage: tune [--bars 31] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--rounds 6] \
+const USAGE: &str = "usage: tune [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--rounds 6] \
                      [--threads N] [--no-sweep | --sweep-only] [--team a,b,c,d] [--only FIGHTER] [--table]";
 
 /// A fighter's four numbers, as `data/power.json` holds them: its power, then its LV2's, LV3's and low special's.
@@ -192,7 +192,7 @@ impl Opts {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts, String> {
         let mut o = Opts {
             setting: Setting {
-                bars: 31,
+                bars: 30,
                 balls: 3,
                 cover: 0.5,
             },
@@ -1139,7 +1139,7 @@ mod tests {
         let pairs = [(0, 1), (1, 0), (5, 30), (48, 2), (17, 9)];
         let settings = [
             Setting {
-                bars: 31,
+                bars: 30,
                 balls: 3,
                 cover: 0.5,
             },
@@ -1184,9 +1184,9 @@ mod tests {
     #[test]
     fn sweep_clocks() {
         for (bars, ko) in [
-            (24, vec![11]),
-            (31, vec![13, 14]),
-            (36, vec![15, 16]),
+            (24, vec![10]),
+            (30, vec![12, 13]),
+            (37, vec![15, 16]),
             (44, vec![18, 19]),
         ] {
             let clock = Setting {
@@ -1333,7 +1333,7 @@ mod tests {
             (o.setting, o.seeds, o.write, o.rounds, o.fighters, o.sweep, o.team),
             (
                 Setting {
-                    bars: 31,
+                    bars: 30,
                     balls: 3,
                     cover: 0.5
                 },
@@ -1358,7 +1358,7 @@ mod tests {
         assert_eq!(o.only.map(|k| KITS[k].fighter), Some("VOICE"));
         assert_eq!((o.write, o.fighters, o.sweep), (true, true, false));
         for bad in [
-            "--bars 19",
+            "--bars 18",
             "--balls 5",
             "--cover 2",
             "--seeds 0",

@@ -50,7 +50,7 @@ impl fmt::Display for BarError {
             BarError::Boxing => write!(f, "This fight file is a boxing fight, not a Bar Fight"),
             BarError::Fighters => write!(f, "A Bar Fight needs exactly two fighters"),
             BarError::NoKit(name) => write!(f, "{name} has no Bar Fight moves yet"),
-            BarError::Tempo => write!(f, "Bar Fight needs a faster tempo (at least 77 bpm)"),
+            BarError::Tempo => write!(f, "Bar Fight needs a faster tempo (at least 73 bpm)"),
         }
     }
 }
@@ -94,6 +94,7 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::LEAD_IN;
 
     /// A boxing fight of the Studio's: FLUTE vs CLARINET at 132 bpm, handicaps 5.3 and 0.36.
     const BOXING: &str = include_str!("../../../fights/flute_vs_clarinet.toml");
@@ -114,7 +115,7 @@ mod tests {
     }
 
     /// The set-up reads the file: its fighters and their kits in order, its settings, its handicaps (1.0 for one it
-    /// leaves out), its damage scale and the seed; at 118 bpm the clock is Bar Fight's, 31 bars.
+    /// leaves out), its damage scale and the seed; at 118 bpm the clock is Bar Fight's, 30 bars.
     #[test]
     fn setup_reads_the_fight_file() {
         let mut ff = bar_file("TRUMPET", "TUBA", 118.0);
@@ -134,7 +135,7 @@ mod tests {
                 mix: 1.0
             }
         );
-        assert_eq!((s.clock.bars, s.clock), (31, clock_at(118.0)));
+        assert_eq!((s.clock.bars, s.clock), (30, clock_at(118.0)));
         assert_eq!((s.handicap, s.dmg_scale, s.seed), ([5.3, 0.36], 0.75, 77));
         ff.handicap = vec![0.8];
         assert_eq!(Setup::from_fight_file(&ff, 77).map(|s| s.handicap), Ok([0.8, 1.0]));
@@ -174,21 +175,21 @@ mod tests {
             assert_eq!(e.to_string(), "A Bar Fight needs exactly two fighters");
         }
         let e: &dyn std::error::Error = &BarError::Tempo;
-        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 77 bpm)");
+        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 73 bpm)");
     }
 
-    /// R13: a tempo with no K.O. turn is refused in plain words. At 19 bars turn 8's first hit lands at 0:48.2 and turn
-    /// 9's at 0:54.6, either side of the window; at 77 bpm (20 bars) turn 9's lands at 0:51.9, and every faster tempo has
+    /// R13: a tempo with no K.O. turn is refused in plain words. At 18 bars turn 7's first hit lands at 0:47.4 and turn
+    /// 8's at 0:54.2, either side of the window; at 73 bpm (19 bars) turn 8's lands at 0:51.4, and every faster tempo has
     /// a K.O. turn.
     #[test]
     fn setup_refuses_a_tempo_with_no_ko_turn() {
         let clock = |tempo| Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", tempo), 1).map(|s| s.clock);
-        let slow = Clock::of_tempo(75.0).with_lead(0);
-        assert_eq!((slow.bars, ko_turns(&slow)), (19, vec![]));
-        let e = clock(75.0).expect_err("too slow");
+        let slow = Clock::of_tempo(71.0).with_lead(LEAD_IN);
+        assert_eq!((slow.bars, ko_turns(&slow)), (18, vec![]));
+        let e = clock(71.0).expect_err("too slow");
         assert_eq!(e, BarError::Tempo);
-        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 77 bpm)");
-        for tempo in 77..=300 {
+        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 73 bpm)");
+        for tempo in 73..=300 {
             let c = clock(f64::from(tempo)).expect("fast enough");
             assert!(!ko_turns(&c).is_empty(), "{tempo} bpm: {} bars", c.bars);
         }

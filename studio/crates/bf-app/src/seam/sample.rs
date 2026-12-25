@@ -378,10 +378,10 @@ fn lead_changes(lead: &[(f32, f32)]) -> Vec<f32> {
     changes
 }
 
-/// `seed`'s [`story`] as a Bar Fight, for the screens' tests: 3 a side at 118 bpm (30 bars, a bar 61/30 s long), the
-/// winners' side shooting the odd turns of 13, the K.O. in turn 13 (0:50.8) with 412 shown HP left. A ball pops in
-/// turns 5, 8, 11 and 13, the specials come in turns 7 to 10 (LV2, then LV3) and 12 (the losers' low special), and
-/// turn 3's shot only hits cover.
+/// `seed`'s [`story`] as a Bar Fight, for the screens' tests: 3 a side at 118 bpm (30 bars, a bar 61/30 s long; turn 1
+/// aims in the second), the winners' side shooting the odd turns of 13, the K.O. in turn 13 (0:52.9) with 412 shown HP
+/// left. A ball pops in turns 5, 8, 11 and 13, the specials come in turns 7 to 10 (LV2, then LV3) and 12 (the losers'
+/// low special), and turn 3's shot only hits cover.
 pub fn bar_story(seed: u64) -> StoryView {
     let s = story(seed);
     let winners = s.winner.map_or(0, |w| u8::from(w == 1));
@@ -399,7 +399,7 @@ pub fn bar_story(seed: u64) -> StoryView {
     };
     let turns = (1..=13u32)
         .map(|n| TurnMark {
-            t: f64::from(2 * n - 1) * bar,
+            t: f64::from(2 * n) * bar,
             side: if n % 2 == 1 { winners } else { 1 - winners },
             ball: ((n - 1) / 2 % 3) as u8,
             damage: if n == 3 { 0.0 } else { 60.0 + 30.0 * f64::from(n % 4) },
@@ -415,7 +415,8 @@ pub fn bar_story(seed: u64) -> StoryView {
         })
         .collect();
     StoryView {
-        t_ko: Some(25.0 * bar),
+        t_fight: bar,
+        t_ko: Some(26.0 * bar),
         winner_hp: 412.0,
         hp_x: 10.0,
         game: Game::BarFight,

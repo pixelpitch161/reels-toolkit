@@ -1,5 +1,5 @@
 //! The Bar Fight render job end to end (the Bar Fight plan's Task 19): short clips of the sample Bar Fight (three
-//! TRUMPETs against three TUBAs, seed 24) encoded for real at 30 and 60 frames a second, and what the job refuses
+//! TRUMPETs against three TUBAs, seed 537) encoded for real at 30 and 60 frames a second, and what the job refuses
 //! before any work. The whole 61 s video is `bf-cli`'s `bar_fight_whole_render`.
 //!
 //! Every test writes only under its own folder in Cargo's temporary folder for tests (`CARGO_TARGET_TMPDIR`), named
@@ -27,7 +27,7 @@ fn lock() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The sample Bar Fight and its match: TUBA wins by K.O. on turn 13.
+/// The sample Bar Fight and its match: TUBA wins by K.O. on turn 12.
 struct Sample {
     ff: FightFile,
     m: Arc<Match>,
@@ -38,7 +38,7 @@ static SAMPLE: LazyLock<Sample> = LazyLock::new(|| {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let ff = FightFile::parse(&text).expect("the sample parses");
     let m = bf_content::bar_match(&ff, ff.seed.expect("the sample's seed")).expect("the sample's match");
-    assert_eq!((m.seed, m.ko_turn), (24, Some(13)), "the sample's match");
+    assert_eq!((m.seed, m.ko_turn), (537, Some(12)), "the sample's match");
     Sample { ff, m: Arc::new(m) }
 });
 
@@ -272,7 +272,7 @@ fn bar_job_makes_a_clip() {
 }
 
 /// A clip at 60 fps: the same match drawn twice as often (frame 1476 is 24.60 s at 60), here half a second about the
-/// K.O. of 49.19 s.
+/// last pop, at 49.05 s.
 #[test]
 fn bar_job_makes_a_60_fps_clip() {
     let _guard = lock();
@@ -325,7 +325,7 @@ fn bar_job_refuses_before_any_work() {
     let e = job(&s.ff, other, None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(
-        e.to_string().contains("seed 25") && e.to_string().contains("seed 24"),
+        e.to_string().contains("seed 25") && e.to_string().contains("seed 537"),
         "{e}"
     );
 

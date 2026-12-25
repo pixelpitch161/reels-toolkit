@@ -7,7 +7,7 @@
 //!   each ball jumps on its note, wet ink runs out from it and the line is inked on to the next; then the two sides pull
 //!   back and go for each other: glass bangs on glass as VS slams on beat 3, and once more on beat 4 ([`lunge`]).
 //! - A quarter of a beat after beat 4 it is torn along its bar line ([`Bill::tear`]): the halves fly apart, and the
-//!   balls drop to their places on the page, where turn 1's shot is on its way already.
+//!   balls drop to their places on the page. It has gone when turn 1 starts to aim, on bar 2's one.
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
 //!   mark in each. Over its last beat the inks run out, the balls drop on and the title falls, to hit on frame 0: the
 //!   video does not end, it starts the next fight.

@@ -177,7 +177,7 @@ fn the_ask_can_be_read() {
             let (won, photo, ask) = (won.expect("a headline"), photo.expect("a photo"), ask.expect("an ask"));
             let gone = times.last + FILLS_AT * times.bar / 4.0;
             assert!(
-                gone - ask >= 3.0 && won <= photo && photo < ask && ask - won >= times.bar / 4.0,
+                gone - ask >= 3.0 && won <= photo && photo < ask && ask - won >= times.bar / 4.0 - 1e-9,
                 "{bars} bars, a K.O. at {ko:.2}: headline {won:.2}, photo {photo:.2}, ask {ask:.2} to {gone:.2}"
             );
             n += 1;

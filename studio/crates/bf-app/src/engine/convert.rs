@@ -1713,6 +1713,8 @@ mod tests {
         d.seed = Some(7);
         d.game = Game::BarFight;
         d.bar = bar;
+        // (a count that Bar Fight plays as it is: 34 bars it plays at 35)
+        d.bars = 35;
         let ff = fight_file(&d).expect("a Bar Fight file");
         assert_eq!((ff.game, ff.bar), (Game::BarFight, bar));
         let text = ff.to_toml();

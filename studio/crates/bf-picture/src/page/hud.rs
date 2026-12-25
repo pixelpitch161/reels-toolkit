@@ -63,6 +63,8 @@ const TURNS_UP: f64 = 0.94;
 const OFF_MAT: f64 = 7.0;
 /// How far the edge of the screen may push it at its own ball, in pixels, until it has gone.
 const PUSHED: f64 = 12.0;
+/// How many pixels beside a special's slip it is let up past it to the rail.
+const BESIDE: f64 = 24.0;
 /// The places tried for it round its ball: how far apart, in radians; and what each costs: a pixel on its own ball's mat,
 /// on another ball, on another number, and a step away from the first place.
 const STEP: f64 = dmath::PI / 8.0;
@@ -446,6 +448,7 @@ impl Hud {
     pub(crate) fn numbers(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, view: (f64, f64, f64)) {
         let beat = pic.m.clock.bar / 4.0;
         let inks = Ink::of(pic.art.colors);
+        let keeps = slip::keeps(pic, t);
         for (k, n) in self.nums.iter().enumerate().filter(|(_, n)| n.t <= t && t < n.until) {
             let u = t - n.t;
             let mut a = ((n.until - t) / GOES).min(1.0);
@@ -463,7 +466,7 @@ impl Hud {
             let half = half_box(n, pic.art.number_size);
             let (from, far, takes) = CLIMBS;
             let climbed = far * ease((u / beat - from) / takes);
-            let at = in_zone((c.0 + by.0, c.1 + by.1 - climbed), half);
+            let at = under_slip(in_zone((c.0 + by.0, c.1 + by.1 - climbed), half), half, keeps);
             // (one that the edge of the screen pushes over its own ball, as the camera leaves that, goes)
             let clear = |(x, y): (f64, f64)| (x.abs() - half.0).max(y.abs() - half.1);
             let meant = clear(by).min(clear((by.0, by.1 - climbed)));
@@ -756,6 +759,17 @@ fn in_zone(at: (f64, f64), half: (f64, f64)) -> (f64, f64) {
         SAFE.2
     };
     (at.0.clamp(f64::from(SAFE.0) + half.0, f64::from(right) - half.0), y)
+}
+
+/// `at` moved down so that a box of the half size `half` round it hangs under the special's slip that `keeps` the room
+/// over it ([`slip::keeps`]): a number whose ball the camera leaves behind up there does not lie over the name. Up to
+/// [`BESIDE`] pixels beside the slip it is moved the less of the way the farther it is.
+fn under_slip((x, y): (f64, f64), half: (f64, f64), keeps: Option<((f64, f64), f64)>) -> (f64, f64) {
+    let Some(((from, to), foot)) = keeps else {
+        return (x, y);
+    };
+    let aside = (x - half.0 - to).max(from - x - half.0).max(0.0);
+    (x, y + (1.0 - aside / BESIDE).max(0.0) * (foot + half.1 - y).max(0.0))
 }
 
 /// How many pixels the boxes `a` and `b` share.

@@ -11,7 +11,7 @@ use crate::music::bar::{BarScore, BarTurn, Blow, Breath, Force, Replay, SEAM_IN,
 use crate::music::blow::{self, Kit, Weight};
 use crate::music::{MusicCtx, MusicError};
 use crate::polish::Late;
-use crate::polish::blows::{Aim, Hush, LateHit, Ride, Who};
+use crate::polish::blows::{Aim, Hush, LETS_GO, LateHit, Ride, Who};
 use crate::traits::Bed;
 use crate::{heard, synth};
 
@@ -168,7 +168,7 @@ pub fn late(
         }
     }
     if let Some((from, to)) = score.last_breath() {
-        desk.lid(from, to, SILENCE, SILENCE + LIFTED);
+        desk.breath(from, to, SILENCE);
     }
     desk.acts();
     desk.moments(bed)?;
@@ -257,7 +257,24 @@ impl Desk<'_> {
     }
 
     fn lid(&mut self, from: f64, to: f64, lufs: f64, top: f64) {
-        self.out.hushes.push(Hush { from, to, lufs, top });
+        self.out.hushes.push(Hush {
+            from,
+            to,
+            lufs,
+            top,
+            breath: false,
+        });
+    }
+
+    /// A held breath, `lufs` loud, before a blow.
+    fn breath(&mut self, from: f64, to: f64, lufs: f64) {
+        self.out.hushes.push(Hush {
+            from,
+            to,
+            lufs,
+            top: lufs + LIFTED,
+            breath: true,
+        });
     }
 
     /// Two full glasses that bang together at `t`: in the chord, and lower than the winners' [`Desk::clinks`].
@@ -340,8 +357,14 @@ impl Desk<'_> {
             self.lid(aim, end, FLIGHT + level, top);
             return;
         }
+        // (where the band plays on through the breath, its stroke on the first instant of it is a part of it)
+        let ahead = if turn.breath(ko) == Breath::PlaysOn {
+            LETS_GO
+        } else {
+            0.0
+        };
         // the call, its flight and the answer each stay under the blow
-        let (breath, half) = (one - beat / 2.0, aim + 2.0 * beat);
+        let (breath, half) = (one - beat / 2.0 - ahead, aim + 2.0 * beat);
         self.lid(aim, half, CALL + level, top);
         self.lid(half, breath, FLIGHT + level, top);
         if !ko {
@@ -373,7 +396,7 @@ impl Desk<'_> {
                 Breath::Hats => HATS + softer,
                 Breath::PlaysOn => PLAYS_ON + softer,
             };
-            self.lid(breath, one, lufs, lufs + LIFTED);
+            self.breath(breath, one, lufs);
         }
         for &t in &turn.knocks {
             self.push(t, blow::tick(), [false; 2], Aim::Alone(KNOCK));

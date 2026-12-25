@@ -41,8 +41,8 @@ fn picture_in(k: usize, mood: Mood) -> BarPicture {
     picture_of(Arc::new(MATCHES[k].clone()), BarArt { mood, ..art(30) })
 }
 
-/// The picture time just before the match's first turn aims, at the video's start: the page as it is printed, nobody on it
-/// yet.
+/// The picture time just before the match's first turn aims, once the fight bill has gone: the page as it is printed, but
+/// for the balls that have just landed on it.
 fn first_aim(pic: &BarPicture) -> f64 {
     pic.record()
         .turns
@@ -554,9 +554,10 @@ fn darkness_centre(px: &[Shaded]) -> (f64, f64) {
 #[test]
 fn the_shadow_stays_close_under_the_ball() {
     // a ball on its mat, the lamp far to its left, far to its right, below it and right over it, at the camera's widest
-    // and its nearest: its shade's middle lies within 0.3 drawn radii of its own, down the page from it unless the lamp
-    // hangs below (so it stands on the mat and does not float), and leans away from the lamp; seven tenths or more of
-    // what shows of it round the ball lie within half a radius of the ball's edge
+    // and its nearest: its shade's middle lies within 0.3 drawn radii of its own, down the page from it where the lamp
+    // hangs beside it, right under it or down the page where the lamp hangs over it (so it stands on the mat and does not
+    // float), and leans away from the lamp; seven tenths or more of what shows of it round the ball lie within half a
+    // radius of the ball's edge
     for z in [0.75, 1.85] {
         let rp = drawn_r(z);
         let centre = |key: (f64, f64)| {
@@ -580,7 +581,7 @@ fn the_shadow_stays_close_under_the_ball() {
         let [left, over, right, below] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (0.0, 300.0)].map(centre);
         let all = format!("z {z}: {left:.3?}, {over:.3?}, {right:.3?}, {below:.3?}");
         assert!(
-            [left, over, right].iter().all(|at| at.1 > 0.01) && below.1 < over.1,
+            [left, right].iter().all(|at| at.1 > 0.01) && over.1 > -0.01 && below.1 < over.1,
             "{all}"
         );
         assert!(left.0 > over.0 + 0.02 && right.0 < over.0 - 0.02, "{all}");

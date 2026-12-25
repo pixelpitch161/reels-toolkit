@@ -1063,7 +1063,7 @@ impl<'m> Plan<'m> {
         let turn = &self.m.turns[k];
         let shooter = turn.ball.filter(|_| turn.play != Play::Over)?;
         if k == 0 {
-            // the first turn aims in the opening bar: the opening picture has everybody in it
+            // the first turn aims in the opening picture: it has everybody in it
             return Some(self.opening);
         }
         let filmed = Filmed::of(&turn.play);

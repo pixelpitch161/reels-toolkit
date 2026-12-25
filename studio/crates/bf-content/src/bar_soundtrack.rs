@@ -713,8 +713,8 @@ pub(crate) mod tests {
     use bf_sound::music::player::part_note;
     use bf_sound::voice::engine2::play::Play as Note;
 
-    /// The Studio's FLUTE vs TROMBONE as a Bar Fight, `balls` a side, at its tempo (34 bars, the K.O. window turn
-    /// 14), with no handicap.
+    /// The Studio's FLUTE vs TROMBONE as a Bar Fight, `balls` a side, at its tempo (35 bars, the K.O. window turns 14 and
+    /// 15), with no handicap.
     pub(crate) fn bar_file(balls: u8) -> FightFile {
         let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the fight");
         ff.game = Game::BarFight;

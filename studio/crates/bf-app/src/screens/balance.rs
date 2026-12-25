@@ -858,17 +858,17 @@ fn ko_by_turn_chart(ui: &mut Ui, draft: &Draft, stats: Option<&BalanceStats>, w:
 mod tests {
     use super::*;
 
-    /// A Bar Fight at 34 bars (17 turns, the K.O. on turn 15, at 0:52): its numbers count turns, and only the fights
-    /// with a K.O.
+    /// A Bar Fight at 35 bars (17 turns, the K.O. on turn 14 or 15, at 0:49 or 0:52): its numbers count turns, and only
+    /// the fights with a K.O.
     #[test]
     fn a_bar_fights_kos_are_counted_in_turns() {
         let mut draft = crate::fixtures::base::vm().draft;
         draft.game = Game::BarFight;
-        draft.bars = 34;
+        draft.bars = 35;
         let mut stats = crate::seam::sample::stats();
         stats.ko_hist = vec![0; BARS];
-        // turn 13 lands at 0:44.9, turn 14 at 0:48.4 and turn 15 at 0:52.0
-        for (second, fights) in [(44, 5), (48, 30), (52, 60)] {
+        // turn 13 lands at 0:45.3, turn 14 at 0:48.8 and turn 15 at 0:52.3
+        for (second, fights) in [(45, 5), (48, 30), (52, 60)] {
             stats.ko_hist[(second - FIRST_SECOND) as usize] = fights;
         }
         stats.no_ko_share = 0.05;
