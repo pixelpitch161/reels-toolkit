@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
 use crate::music::bar::{BarScore, SEAM_IN};
-use crate::music::dive::{DiveScore, DiveTurn, Force, TAPE_STOP, fits_tape_stop};
+use crate::music::dive::{DiveScore, DiveTurn, Force, TAPE_STOP, Walk, fits_tape_stop};
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
@@ -791,7 +791,7 @@ fn blows(score: &DiveScore, turn: &DiveTurn) -> Vec<(f64, Blow)> {
 /// Stage Dive ([`crate::music::dive`]): the band's part under a match ([`Bed::play_dive`]).
 impl LayeredBed {
     /// Bar `bar` of `section`'s groove, in the groove's feel: no note written in one of `still` (where the band stands
-    /// still) and none ringing into one ([`rested`]), none from the last knock-out at `ko` on, and none sooner than
+    /// still) and none ringing into one ([`rested`]), nor in one of `thin` but the drums' and the bass's, none from the last knock-out at `ko` on, and none sooner than
     /// [`SEAM_IN`], where the video loops.
     fn play_dive_bar(
         &self,
@@ -799,7 +799,7 @@ impl LayeredBed {
         mix: &mut Mix,
         bar: usize,
         section: Section,
-        still: &[(f64, f64)],
+        [still, thin]: [&[(f64, f64)]; 2],
         ko: f64,
     ) -> Played {
         let grid = &ctx.show.grid;
@@ -819,7 +819,12 @@ impl LayeredBed {
                     continue;
                 }
                 let t = t.max(SEAM_IN);
-                if let Some(dur) = rested(at, t, h.len * grid.s16, still) {
+                let Some(dur) = rested(at, t, h.len * grid.s16, still) else {
+                    continue;
+                };
+                let chords = layer.kind.tonal() && layer.kind != LayerKind::Bass;
+                let left = if chords { rested(at, t, dur, thin) } else { Some(dur) };
+                if let Some(dur) = left {
                     self.play_note(ctx, mix, i, (t, h.midi, dur, vel), None)?;
                 }
             }
@@ -827,9 +832,8 @@ impl LayeredBed {
         Ok(())
     }
 
-    /// What keeps time while the band stops for the special of `turn`: under an LV2 the hi-hat of the fight's own
-    /// groove (plain eighths where it has none), under an LV3 and a LOW a stroke of it on each beat, as a drummer counts
-    /// in. A band with neither a kit nor percussion is silent.
+    /// What keeps time while the band stops for the special of `turn`: the hi-hat of the fight's own groove (plain eighths
+    /// where it has none). A band with neither a kit nor percussion is silent.
     fn play_count(&self, ctx: &MusicCtx, mix: &mut Mix, score: &DiveScore, turn: &DiveTurn) -> Played {
         let Some((i, hat)) = self.hat_layer() else {
             return Ok(());
@@ -839,21 +843,14 @@ impl LayeredBed {
             return Ok(());
         };
         let t0 = grid.bar_t(bar as f64);
-        let beats = |every: usize| -> Vec<Hit> {
-            (0..16)
-                .step_by(every)
-                .map(|s| hit(s as u32, hat, 1.0, if s % 4 == 0 { 0.55 } else { 0.45 }))
-                .collect()
-        };
-        let hats = if turn.force == Force::Hard {
-            beats(4)
-        } else {
-            let plan = self.plan(Section::Fight, bar);
-            let d = plan.layers.iter().find(|(j, _)| *j == i).map_or(1, |&(_, d)| d);
-            let mut own = self.groove_hits(i, d, &[], false, bar);
-            own.retain(|h| h.midi == hat);
-            if own.is_empty() { beats(2) } else { own }
-        };
+        let plan = self.plan(Section::Fight, bar);
+        let d = plan.layers.iter().find(|(j, _)| *j == i).map_or(1, |&(_, d)| d);
+        let mut hats = self.groove_hits(i, d, &[], false, bar);
+        hats.retain(|h| h.midi == hat);
+        if hats.is_empty() {
+            let vel = |s: u32| if s % 4 == 0 { 0.55 } else { 0.45 };
+            hats = (0..16).step_by(2).map(|s| hit(s, hat, 1.0, vel(s))).collect();
+        }
         for (n, h) in hats.into_iter().enumerate() {
             let at = t0 + self.swung(h.s16) * grid.s16;
             if score.start(turn) - 1e-6 <= at && at < score.big_beat(turn).min(score.ko) - 1e-6 {
@@ -957,6 +954,14 @@ impl Bed for LayeredBed {
     fn band_lows(&self) -> &'static [&'static str] {
         self.groove.map_or(&[], |g| g.lows)
     }
+    fn rhythm(&self) -> Vec<&'static str> {
+        // (a bus the kit shares with others is the kit's)
+        let plays = |bus: &str| {
+            let on = || self.layers.iter().filter(|l| l.bus == bus).map(|l| l.kind);
+            on().any(|k| !k.tonal()) || (on().next().is_some() && on().all(|k| k == LayerKind::Bass))
+        };
+        self.buses.iter().map(|(b, _)| *b).filter(|b| plays(b)).collect()
+    }
     fn band_room(&self) -> Option<crate::polish::BandRoom> {
         self.groove.and_then(|g| g.room)
     }
@@ -1033,9 +1038,9 @@ impl Bed for LayeredBed {
     fn play_bar_fight(&self, ctx: &MusicCtx, mix: &mut Mix, score: &BarScore) -> Played {
         self.play_match(ctx, mix, score)
     }
-    /// Stage Dive: the fight's groove from the opening to the last knock-out, with each turn's hits ([`Blow`]). It
-    /// stops for a special from the start of the turn to its hit, with only its hi-hat to keep time, and rests a beat
-    /// after everybody who goes out, a moment after they are hit, so the hit still sounds. The last knock-out gets the
+    /// Stage Dive: the fight's groove from the opening to the last knock-out, with each turn's hits ([`Blow`]). A few
+    /// times it stops for a special from the start of the turn to its hit, with only its hi-hat to keep time, or goes on
+    /// with its drums and bass alone ([`DiveScore::walks`]), and it rests a beat after everybody who goes out, a moment after they are hit, so the hit still sounds. The last knock-out gets the
     /// whole band's hit, and every bus tape-stops with it. Then the victory layers for the two victory bars and the
     /// fight's groove again up to the last bar, which is boxing's last bar (the bed's build into frame 0), so the end
     /// runs straight back into the opening groove.
@@ -1051,16 +1056,16 @@ impl Bed for LayeredBed {
             ));
         }
         let ko = score.ko;
-        let still = score.rests();
+        let (still, thin) = (score.rests(), score.thins());
         let last = score.n_bars.saturating_sub(1);
         for bar in 0..last {
             if grid.bar_t(bar as f64) >= ko - 1e-9 {
                 break;
             }
-            self.play_dive_bar(ctx, mix, bar, Section::Fight, &still, ko)?;
+            self.play_dive_bar(ctx, mix, bar, Section::Fight, [&still, &thin], ko)?;
         }
-        for turn in &score.turns {
-            if turn.force.stops() {
+        for (turn, walk) in score.turns.iter().zip(score.walks()) {
+            if walk == Walk::Stops {
                 self.play_count(ctx, mix, score, turn)?;
             }
             for (t, blow) in blows(score, turn) {
@@ -1083,7 +1088,7 @@ impl Bed for LayeredBed {
             } else {
                 Section::Fight
             };
-            self.play_dive_bar(ctx, mix, bar, section, &[], f64::INFINITY)?;
+            self.play_dive_bar(ctx, mix, bar, section, [&[], &[]], f64::INFINITY)?;
         }
         self.last_bars(ctx, mix)
     }

@@ -188,9 +188,8 @@ pub fn bar_score(m: &Match) -> BarScore {
                 side: t.side.index() as u8,
                 aim_bar: m.clock.aim_bar(t.n) as usize,
                 level,
-                // the first special of its level on a side, and every last resort
-                event: level == Some(3)
-                    || (level.is_some_and(|l| l > 0) && call.as_ref().is_some_and(|c| c.before == 0)),
+                // (chosen below)
+                event: false,
                 through: call.as_ref().is_some_and(Call::through),
                 knocks: call.as_ref().map_or(Vec::new(), |c| {
                     // (steps are the shooter's own notes)
@@ -209,7 +208,7 @@ pub fn bar_score(m: &Match) -> BarScore {
             }
         })
         .collect();
-    BarScore {
+    let mut score = BarScore {
         bar: m.clock.bar,
         n_bars: m.clock.bars as usize,
         lineup,
@@ -220,7 +219,9 @@ pub fn bar_score(m: &Match) -> BarScore {
         clinks: Vec::new(),
         victory: None,
         replay: None,
-    }
+    };
+    score.choose_events();
+    score
 }
 
 /// When the winners' glasses meet in the two bars of victory from the bar `victory` on, seconds: two or three that are

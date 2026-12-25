@@ -904,7 +904,7 @@ impl Form2 {
         // (its own notes are what the band makes room for)
         for name in names.iter().filter(|n| *n != bus) {
             let drums = ["drum", "perc", "kit", "hat"].iter().any(|d| name.contains(d));
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for d in &plan.dips {
                 let to = if *name == foe {
                     d.foe

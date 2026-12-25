@@ -6,8 +6,8 @@ use bf_dive::setup::Pick;
 use bf_dive::stage::PLAIN;
 use bf_sound::mix::Mix;
 use bf_sound::music::Samples;
-use bf_sound::music::dive::bend_down;
-use bf_sound::music::layers::{HAT, Instrument, KICK, LayeredBed, SNARE};
+use bf_sound::music::dive::{self, Walk, bend_down};
+use bf_sound::music::layers::{HAT, Instrument, KICK, LayerKind, LayeredBed, SNARE};
 use bf_sound::music::player::part_note;
 use bf_sound::music::written::{NoteKind, WrittenNote};
 use bf_sound::traits::Bed;
@@ -590,11 +590,12 @@ fn band(bed: &LayeredBed, ctx: &MusicCtx, score: &DiveScore) -> Mix {
     mix
 }
 
-/// The band stops for every special from the start of its turn to its hit, only the hi-hat counting, and is back on the
-/// very beat of the hit with a kick and a snare; and it rests a beat where somebody goes out.
+/// The band stops for a few of a match's hardest specials, from the start of the turn to its hit, only the hi-hat
+/// counting; under some others only the drums and the bass play; and it is back on the very beat of every special's hit
+/// with a kick and a snare. It rests a beat where somebody goes out.
 #[test]
 fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
-    let mut stopped = 0;
+    let (mut stopped, mut specials) = (0, 0);
     for Fight { what, mut ff, m } in fights()
         .into_iter()
         .filter(|f| ["duel", "four", "six"].contains(&f.what.as_str()))
@@ -614,16 +615,20 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
                 .any(|h| (h - t).abs() < 1e-3)
         };
         let booms = |t: f64| score.booms.iter().any(|b| (b.0 - t).abs() < 1e-3);
-        for turn in score
-            .turns
-            .iter()
-            .filter(|t| t.force.stops() && score.big_beat(t) <= score.ko)
+        assert!(score.stops().len() <= dive::STOPS);
+        for (turn, walk) in (score.turns.iter().zip(score.walks()))
+            .filter(|(t, _)| t.force >= Force::Strong && score.big_beat(t) <= score.ko)
         {
-            stopped += 1;
+            specials += 1;
+            stopped += usize::from(walk == Walk::Stops);
             let (from, big) = (score.start(turn), score.big_beat(turn));
-            for (name, _) in bed.layer_kinds() {
+            for (name, kind) in bed.layer_kinds() {
                 for (t, notes) in onsets(&mix, name, from + push, big - push) {
-                    let counts = name == "drums" && notes == HAT;
+                    let counts = match walk {
+                        Walk::PlaysOn => true,
+                        Walk::Thins => matches!(kind, LayerKind::Drums | LayerKind::Perc | LayerKind::Bass),
+                        Walk::Stops => name == "drums" && notes == HAT,
+                    };
                     assert!(
                         counts || hit_at(t) || booms(t),
                         "{what}: the {name} plays {notes} at {t:.3} s, in the stop from {from:.3} to {big:.3} s"
@@ -649,7 +654,11 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
             }
         }
     }
-    assert!(stopped >= 10, "only {stopped} specials");
+    assert!(specials >= 10, "only {specials} specials");
+    assert!(
+        (1..=specials / 2).contains(&stopped),
+        "{stopped} stops for {specials} specials"
+    );
 }
 
 /// Whether each instrument of `m` stands where boxing's master aims it over the band: within 1.5 dB of its own aim,

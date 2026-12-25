@@ -44,6 +44,7 @@ pub mod layers;
 mod num;
 mod played;
 pub mod player;
+pub mod quiet;
 mod shape;
 pub mod signal;
 pub mod style;

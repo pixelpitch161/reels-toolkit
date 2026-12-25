@@ -9,8 +9,9 @@
 //! - **each turn** is three beats of walking and the big beat, the one of the next bar, where the hit lands
 //!   ([`DiveTurn`]). Only its fighter plays the tune: the composer wrote it from the steps and the hits. The band keeps
 //!   its groove and hits with the big beat, and lightly with the hits around it;
-//! - **a special** stops the band while its fighter walks ([`DiveScore::stops`]); only the hi-hat keeps time, and the
-//!   band crashes back in on the big beat, hardest for an LV3 and a LOW ([`Force`]);
+//! - **a special** gets a crash of the band on its big beat, hardest for an LV3 and a LOW ([`Force`]). The band plays on
+//!   under the walk to nearly all of them ([`Walk`]): under some of the hardest only the drums and the bass do, and a few
+//!   times a match it stops, with only the hi-hat to keep time ([`DiveScore::stops`]);
 //! - **whoever goes out** plays one note of its own that falls an octave until the crowd catches it ([`Fall`]); the
 //!   band's groove rests for that beat, and glass rings where it lands;
 //! - **the last knock-out** gets the whole band's hit, and the tape stops with it; the last one falls over the silence.
@@ -43,18 +44,30 @@ pub enum Force {
     Soft,
     /// An ability that hits: a plain kick and snare.
     Plain,
-    /// An LV2: the band stops while its fighter walks and crashes back in.
+    /// An LV2: the band crashes.
     Strong,
     /// An LV3 or a LOW: the hardest of all, by the whole band.
     Hard,
 }
 
-impl Force {
-    /// Whether the band stops while the fighter walks: a special's turn.
-    pub fn stops(self) -> bool {
-        self >= Force::Strong
-    }
+/// What the band does while a turn's fighter walks (Aedan, Dec 25, 2026: too many attacks cut out the music; sometimes, or
+/// some of the instruments, is fine).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Walk {
+    /// It plays on.
+    #[default]
+    PlaysOn,
+    /// Only its drums and its bass play on.
+    Thins,
+    /// It stops, and only the hi-hat counts.
+    Stops,
 }
+
+/// How often in a match the band stops for a walk at the most, and how many bars lie between two at the least.
+pub const STOPS: usize = 3;
+pub const STOPS_APART: usize = 8;
+/// How many bars lie between a walk under which the band thins out and the one before that it gave way to.
+pub const THINS_APART: usize = 4;
 
 /// One turn that has a bar of its own. Its times are in seconds.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -137,13 +150,46 @@ impl DiveScore {
         self.big_beat(t) - WALK * self.beat()
     }
 
-    /// Where the band stops for a special, from the start of its turn to its hit.
-    pub fn stops(&self) -> Vec<(f64, f64)> {
+    /// What the band does under the walk of each of the turns: it only ever gives way to an LV3 or a LOW.
+    pub fn walks(&self) -> Vec<Walk> {
+        let (mut stops, mut stopped, mut gave) = (0, None, None);
+        let far = |last: Option<usize>, bar: usize, apart: usize| last.is_none_or(|b| bar >= b + apart);
         self.turns
             .iter()
-            .filter(|t| t.force.stops())
-            .map(|t| (self.start(t), self.big_beat(t)))
+            .map(|t| {
+                if t.force < Force::Hard {
+                    Walk::PlaysOn
+                } else if stops < STOPS && far(stopped, t.bar, STOPS_APART) {
+                    stops += 1;
+                    (stopped, gave) = (Some(t.bar), Some(t.bar));
+                    Walk::Stops
+                } else if far(gave, t.bar, THINS_APART) {
+                    gave = Some(t.bar);
+                    Walk::Thins
+                } else {
+                    Walk::PlaysOn
+                }
+            })
             .collect()
+    }
+
+    /// The walks under which the band does `what`, from the start of each turn to its hit.
+    fn under(&self, what: Walk) -> Vec<(f64, f64)> {
+        let turns = self.turns.iter().zip(self.walks());
+        turns
+            .filter(|(_, w)| *w == what)
+            .map(|(t, _)| (self.start(t), self.big_beat(t)))
+            .collect()
+    }
+
+    /// Where the band stops for a special, from the start of its turn to its hit.
+    pub fn stops(&self) -> Vec<(f64, f64)> {
+        self.under(Walk::Stops)
+    }
+
+    /// Where only the band's drums and bass play, from the start of a special's turn to its hit.
+    pub fn thins(&self) -> Vec<(f64, f64)> {
+        self.under(Walk::Thins)
     }
 
     /// Everywhere the band's groove is still before the last knock-out: the [`DiveScore::stops`], and the beat somebody
@@ -340,4 +386,35 @@ pub fn fall_note(ctx: &MusicCtx, pp: &str, f: &Fall) -> Result<(Vec<f64>, f64), 
 /// `x` is empty.
 pub fn bend_down(x: &[f64], fall: f64) -> Result<Vec<f64>, MusicError> {
     shape::bend(x, FALL_BEND, 0.0, fall)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Most specials leave the band playing: only an LV3 or a LOW ever takes some of it away, all of it a few times a
+    /// match and far apart.
+    #[test]
+    fn the_band_stops_rarely() {
+        let match_of = |force: Force| DiveScore {
+            bar: 2.0,
+            turns: (1..31)
+                .map(|bar| DiveTurn {
+                    bar,
+                    force,
+                    ..DiveTurn::default()
+                })
+                .collect(),
+            ..DiveScore::default()
+        };
+        for soft in [Force::Nothing, Force::Soft, Force::Plain, Force::Strong] {
+            assert!(match_of(soft).walks().iter().all(|w| *w == Walk::PlaysOn), "{soft:?}");
+        }
+        let hard = match_of(Force::Hard);
+        let stops: Vec<f64> = hard.stops().iter().map(|s| s.1 / hard.bar).collect();
+        assert_eq!(stops, [1.0, 9.0, 17.0]);
+        let thins: Vec<f64> = hard.thins().iter().map(|s| s.1 / hard.bar).collect();
+        assert_eq!(thins, [5.0, 13.0, 21.0, 25.0, 29.0]);
+        assert_eq!(hard.rests(), hard.stops());
+    }
 }

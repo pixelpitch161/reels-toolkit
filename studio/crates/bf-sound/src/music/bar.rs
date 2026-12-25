@@ -90,7 +90,8 @@ pub struct BarTurn {
     /// What the shooter fired: 0 its ordinary attack, 1 to 3 its LV2, LV3 or last special; `None` where nothing was
     /// fired (a lost turn).
     pub level: Option<u8>,
-    /// The match stands still for it: the side's first LV2, its first LV3, every last special.
+    /// The match stands still for it: the band leaves out its whole aim bar. Once a side at the most
+    /// ([`BarScore::choose_events`]).
     pub event: bool,
     /// The call sounds through the breath before the blow (a horn's rip, a glissando, an endless note): the band drops
     /// out under it instead.
@@ -222,12 +223,54 @@ impl BarTurn {
     pub fn special(&self) -> bool {
         self.level.is_some_and(|l| l > 0)
     }
+
+    /// What the band does in the breath before the turn's blow; at the K.O. (`ko`) it is silent.
+    pub fn breath(&self, ko: bool) -> Breath {
+        match self.level {
+            _ if ko || self.event => Breath::Silent,
+            Some(2..) => Breath::Hats,
+            _ => Breath::PlaysOn,
+        }
+    }
 }
+
+/// What the band does in the last eighth before a blow (Aedan, Dec 25, 2026: too many attacks cut out the music; sometimes,
+/// or some of the instruments, is fine).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Breath {
+    /// It plays on, a little softer: before an ordinary shot and an LV2.
+    PlaysOn,
+    /// Only its hats go on: before an LV3 and a last resort.
+    Hats,
+    /// Nobody plays: before the K.O. and where the match stands still.
+    Silent,
+}
+
+/// How many turns lie between two for which the match stands still, at the least.
+pub const EVENTS_APART: usize = 5;
 
 impl BarScore {
     /// Whether the opening is the first turn's aim bar (the video starts in it) or a bar of its own before it.
     pub fn opens_aiming(&self) -> bool {
         self.turns.first().is_some_and(|t| t.aim_bar == 0)
+    }
+
+    /// Chooses the turns the match stands still for ([`BarTurn::event`]): each side's first last resort, or its first LV3
+    /// where it fires none, unless the match just did ([`EVENTS_APART`]).
+    pub fn choose_events(&mut self) {
+        let first = |side: u8, level: u8| {
+            let is = |t: &BarTurn| t.side == side && t.level == Some(level) && self.fires(t);
+            self.turns.iter().position(is)
+        };
+        let mut at: Vec<usize> = [0, 1]
+            .into_iter()
+            .filter_map(|side| first(side, 3).or_else(|| first(side, 2)))
+            .collect();
+        at.sort_unstable();
+        at.dedup_by(|b, a| *b < *a + EVENTS_APART);
+        for (i, t) in self.turns.iter_mut().enumerate() {
+            t.event = at.contains(&i);
+        }
     }
 
     /// Every blow of the match with its turn, in time order.
@@ -438,6 +481,45 @@ mod tests {
             }],
             ..BarScore::default()
         }
+    }
+
+    /// The match stands still once a side at the most: for its first last resort, or its first LV3 where it fires none,
+    /// and not twice in a row; never for a special that hits nothing.
+    #[test]
+    fn the_match_rarely_stands_still() {
+        let events = |fired: &[(usize, u8, u8)], misses: &[usize]| -> Vec<usize> {
+            let mut score = BarScore {
+                bar: 2.0,
+                ..BarScore::default()
+            };
+            for i in 0..14 {
+                let aim_bar = 1 + 2 * i;
+                let level = fired.iter().find(|f| f.0 == i).map_or(0, |f| f.2);
+                let side = fired.iter().find(|f| f.0 == i).map_or((i % 2) as u8, |f| f.1);
+                let t = (aim_bar + 1) as f64 * score.bar;
+                let blows = if misses.contains(&i) {
+                    Vec::new()
+                } else {
+                    vec![Blow { t, ..Blow::default() }]
+                };
+                score.turns.push(BarTurn {
+                    side,
+                    aim_bar,
+                    level: Some(level),
+                    blows,
+                    ..BarTurn::default()
+                });
+            }
+            score.choose_events();
+            (0..14).filter(|&i| score.turns[i].event).collect()
+        };
+        assert_eq!(events(&[(2, 0, 1), (3, 1, 1)], &[]), [0; 0]);
+        assert_eq!(
+            events(&[(2, 0, 2), (4, 0, 3), (6, 0, 3), (11, 1, 2), (13, 1, 2)], &[]),
+            [4, 11]
+        );
+        assert_eq!(events(&[(6, 0, 3), (9, 1, 3)], &[]), [6]);
+        assert_eq!(events(&[(4, 0, 3), (6, 0, 3)], &[4]), [6]);
     }
 
     /// A band that plays boxing only is refused in plain words, never a panic; so are parts out of order.

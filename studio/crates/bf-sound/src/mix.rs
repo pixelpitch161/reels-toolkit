@@ -119,6 +119,8 @@ pub struct Mix {
     soft: bool,
     /// Where buses are turned down once they are finished, by bus ([`Mix::ride`]).
     rides: BTreeMap<String, Vec<Ride>>,
+    /// The buses that are held ([`Mix::hold`]), each with what has been asked of it: a gain a frame, none while nobody asked.
+    held: BTreeMap<String, Option<Vec<[f64; 2]>>>,
 }
 
 /// How long a one-voice note takes to fade out when the next one begins ([`Mix::note`]), in seconds.
@@ -143,6 +145,7 @@ impl Mix {
             queue: BTreeMap::new(),
             soft: false,
             rides: BTreeMap::new(),
+            held: BTreeMap::new(),
         }
     }
 
@@ -184,6 +187,34 @@ impl Mix {
             .or_insert_with(|| vec![[0.0; 2]; len])
     }
 
+    /// The bus `name` for somebody who makes it give way: multiply its frames by the gain they shall have. It is the bus
+    /// itself, but while the bus is held ([`Mix::hold`]) it is only what is asked of it: frames of 1, on which the asked
+    /// gains gather until [`Mix::let_go`]. So whoever makes the band give way must do it through here, and never add a
+    /// sound to what this gives.
+    pub fn gives_way(&mut self, name: &str) -> &mut Vec<[f64; 2]> {
+        if !self.held.contains_key(name) {
+            return self.bus_mut(name);
+        }
+        let len = self.bus(name).map_or(self.ns + SR * 6, <[_]>::len);
+        let asked = self.held.get_mut(name).expect("a held bus");
+        asked.get_or_insert_with(|| vec![[1.0; 2]; len])
+    }
+
+    /// Holds the buses `names`: from here on what makes them give way ([`Mix::gives_way`], [`Mix::ride`]) is only written
+    /// down. Sounds are placed on them as ever.
+    pub fn hold<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        for name in names {
+            self.held.entry(name.to_string()).or_insert(None);
+        }
+    }
+
+    /// Ends [`Mix::hold`]: the gains asked of each held bus that anybody asked something of, for the caller to grant
+    /// ([`crate::music::quiet`]).
+    pub fn let_go(&mut self) -> BTreeMap<String, Vec<[f64; 2]>> {
+        let held = std::mem::take(&mut self.held);
+        held.into_iter().filter_map(|(name, x)| Some((name, x?))).collect()
+    }
+
     /// The names of the buses, in the order they were created (as Python's `mix.buses` iterates).
     pub fn bus_names(&self) -> Vec<&str> {
         self.order.iter().map(String::as_str).collect()
@@ -193,6 +224,9 @@ impl Mix {
     /// over the band ([`crate::polish`]), so a silence is no reason to turn anybody up or down for the rest of the fight.
     /// The bus itself is left as it is. (Only the Composed arrangement's master knows rides.)
     pub fn ride(&mut self, name: &str, rides: &[Ride]) {
+        if self.held.contains_key(name) {
+            return Ride::over(rides, self.gives_way(name));
+        }
         self.rides.entry(name.to_string()).or_default().extend_from_slice(rides);
     }
 

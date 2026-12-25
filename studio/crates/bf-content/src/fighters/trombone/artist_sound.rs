@@ -1057,7 +1057,7 @@ impl ArtistPart {
         let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         // (its own sounds and the effects are what the band makes room for; in a full silence the effects go too)
         for name in names.iter().filter(|n| *n != bus) {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for d in &plan.dips {
                 let fx = name == "fx";
                 let z = match d.hush {

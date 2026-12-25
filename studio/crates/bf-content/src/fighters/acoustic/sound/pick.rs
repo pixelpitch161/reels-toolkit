@@ -104,7 +104,7 @@ impl Dip {
 fn hush(mix: &mut Mix, dips: &[Dip], but: &[&str]) {
     let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
     for name in names.iter().filter(|n| !but.contains(&n.as_str())) {
-        let b = mix.bus_mut(name);
+        let b = mix.gives_way(name);
         for d in dips.iter().filter(|d| d.z > d.a) {
             let i0 = (d.a.max(0.0) * SRF) as usize;
             let i1 = ((((d.z + d.back) * SRF).max(0.0)) as usize).min(b.len());

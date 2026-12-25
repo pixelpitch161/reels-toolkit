@@ -476,6 +476,13 @@ pub trait Bed: Send + Sync {
         &[]
     }
 
+    /// The buses of the band's drums and bass, which go on when the others step out ([`crate::music::quiet`]). Default: those
+    /// of its buses that are called so.
+    fn rhythm(&self) -> Vec<&'static str> {
+        let called = |b: &str| ["drum", "kit", "perc", "hat", "bass"].iter().any(|n| b.contains(n));
+        self.buses().iter().map(|(b, _)| *b).filter(|b| called(b)).collect()
+    }
+
     /// The band's own room under Composed (Voice Engine 2, stage 7; a theme's groove holds it). Default: none.
     fn band_room(&self) -> Option<crate::polish::BandRoom> {
         None

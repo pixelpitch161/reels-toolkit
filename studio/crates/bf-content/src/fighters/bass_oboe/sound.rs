@@ -1012,7 +1012,7 @@ impl Sound for BassOboeSound {
         }
         let names: Vec<String> = mix.bus_names().iter().map(|s| s.to_string()).collect();
         for name in &names {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for &w in &quiet {
                 let to = ((w.1 * SRF) as usize).min(b.len());
                 for (i, s) in b.iter_mut().enumerate().take(to).skip((w.0 * SRF) as usize) {

@@ -21,7 +21,7 @@ use bf_core::rng::Generator;
 use bf_core::show::{IMPACT_FALL, IMPACT_STAGGER, impact_landings};
 
 use crate::mix::{Mix, Sig};
-use crate::music::{MusicCtx, MusicError, ROAR_SEED, player, roar, shared_events};
+use crate::music::{MusicCtx, MusicError, ROAR_SEED, player, quiet, roar, shared_events};
 use crate::synth::{self, FILTER_O, THUD_DUR, THUD_F0, THUD_F1, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED};
 use crate::traits::{Bed, Sound};
 
@@ -114,6 +114,10 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
     let stops: Vec<f64> = sounds.iter().flat_map(|s| s.stops(ctx)).collect();
     ctx.set_fighter_stops(stops)?;
     bed.fight(ctx, &mut mix, bar_ko)?;
+    // the band is held while the parts play: how far it gives way to them is not theirs to say (`music/quiet.rs`)
+    let theirs = [a.bus(ctx), b.bus(ctx), "fx".to_string(), "solo".to_string()];
+    let band = bed.buses().iter().map(|(bus, _)| *bus);
+    mix.hold(band.filter(|bus| theirs.iter().all(|t| t != bus)));
     // #53: a fighter can set up cross-fighter music first (a line override for the other one).
     for s in sounds {
         s.prepare(ctx, bed)?;
@@ -146,6 +150,7 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
     let tw = ctx.q16(show.t_ko + 1.3);
     sounds[show.win].stinger(ctx, bed, &mut mix, tw)?;
     mix.settle();
+    quiet::grant(&mut mix, &bed.rhythm(), beat, show.t_ko);
     bed.stinger(ctx, &mut mix, tw)?;
     let t_solo = show.t_solo;
     bed.after_ko(ctx, &mut mix, bar_ko, tw, t_solo)?;

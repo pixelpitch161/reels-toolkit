@@ -1,16 +1,17 @@
 //! Bar Fight's band (design section 7, and `r09-sound.md` 3.2 of the better version): the layers of a Composed bed
 //! under a match of two-bar turns ([`Bed::play_bar_fight`]).
 //!
-//! The band makes room for the blows: it plays the groove of the fight, lets go in the breath before each, leaves the
-//! blow's own instant to the blow's kit and its strike ([`crate::music::late`]) with the bass alone under it, and is
-//! back on the next eighth. It stops for a side's first special of each level and for every last resort, and it rests
-//! a beat after a pop. In the last turns all its layers are in.
+//! The band plays the groove of the fight and makes room for the blows: it leaves each blow's own instant to the blow's
+//! kit and its strike ([`crate::music::late`]) with the bass alone under it, and is back on the next eighth. It plays
+//! through the breath before a blow, but for the hardest specials' ([`BarTurn::breath`]); it stops a bar long only once a
+//! side at the most ([`BarScore::choose_events`]), and it rests a beat after a pop. In the last turns all its layers are
+//! in.
 //!
 //! [`Bed::play_bar_fight`]: crate::traits::Bed::play_bar_fight
 
 use super::{BarPlan, CLAP, CRASH, KICK, LayerKind, LayeredBed, SNARE, Section, band_hit};
 use crate::mix::Mix;
-use crate::music::bar::{BarScore, BarTurn, SEAM_IN, What, wound_down};
+use crate::music::bar::{BarScore, BarTurn, Breath, SEAM_IN, What, wound_down};
 use crate::music::{MusicCtx, MusicError};
 use crate::traits::{Bed, Played};
 
@@ -29,7 +30,7 @@ const OCTAVE: f64 = 0.7;
 struct Free {
     /// The empty beats of the pops: no note is written in one and none rings into one.
     rests: Vec<(f64, f64)>,
-    /// The breaths before the blows, each with whether the kit goes on in it, quietly.
+    /// The breaths before the blows in which the band lets go, each with whether the kit goes on in it, quietly.
     breaths: Vec<(f64, f64, bool)>,
     /// The blows: the kit's own strokes by them are the blow's.
     blows: Vec<f64>,
@@ -228,7 +229,10 @@ impl LayeredBed {
                 continue;
             };
             let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
-            free.breaths.push((one - eighth, one, !turn.special() && !ko));
+            match turn.breath(ko) {
+                Breath::PlaysOn => {}
+                hush => free.breaths.push((one - eighth, one, hush == Breath::Hats)),
+            }
             // (at the K.O. everybody plays)
             if !ko {
                 free.strikes.push((first.t, first.t + eighth));
@@ -361,9 +365,8 @@ mod tests {
         }]
     }
 
-    /// The band lets go before every blow: before an ordinary one the hats alone go on, before a special nothing does;
-    /// and at the blow itself the kit is the blow's own. A side's first special stops it a bar long; a later one only
-    /// for the breath.
+    /// The band plays on up to an ordinary blow and an LV2; before an LV3 the hats alone go on; and at the blow itself the
+    /// kit is the blow's own. Where the match stands still it stops a bar long.
     #[test]
     fn the_band_makes_room_for_the_blow() {
         let ep = episode();
@@ -380,12 +383,27 @@ mod tests {
             let all = ["drums", "bass"].map(|bus| onsets(mix, bus, t0 - push(), t1 - push()));
             all.into_iter().flatten().map(|(_, m)| m).collect()
         };
-        let (shot, special, first) = (turn(0, false), turn(1, false), turn(1, true));
-        let [shot, special, first] = [shot, special, first].map(|t| band(&ctx, t, None));
+        let all = [turn(0, false), turn(1, false), turn(2, false), turn(3, true)];
+        let [shot, special, hard, stops] = all.map(|t| band(&ctx, t, None));
         let before = |mix: &Mix| plays(mix, one - eighth, one);
-        assert!(before(&shot).iter().all(|&m| m == HAT), "{:?}", before(&shot));
-        assert!(before(&special).is_empty() && before(&first).is_empty());
-        for (mix, what) in [(&shot, "a shot"), (&special, "a special")] {
+        let lost = band(&ctx, BarTurn::default(), None);
+        for mix in [&shot, &special] {
+            assert_eq!(before(mix), before(&lost), "the groove goes on");
+        }
+        let breaths = |turn: BarTurn| {
+            let score = BarScore {
+                bar: grid.bar,
+                turns: vec![BarTurn { aim_bar: 3, ..turn }],
+                ..BarScore::default()
+            };
+            bed().free(&score).breaths
+        };
+        assert!(breaths(turn(0, false)).is_empty() && breaths(turn(1, false)).is_empty());
+        assert_eq!(breaths(turn(2, false)), [(one - eighth, one, true)]);
+        assert_eq!(breaths(turn(3, true)), [(one - eighth, one, false)]);
+        assert!(before(&hard).iter().all(|&m| m == HAT), "{:?}", before(&hard));
+        assert!(before(&stops).is_empty());
+        for (mix, what) in [(&shot, "a shot"), (&special, "an LV2"), (&hard, "an LV3")] {
             assert!(
                 !plays(mix, aim, one - eighth).is_empty(),
                 "{what}: no groove under its aim"
@@ -397,10 +415,7 @@ mod tests {
                 "{what}: the band is not back"
             );
         }
-        assert!(
-            plays(&first, aim, one).is_empty(),
-            "a first special does not stop the band"
-        );
+        assert!(plays(&stops, aim, one).is_empty(), "the band does not stop");
         assert!(
             plays(&shot, 0.0, grid.bar).is_empty(),
             "the band plays under the opening"
