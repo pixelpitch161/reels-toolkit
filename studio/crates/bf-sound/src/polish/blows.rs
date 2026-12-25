@@ -51,6 +51,9 @@ const UNDER_ALONE: f64 = -3.0;
 const BLOCK: f64 = 0.2;
 /// How long a ride takes to move, seconds: a step of half a wave clicks, this does not.
 const EASE: f64 = 0.008;
+/// How long the notes before a [`Hush`] take to let go, seconds: so much of its start is not measured. A stroke that falls
+/// on the start of one is under it only where the hush starts so much sooner.
+pub const LETS_GO: f64 = 2.0 * EASE;
 /// How often the sides are put in their place over the band and the bed is held down again.
 const HOLDS: usize = 2;
 /// How often the blows are laid on, mastered and measured before the last time.
@@ -102,6 +105,9 @@ pub struct Hush {
     pub lufs: f64,
     /// The loudest it may be in the finished video, LUFS.
     pub top: f64,
+    /// Whether it is the breath before a blow, which must stay under its `top` for the blow to step out of it. The other
+    /// lids are nearly the whole match: what they take the whole is turned up by.
+    pub breath: bool,
 }
 
 /// How loud a late sound is.
@@ -435,7 +441,7 @@ fn loudest(weighed: &[[f64; 2]], block: usize) -> f64 {
 /// off. Its loudest [`BLOCK`] counts, not its mean.
 fn over(weighed: &[[f64; 2]], hush: &Hush, lid: f64, g: f64) -> f64 {
     // the notes before it need a moment to let go, and the blow after it is not part of it
-    let part = heard::span(weighed, hush.from + 2.0 * EASE, hush.to - EASE);
+    let part = heard::span(weighed, hush.from + LETS_GO, hush.to - EASE);
     if part.is_empty() {
         return 0.0;
     }
@@ -479,11 +485,12 @@ pub(super) fn lay_on(
     // the breaths and lids, measured on what the rides left. A side whose turns are the loud ones comes out of the rides
     // and from under the lids in another place over the band: it is put back, and what that lifts is held again
     let nothing = Late::default();
-    let hold = |m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, lid: fn(&Hush) -> f64, g: f64| {
+    let hold = |m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, breaths: bool, lid: fn(&Hush) -> f64, g: f64| {
         let weighed = heard::k_weight(m);
         let held: Vec<(f64, f64, f64)> = late
             .hushes
             .iter()
+            .filter(|h| h.breath || !breaths)
             .map(|h| (h.from, h.to, -over(&weighed, h, lid(h), g)))
             .filter(|&(_, _, db)| db < 0.0)
             .collect();
@@ -493,7 +500,7 @@ pub(super) fn lay_on(
     for _ in 0..HOLDS {
         super::hold_balance(m, stems, plan, Some(late), &over_band, false);
         let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
-        hold(m, stems, |h| h.lufs, g);
+        hold(m, stems, false, |h| h.lufs, g);
     }
 
     let mut strikes = strikes.map(|x| if x.is_empty() { vec![[0.0; 2]; n] } else { fold(&x) });
@@ -503,9 +510,12 @@ pub(super) fn lay_on(
         pressed_as_one(&mut strikes, hit);
     }
     // once the blows are laid on it is known how far the whole is turned up in the end: what of the bed then stands
-    // over its top is held once more, and they are laid on what is left
-    let (_, g) = settled(m, &pieces(m, &hits, &strikes), &strikes, 1);
-    hold(m, stems, |h| h.top, g);
+    // over its top is held once more, and they are laid on what is left. That is a softer whole, which is turned up
+    // further, and the breaths with it: they alone are held again (all the lids together would only chase the loudness)
+    for breaths in [false, true] {
+        let (_, g) = settled(m, &pieces(m, &hits, &strikes), &strikes, 1);
+        hold(m, stems, breaths, |h| h.top, g);
+    }
     let pieces = pieces(m, &hits, &strikes);
     let (gains, _) = settled(m, &pieces, &strikes, ROUNDS);
     ridden(m, stems, plan, &nothing, &ducks(&pieces, &gains));
@@ -810,6 +820,7 @@ mod tests {
                     to,
                     lufs: -40.0,
                     top: -38.0,
+                    breath: true,
                 })
                 .to_vec(),
             ..Late::default()
@@ -837,6 +848,43 @@ mod tests {
                 own - rest
             );
         }
+    }
+
+    /// What the lids over the rest of the match take, the whole is turned up by: the breath before a blow is under its top in
+    /// the finished sound all the same.
+    #[test]
+    fn a_breath_is_under_its_top_in_the_finished_sound() {
+        let n = frames(8.0);
+        let band = noise(n, 0.08, 3);
+        let mut stems: BTreeMap<String, Stereo> = [("drums".to_string(), band.clone())].into();
+        let mut m = band;
+        let lid = |from: f64, to: f64, lufs: f64, top: f64, breath: bool| Hush {
+            from,
+            to,
+            lufs,
+            top,
+            breath,
+        };
+        let late = Late {
+            hits: vec![LateHit {
+                t: 4.0,
+                kit: noise(frames(0.4), 0.3, 5),
+                strikes: [false; 2],
+                aim: Aim::Blow(-10.0),
+            }],
+            hushes: vec![
+                lid(0.0, 3.75, -16.0, -15.5, false),
+                lid(3.75, 4.0, -19.0, -18.0, true),
+                lid(4.0, 8.0, -16.0, -15.5, false),
+            ],
+            ..Late::default()
+        };
+        let silent = [0, 1].map(|_| vec![[0.0; 2]; n]);
+        lay_on(&mut m, &mut stems, silent, &plan(), &late, [None; 2], 0.0);
+        let mut each: Vec<&mut Stereo> = stems.values_mut().collect();
+        loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
+        let breath = level(&m, 3.75 + LETS_GO, 4.0 - EASE);
+        assert!((-18.5..-17.8).contains(&breath), "{breath:.2}");
     }
 
     /// Behind a wall the bed has only its lows, before and after it nothing changes, and the buses still add up to it.

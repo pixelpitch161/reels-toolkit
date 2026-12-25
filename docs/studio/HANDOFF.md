@@ -2099,8 +2099,9 @@ some of the instruments of the music, but right now it's too much". It holds for
 - **Stage Dive.** `DiveScore::walks`: only an LV3 or a LOW ever takes the band away; at most three full stops a match, eight
   bars apart, and drums and bass alone under some of the others.
 - **Bar Fight.** `BarScore::choose_events`: the band stops for a whole aim bar once a side at the most. `BarTurn::breath`: it
-  plays through the eighth before an ordinary shot and an LV2. An attack's `.band(..)` room (`composer2/strikes/rows/`) is
-  granted in full about once in five turns, else 6 dB (`music/late.rs`, `granted`).
+  plays through the eighth before an ordinary shot and an LV2, held under the blow in the finished sound (`Hush::breath` in
+  `polish/blows.rs`: the master measures it once more after everything else). An attack's `.band(..)` room
+  (`composer2/strikes/rows/`) is granted in full about once in five turns, else 6 dB (`music/late.rs`, `granted`).
 
 ## Bar Fight (Dec 17)
 
