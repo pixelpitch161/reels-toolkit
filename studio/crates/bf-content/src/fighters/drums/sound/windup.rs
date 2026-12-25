@@ -1204,15 +1204,16 @@ impl<'a, 'c> Toy<'a, 'c> {
             (self.t_ko - 0.01, 1.0),
         ]);
         for name in all.iter().filter(|n| *n != "fx") {
-            let bus = mix.bus_mut(name);
             if DRUMMERS.contains(&name.as_str()) {
-                aside.on(bus);
+                // (for the whole fight: the toy is the kit)
+                aside.on(mix.bus_mut(name));
             }
+            let bus = mix.gives_way(name);
             for r in &self.rides {
                 r.on(bus);
             }
             for &(a, z) in &self.tins {
-                tin(bus, a, z);
+                tin(mix.bus_mut(name), a, z);
             }
         }
         for s in self.struck {
@@ -1228,7 +1229,7 @@ fn silence(mix: &mut Mix, stills: &[Ride]) {
         return;
     }
     for name in names(mix) {
-        let bus = mix.bus_mut(&name);
+        let bus = mix.gives_way(&name);
         for r in stills {
             r.on(bus);
         }

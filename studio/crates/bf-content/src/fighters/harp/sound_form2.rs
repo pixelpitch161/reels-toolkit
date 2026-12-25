@@ -1132,7 +1132,7 @@ pub(super) fn give_way(part: &HarpSound, ctx: &MusicCtx, mix: &mut Mix) -> Playe
     let own = part.bus(ctx);
     let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
     for name in names.iter().filter(|n| **n != own && *n != "fx") {
-        let bus = mix.bus_mut(name);
+        let bus = mix.gives_way(name);
         for h in &quiet {
             let at = |t: f64| (t.max(0.0) * SRF) as usize;
             let (from, to) = (at(h[0].0), at(h[h.len() - 1].0).min(bus.len()));

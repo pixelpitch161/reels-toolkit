@@ -1422,11 +1422,11 @@ impl TenorSaxSound {
         let everybody = of(Who::Everybody);
         let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         for name in &names {
-            give(mix.bus_mut(name), &everybody);
+            give(mix.gives_way(name), &everybody);
             if *name == own {
-                give(mix.bus_mut(name), &of(Who::Tune));
+                give(mix.gives_way(name), &of(Who::Tune));
             } else if *name == enemy {
-                give(mix.bus_mut(name), &of(Who::Enemy));
+                give(mix.gives_way(name), &of(Who::Enemy));
             }
         }
         Maker::default().sound(mix, &own, cues.iter().filter(|c| c.out != Out::Fx));

@@ -951,7 +951,7 @@ pub(super) fn hush(part: &GlockenspielSound, ctx: &MusicCtx, mix: &mut Mix) {
     let sr = bf_sound::SRF;
     let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
     for name in names.iter().filter(|n| **n != own) {
-        let bus = mix.bus_mut(name);
+        let bus = mix.gives_way(name);
         for q in &quiet {
             let to = if name == "fx" { q.ding } else { q.to.max(q.ding) };
             let (i0, i1) = ((q.from * sr) as usize, ((to * sr) as usize).min(bus.len()));

@@ -304,7 +304,7 @@ impl Plan {
     fn hush(&self, mix: &mut Mix, own: &str) {
         let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         for name in &names {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for d in self.dips.iter().filter(|d| match d.who {
                 Who::Tune => name == own,
                 Who::Music => name != "fx",

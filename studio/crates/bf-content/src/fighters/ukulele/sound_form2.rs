@@ -246,7 +246,7 @@ impl<'a, 'b> Desk<'a, 'b> {
         let foe = self.ctx.bus_of(&self.ctx.show.names[1 - self.k]);
         let names: Vec<String> = self.mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         for name in names.iter().filter(|n| **n != self.bus && *n != "fx") {
-            let b = self.mix.bus_mut(name);
+            let b = self.mix.gives_way(name);
             for d in dips {
                 let floor = if *name == foe { d.foe } else { 0.0 };
                 let d = Dip {

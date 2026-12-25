@@ -227,7 +227,7 @@ const OTHER_DB: f64 = -4.0;
 const AFTER_VS: f64 = 0.75;
 
 /// What the band gives while a second act sounds, dB.
-const ACT_ROOM: f64 = -9.0;
+const ACT_ROOM: f64 = -5.0;
 
 /// What a side plays around the blows.
 struct Shot {

@@ -436,7 +436,7 @@ impl AltoClarinetSound {
         }
         let names: Vec<String> = mix.bus_names().iter().map(|s| s.to_string()).collect();
         for name in names.iter().filter(|n| *n != "solo") {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for &w in &quiet {
                 let (i0, i1) = ((w.0 * SRF) as usize, ((w.1 * SRF) as usize).min(b.len()));
                 for (i, s) in b.iter_mut().enumerate().take(i1).skip(i0) {

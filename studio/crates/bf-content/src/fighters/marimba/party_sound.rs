@@ -550,7 +550,7 @@ impl PartyPart {
         // (its own notes and the effects are what the band makes room for; in a full silence the effects go too, and what is
         // still ringing of its own)
         for name in &names {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             // (where two of them meet the deeper one counts, not both)
             let mut gains = vec![1.0_f64; b.len()];
             for d in &plan.dips {

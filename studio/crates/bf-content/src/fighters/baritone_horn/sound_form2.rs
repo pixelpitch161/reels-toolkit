@@ -478,7 +478,7 @@ impl BaritoneHornSound {
                 "fx" => Who::Fx,
                 _ => Who::Band,
             };
-            give(mix.bus_mut(name), &p.dips, who);
+            give(mix.gives_way(name), &p.dips, who);
         }
         self.form2_sound(ctx, mix, &p.cues, &own)
     }

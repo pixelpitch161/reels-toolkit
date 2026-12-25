@@ -2086,6 +2086,22 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
   crowd does for a look (`crowd_laugh`, flashbulbs on `flash_t`, signs) must be done there too.
 - The Main Event's boards and every other drawn name use `names::drawn` (FRENCH HORN, not HORN).
 
+## The music keeps playing (Dec 25)
+
+The owner, Dec 25, 2026: "too many of the attacks cut out the rest of the music. [...] They can cut out music sometimes, or
+some of the instruments of the music, but right now it's too much". It holds for every mode, fighter and rework:
+
+- **Boxing.** A fighter's part never turns the band's buses down itself with `Mix::bus_mut`: it asks with
+  **`Mix::gives_way`**, for as much and as often as its attack wants. The score holds the band's buses while the parts play
+  and `bf-sound/src/music/quiet.rs` grants the whole fight's wishes together: as a rule the band plays on a little softer;
+  now and then only its drums and bass play for up to two bars; at most twice a fight everything stops, for a beat and a
+  half. After the K.O. a part gets all it asks. (`bus_mut` is still right for a fighter's own bus.)
+- **Stage Dive.** `DiveScore::walks`: only an LV3 or a LOW ever takes the band away; at most three full stops a match, eight
+  bars apart, and drums and bass alone under some of the others.
+- **Bar Fight.** `BarScore::choose_events`: the band stops for a whole aim bar once a side at the most. `BarTurn::breath`: it
+  plays through the eighth before an ordinary shot and an LV2. An attack's `.band(..)` room (`composer2/strikes/rows/`) is
+  granted in full about once in five turns, else 6 dB (`music/late.rs`, `granted`).
+
 ## Bar Fight (Dec 17)
 
 Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
@@ -2185,7 +2201,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   - `bf-picture`: `page/`, a `BarPicture` from a `Match` and its `BarArt`; the head of `page/mod.rs` says which file draws
     what. `preview.rs` is the desk's empty page; `strike/` is what the fighters' shows are drawn with.
   - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
-    beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
+    beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a side's biggest special, a
     beat's rest and glass on a pop, the low sting, the tape stop.
   - Composer 2 (`bf-content/src/composer2/`): `turns.rs` (`write_turns`: each turn's tune for the shooter's side, a
     special's fanfare by the whole side, the opening bar's turn order and VS, the two victory bars;

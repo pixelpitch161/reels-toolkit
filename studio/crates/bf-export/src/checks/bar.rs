@@ -36,9 +36,10 @@ use bf_sound::polish::loud::{PEAK, TARGET, WITHIN};
 
 use super::{CheckResult, Kept, as_wav16, check_frames, in_turn, loop_audio, thousands};
 
-/// The least a blow steps out of the eighth before it, dB: an ordinary one, a special's, which comes out of silence.
-pub const STEP: f64 = 8.0;
-pub const STEP_SPECIAL: f64 = 18.0;
+/// The least a blow steps out of the eighth before it, dB: one of a turn (the band plays on up to most of them), and the
+/// K.O.'s, which comes out of silence.
+pub const STEP: f64 = 3.5;
+pub const STEP_KO: f64 = 18.0;
 /// The first second is at least this loud, LUFS.
 pub const START: f64 = -14.0;
 /// Nothing may be as good as silent for longer, seconds: the K.O.'s silence is part of the blow, a longer one sounds
@@ -180,25 +181,24 @@ fn least<'a>(turns: &[&'a TurnHeard], of: impl Fn(&TurnHeard) -> f64) -> Option<
     all.min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-/// The shape of the sound (r09 3.5): every blow steps out of the breath before it, an ordinary one by [`STEP`], a
-/// special's and the K.O.'s by [`STEP_SPECIAL`]; the K.O. is the loudest moment of the video; the first second is loud;
+/// The shape of the sound (r09 3.5): every blow steps out of the breath before it, by [`STEP`], the K.O.'s by
+/// [`STEP_KO`]; the K.O. is the loudest moment of the video; the first second is loud;
 /// nothing is silent for longer than [`QUIET`]; the end of the match is louder than its start.
 ///
-/// Numbers: `step` and `step_special` (the least of each, dB), `ko_over`, `first_second`, `longest_silence` and `rise`.
+/// Numbers: `step` and `step_ko` (the least of each, dB), `ko_over`, `first_second`, `longest_silence` and `rise`.
 pub fn blows(h: &BarHeard) -> CheckResult {
-    let (big, plain): (Vec<&TurnHeard>, Vec<&TurnHeard>) =
-        h.turns.iter().filter(|t| !t.through).partition(|t| t.special || t.ko);
+    let (last, plain): (Vec<&TurnHeard>, Vec<&TurnHeard>) = h.turns.iter().filter(|t| !t.through).partition(|t| t.ko);
     let mut numbers = Vec::new();
     let mut off = Vec::new();
     for (turns, limit, key, what) in [
         (plain, STEP, "step", "the blow"),
-        (big, STEP_SPECIAL, "step_special", "the big blow"),
+        (last, STEP_KO, "step_ko", "the K.O.'s blow"),
     ] {
         if let Some((t, step)) = least(&turns, TurnHeard::step) {
             numbers.push((key, step));
             if step < limit - NEAR {
                 off.push(format!(
-                    "{what} of turn {} is only {step:.1} dB over the breath before it, not {limit:.0}",
+                    "{what} of turn {} is only {step:.1} dB over the breath before it, not {limit}",
                     t.n
                 ));
             }
@@ -459,7 +459,7 @@ mod tests {
             special,
             ko,
             through: false,
-            breath: if special || ko { -44.0 } else { -23.0 },
+            breath: if ko { -44.0 } else { -19.0 },
             blow: if ko { -8.7 } else { -11.0 },
             lead: Some(4.0),
         };
@@ -487,8 +487,11 @@ mod tests {
         }
         type Break = fn(&mut BarHeard);
         let faults: [(Break, &str); 6] = [
-            (|h| h.turns[0].breath = -18.0, "the blow of turn 1 is only 7.0 dB"),
-            (|h| h.turns[1].breath = -28.0, "the big blow of turn 2 is only 17.0 dB"),
+            (|h| h.turns[0].breath = -13.0, "the blow of turn 1 is only 2.0 dB"),
+            (
+                |h| h.turns[2].breath = -25.7,
+                "the K.O.'s blow of turn 3 is only 17.0 dB",
+            ),
             (|h| h.ko_over = -1.0, "the K.O. is not the loudest moment"),
             (|h| h.first_second = -16.0, "the first second is quiet"),
             (|h| h.silence = 1.4, "it is silent for 1.40 s"),
@@ -501,7 +504,7 @@ mod tests {
             assert!(!r.pass && r.summary.contains(said), "{}", r.summary);
         }
         let mut h = heard();
-        (h.turns[1].breath, h.turns[1].through) = (-15.0, true);
+        (h.turns[1].breath, h.turns[1].through) = (-12.0, true);
         assert!(blows(&h).pass, "{}", blows(&h).summary);
         h.turns[2].lead = Some(-1.5);
         h.over_band[1] = Some(5.0);
