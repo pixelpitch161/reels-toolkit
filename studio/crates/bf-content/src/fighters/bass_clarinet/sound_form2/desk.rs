@@ -383,7 +383,7 @@ impl<'a, 'b> Desk<'a, 'b> {
                     back: 0.03,
                 }));
             }
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for d in &dips {
                 let i0 = (d.a.max(0.0) * SRF) as usize;
                 let i1 = (((d.z + d.back) * SRF).max(0.0) as usize).min(b.len());

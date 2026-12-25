@@ -168,7 +168,7 @@ pub(super) fn hush(mix: &mut Mix, dips: &[Dip], own: &str, foe: &str) {
                 "fx" => d.fx,
                 _ => d.band,
             };
-            let bus = mix.bus_mut(name);
+            let bus = mix.gives_way(name);
             let from = (d.a.max(0.0) * SRF) as usize;
             let till = (((d.z + d.back) * SRF).max(0.0) as usize).min(bus.len());
             if to >= 1.0 || till <= from {

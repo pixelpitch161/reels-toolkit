@@ -2,12 +2,12 @@
 //! score to the master's list of blows, breaths and single sounds ([`Late`]). The master makes each as loud as it is
 //! written here, in the finished video, whatever the theme and the fighters ([`crate::polish::blows`]).
 //!
-//! One turn, in the ear: the band leans in over the aim bar, everything lets go in its last eighth, the blow falls,
-//! the band is back an eighth later. A match, in the ear: it starts a little under itself and ends well over.
+//! One turn, in the ear: the band leans in over the aim bar, the tune lets go in its last eighth (and before the hardest
+//! blows the band, too), the blow falls, the band is back an eighth later. A match, in the ear: it starts a little under itself and ends well over.
 
 use bf_core::dmath;
 
-use crate::music::bar::{BarScore, BarTurn, Blow, Force, Replay, SEAM_IN, Strikes, Tail, What};
+use crate::music::bar::{BarScore, BarTurn, Blow, Breath, Force, Replay, SEAM_IN, Strikes, Tail, What};
 use crate::music::blow::{self, Kit, Weight};
 use crate::music::{MusicCtx, MusicError};
 use crate::polish::Late;
@@ -89,10 +89,11 @@ const PACE: (f64, f64, f64) = (0.9, 0.12, 1.2);
 const LEAN: [f64; 4] = [-2.5, -1.5, -0.5, 0.0];
 /// What the band gives in the first eighth of a blow, and of a special's, dB.
 const UNDER: f64 = -3.5;
-const UNDER_SPECIAL: f64 = -10.0;
-/// How loud the breath before a blow may be, LUFS, before the whole is brought to its loudness (as [`CALL`]): an ordinary
-/// shot leaves the kit alone, a special and the K.O. leave nothing.
-const BREATH: f64 = -25.0;
+const UNDER_SPECIAL: f64 = -6.0;
+/// How loud the breath before a blow may be, LUFS, before the whole is brought to its loudness (as [`CALL`]): where the
+/// band plays on, where its hats do, where nobody does ([`Breath`]).
+const PLAYS_ON: f64 = -19.0;
+const HATS: f64 = -25.0;
 const SILENCE: f64 = -44.0;
 /// How loud the bed may get in a turn, LUFS, before the whole is brought to its loudness (which puts 1 to 2 dB on top):
 /// in the call, in the flight, in the beat in which the band is back, in the answer. A tune louder than that would take
@@ -115,8 +116,15 @@ const LIFTED: f64 = 3.0;
 const FULL: f64 = 5.0;
 /// A bus that is out, dB.
 const OUT: f64 = -60.0;
-/// The empty beat of a pop, dB.
+/// The empty beat of a pop, dB; and what the band gives as a ball freezes.
 const EMPTY: f64 = -40.0;
+const FREEZE: f64 = -6.0;
+/// What the band gives under a call that sounds through the breath, dB.
+const THROUGH: f64 = -8.0;
+/// What the band gives to an attack that asks for more, as a rule, dB; it gets all it asks for only where nothing silenced
+/// the band for so many turns before.
+const ROOM: f64 = -6.0;
+const ROOMS_APART: usize = 5;
 /// How loud the match is against itself, by how far into the fight a turn aims (up to this part of it, dB), and in its
 /// last turns (the [`BarTurn::loud`] of 1 and 2).
 const EARLY: [(f64, f64); 3] = [(0.15, -2.4), (0.35, -1.6), (0.55, -0.8)];
@@ -185,6 +193,36 @@ pub fn late(
     out.grooves = score.grooves();
     out.hits.sort_by(|a, b| a.t.total_cmp(&b.t));
     Ok(out)
+}
+
+/// What the band gives of the room the attacks ask for (from when to when, seconds, and by how much, dB): each is written
+/// as if it were the only one of the match to want silence, so all of it is granted only now and then ([`ROOMS_APART`]) and
+/// otherwise [`ROOM`] at the most (Aedan, Dec 25, 2026: attacks may cut out the music sometimes, not most of the time).
+fn granted(score: &BarScore, asked: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
+    // (an attack's room lies in its turn's two bars; what leaves with the bar line belongs to the next)
+    let turn = |t: f64| {
+        let of = score
+            .turns
+            .iter()
+            .rposition(|u| u.aim_bar as f64 * score.bar <= t + 1e-6);
+        of.unwrap_or(0)
+    };
+    let events: Vec<usize> = (0..score.turns.len()).filter(|&i| score.turns[i].event).collect();
+    let mut asked = asked.to_vec();
+    asked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut last: Option<usize> = None;
+    asked
+        .into_iter()
+        .map(|(from, to, db)| {
+            let n = turn(from);
+            let far = |m: usize| n == m || n.abs_diff(m) >= ROOMS_APART;
+            let all = db < ROOM && last.is_none_or(far) && events.iter().all(|&e| far(e));
+            if all {
+                last = Some(n);
+            }
+            (from, to, if all { db } else { db.max(ROOM) })
+        })
+        .collect()
 }
 
 /// The work on one match.
@@ -321,7 +359,7 @@ impl Desk<'_> {
         }
         if turn.through {
             // (it swells through the breath, and still stays under the blow it leads to)
-            self.ride(breath, one, Who::Band, OUT);
+            self.ride(breath, one, Who::Band, THROUGH);
             self.lid(breath, one, FLIGHT + level, top);
         } else {
             // (a softer blow steps out of a deeper breath)
@@ -330,7 +368,11 @@ impl Desk<'_> {
                 .iter()
                 .find(|b| (b.t - one).abs() < 1e-6)
                 .map_or(0.0, |b| self.less(turn, b));
-            let lufs = if turn.special() || ko { SILENCE } else { BREATH + softer };
+            let lufs = match turn.breath(ko) {
+                Breath::Silent => SILENCE,
+                Breath::Hats => HATS + softer,
+                Breath::PlaysOn => PLAYS_ON + softer,
+            };
             self.lid(breath, one, lufs, lufs + LIFTED);
         }
         for &t in &turn.knocks {
@@ -516,7 +558,7 @@ impl Desk<'_> {
             let most = self.struck_before(side, t).map_or(lufs, |blow| blow - ACT_UNDER);
             self.push(t, Vec::new(), [side == 0, side == 1], Aim::Act(lufs.min(most)));
         }
-        for &(from, to, db) in &self.strikes.room {
+        for (from, to, db) in granted(self.score, &self.strikes.room) {
             self.ride(from, to, Who::Band, db);
         }
     }
@@ -558,7 +600,7 @@ impl Desk<'_> {
                 }
                 What::Frozen => {
                     if m.t + beat < end {
-                        self.ride(m.t + beat, m.t + 2.0 * beat, Who::Band, EMPTY);
+                        self.ride(m.t + beat, m.t + 2.0 * beat, Who::Band, FREEZE);
                     }
                 }
                 What::Thawed => {
@@ -684,5 +726,43 @@ impl Desk<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Attacks that all want the band out get it now and then, and a softer band otherwise; none near a turn the match
+    /// stands still for.
+    #[test]
+    fn the_band_makes_all_the_room_only_now_and_then() {
+        let bar = 2.0;
+        let mut score = BarScore {
+            bar,
+            turns: (0..12)
+                .map(|i| BarTurn {
+                    aim_bar: 1 + 2 * i,
+                    ..BarTurn::default()
+                })
+                .collect(),
+            ..BarScore::default()
+        };
+        let from = |i: usize| (1 + 2 * i) as f64 * bar + 0.5;
+        let mut asked: Vec<(f64, f64, f64)> = (0..12).map(|i| (from(i), from(i) + 1.0, OUT)).collect();
+        asked.push((from(3) + 2.0, from(3) + 3.0, -4.0));
+        let deep = |score: &BarScore| -> Vec<f64> {
+            let all = granted(score, &asked);
+            assert_eq!(all.len(), asked.len());
+            assert!(all.iter().any(|r| r.2 == -4.0), "a small wish is granted as it is");
+            assert!(all.iter().all(|r| r.2 == OUT || r.2 >= ROOM));
+            all.iter().filter(|r| r.2 == OUT).map(|r| r.0).collect()
+        };
+        assert_eq!(deep(&score), [from(0), from(5), from(10)]);
+        score.turns[5].event = true;
+        assert_eq!(deep(&score), [from(0), from(5), from(10)]);
+        score.turns[7].event = true;
+        score.turns[5].event = false;
+        assert_eq!(deep(&score), [from(0), from(7)]);
     }
 }

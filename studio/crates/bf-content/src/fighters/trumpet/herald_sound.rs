@@ -523,7 +523,7 @@ impl HeraldPart {
             // (its own written notes and the effects go only in a full silence)
             let all = name != bus && name != "fx";
             let dips: Vec<Dip> = plan.dips.iter().filter(|d| all || d.hush).copied().collect();
-            give(mix.bus_mut(name), &dips);
+            give(mix.gives_way(name), &dips);
         }
         self.sound(ctx, mix, bus, &plan.cues)
     }

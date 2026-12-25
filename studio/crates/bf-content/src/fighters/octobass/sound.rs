@@ -127,7 +127,7 @@ impl OctobassSound {
         let own = self.bus(ctx);
         let names: Vec<String> = mix.bus_names().iter().map(|s| s.to_string()).collect();
         for name in names.iter().filter(|n| **n != own) {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for &(a, z) in &quiet {
                 let (i0, i1) = ((a * SRF) as usize, ((z * SRF) as usize).min(b.len()));
                 for (i, s) in b.iter_mut().enumerate().take(i1).skip(i0) {

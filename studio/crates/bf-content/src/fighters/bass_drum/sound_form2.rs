@@ -825,7 +825,7 @@ impl BassDrumSound {
         let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         for name in names {
             let us = name == own || name == "fx";
-            let b = mix.bus_mut(&name);
+            let b = mix.gives_way(&name);
             for d in dips.iter().filter(|d| d.all || !us) {
                 d.on(b);
             }

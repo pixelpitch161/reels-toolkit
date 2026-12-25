@@ -358,7 +358,7 @@ pub(super) fn give_way(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Pl
         if composed {
             mix.ride(name, &rides);
         } else {
-            Ride::over(&rides, mix.bus_mut(name));
+            Ride::over(&rides, mix.gives_way(name));
         }
     }
     Ok(())

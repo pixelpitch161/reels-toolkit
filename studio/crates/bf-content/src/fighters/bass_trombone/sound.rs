@@ -1107,7 +1107,7 @@ impl BassTromboneSound {
         let (own, foe) = (self.bus(ctx), ctx.bus_of(&ctx.cfg[1 - self.k].name));
         let names: Vec<String> = mix.bus_names().iter().map(|s| s.to_string()).collect();
         for name in names.iter().filter(|n| **n != own) {
-            let b = mix.bus_mut(name);
+            let b = mix.gives_way(name);
             for &(a, z, low, secs) in &quiet {
                 let q = (a, z, if *name == foe { 0.0 } else { low }, secs);
                 let (from, to) = ((q.0 * SRF) as usize, ((q.1 * SRF) as usize).min(b.len()));

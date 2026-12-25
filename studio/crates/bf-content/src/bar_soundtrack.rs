@@ -188,9 +188,8 @@ pub fn bar_score(m: &Match) -> BarScore {
                 side: t.side.index() as u8,
                 aim_bar: m.clock.aim_bar(t.n) as usize,
                 level,
-                // the first special of its level on a side, and every last resort
-                event: level == Some(3)
-                    || (level.is_some_and(|l| l > 0) && call.as_ref().is_some_and(|c| c.before == 0)),
+                // (chosen below)
+                event: false,
                 through: call.as_ref().is_some_and(Call::through),
                 knocks: call.as_ref().map_or(Vec::new(), |c| {
                     // (steps are the shooter's own notes)
@@ -209,7 +208,7 @@ pub fn bar_score(m: &Match) -> BarScore {
             }
         })
         .collect();
-    BarScore {
+    let mut score = BarScore {
         bar: m.clock.bar,
         n_bars: m.clock.bars as usize,
         lineup,
@@ -220,7 +219,9 @@ pub fn bar_score(m: &Match) -> BarScore {
         clinks: Vec::new(),
         victory: None,
         replay: None,
-    }
+    };
+    score.choose_events();
+    score
 }
 
 /// When the winners' glasses meet in the two bars of victory from the bar `victory` on, seconds: two or three that are
@@ -734,8 +735,8 @@ pub(crate) mod tests {
             .expect("a K.O. in the window within 200 seeds")
     }
 
-    /// The sound of a whole match, on its finished samples: -14 LUFS; every blow steps out of the breath before it, a
-    /// special's out of silence; the shooter's own instrument leads it; the K.O. is the loudest moment and nothing is
+    /// The sound of a whole match, on its finished samples: -14 LUFS; every blow steps out of the breath before it, the
+    /// K.O.'s out of silence; the shooter's own instrument leads it; the K.O. is the loudest moment and nothing is
     /// silent for long; each side stands 3 dB over the band in the groove; no two attacks strike alike.
     #[test]
     fn a_match_sounds_as_it_should() {
@@ -746,7 +747,8 @@ pub(crate) mod tests {
         let heard = crate::bar_heard(&m, &ff, &st).expect("what is heard");
         assert!((heard.lufs + 14.0).abs() <= 0.5 && heard.peak <= -0.95, "{heard:#?}");
         for turn in heard.turns.iter().filter(|t| !t.through) {
-            let least = if turn.special || turn.ko { 18.0 } else { 8.0 };
+            // (the band plays through the breath before most blows: a step the ear still takes for one)
+            let least = if turn.ko { 18.0 } else { 3.5 };
             assert!(turn.step() >= least, "{turn:?}");
             assert!(turn.lead.is_some_and(|lead| lead > 0.0), "{turn:?}");
         }

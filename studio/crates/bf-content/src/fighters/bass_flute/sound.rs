@@ -340,7 +340,7 @@ impl Desk<'_, '_> {
     fn hush(&mut self, dips: &[Dip]) {
         let names: Vec<String> = self.mix.bus_names().iter().map(|s| (*s).to_string()).collect();
         for name in names.iter().filter(|n| **n != self.bus) {
-            let b = self.mix.bus_mut(name);
+            let b = self.mix.gives_way(name);
             for d in dips {
                 let i0 = (d.a.max(0.0) * SRF) as usize;
                 let i1 = (((d.z + d.back) * SRF) as usize).min(b.len());
