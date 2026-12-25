@@ -22,7 +22,7 @@ use super::lit::vnoise;
 use super::paint::{self, Glass, INK, Ink, Layer, Letters, MAT, Stand, face, fat, mix, over};
 use crate::bold::opening;
 use crate::bold::px::Surface;
-use crate::config::{SAFE, SAFE_BUTTONS, W};
+use crate::config::{SAFE, SAFE_BUTTONS, W, ease};
 use crate::img::{Img, Rgb8};
 use crate::ui::DrawLog;
 
@@ -335,6 +335,16 @@ pub(super) fn hangs(pic: &BarPicture, t: f64) -> Option<[f64; 4]> {
     let (_, slip) = showing(pic, t)?;
     let [x0, y0, x1, y1] = slip.on(slip.off);
     Some([x0 - 2, y0 - 2, x1 + 2, y1 + 2].map(f64::from))
+}
+
+/// What the slip that shows at `t` keeps free of numbers where it hangs under the rail: the columns from and to, and the
+/// row its ink ends on, which comes down with it and rises to the rail again as it is torn off.
+pub(super) fn keeps(pic: &BarPicture, t: f64) -> Option<((f64, f64), f64)> {
+    let (_, slip) = showing(pic, t).filter(|(_, slip)| slip.off.1 == 0)?;
+    let [x0, _, x1, y1] = slip.on(slip.off).map(f64::from);
+    let there = ease((t - slip.comes) / OUT).min(1.0 - ease((t - slip.torn) / TORN.1));
+    let rail = f64::from(UNDER_RAIL);
+    Some(((x0 - 2.0, x1 + 2.0), rail + there * (y1 + 2.0 - rail)))
 }
 
 /// The slip of the special the turn now fires, over the finished frame at `t`.
