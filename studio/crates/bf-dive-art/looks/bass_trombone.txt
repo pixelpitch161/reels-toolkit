@@ -1,5 +1,5 @@
 # Condolences: the wreath comes, tips round, claps down, and is climbed out of
-* condolences; BASS TROMBONE:a>2,2 | TUBA:>4,2; plain 0,3 | 3,2; 1: -3.5..5.75 /0.75
+* condolences; BASS TROMBONE:a>1,3 | TUBA:>4,2; plain 0,3 | 3,2; 1: -3.5..5.5 /0.75
 condolences in small steps; BASS TROMBONE:a>2,2 | TUBA:-; plain 0,3 | 3,2; 1: -0.625..0.75 /0.125
 condolences in the back row; BASS TROMBONE:a + HARP | TUBA + FLUTE; twin 2,0 1,1 | 1,0 3,0; 1: -3.25..2.25 /0.5
 # PAPER BEATS ROCK: from the left, from the right, on two of them

@@ -1,19 +1,21 @@
 //! FUNERAL MARCH: four little stone men with top hats carry somebody off in an open coffin, all knees at once.
 
-use bf_picture::dive::tricks::Card;
-
 use super::super::prelude::*;
-use super::{BLACK, MARBLE, SHADE, SLATE};
+use super::{BLACK, MARBLE, STONE};
 
 /// Half the coffin's length, how deep it is, and how high its bottom is carried.
 const HALF: f64 = 104.0;
-const DEEP: f64 = 58.0;
+const DEEP: f64 = 70.0;
 const CARRIED: f64 = 102.0;
 /// How high whoever lies in it is, over its bottom.
-const LIES: f64 = 16.0;
-/// The stone they are of: darker than what they carry.
-const STONE: V3 = [142.0, 154.0, 176.0];
-const VELVET: V3 = [120.0, 78.0, 176.0];
+const LIES: f64 = 22.0;
+/// Half its width at its head, at its shoulders and at its foot.
+const WIDTHS: [f64; 3] = [34.0, 72.0, 28.0];
+/// Its wood and its lining, and the coats of the men.
+const OAK: V3 = [150.0, 86.0, 48.0];
+const DARK: V3 = [92.0, 48.0, 34.0];
+const SATIN: V3 = [246.0, 238.0, 240.0];
+const COAT: V3 = [66.0, 74.0, 104.0];
 
 /// In the beats of the move: they come, it is in, their steps, the throw, and the big one.
 const COMES: f64 = -3.85;
@@ -81,10 +83,11 @@ struct Stance {
 }
 
 impl Stance {
-    /// As they stand on floor point `at`: a little smaller where there is little room under the banner.
+    /// As they stand on floor point `at`: a little smaller where there is little room under the banner, and at the edge of the
+    /// stage a little nearer its middle, or half of the coffin would be out of the picture.
     fn at(s: &Scene, at: (f64, f64)) -> Stance {
         Stance {
-            at,
+            at: inside(s, at),
             knees: 0.0,
             lean: 0.0,
             thrown: 0.0,
@@ -110,6 +113,12 @@ impl Stance {
             ..Body::SAME
         }
     }
+}
+
+/// `at` so far from the left and the right edge of the stage that the whole coffin is seen.
+fn inside(s: &Scene, at: (f64, f64)) -> (f64, f64) {
+    let (a, z) = (s.geo.x0 + HALF + 8.0, s.geo.x1() - HALF - 8.0);
+    (if a < z { at.0.clamp(a, z) } else { 0.5 * (a + z) }, at.1)
 }
 
 /// One step that ends at `end`: how far it is made at `b`, and how deep the knees go right after it.
@@ -154,39 +163,55 @@ fn man(fx: &mut Fx, at: (f64, f64), g: &Stance, turn: f64, before: bool) {
     // (his knees go out to both sides)
     for k in [-1.0, 1.0] {
         let knee = ((13.0 + 12.0 * g.knees) * k, 14.0 - 0.3 * low);
-        limb(&mut t, (13.0 * k, 4.0), knee, 7.5, STONE);
-        limb(&mut t, knee, (9.0 * k, 26.0 - low), 8.5, STONE);
-        round(&mut t, (15.0 * k, 4.0), 12.0, 6.0, SLATE);
+        limb(&mut t, (13.0 * k, 4.0), knee, 7.5, COAT);
+        limb(&mut t, knee, (9.0 * k, 26.0 - low), 8.5, COAT);
+        round(&mut t, (15.0 * k, 4.0), 12.0, 6.0, BLACK);
     }
     let h = |v: f64| v - low;
+    // his black coat, a white shirt and a tie
     slab(
         &mut t,
         &[
-            (-21.0, h(22.0)),
-            (-20.0, h(32.0)),
-            (-12.0, h(56.0)),
-            (12.0, h(56.0)),
-            (20.0, h(32.0)),
-            (21.0, h(22.0)),
+            (-23.0, h(18.0)),
+            (-21.0, h(32.0)),
+            (-14.0, h(58.0)),
+            (14.0, h(58.0)),
+            (21.0, h(32.0)),
+            (23.0, h(18.0)),
         ],
-        STONE,
+        COAT,
     );
+    slab(&mut t, &[(-11.0, h(59.0)), (11.0, h(59.0)), (0.0, h(27.0))], MARBLE);
     slab(
         &mut t,
-        &[(-23.0, h(20.0)), (-23.0, h(27.0)), (23.0, h(27.0)), (23.0, h(20.0))],
-        SLATE,
+        &[
+            (-4.5, h(58.0)),
+            (4.5, h(58.0)),
+            (3.0, h(47.0)),
+            (0.0, h(36.0)),
+            (-3.0, h(47.0)),
+        ],
+        BLACK,
     );
     for k in [-1.0, 1.0] {
-        limb(&mut t, (11.0 * k, h(50.0)), (25.0 * k, h(57.0)), 6.0, STONE);
-        limb(&mut t, (25.0 * k, h(54.0)), (25.0 * k, h(74.0)), 5.5, STONE);
-        round(&mut t, (25.0 * k, h(77.0)), 7.0, 7.0, MARBLE);
+        limb(&mut t, (12.0 * k, h(50.0)), (26.0 * k, h(57.0)), 6.5, COAT);
+        limb(&mut t, (26.0 * k, h(54.0)), (26.0 * k, h(74.0)), 6.0, COAT);
+        round(&mut t, (26.0 * k, h(78.0)), 8.0, 8.0, MARBLE);
     }
-    slab(
-        &mut t,
-        &[(-16.0, h(55.0)), (-16.0, h(61.0)), (16.0, h(61.0)), (16.0, h(55.0))],
-        MARBLE,
-    );
-    round(&mut t, (0.0, h(71.0)), 16.0, 16.0, MARBLE);
+    // a face of stone with dark glasses
+    round(&mut t, (0.0, h(70.0)), 17.0, 17.0, STONE);
+    for k in [-1.0, 1.0] {
+        slab(
+            &mut t,
+            &[
+                (1.0 * k, h(77.0)),
+                (15.5 * k, h(77.0)),
+                (13.5 * k, h(67.0)),
+                (4.0 * k, h(66.5)),
+            ],
+            BLACK,
+        );
+    }
     // the hat, pale at its rim
     let (tilt, off) = (3.0 * turn, 34.0 * g.hats);
     let hat = |g: f64| {
@@ -224,36 +249,48 @@ fn man(fx: &mut Fx, at: (f64, f64), g: &Stance, turn: f64, before: bool) {
     fx.tool(t);
 }
 
-/// The coffin over `at`, its bottom `h` high, open, with the picture of the one it is for on its side toward us.
-fn coffin(fx: &mut Fx, g: &Stance, who: usize) {
+/// The coffin, its bottom `h` high, open: dark wood, white satin, handles and a cross of brass on its side toward us.
+fn coffin(fx: &mut Fx, g: &Stance) {
     let (x, y) = g.at;
     let h = g.high();
     let swing = 0.05 * g.lean + 0.9 * g.tipped;
     let (sn, cs) = (dmath::sin(swing), dmath::cos(swing));
     // (its outline from above: the head to the left)
-    let front = [(-HALF, 26.0), (-0.42 * HALF, 48.0), (HALF, 22.0)];
+    let front = [(-HALF, WIDTHS[0]), (-0.42 * HALF, WIDTHS[1]), (HALF, WIDTHS[2])];
     let at = |u: f64, out: f64, v: f64| {
         let (u, v) = (u * g.size, v * g.size);
         (x + u * cs + v * sn, y + out * g.size, h + v * cs - u * sn)
     };
     let mut t = Tool::new(Place::facing((x, y - 34.0, h), 0.0));
-    let top: Vec<P3> = (front.iter().map(|&(u, o)| at(u, o, DEEP - 6.0)))
-        .chain(front.iter().rev().map(|&(u, o)| at(u, -o, DEEP - 6.0)))
-        .collect();
-    let lip: Vec<P3> = (front.iter().map(|&(u, o)| at(u * 1.05, o + 6.0, DEEP)))
-        .chain(front.iter().rev().map(|&(u, o)| at(u * 1.05, -o - 6.0, DEEP)))
-        .collect();
-    t.side(&lip, MARBLE);
-    t.side(&top, VELVET);
+    let ring = |grow: f64, v: f64| -> Vec<P3> {
+        let k = 1.0 + grow / HALF;
+        (front.iter().map(|&(u, o)| at(u * k, o + grow, v)))
+            .chain(front.iter().rev().map(|&(u, o)| at(u * k, -o - grow, v)))
+            .collect()
+    };
+    t.side(&ring(9.0, DEEP), GOLD);
+    t.side(&ring(4.0, DEEP), OAK);
+    t.side(&ring(-7.0, DEEP), SATIN);
+    // the hollow in the satin, and the pillow
+    t.side(&ring(-17.0, DEEP - 10.0), [204.0, 188.0, 208.0]);
+    t.side(
+        &[
+            at(-0.9 * HALF, 22.0, DEEP),
+            at(-0.9 * HALF, -22.0, DEEP),
+            at(-0.56 * HALF, -34.0, DEEP),
+            at(-0.56 * HALF, 34.0, DEEP),
+        ],
+        SATIN,
+    );
     fx.tool(t);
     let mut t = Tool::new(Place::facing((x, y + 33.0, h + 36.0), 0.0));
-    for (pair, col) in front.windows(2).zip([SHADE, MARBLE]) {
+    for (pair, col) in front.windows(2).zip([DARK, OAK]) {
         let ((u0, o0), (u1, o1)) = (pair[0], pair[1]);
         t.side(
             &[at(u0, o0, 0.0), at(u0, o0, DEEP), at(u1, o1, DEEP), at(u1, o1, 0.0)],
             col,
         );
-        for (a, z) in [(0.0, 7.0), (DEEP - 9.0, DEEP)] {
+        for (a, z, col) in [(0.0, 9.0, DARK), (DEEP - 8.0, DEEP, GOLD)] {
             t.side(
                 &[
                     at(u0, o0 + 1.0, a),
@@ -261,41 +298,33 @@ fn coffin(fx: &mut Fx, g: &Stance, who: usize) {
                     at(u1, o1 + 1.0, z),
                     at(u1, o1 + 1.0, a),
                 ],
-                SLATE,
+                col,
             );
         }
     }
-    // brass handles
-    for u in [-0.88, 0.9] {
-        let (a, z) = (u * HALF - 11.0, u * HALF + 11.0);
-        t.side(
-            &[
-                at(a, 44.0, 25.0),
-                at(a, 44.0, 34.0),
-                at(z, 44.0, 34.0),
-                at(z, 44.0, 25.0),
-            ],
-            GOLD,
-        );
+    // the cross and two handles, where the men leave its side to be seen
+    let on = |u: f64, v: f64| {
+        let k = (u + 0.42 * HALF) / (1.42 * HALF);
+        at(u, lerp(WIDTHS[1], WIDTHS[2], k) + 2.0, v)
+    };
+    for (u0, u1, v0, v1) in [(-5.0, 5.0, 10.0, 60.0), (-17.0, 17.0, 36.0, 47.0)] {
+        t.side(&[on(u0, v0), on(u0, v1), on(u1, v1), on(u1, v0)], GOLD);
     }
     fx.tool(t);
-    let mid = at(0.0, 58.0, 0.5 * DEEP);
-    let place = Place::facing((mid.0, mid.1 + 2.0, mid.2), swing);
-    fx.card(Card::paper(who, place).size(0.66 * g.size).edge(GOLD, 4.0));
 }
 
 /// All of it: two men behind, the coffin, and two before it.
-fn all(fx: &mut Fx, g: &Stance, who: usize, b: f64) {
+fn all(fx: &mut Fx, g: &Stance, b: f64) {
     if g.size < 0.05 {
         return;
     }
     let (x, y) = g.at;
     let turn = 0.6 * wave(0.5 * b);
-    for (u, o) in [(-1.02, -46.0), (1.02, -46.0)] {
+    for (u, o) in [(-1.02, -52.0), (1.02, -52.0)] {
         man(fx, (x + u * HALF * g.size, y + o * g.size), g, turn, false);
     }
-    coffin(fx, g, who);
-    for (u, o) in [(-0.6, 50.0), (0.6, 50.0)] {
+    coffin(fx, g);
+    for (u, o) in [(-0.68, 66.0), (0.68, 66.0)] {
         man(fx, (x + u * HALF * g.size, y + o * g.size), g, turn, true);
     }
 }
@@ -333,7 +362,7 @@ pub fn funeral_march(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     };
     let seed = p.sn * 19 + 2;
     if (COMES..0.0).contains(&b) {
-        all(fx, &walks(s, &w, b), w.who, b);
+        all(fx, &walks(s, &w, b), b);
         fx.dust(w.at[0], 120.0, seg(b, COMES + 0.45, COMES + 1.0), seed.into());
     }
     for t in p.all("bump") {
@@ -425,7 +454,7 @@ fn on_the_spot(s: &Scene, it: &Stay, r: &Rest, b: f64) -> Option<Stance> {
                 u += k * w.steps() / 3.0;
                 knees = f64::max(knees, dip);
             }
-            g.at = w.after(u);
+            g.at = inside(s, w.after(u));
             g.knees = knees;
             g.lean = sways(b);
             return Some(g);
@@ -442,7 +471,6 @@ fn on_the_spot(s: &Scene, it: &Stay, r: &Rest, b: f64) -> Option<Stance> {
 }
 
 pub fn waits(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    let Some(&who) = it.came.who.first() else { return };
     let r = rest(s, it);
     let gone = b - r.drops;
     let Some(mut g) = on_the_spot(s, it, &r, b.min(r.drops - 0.001)) else {
@@ -456,25 +484,28 @@ pub fn waits(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if gone < 0.0 {
         // (they swing it once before they let go)
         g.tipped = -0.22 * seg(gone, -0.4, -0.18) + 0.22 * ei(seg(gone, -0.18, 0.0));
-        all(fx, &g, who, b);
+        all(fx, &g, b);
         return;
     }
     // over goes the coffin; one hop with their hats off, and they are gone
     fx.dust(g.at, 110.0, seg(gone, 0.0, 0.6), u64::from(it.id) + 3);
+    // (they hop back from it; at the edge of the stage aside as well, or one of them would stand before it)
+    let aside = it.came.who.first().map_or(0.0, |&who| g.at.0 - s.foot(who).0);
+    let hops = eo(seg(gone, 0.0, 0.3));
+    g.at = (g.at.0 + 2.0 * aside * hops, g.at.1 - 46.0 * hops);
     if gone < 0.7 {
         g.up = 58.0 * hop(gone, 0.12, 0.62);
         g.hats = hop(gone, 0.1, 0.56);
         g.knees = 0.8 * hop(gone, 0.0, 0.2);
         g.lean = 0.0;
         g.tipped = 0.5 * eo(seg(gone, 0.0, 0.15)) * (1.0 - seg(gone, 0.2, 0.5));
-        g.at.1 -= 46.0 * eo(seg(gone, 0.0, 0.3));
-        all(fx, &g, who, b);
+        all(fx, &g, b);
     }
     for i in 0..8u32 {
         if let Some(u) = after(gone, 0.62, 0.7) {
             let x = g.at.0 + 34.0 * (f64::from(i) - 3.5);
             fx.puff(
-                (x, g.at.1 + if i % 2 == 0 { 40.0 } else { -40.0 }, 30.0),
+                (x, g.at.1 + if i % 2 == 0 { 86.0 } else { 6.0 }, 30.0),
                 46.0,
                 SMOKE,
                 u,

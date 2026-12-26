@@ -4,7 +4,7 @@
 use bf_picture::dive::tricks::Card;
 
 use super::super::prelude::*;
-use super::{BLACK, MARBLE, SHADE, SLATE};
+use super::{BLACK, MARBLE, MOSS, SHADE, SLATE, STONE, hewn};
 
 /// In the beats of the move: the slab comes down, tips over, waits, and falls.
 const COMES: f64 = -3.4;
@@ -72,8 +72,41 @@ fn gravestone(fx: &mut Fx, at: (f64, f64), h: f64, tip: f64, who: usize, size: f
     let mut t = Tool::new(Place::facing((at.0, at.1, h - 14.0), 0.0));
     t.side(&round(-20.0, 0.0), SLATE);
     t.side(&round(-9.0, 0.0), SLATE);
-    t.side(&round(0.0, 0.0), SHADE);
-    t.side(&round(1.0, -11.0), MARBLE);
+    if side == 0.0 {
+        hewn(&mut t, &round(0.0, 0.0), 8.0 * size, STONE);
+        // a line cut all round its face, and two worn lines under the picture
+        t.side(&round(0.5, -12.0), SHADE).flat();
+        t.side(&round(1.0, -16.0), STONE).flat();
+        for (v, w) in [(-52.0, 27.0), (-68.0, 19.0)] {
+            t.side(
+                &[on(-w, v, 1.5), on(-w, v + 6.0, 1.5), on(w, v + 6.0, 1.5), on(w, v, 1.5)],
+                SLATE,
+            )
+            .flat();
+        }
+        // moss on its foot, and a crack from its edge
+        for (u, v, r) in [
+            (-46.0, -88.0, 13.0),
+            (-30.0, -93.0, 10.0),
+            (-52.0, -72.0, 9.0),
+            (49.0, 38.0, 9.0),
+        ] {
+            let pts: Vec<P3> = (0..8)
+                .map(|i| polar((u, v), f64::from(i) * dmath::TAU / 8.0, r))
+                .map(|(u, v)| on(u, v, 2.0))
+                .collect();
+            t.side(&pts, MOSS);
+        }
+        for c in [
+            [(57.0, 4.0), (40.0, -8.0), (43.0, -12.0), (57.0, -2.0)],
+            [(42.0, -7.0), (36.0, -26.0), (39.0, -27.0), (45.0, -10.0)],
+        ] {
+            t.side(&c.map(|(u, v)| on(u, v, 2.0)), SLATE).flat();
+        }
+    } else {
+        t.side(&round(0.0, 0.0), STONE);
+        t.side(&round(1.0, -12.0), mix(STONE, MARBLE, 0.2));
+    }
     fx.tool(t);
     if side == 0.0 {
         // (it lies a little nearer to us than the stone, whichever way that is tipped)
@@ -83,7 +116,7 @@ fn gravestone(fx: &mut Fx, at: (f64, f64), h: f64, tip: f64, who: usize, size: f
             x: (1.0, 0.0, 0.0),
             y: (0.0, -sn, cs),
         };
-        fx.card(Card::instrument(who, place).size(1.35 * size).tint([0.62, 0.66, 0.76]));
+        fx.card(Card::instrument(who, place).size(1.35 * size).tint([0.42, 0.45, 0.55]));
     }
 }
 
@@ -137,8 +170,7 @@ fn dusts(fx: &mut Fx, at: (f64, f64), u: f64, r: f64, seed: u32) {
 /// The statue on floor point `at`, looking to `side` (-1 left, 1 right). It is `lit` white all over in the flash it has jumped in.
 fn statue(fx: &mut Fx, at: (f64, f64), side: f64, pose: Pose, size: f64, lit: bool) {
     let tone = |col: V3| if lit { WHITE } else { col };
-    let (stone, shade) = (tone(MARBLE), tone(SHADE));
-    let deep = tone(mix(SHADE, SLATE, 0.45));
+    let (stone, shade, deep) = (tone(STONE), tone(SHADE), tone(SLATE));
     let mut t = Tool::sized(Place::facing((at.0, at.1, 0.0), 0.0), size);
     // (`k` turns what is drawn as if it looked to the right)
     let k = side;
@@ -271,43 +303,54 @@ fn statue(fx: &mut Fx, at: (f64, f64), side: f64, pose: Pose, size: f64, lit: bo
     if !bent {
         return;
     }
-    // both arms come round whoever stands before it: spread, or closed
-    let mut t = Tool::sized(Place::facing((at.0, at.1 + 70.0, 0.0), 0.0), size);
-    let up = 50.0;
+    // both arms come from its shoulders round whoever stands before it: spread, or closed (on the same page, but before the ball)
+    let mut t = Tool::new(Place::facing((at.0, at.1 + 90.0, 0.0), 0.0));
+    let page = Place::facing((at.0, at.1, 0.0), 0.0);
     for s in [-1.0, 1.0] {
-        let (arm, hand) = if pose == Pose::Bent {
-            (
-                [
-                    (26.0, 136.0),
-                    (70.0, 128.0),
-                    (84.0, 84.0),
-                    (60.0, 74.0),
-                    (52.0, 98.0),
-                    (28.0, 104.0),
-                ],
-                (74.0, 68.0),
-            )
-        } else {
-            (
-                [
-                    (30.0, 130.0),
-                    (64.0, 104.0),
-                    (58.0, 60.0),
-                    (-14.0, 34.0),
-                    (-12.0, 62.0),
-                    (34.0, 84.0),
-                ],
-                (-22.0, 46.0),
-            )
+        let on = |(u, v): (f64, f64)| page.point((s * u * size, v * size));
+        let part = |t: &mut Tool, pts: &[(f64, f64)], col: V3| {
+            t.side(&pts.iter().map(|&p| on(p)).collect::<Vec<_>>(), col);
         };
-        let arm = arm.map(|(u, v)| (s * u, v - up));
-        t.slab(&arm, if s * k < 0.0 { shade } else { stone });
-        let (u, v) = (s * hand.0, hand.1 - up);
-        t.oval((u, v), 12.0, 11.0, stone);
+        let col = if s * k < 0.0 { mix(stone, shade, 0.5) } else { stone };
+        let round = |c: (f64, f64), r: f64| -> Vec<(f64, f64)> {
+            (0..10).map(|i| polar(c, f64::from(i) * dmath::TAU / 10.0, r)).collect()
+        };
         if pose == Pose::Bent {
-            for f in [-1.0, 0.0, 1.0] {
-                t.rod((u + 6.0 * f, v - 6.0), (u + 7.0 * f - 6.0 * s, v - 20.0), 3.6, stone);
+            for f in 0..4 {
+                let v = 48.0 - 10.0 * f64::from(f);
+                part(
+                    &mut t,
+                    &[(66.0, v + 5.0), (66.0, v - 5.0), (39.0, v - 13.0), (37.0, v - 4.0)],
+                    col,
+                );
             }
+            part(&mut t, &round((70.0, 38.0), 17.0), col);
+            let sleeve = [
+                (20.0, 142.0),
+                (42.0, 144.0),
+                (88.0, 104.0),
+                (94.0, 50.0),
+                (54.0, 44.0),
+                (56.0, 86.0),
+                (28.0, 104.0),
+            ];
+            part(&mut t, &sleeve, col);
+            part(&mut t, &[(94.0, 50.0), (54.0, 44.0), (53.0, 52.0), (94.0, 59.0)], deep);
+        } else {
+            let sleeve = [
+                (20.0, 142.0),
+                (42.0, 144.0),
+                (80.0, 98.0),
+                (74.0, 30.0),
+                (24.0, -18.0),
+                (4.0, 12.0),
+                (46.0, 52.0),
+                (50.0, 84.0),
+                (28.0, 104.0),
+            ];
+            part(&mut t, &sleeve, col);
+            part(&mut t, &[(24.0, -18.0), (4.0, 12.0), (11.0, 18.0), (31.0, -11.0)], deep);
+            part(&mut t, &round((4.0, -8.0), 16.0), col);
         }
     }
     fx.tool(t);

@@ -1,7 +1,7 @@
 //! PAPER BEATS ROCK: a stone fist against a hand cut out of lined paper. The paper wins, and the rock falls on it anyway.
 
 use super::super::prelude::*;
-use super::{MARBLE, SHADE, SLATE};
+use super::{MARBLE, MOSS, SHADE, SLATE, STONE, hewn};
 
 const PAPER: V3 = [255.0, 252.0, 240.0];
 const LINES: V3 = [96.0, 158.0, 236.0];
@@ -57,94 +57,169 @@ fn bobs(b: f64) -> f64 {
 }
 
 /// The fist: `at` is the middle of its hand, and it points along `way` (radians, 0 to the right, a quarter further straight
-/// down). `flip` says on which side its thumb lies.
+/// down). `flip` says on which side its thumb lies. It has been broken off an old statue: no sleeve, a rough end, cracks, moss.
 fn fist(fx: &mut Fx, at: P3, sorted: f64, way: f64, flip: f64, size: f64) {
     let (sn, cs) = (dmath::sin(way), dmath::cos(way));
     let mut t = Tool::new(Place::facing((at.0, sorted, 0.0), 0.0));
     // (`u` is along the arm, `v` across it; up the screen is both up and away, and it stands upright)
     let place = Place::facing(at, 0.0);
-    let on = |u: f64, v: f64| {
+    let on = |&(u, v): &(f64, f64)| {
         let (u, v) = (u * size, v * size * flip);
         place.point((u * cs + v * sn, v * cs - u * sn))
     };
-    let slab = |t: &mut Tool, pts: &[(f64, f64)], col: V3| {
-        t.side(&pts.iter().map(|&(u, v)| on(u, v)).collect::<Vec<_>>(), col);
+    let block = |t: &mut Tool, pts: &[(f64, f64)], bevel: f64, col: V3| {
+        hewn(t, &pts.iter().map(on).collect::<Vec<_>>(), bevel * size, col);
     };
-    let round = |u0: f64, u1: f64, v: f64, r: f64| -> Vec<(f64, f64)> {
-        let bend = |i: i32| polar((u1 - r, v), f64::from(i) * dmath::PI / 8.0 - dmath::PI / 2.0, r);
-        let mut pts = vec![(u0, v + r), (u0, v - r)];
-        pts.extend((0..=8).map(bend));
-        pts
+    let cut = |t: &mut Tool, pts: &[(f64, f64)], col: V3| {
+        t.side(&pts.iter().map(on).collect::<Vec<_>>(), col).flat();
     };
-    // the sleeve and its hem, then the back of the hand
-    slab(
-        &mut t,
-        &[(-210.0, 46.0), (-104.0, 54.0), (-104.0, -54.0), (-210.0, -46.0)],
-        SLATE,
-    );
-    slab(
-        &mut t,
-        &[(-122.0, 62.0), (-96.0, 62.0), (-96.0, -62.0), (-122.0, -62.0)],
-        MARBLE,
-    );
-    slab(
-        &mut t,
-        &[(-98.0, 50.0), (-60.0, 60.0), (-60.0, -60.0), (-98.0, -50.0)],
-        SHADE,
-    );
-    slab(
+    // the arm, and where it has broken off
+    cut(
         &mut t,
         &[
-            (-66.0, 62.0),
-            (-40.0, 90.0),
-            (30.0, 98.0),
-            (30.0, -98.0),
-            (-40.0, -90.0),
-            (-66.0, -62.0),
+            (-176.0, 45.0),
+            (-196.0, 30.0),
+            (-184.0, 14.0),
+            (-206.0, -4.0),
+            (-190.0, -20.0),
+            (-198.0, -40.0),
+            (-150.0, -46.0),
+            (-150.0, 46.0),
         ],
-        MARBLE,
-    );
-    // (it is old stone: cracked, and a chip is off)
-    for crack in [
-        [(-40.0, 70.0), (-26.0, 52.0), (-22.0, 54.0), (-35.0, 73.0)],
-        [(-26.0, 54.0), (-30.0, 30.0), (-26.0, 30.0), (-21.0, 53.0)],
-        [(-30.0, 32.0), (-8.0, 14.0), (-7.0, 17.0), (-26.0, 34.0)],
-        [(-52.0, 12.0), (-44.0, 22.0), (-34.0, 14.0), (-42.0, 4.0)],
-    ] {
-        slab(&mut t, &crack, SLATE);
-    }
-    // four fingers rolled in
-    slab(
-        &mut t,
-        &[(14.0, 98.0), (60.0, 92.0), (60.0, -92.0), (14.0, -98.0)],
         SLATE,
     );
-    for i in 0..4 {
-        let v = 73.0 - 48.6 * f64::from(i);
-        let long = [82.0, 92.0, 90.0, 78.0][i as usize];
-        slab(&mut t, &round(4.0, long, v, 22.5), MARBLE);
-        slab(&mut t, &round(4.0, 20.0, v, 12.0), SHADE);
-    }
-    // the thumb across them
-    let thumb = |grow: f64| -> Vec<(f64, f64)> {
-        let g = grow;
-        vec![
-            (-46.0 - g, -58.0),
-            (-20.0, -84.0 - g),
-            (24.0, -70.0 - g),
-            (62.0 + g, -20.0),
-            (64.0 + g, 8.0),
-            (46.0, 18.0 + g),
-            (24.0 - g, 4.0),
-            (0.0, -34.0 + g),
-        ]
-    };
-    slab(&mut t, &thumb(7.0), SLATE);
-    slab(&mut t, &thumb(0.0), MARBLE);
-    slab(
+    cut(
         &mut t,
-        &[(40.0, -14.0), (56.0, -12.0), (57.0, 4.0), (46.0, 9.0), (36.0, -2.0)],
+        &[
+            (-168.0, 38.0),
+            (-184.0, 27.0),
+            (-172.0, 13.0),
+            (-192.0, -5.0),
+            (-178.0, -19.0),
+            (-186.0, -36.0),
+            (-150.0, -40.0),
+            (-150.0, 40.0),
+        ],
         SHADE,
+    );
+    block(
+        &mut t,
+        &[
+            (-162.0, 45.0),
+            (-168.0, 0.0),
+            (-160.0, -46.0),
+            (-54.0, -56.0),
+            (-54.0, 56.0),
+        ],
+        11.0,
+        STONE,
+    );
+    // the back of the hand
+    block(
+        &mut t,
+        &[
+            (-66.0, 60.0),
+            (-38.0, 92.0),
+            (34.0, 100.0),
+            (34.0, -100.0),
+            (-38.0, -92.0),
+            (-66.0, -60.0),
+        ],
+        12.0,
+        STONE,
+    );
+    // four fingers rolled in: blocks with a deep gap between them
+    cut(
+        &mut t,
+        &[(2.0, 100.0), (76.0, 94.0), (80.0, -94.0), (2.0, -100.0)],
+        SLATE,
+    );
+    for (i, long) in [88.0, 100.0, 98.0, 84.0].into_iter().enumerate() {
+        let v = 74.0 - 49.4 * i as f64;
+        let (a, z) = (v - 21.5, v + 21.5);
+        block(
+            &mut t,
+            &[
+                (6.0, a),
+                (6.0, z),
+                (long - 15.0, z),
+                (long, z - 13.0),
+                (long, a + 13.0),
+                (long - 15.0, a),
+            ],
+            8.0,
+            STONE,
+        );
+    }
+    // (it is old stone: cracked, a knuckle is chipped, and moss grows on it)
+    for crack in [
+        [(-134.0, 46.0), (-122.0, 18.0), (-128.0, 16.0), (-141.0, 45.0)],
+        [(-124.0, 20.0), (-106.0, 4.0), (-109.0, 0.0), (-128.0, 16.0)],
+        [(-108.0, 4.0), (-114.0, -20.0), (-117.0, -18.0), (-111.0, 4.0)],
+        [(-46.0, 84.0), (-26.0, 58.0), (-32.0, 55.0), (-52.0, 80.0)],
+        [(-28.0, 60.0), (-34.0, 34.0), (-39.0, 35.0), (-33.0, 58.0)],
+        [(-35.0, 38.0), (-14.0, 20.0), (-16.0, 16.0), (-38.0, 34.0)],
+    ] {
+        cut(&mut t, &crack, SLATE);
+    }
+    cut(
+        &mut t,
+        &[(100.0, 40.0), (100.0, 22.0), (84.0, 30.0), (88.0, 45.0)],
+        SHADE,
+    );
+    for (u, v, r) in [
+        (-92.0, -44.0, 13.0),
+        (-76.0, -50.0, 11.0),
+        (-106.0, -47.0, 9.0),
+        (-50.0, 78.0, 10.0),
+    ] {
+        t.side(
+            &(0..8)
+                .map(|i| on(&polar((u, v), f64::from(i) * dmath::TAU / 8.0, r)))
+                .collect::<Vec<_>>(),
+            MOSS,
+        );
+    }
+    // the thumb across them, in two joints
+    cut(
+        &mut t,
+        &[
+            (-52.0, -56.0),
+            (-24.0, -96.0),
+            (28.0, -80.0),
+            (70.0, -24.0),
+            (70.0, 16.0),
+            (44.0, 28.0),
+            (14.0, 6.0),
+            (-8.0, -26.0),
+        ],
+        SLATE,
+    );
+    block(
+        &mut t,
+        &[
+            (-44.0, -58.0),
+            (-20.0, -88.0),
+            (22.0, -74.0),
+            (44.0, -44.0),
+            (6.0, -20.0),
+            (-6.0, -30.0),
+        ],
+        10.0,
+        STONE,
+    );
+    block(
+        &mut t,
+        &[
+            (44.0, -46.0),
+            (63.0, -20.0),
+            (63.0, 10.0),
+            (44.0, 20.0),
+            (20.0, 4.0),
+            (6.0, -21.0),
+        ],
+        10.0,
+        mix(STONE, MARBLE, 0.35),
     );
     fx.tool(t);
 }

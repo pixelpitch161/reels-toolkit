@@ -3,6 +3,12 @@
 use super::super::prelude::*;
 use super::{BLACK, MARBLE, SHADE, SLATE};
 
+/// Its leaves are of a green stone: in the light, in the shade, and between them.
+const LEAF: V3 = [142.0, 184.0, 132.0];
+const UNDER: V3 = [78.0, 122.0, 92.0];
+const DEEP: V3 = [44.0, 66.0, 70.0];
+const HEART: V3 = [255.0, 196.0, 62.0];
+
 /// The band of the wreath: its inner and its outer edge, and how thick it is.
 const INNER: f64 = 98.0;
 const OUTER: f64 = 150.0;
@@ -121,12 +127,14 @@ fn draw(fx: &mut Fx, ring: &Lies, seed: u32) {
         // (once it lies on the floor, everybody beside it stands on it)
         let sorted = ring.at.1 + if front && ring.tilt > 0.0 { 60.0 } else { -60.0 };
         let mut t = Tool::new(Place::facing((ring.at.0, sorted, 0.0), 0.0));
-        let mut leaves = Vec::new();
-        for i in 0..LEAVES {
-            // (0 lies to the right, a quarter further is toward us)
-            if (i < LEAVES / 2) != front {
-                continue;
-            }
+        let (mut leaves, mut flowers) = (Vec::new(), Vec::new());
+        // (0 lies to the right, a quarter further is toward us; the front half begins with the leaves of the last piece of the
+        // back half, or their tips would lie under it)
+        let half = LEAVES / 2;
+        let pieces = if front { LEAVES - 1..LEAVES + half } else { half..LEAVES };
+        for n in pieces {
+            let i = n % LEAVES;
+            let lent = front && i == LEAVES - 1;
             // as it crumbles every piece goes down by itself
             let k = seg(ring.crumbled, 0.4 * dice(seed, i.into()), 1.0);
             let sinks = 1.0 - ei(k);
@@ -145,52 +153,69 @@ fn draw(fx: &mut Fx, ring: &Lies, seed: u32) {
                 ring.at(a, lerp(0.5 * (INNER + OUTER), r, sinks), h * sinks)
             };
             // its side toward us, and its top
-            if front {
+            if !lent {
+                let edge = if front { OUTER } else { INNER };
                 t.side(
                     &[
-                        at(0.0, OUTER, 0.0),
-                        at(1.0, OUTER, 0.0),
-                        at(1.0, OUTER, THICK),
-                        at(0.0, OUTER, THICK),
+                        at(0.0, edge, 0.0),
+                        at(1.0, edge, 0.0),
+                        at(1.0, edge, THICK),
+                        at(0.0, edge, THICK),
                     ],
                     SLATE,
                 );
-            } else {
-                t.side(
-                    &[
-                        at(0.0, INNER, 0.0),
-                        at(1.0, INNER, 0.0),
-                        at(1.0, INNER, THICK),
-                        at(0.0, INNER, THICK),
-                    ],
-                    SLATE,
-                );
+                let half = |r: f64| [at(0.0, r, THICK), at(0.5, r, THICK), at(1.0, r, THICK)];
+                let ([a, b, c], [d, e, f]) = (half(INNER), half(OUTER));
+                t.side(&[a, b, c, f, e, d], DEEP);
             }
-            let half = |r: f64| [at(0.0, r, THICK), at(0.5, r, THICK), at(1.0, r, THICK)];
-            let ([a, b, c], [d, e, f]) = (half(INNER), half(OUTER));
-            t.side(&[a, b, c, f, e, d], SHADE);
-            // a fat leaf across it, its tip outside
-            let leaf = [
-                (-0.05, INNER + 2.0),
-                (0.34, INNER - 4.0),
-                (0.82, INNER + 12.0),
-                (1.24, OUTER + 14.0),
-                (0.7, OUTER + 9.0),
-                (0.16, OUTER - 12.0),
-            ];
-            let h = THICK + 5.0;
-            leaves.push((
-                leaf.map(|(u, r)| at(u, r, h)),
-                [
-                    at(0.1, INNER + 8.0, h),
-                    at(1.06, OUTER + 3.0, h),
-                    at(0.98, OUTER + 6.0, h),
-                ],
-            ));
+            // leaves with a pointed tip all the way round, one row outside and one inside: each has a light half and a dark one
+            for (u0, r0, r1, wide) in [(0.55, 112.0, 80.0, 15.0), (0.0, 128.0, 172.0, 18.0)] {
+                let h = THICK + 5.0;
+                let line = |k: f64, w: f64| at(u0 + 1.5 * k, lerp(r0, r1, k * k) + w * wide, h);
+                let (tail, tip) = (line(0.0, 0.0), line(1.0, 0.0));
+                let rib = [line(0.3, 0.0), line(0.65, 0.0)];
+                for (side, col) in [(-1.0, UNDER), (1.0, LEAF)] {
+                    leaves.push((
+                        vec![
+                            tail,
+                            line(0.22, 0.85 * side),
+                            line(0.5, side),
+                            line(0.78, 0.6 * side),
+                            tip,
+                            rib[1],
+                            rib[0],
+                        ],
+                        col,
+                    ));
+                }
+            }
+            // and four white flowers
+            if i % 3 == 1 && !lent {
+                let h = THICK + 12.0;
+                let c = polar((0.0, 0.0), 0.5 * part, 124.0);
+                let round = |c: (f64, f64), r: f64| -> Vec<P3> {
+                    (0..8)
+                        .map(|j| {
+                            let q = polar(c, f64::from(j) * dmath::TAU / 8.0, r);
+                            at(angle((0.0, 0.0), q) / part, dist((0.0, 0.0), q), h)
+                        })
+                        .collect()
+                };
+                for j in 0..5 {
+                    let p = polar(c, 0.4 + f64::from(j) * dmath::TAU / 5.0, 19.0);
+                    flowers.push((
+                        round(p, 14.5),
+                        if j % 2 == 0 { MARBLE } else { mix(MARBLE, SHADE, 0.3) },
+                    ));
+                }
+                flowers.push((round(c, 10.5), HEART));
+            }
         }
-        for (leaf, rib) in leaves {
-            t.side(&leaf, MARBLE);
-            t.side(&rib, SHADE).flat();
+        for (leaf, col) in leaves {
+            t.side(&leaf, col).flat();
+        }
+        for (petal, col) in flowers {
+            t.side(&petal, col);
         }
         fx.tool(t);
     }
