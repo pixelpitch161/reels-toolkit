@@ -80,10 +80,11 @@ mod tests {
     /// nothing to show) by every part of the engine that plays its fight, and never panics.
     #[test]
     fn a_fighter_without_moves_is_said_in_words() {
+        // (everybody that Boxing offers has moves today; the dummy never gets any)
         let without: Vec<String> = (content::roster().left_out(Game::StageDive).into_iter())
             .map(|f| f.name.clone())
+            .chain(["TARGET DUMMY".to_string()])
             .collect();
-        assert!(!without.is_empty());
         for name in &without {
             let dive = |kind: Kind| -> Draft {
                 let mut d = crate::engine::tests::starting_draft();
