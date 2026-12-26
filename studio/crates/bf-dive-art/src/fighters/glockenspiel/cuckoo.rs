@@ -27,9 +27,9 @@ impl House {
         let row = s.at(*t.sq.first()?).1;
         let foe = *t.who.first()?;
         let edge = if side > 0.0 { s.geo.x1() } else { s.geo.x0 };
-        // (all of it on the stage, unless somebody stands right there)
-        let near = (edge - s.foot_at(foe, p.one - 0.02).0).abs() < 90.0;
-        let edge = edge + side * if near { 24.0 } else { -20.0 };
+        // (all of it on the stage, as far as whoever stands there leaves room for it)
+        let room = (edge - s.foot_at(foe, p.one - 0.02).0).abs();
+        let edge = edge - side * (room - 130.0).clamp(-24.0, 54.0);
         Some(House {
             foe,
             side,
