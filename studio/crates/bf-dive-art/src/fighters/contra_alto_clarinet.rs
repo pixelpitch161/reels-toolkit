@@ -841,6 +841,8 @@ struct Queue {
     counter: f64,
     lamp: f64,
     shut: f64,
+    /// The number that is called: 1, 2 or 3, and 0 when the counter is closed.
+    calls: usize,
 }
 
 impl Queue {
@@ -856,13 +858,21 @@ impl Queue {
             post(fx, q, self.posts[i]);
         }
         let foot = on((0.0, COUNTER));
-        let size = ((headroom(s, up(foot, 0.0)) - 6.0) / 158.0).clamp(0.62, 1.0);
-        counter(fx, foot, self.counter * size, self.lamp, self.shut);
+        let size = ((headroom(s, up(foot, 0.0)) - 6.0) / 176.0).clamp(0.62, 1.0);
+        counter(fx, foot, self.counter * size, self.lamp, self.shut, self.calls);
     }
 }
 
-/// A little ticket counter with its foot at `at`: a desk, a window with a rolling shutter, a roof with a lamp on it.
-fn counter(fx: &mut Fx, at: (f64, f64), size: f64, lamp: f64, shut: f64) {
+/// The numbers that are called, in lamps.
+const CALLED: [[&str; 5]; 3] = [
+    [".#.", "##.", ".#.", ".#.", "###"],
+    ["###", "..#", "###", "#..", "###"],
+    ["###", "..#", ".##", "..#", "###"],
+];
+
+/// A little ticket counter with its foot at `at`: a desk, a window with a rolling shutter, and on its roof a black board with the
+/// number that it `calls` (0: none, it is dark).
+fn counter(fx: &mut Fx, at: (f64, f64), size: f64, lamp: f64, shut: f64, calls: usize) {
     if size < 0.05 {
         return;
     }
@@ -888,13 +898,31 @@ fn counter(fx: &mut Fx, at: (f64, f64), size: f64, lamp: f64, shut: f64) {
         c.block_by((-47.0, 12.0, (top - 10.0).max(low)), (47.0, 15.0, top), col, 2.0);
     }
     c.block_by((-47.0, 11.0, low - 1.0), (47.0, 17.0, low + 5.0), DARK_STEEL, 7.0);
-    // the lamp
-    c.block((-7.0, -4.0, 132.0), (7.0, 6.0, 138.0), DARK_STEEL);
-    let bulb = mix([112.0, 100.0, 104.0], [255.0, 228.0, 130.0], lamp);
-    c.ball((0.0, 1.0, 147.0), 12.0, bulb);
-    let glows = c.spot((0.0, 4.0, 147.0));
+    // the board: red lamps, and golden ones when it is its turn at last
+    c.block_by((-28.0, -8.0, 130.0), (28.0, 6.0, 178.0), DARK_STEEL, 12.0)
+        .block_by((-23.0, 6.0, 134.0), (23.0, 8.0, 174.0), [20.0, 14.0, 26.0], 14.0);
+    let lit = mix([255.0, 74.0, 56.0], [255.0, 232.0, 130.0], lamp);
+    let mut digit = Tool::sized(Place::facing(c.spot((0.0, 8.0, 156.0)), 0.0), size);
+    for (r, line) in CALLED.get(calls.wrapping_sub(1)).into_iter().flatten().enumerate() {
+        for (i, _) in line.bytes().enumerate().filter(|&(_, l)| l == b'#') {
+            let (x, y) = (7.4 * (i as f64 - 1.0), 5.2 * (2.0 - r as f64));
+            digit
+                .slab(
+                    &[
+                        (x - 3.8, y - 2.7),
+                        (x + 3.8, y - 2.7),
+                        (x + 3.8, y + 2.7),
+                        (x - 3.8, y + 2.7),
+                    ],
+                    lit,
+                )
+                .flat();
+        }
+    }
+    let glows = c.spot((0.0, 8.0, 154.0));
     let warm = c.spot((0.0, 20.0, 84.0));
     c.draw(fx, None);
+    fx.tool(digit);
     if lamp > 0.02 {
         fx.glow(glows, 46.0, LAMPLIGHT, 0.9 * lamp);
         fx.lit(
@@ -942,19 +970,25 @@ fn the_posts_come(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Queue {
             mid,
             posts: PLOPS.map(|t| spring(seg(b, t - 0.06, t + 0.4)) * seg(b, t - 0.06, t)),
-            belts: PLOPS.map(|t| eo(seg(b, t + 0.3, t + 0.55))),
+            // (the last one is drawn out slowly, and clicks in on the big beat)
+            belts: [
+                eo(seg(b, PLOPS[0] + 0.3, PLOPS[0] + 0.55)),
+                eo(seg(b, PLOPS[1] + 0.3, PLOPS[1] + 0.55)),
+                0.72 * eo(seg(b, PLOPS[2] + 0.3, PLOPS[2] + 0.6)) + 0.28 * ei(seg(b, -0.14, 0.0)),
+            ],
             counter: spring(seg(b, -0.55, -0.1)) * seg(b, -0.55, -0.5),
             lamp: 0.0,
             shut: 0.0,
+            calls: 1,
         }
         .draw(fx, s);
         return;
     }
     // click: the last belt is in
     let age = b * s.beat;
-    let foe = t.who.first().map_or(up(mid, MID), |&v| s.mid(v));
+    let (_, z) = belt_ends(2);
     fx.blow(
-        (foe.0 + 40.0, foe.1 + 30.0, foe.2 + 16.0),
+        (mid.0 + z.0, mid.1 + z.1 + 8.0, POST - 6.0),
         None,
         RED_INK,
         1.1,
@@ -1046,6 +1080,12 @@ fn queue(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         counter: drops,
         lamp,
         shut: slam,
+        // (one more for every lane, though nobody else is there)
+        calls: if turn < 0.05 {
+            1 + usize::from(turn > -2.5) + usize::from(turn > -1.5)
+        } else {
+            0
+        },
     }
     .draw(fx, s);
     // rattle, slam
@@ -1286,9 +1326,9 @@ fn paper(fx: &mut Fx, s: &Scene, f: &Feed, b: f64) {
         return;
     }
     // (the lamps make the boards brighter than they are)
-    const SHEET: V3 = [116.0, 120.0, 136.0];
-    const LINE: V3 = [58.0, 66.0, 96.0];
-    const MOUTH: V3 = [22.0, 18.0, 40.0];
+    const SHEET: V3 = [97.0, 101.0, 115.0];
+    const LINE: V3 = [34.0, 42.0, 74.0];
+    const MOUTH: V3 = [7.0, 6.0, 15.0];
     let down = f.way.1 > 0.5;
     let (x0, x1, deep) = (s.geo.x0, s.geo.x1(), s.geo.depth());
     let gone = f.gone(b);
@@ -1314,7 +1354,7 @@ fn paper(fx: &mut Fx, s: &Scene, f: &Feed, b: f64) {
         for i in first..=last {
             let at = origin + 25.0 * i as f64 + way * gone;
             let (w, col) = if i.rem_euclid(4) == 0 {
-                (5.0, [150.0, 34.0, 44.0])
+                (5.0, [136.0, 18.0, 30.0])
             } else {
                 (2.6, LINE)
             };
@@ -1334,7 +1374,7 @@ fn paper(fx: &mut Fx, s: &Scene, f: &Feed, b: f64) {
             fx.floor().line(p, q, 1.8, LINE, 0.7 * a);
         }
         // it goes down into the dark there, and the teeth stand out against that
-        for (wide, k) in [(66.0, 0.4), (50.0, 0.75)] {
+        for (wide, k) in [(84.0, 0.45), (64.0, 0.9)] {
             let (l, t, r) = match f.way {
                 (x, _) if x > 0.5 => (l.max(x1 - wide), t, r),
                 (x, _) if x < -0.5 => (l, t, r.min(x0 + wide)),
@@ -1367,7 +1407,7 @@ fn paper(fx: &mut Fx, s: &Scene, f: &Feed, b: f64) {
 fn machine(fx: &mut Fx, s: &Scene, f: &Feed, b: f64, rises: f64, runs: f64) {
     const BODY: V3 = [44.0, 50.0, 78.0];
     const EDGE: V3 = [150.0, 166.0, 204.0];
-    const TOOTH: V3 = [220.0, 230.0, 240.0];
+    const TOOTH: V3 = [186.0, 200.0, 218.0];
     let down = f.way.1 > 0.5;
     let (x0, x1, deep) = (s.geo.x0, s.geo.x1(), s.geo.depth());
     let low = -110.0 * (1.0 - rises);
@@ -1409,7 +1449,7 @@ fn machine(fx: &mut Fx, s: &Scene, f: &Feed, b: f64, rises: f64, runs: f64) {
                     (x + 0.5 * each, TOP - 2.0),
                     (x + 0.12 * each, TOP + 31.0 + bites(i, row)),
                 ];
-                let col = mix(mix(BODY, TOOTH, 0.62), TOOTH, row);
+                let col = mix(mix(BODY, TOOTH, 0.4), TOOTH, row);
                 m.slab(&pts, (y - 3.0, y + 3.0), col, 8.0 + 14.0 * row);
             }
         }
@@ -1428,6 +1468,9 @@ fn machine(fx: &mut Fx, s: &Scene, f: &Feed, b: f64, rises: f64, runs: f64) {
         );
     let lamp = m.spot((x, 12.0, TOP + 20.0));
     m.draw(fx, Some(sorted));
+    if down {
+        paper_strips(fx, s, (-half + 22.0, half - 22.0), at, low + SLIT, f.gone(b));
+    }
     if !down {
         // its teeth lie flat, and one sees them from above: a zip that opens and shuts
         for row in [0.0, 1.0] {
@@ -1458,6 +1501,31 @@ fn machine(fx: &mut Fx, s: &Scene, f: &Feed, b: f64, rises: f64, runs: f64) {
             fx.puff(up(p, 40.0 + 46.0 * u), 26.0, SOOT, u, u64::from(i) + 3);
         }
     }
+}
+
+/// What has gone in hangs out of the slit at the front in thin, wavy strips of paper, from `l` to `r` beside the machine's middle
+/// `at`: they get longer with every row that is `gone`.
+fn paper_strips(fx: &mut Fx, s: &Scene, (l, r): (f64, f64), at: (f64, f64), slit: f64, gone: f64) {
+    let long = 58.0 * (1.0 - dmath::exp(-0.012 * gone));
+    if long < 2.0 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing((at.0, at.1 + 26.0, slit), 0.0));
+    let n = ((r - l) / 14.5).floor() as u32;
+    for i in 0..n {
+        let d = |j: u64| dice(77 + i, j);
+        let x = l + (r - l) * (f64::from(i) + 0.5) / f64::from(n);
+        // (no two alike, or they would be the keys of a piano)
+        let long = long * (0.35 + 1.15 * d(1));
+        let bends = |u: f64| 7.5 * u.sqrt() * wave(0.016 * long * u + d(2) + 0.35 * s.t) * (long / 40.0).min(1.0);
+        let side = |by: f64| (0..=6).map(move |k| f64::from(k) / 6.0).map(move |u| (u, by));
+        let pts: Vec<(f64, f64)> = side(-4.8)
+            .chain(side(4.8).rev())
+            .map(|(u, by)| (x + by + bends(u), -(long + 0.5 * by) * u))
+            .collect();
+        t.slab(&pts, mix(PAPER, [184.0, 194.0, 224.0], d(3)));
+    }
+    fx.tool(t);
 }
 
 /// How high on the screen world point `p` is seen, in floor units.

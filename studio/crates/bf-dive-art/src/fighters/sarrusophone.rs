@@ -20,7 +20,7 @@ pub static ART: Art = Art {
         Slot::Low => not_this_time(fx, s, p, b),
     },
     body: |s, p, b, who| match p.slot {
-        _ if who == p.who => in_the_ribs(p, b),
+        _ if who == p.who => in_the_ribs(s, p, b),
         Slot::Ability => off_its_feet(p, b, who),
         Slot::Lv2 => swallowed(s, p, b, who),
         Slot::Lv3 => shot_through(s, p, b, who),
@@ -125,7 +125,7 @@ fn stands(s: &Scene, p: &Played, b: f64, face: f64) -> Rex {
 }
 
 /// Its ball: off the boards as long as it hangs in there.
-fn in_the_ribs(p: &Played, b: f64) -> Body {
+fn in_the_ribs(s: &Scene, p: &Played, b: f64) -> Body {
     let until = goes(p.slot);
     let mut k = spring(seg(b, COMES + 0.05, COMES + 0.45)) * (1.0 - ei(seg(b, until + 0.05, until + 0.3)));
     let mut body = Body::SAME;
@@ -141,6 +141,11 @@ fn in_the_ribs(p: &Played, b: f64) -> Body {
             let down = seg(b, FALLS, FALLS + 0.16) * (1.0 - eo(seg(b, 0.18, 0.34)));
             let bounce = 0.3 * hop(b, FALLS + 0.16, FALLS + 0.42);
             k = k * (1.0 - down) + bounce + 0.9 * hop(b, 0.2, 0.62) - 0.2 * bends(b);
+            // (at the back it comes forward for it, out from under the ribbon with its name)
+            let room = headroom(s, up(s.at(p.at), 0.0));
+            body.by.1 = (232.0 - room).clamp(0.0, 62.0)
+                * eo(seg(b, COMES, COMES + 0.4))
+                * (1.0 - ei(seg(b, until, until + 0.4)));
         }
         Slot::Low => k -= 0.28 * hop(b, -1.0, -0.3),
     }
@@ -479,7 +484,7 @@ fn swallowed(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
     let out = its("plop").map_or(0.0, |t| t.b);
     let me = s.mid(p.who);
-    let own = in_the_ribs(p, b);
+    let own = in_the_ribs(s, p, b);
     let rex = Rex {
         at: moved(me, own.by),
         ..eater(s, p, b, &run)

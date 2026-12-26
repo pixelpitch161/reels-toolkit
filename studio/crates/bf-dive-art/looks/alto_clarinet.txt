@@ -7,6 +7,7 @@ the sofa; ALTO CLARINET:a,a,a,a>1,3 | TUBA:-,>2,3,>2,2; plain 1,2 | 2,2; 7: -2.5
 # LOOK BOTH WAYS: left, right, and it comes from the left; and later for whoever steps in
 * look both ways; ALTO CLARINET:2>0,4 + HARP:- | TUBA:>3,1 + FLUTE:-; plain 0,5 0,0 | 3,2 5,4; 1: -3..6 /0.5
 wham; ALTO CLARINET:2 | TUBA:-; plain 1,3 | 3,2; 1: -0.75..1 /0.125
+left and right; ALTO CLARINET:2 | TUBA:-; plain 1,3 | 3,2; 1: -2.25..-0.125 /0.125
 look both ways at the back; ALTO CLARINET:2 + HARP:- | TUBA:- + FLUTE:-; pit 1,1 0,1 | 2,0 4,0; 1: -3..1.5 /0.5
 # ECONOMY CLASS: three in a row, one alone, and to the left at the back
 * economy class; ALTO CLARINET:3>1,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,0 | 2,3 4,3; 1: -3..2.5 /0.5

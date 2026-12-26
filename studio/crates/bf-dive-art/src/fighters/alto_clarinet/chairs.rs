@@ -433,30 +433,48 @@ pub fn throne(at: P3, size: f64, tilt: f64, poles: bool) -> Seat {
     c
 }
 
-/// A small cushion with four tassels: `size` 1 is as wide as half a ball.
+/// The velvet of the small cushion, and the feathers of the duster.
+pub const CRIMSON: V3 = [214.0, 28.0, 78.0];
+pub const FEATHERS: V3 = [255.0, 104.0, 178.0];
+
+/// A small cushion with four tassels and a button: `size` 1 is as wide as half a ball.
 pub fn cushion(fx: &mut Fx, at: P3, lean: f64, size: f64, col: V3) {
     if size < 0.05 {
         return;
     }
-    let light = mix(col, WHITE, 0.45);
+    let (light, dark) = (mix(col, WHITE, 0.42), mix(col, [30.0, 0.0, 40.0], 0.4));
+    let gold = if col == CRIMSON { THRONE_GOLD } else { light };
     let mut t = Tool::sized(Place::facing(at, lean), size);
-    for (x, y) in [(-25.0, 9.0), (25.0, 9.0), (-25.0, -8.0), (25.0, -8.0)] {
-        t.dot((x, y), 4.6, light);
+    for (x, y) in [(-33.0, 14.0), (33.0, 14.0), (-33.0, -13.0), (33.0, -13.0)] {
+        t.dot((x, y), 4.6, gold);
     }
+    // (its corners stick out, as they do where something soft is sewn up)
     t.slab(
         &[
-            (-25.0, -9.0),
-            (-13.0, -12.0),
-            (13.0, -12.0),
-            (25.0, -9.0),
-            (25.0, 9.0),
-            (12.0, 14.0),
-            (-12.0, 14.0),
-            (-25.0, 9.0),
+            (-31.0, -12.0),
+            (-15.0, -18.0),
+            (15.0, -18.0),
+            (31.0, -12.0),
+            (25.0, 0.0),
+            (31.0, 13.0),
+            (15.0, 20.0),
+            (-15.0, 20.0),
+            (-31.0, 13.0),
+            (-25.0, 0.0),
         ],
         col,
     )
-    .taper(&[(-15.0, 8.0), (8.0, 9.0)], 2.6, 2.0, light)
+    // (its lower half lies in the shade, and the button pulls it in)
+    .slab(
+        &[(-28.0, -10.5), (-14.0, -16.0), (14.0, -16.0), (28.0, -10.5), (14.0, -9.0), (-14.0, -9.0)],
+        dark,
+    )
+    .flat()
+    .taper(&[(-18.0, 13.0), (12.0, 14.0)], 3.4, 2.4, light)
+    .flat()
+    .oval((0.0, 1.5), 7.5, 5.5, dark)
+    .flat()
+    .dot((0.0, 2.0), 4.0, gold)
     .flat();
     fx.tool(t);
 }
