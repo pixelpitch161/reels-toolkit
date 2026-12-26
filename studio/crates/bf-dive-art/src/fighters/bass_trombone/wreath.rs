@@ -1,4 +1,4 @@
-//! Condolences: a stone wreath tips round somebody like a coin that has been dropped, lower and faster, until it claps down.
+//! Condolences: a funeral wreath tips round somebody like a coin that has been dropped, lower and faster, until it claps down.
 
 use super::super::prelude::*;
 use super::{BLACK, MARBLE, SHADE, SLATE};

@@ -12,7 +12,7 @@ pub(crate) const KIT: Kit = Kit {
     moves: [
         Move::new(
             "Condolences",
-            "Hangs a stone wreath round an enemy up to 4 squares away. It wobbles round it like a dropped coin, lower and faster, knock, knock, and claps down flat. Climbing out costs it one step of its next walk.",
+            "Hangs a funeral wreath round an enemy up to 4 squares away. It wobbles round it like a dropped coin, lower and faster, knock, knock, and claps down flat. Climbing out costs it one step of its next walk.",
         ),
         Move::new(
             "PAPER BEATS ROCK",
@@ -20,7 +20,7 @@ pub(crate) const KIT: Kit = Kit {
         ),
         Move::new(
             "FUNERAL MARCH",
-            "Four little stone men lift an enemy up to 4 squares away into a coffin and dance off with it: two squares now, three more instead of its next walk, bumping into its friends. Then they drop it. It may still hit.",
+            "Four little pallbearers in top hats lift an enemy up to 4 squares away into a coffin and dance off with it: two squares now, three more instead of its next walk, bumping into its friends. Then they drop it. It may still hit.",
         ),
         Move::new(
             "STONE GUEST",

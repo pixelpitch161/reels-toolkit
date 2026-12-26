@@ -164,11 +164,6 @@ impl Built {
         self
     }
 
-    /// A ball.
-    pub fn ball(&mut self, p: P3, r: f64, col: V3) -> &mut Built {
-        self.rod(&[p, p], r, r, col)
-    }
-
     /// Draws it, sorted among the balls at `sorted` (none: where it stands).
     pub fn draw(mut self, fx: &mut Fx, sorted: Option<P3>) {
         if self.size.0.min(self.size.1).min(self.size.2) < 0.03 {

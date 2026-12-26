@@ -1,4 +1,4 @@
-//! FUNERAL MARCH: four little stone men with top hats carry somebody off in an open coffin, all knees at once.
+//! FUNERAL MARCH: four little pallbearers in top hats carry somebody off in an open coffin, all knees at once.
 
 use super::super::prelude::*;
 use super::{BLACK, MARBLE, STONE};
