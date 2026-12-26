@@ -117,6 +117,17 @@ fn a_mirrored_pair_and_a_splashing_one() {
     assert_eq!(hits(&p), [(0, 1, 0.9, Own), (2, 1, 0.9, Own), (2, 2, 0.5, Splash)]);
 }
 
+/// A mirrored every ball goes along the row and all the way back: the last it struck is the first it strikes again.
+#[test]
+fn a_mirrored_every_ball_comes_back() {
+    let w = duel(&[[400.0, 321.0], [450.0, 321.0], [500.0, 321.0]], &[]);
+    let row = special(Form::EveryBall, &[(0, 0.45), (5, 0.45)]);
+    let mut there = hits(&plan(&w, &done(row, Manner::Mirrored), [400.0, 321.0]));
+    there.sort_by_key(|h| h.0);
+    let on: Vec<_> = there.iter().map(|h| (h.0, h.1)).collect();
+    assert_eq!(on, [(0, 1), (1, 2), (2, 3), (5, 3), (6, 2), (7, 1)]);
+}
+
 /// A big ring's blow lands on the one and its ring an eighth later on every other ball but the shooter whose edge is within
 /// 120, a friend too: as hard at the middle, half at its edge.
 #[test]

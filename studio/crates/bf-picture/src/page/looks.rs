@@ -117,6 +117,24 @@ pub enum Glyph {
     Lyric,
     /// A stage microphone, head down.
     Mic,
+    /// A reel of tape.
+    Reel,
+    /// A paperclip.
+    Clip,
+    /// A painted board with a hole for a face.
+    Board,
+    /// An umbrella from above.
+    Umbrella,
+    /// A hooded statue on its plinth.
+    Statue,
+    /// A chair from the side.
+    Chair,
+    /// A bone.
+    Bone,
+    /// The hand of a clock.
+    ClockHand,
+    /// A crescent moon.
+    Moon,
 }
 
 /// What a shot leaves behind it as it flies.
@@ -176,7 +194,7 @@ impl ShotLook {
 }
 
 /// Every fighter's look, by roster key, in Appendix A's order: each echoes its attack.
-const LOOKS: [(&str, ShotLook); 50] = {
+const LOOKS: [(&str, ShotLook); 60] = {
     use Glyph as G;
     use Trail as T;
     [
@@ -275,10 +293,30 @@ const LOOKS: [(&str, ShotLook); 50] = {
         ("TURNTABLES", ShotLook::of(G::Record, 15.0, T::Dashes, 3.0, 1)),
         // the karaoke line, a word at a time
         ("VOICE", ShotLook::of(G::Lyric, 15.0, T::Notes, 0.0, 1)),
+        // the double wound of tape, its ribbon back to the reel
+        ("BASS RECORDER", ShotLook::of(G::Reel, 14.0, T::Cable, 1.5, 1)),
+        // the red paperclip, off the page's edge
+        ("CONTRA-ALTO CLARINET", ShotLook::of(G::Clip, 15.0, T::Dashes, 1.0, 1)),
+        // the painted board with a hole for a face
+        ("CIMBASSO", ShotLook::of(G::Board, 15.0, T::Dots, 0.0, 1)),
+        // the umbrella, seen from above
+        ("BASS FLUTE", ShotLook::of(G::Umbrella, 15.0, T::Dots, 0.5, 1)),
+        // the statue on its plinth
+        ("BASS TROMBONE", ShotLook::of(G::Statue, 16.0, T::None, 0.0, 1)),
+        // the chair that comes when it is not called
+        ("ALTO CLARINET", ShotLook::of(G::Chair, 14.0, T::Dots, 0.0, 1)),
+        // the skeleton's bone
+        ("SARRUSOPHONE", ShotLook::of(G::Bone, 15.0, T::Smoke, 0.0, 1)),
+        // the little mallet
+        ("GLOCKENSPIEL", ShotLook::of(G::Mallet, 13.0, T::Sparks, 0.0, 1)),
+        // the hand of a clock
+        ("BASS OBOE", ShotLook::of(G::ClockHand, 16.0, T::Dots, 1.0, 1)),
+        // the moon that puts you to bed
+        ("VIBRAPHONE", ShotLook::of(G::Moon, 13.0, T::Sparks, 0.0, 1)),
     ]
 };
 
-/// The look of `fighter`'s shots (its roster key): one for each of the 50 fighters with a Bar Fight kit, each
+/// The look of `fighter`'s shots (its roster key): one for each of the 60 fighters with a Bar Fight kit, each
 /// echoing its attack in Appendix A; a plain note head for any other.
 pub fn shot_look(fighter: &str) -> ShotLook {
     (LOOKS.iter()).find(|(name, _)| *name == fighter).map_or(
@@ -711,6 +749,116 @@ fn parts(g: Glyph) -> &'static [Part] {
             Line([-0.12, 0.34], [0.3, 0.66], 0.06, Ink),
             Line([-0.34, 0.52], [0.12, 0.88], 0.06, Ink),
         ],
+        Glyph::Reel => &[
+            Oval([0.0, 0.0], 0.95, 0.95, 0.0, Body),
+            Oval([0.0, -0.5], 0.24, 0.24, 0.0, Ink),
+            Oval([0.433, 0.25], 0.24, 0.24, 0.0, Ink),
+            Oval([-0.433, 0.25], 0.24, 0.24, 0.0, Ink),
+            Oval([0.0, 0.0], 0.14, 0.14, 0.0, Pale),
+        ],
+        Glyph::Clip => &[Stroke(
+            &[
+                [0.18, -0.5],
+                [0.18, 0.42],
+                [0.0, 0.6],
+                [-0.18, 0.42],
+                [-0.18, -0.68],
+                [0.0, -0.9],
+                [0.3, -0.9],
+                [0.5, -0.68],
+                [0.5, 0.66],
+                [0.26, 0.94],
+                [-0.24, 0.94],
+                [-0.5, 0.66],
+                [-0.5, -0.5],
+            ],
+            0.17,
+            Body,
+        )],
+        Glyph::Board => &[
+            Poly(
+                &[
+                    [-0.7, 0.95],
+                    [-0.7, -0.5],
+                    [-0.4, -0.88],
+                    [0.0, -1.0],
+                    [0.4, -0.88],
+                    [0.7, -0.5],
+                    [0.7, 0.95],
+                ],
+                Body,
+            ),
+            Oval([0.0, -0.4], 0.34, 0.34, 0.0, Ink),
+            Line([-0.45, 0.35], [0.45, 0.35], 0.12, Pale),
+        ],
+        Glyph::Umbrella => &[
+            Poly(
+                &[
+                    [0.0, -1.0],
+                    [0.707, -0.707],
+                    [1.0, 0.0],
+                    [0.707, 0.707],
+                    [0.0, 1.0],
+                    [-0.707, 0.707],
+                    [-1.0, 0.0],
+                    [-0.707, -0.707],
+                ],
+                Body,
+            ),
+            Poly(&[[0.0, 0.0], [0.0, -1.0], [0.707, -0.707]], Pale),
+            Poly(&[[0.0, 0.0], [1.0, 0.0], [0.707, 0.707]], Pale),
+            Poly(&[[0.0, 0.0], [0.0, 1.0], [-0.707, 0.707]], Pale),
+            Poly(&[[0.0, 0.0], [-1.0, 0.0], [-0.707, -0.707]], Pale),
+            Oval([0.0, 0.0], 0.12, 0.12, 0.0, Ink),
+        ],
+        Glyph::Statue => &[
+            Poly(&[[-0.6, 0.66], [0.6, 0.66], [0.6, 1.0], [-0.6, 1.0]], Body),
+            Poly(
+                &[
+                    [-0.42, 0.62],
+                    [-0.36, -0.5],
+                    [-0.2, -0.88],
+                    [0.0, -1.0],
+                    [0.2, -0.88],
+                    [0.36, -0.5],
+                    [0.42, 0.62],
+                ],
+                Body,
+            ),
+            Oval([0.0, -0.52], 0.2, 0.28, 0.0, Ink),
+        ],
+        Glyph::Chair => &[
+            Line([-0.5, -1.0], [-0.5, 1.0], 0.2, Body),
+            Line([-0.5, 0.05], [0.6, 0.05], 0.26, Body),
+            Line([0.52, 0.1], [0.52, 1.0], 0.2, Body),
+        ],
+        Glyph::Bone => &[
+            Line([-0.62, 0.0], [0.62, 0.0], 0.3, Body),
+            Oval([-0.74, -0.2], 0.25, 0.25, 0.0, Body),
+            Oval([-0.74, 0.2], 0.25, 0.25, 0.0, Body),
+            Oval([0.74, -0.2], 0.25, 0.25, 0.0, Body),
+            Oval([0.74, 0.2], 0.25, 0.25, 0.0, Body),
+        ],
+        Glyph::ClockHand => &[
+            Line([-0.75, 0.0], [0.3, 0.0], 0.15, Body),
+            Poly(&[[1.0, 0.0], [0.24, -0.34], [0.4, 0.0], [0.24, 0.34]], Body),
+            Ring([-0.76, 0.0], 0.17, 0.12, Body),
+        ],
+        Glyph::Moon => &[Poly(
+            &[
+                [0.3, -0.95],
+                [-0.24, -0.9],
+                [-0.7, -0.6],
+                [-0.93, 0.0],
+                [-0.7, 0.6],
+                [-0.24, 0.9],
+                [0.3, 0.95],
+                [-0.1, 0.62],
+                [-0.32, 0.0],
+                [-0.1, -0.62],
+            ],
+            Body,
+        )],
     }
 }
 
@@ -734,6 +882,8 @@ pub(crate) fn faces_its_way(g: Glyph) -> bool {
             | Glyph::Hornet
             | Glyph::Bell
             | Glyph::Strings
+            | Glyph::Bone
+            | Glyph::ClockHand
     )
 }
 

@@ -1,7 +1,7 @@
 # Bar Fight's shows: how a fighter's attacks are drawn
 
 Every fighter of Bar Fight has four attacks: an ordinary one and three specials (LV2, LV3, LOW). A **show** is the file that
-draws them. All fifty have theirs. This page is for whoever changes one, or draws a new fighter's.
+draws them. All sixty have theirs. This page is for whoever changes one, or draws a new fighter's.
 
 What there is of a fighter without a show, and what a show makes of it:
 
@@ -209,7 +209,7 @@ way, nothing at all. Do not write "the target": go through `s.shots` and `s.blow
 
 ## Form by form
 
-What the rules make of the 200 attacks, and what a show gets for each. "At" is in beats from the hit.
+What the rules make of the attacks (counted for the first 50 fighters), and what a show gets for each. "At" is in beats from the hit.
 
 | Ordinary attacks | | A show gets | How to draw it |
 |---|---|---|---|
@@ -543,9 +543,11 @@ or by the blow's own `b.age`.
 |---|---|
 | `pose(ball, Pose { off, lift, size, squash, way, roll, white, glow })`<br>A real ball acting: here squashed, thrown up, swollen and glowing, rolled and pushed aside. | ![pose](verbs/pose.png) |
 | `ghost(side, at, r, a)`<br>A side's ball with its instrument, where there is none: a double, a soul, an afterimage. | ![ghost](verbs/ghost.png) |
+| `instrument(side, at, r, turn)`<br>A side's instrument out of its glass, as big as in a ball `r` in radius, turned by `turn`; its shadow comes with it. | ![instrument](verbs/instrument.png) |
 | `charge(fx, s, col, k, until)`<br>The wind-up every special may share: strength gathering in the shooter on the beats. | ![charge](verbs/charge.png) |
 
-Without a picture: `band(h, pts, col, core, ink, a)` is the bare band the ones above are made of, each point with its own half width;
+Without a picture: `no_mat(ball)` leaves out a ball's mat and its gauge for this frame, for a show that takes the mat and draws it
+itself; `band(h, pts, col, core, ink, a)` is the bare band the ones above are made of, each point with its own half width;
 `shock`, `star` and `flash` are in the shared hit already.
 
 ### Points, curves and chance
@@ -700,7 +702,7 @@ side, as the video sees it, close up and over the page's four corners. It says s
   last pop by more than 18 (with the camera held still),
 - a frame takes more than 1.5 times as long as without the show on average, or more than 2 times at its slowest.
 
-`cargo test --release -p bf-shows` does the same for all fifty with every sixth frame, but for the last two. There is no test of
+`cargo test --release -p bf-shows` does the same for all sixty with every sixth frame, but for the last two. There is no test of
 how a show looks, and none is wanted: nobody should have to change a test to make a better picture.
 
 What a frame may cost is a rule of the whole mode: twice Boxing's mean frame on average, three times that at its slowest.
@@ -711,7 +713,7 @@ out of sight (`fx.seen(p, r)`).
 
 ## Working beside others
 
-- Your own fighters' files, and nothing else. The table (`fighters.rs`) already names all fifty.
+- Your own fighters' files, and nothing else. The table (`fighters.rs`) already names all sixty.
 - What two of your fighters share (a saxophone's body, a bow) goes into one of your files as `pub(super) fn`; the other calls
   `super::alto_sax::body(...)`.
 - If a verb is missing, build it in your file out of the pens, `Tool` and `band`. If it should be everybody's, say so to whoever holds

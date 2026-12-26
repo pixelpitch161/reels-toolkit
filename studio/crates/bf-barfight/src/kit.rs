@@ -1,4 +1,4 @@
-//! The 50 kits (design sections 5.4 and 5.6, Appendices A and B): each fighter's normal attack, how it flies and what
+//! The 60 kits (design sections 5.4 and 5.6, Appendices A and B): each fighter's normal attack, how it flies and what
 //! it does where it lands, and its three specials, LV2, LV3 and the low special, each in one of 17 forms.
 //!
 //! The table is `table.rs`, which `studio/tools/bar_fight/make_table.py` writes from the design's tables
@@ -115,7 +115,7 @@ pub enum Trick {
 /// What a special does differently from the other specials of its form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Manner {
-    /// Its second shot flies the first one's way mirrored.
+    /// Its second shot flies the first one's way mirrored; an every ball goes back the way it came, the last one first.
     Mirrored,
     /// Its second shot splashes over the balls round the one it hits; a crash's own splash reaches as far as what falls is
     /// wide.
@@ -216,15 +216,15 @@ pub struct Kit {
 /// Each fighter's tuned power, an object of roster key to power with its keys sorted; a fighter left out has 1.0.
 const POWER_JSON: &str = include_str!("../data/power.json");
 
-/// The 50 kits in Appendix A's order, each with its power from `data/power.json`.
+/// The 60 kits in Appendix A's order, each with its power from `data/power.json`.
 ///
 /// # Panics
 /// On first use, when the compiled-in `data/power.json` is not an object of numbers (the tests read it on every
 /// build).
-pub static KITS: LazyLock<[Kit; 50]> = LazyLock::new(|| powered(POWER_JSON));
+pub static KITS: LazyLock<[Kit; 60]> = LazyLock::new(|| powered(POWER_JSON));
 
 /// The table's kits, each with its fighter's powers from `json` ([`kits_with`]), 1.0 where it has none.
-fn powered(json: &str) -> [Kit; 50] {
+fn powered(json: &str) -> [Kit; 60] {
     let powers: BTreeMap<String, [f64; 4]> = serde_json::from_str(json)
         .unwrap_or_else(|e| panic!("data/power.json is not an object of four numbers a fighter: {e}"));
     kits_with(|fighter| powers.get(fighter).copied().unwrap_or([1.0; 4]))
@@ -233,7 +233,7 @@ fn powered(json: &str) -> [Kit; 50] {
 /// The table's kits, each with the four numbers `powers` has for its roster key, as `data/power.json` holds them: its
 /// [`Kit::power`], then what its LV2's, its LV3's and its low special's [`Special::power`] in the table are multiplied by.
 /// `examples/tune.rs` tries numbers with it.
-pub fn kits_with(powers: impl Fn(&str) -> [f64; 4]) -> [Kit; 50] {
+pub fn kits_with(powers: impl Fn(&str) -> [f64; 4]) -> [Kit; 60] {
     TABLE.map(|k| {
         let [power, own @ ..] = powers(k.fighter);
         let mut specials = k.specials;
@@ -472,26 +472,26 @@ mod tests {
         }
     }
 
-    /// The 150 specials by form, as Appendix B counts them.
+    /// The 180 specials by form, as Appendix B counts them.
     #[test]
     fn form_counts() {
         let want = [
-            (Form::TwoShots, 24),
-            (Form::Wave, 16),
-            (Form::Fan, 9),
-            (Form::ThreeShots, 15),
-            (Form::Crash, 12),
-            (Form::BigRing, 9),
-            (Form::Trap, 10),
+            (Form::TwoShots, 26),
+            (Form::Wave, 19),
+            (Form::Fan, 10),
+            (Form::ThreeShots, 18),
+            (Form::Crash, 13),
+            (Form::BigRing, 11),
+            (Form::Trap, 12),
             (Form::Shield, 7),
-            (Form::Giant, 8),
+            (Form::Giant, 11),
             (Form::Beam, 3),
-            (Form::Freeze, 11),
-            (Form::EveryBall, 11),
-            (Form::Swarm, 4),
+            (Form::Freeze, 14),
+            (Form::EveryBall, 16),
+            (Form::Swarm, 5),
             (Form::Trick, 5),
-            (Form::ManyShots, 3),
-            (Form::Chain, 3),
+            (Form::ManyShots, 5),
+            (Form::Chain, 5),
             (Form::Cover, 0),
         ];
         for (form, n) in want {
@@ -587,14 +587,14 @@ mod tests {
     }
 
     /// Few specials do otherwise than their form, each one once but the runs over the strings, and four weaken what they
-    /// hit; only Euphonium's mortar and Timpani's saucer go over everything.
+    /// hit; only Euphonium's mortar, Timpani's saucer and Vibraphone's mallet go over everything.
     #[test]
     fn the_few_that_do_otherwise() {
         assert_eq!(special("BASS DRUM", Level::Low).how, Some(Manner::Walks));
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
         assert_eq!(weaker, ["SAD TROMBONE", "QUICK CHANGE", "ILL WIND", "YOUR OWN SIZE"]);
         let lobs: Vec<_> = KITS.iter().filter(|k| k.attack.lobs).map(|k| k.fighter).collect();
-        assert_eq!(lobs, ["EUPHONIUM", "TIMPANI"]);
+        assert_eq!(lobs, ["EUPHONIUM", "TIMPANI", "VIBRAPHONE"]);
     }
 
     /// Cover stops none of the forms that always pass it (a beam, every ball, a crash) nor the tricks that slip
