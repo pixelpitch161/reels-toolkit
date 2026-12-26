@@ -300,7 +300,7 @@ fn a_bar_fights_cells_are_its_team_and_cover() {
     assert!(at.y < first.min.y, "above the rows");
     press(&mut harness, at);
     assert_eq!(make(&harness, "Bar Fight").1, on);
-    for words in ["Arena or team", "Mood or page", screen::MENUS_NOTE_BAR, "134 bpm"] {
+    for words in ["Arena or team", "Mood or page", screen::MENUS_NOTE_BAR, "138 bpm"] {
         assert!(has(&harness, words), "{words}");
     }
 
