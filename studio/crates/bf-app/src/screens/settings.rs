@@ -68,9 +68,9 @@ pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploade
                                 next video that starts. Boxing only.";
 /// The "Intro card" switches' words, and what the row says under them.
 pub const INTRO_SWITCHES: [&str; 3] = ["Both names first", "WHO WINS?", "Records"];
-pub const INTRO_NOTE: &str = "Both names land before VS and WHO WINS? shows in the countdown, both in Boxing only. The \
-                              records show in every mode and count the fights ticked as uploaded, all modes together. \
-                              Only fights started in the app have this opening.";
+pub const INTRO_NOTE: &str = "Both names land before VS and WHO WINS? shows in the countdown (Boxing only). The \
+                              records show in every mode and count the fights ticked as uploaded. Only fights \
+                              started in the app have this opening.";
 /// The gap between two "Intro card" switches side by side.
 const INTRO_GAP: f32 = 20.0;
 /// The "Rematch intro" switch's words.
