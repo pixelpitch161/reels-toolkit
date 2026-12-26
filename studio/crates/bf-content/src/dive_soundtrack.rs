@@ -33,7 +33,7 @@ use bf_picture::dive::director::direct;
 use bf_picture::dive::geo::Geo;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
-use bf_sound::music::dive::{DiveScore, DiveTurn, Fall, Force, OtherVoice, score_dive};
+use bf_sound::music::dive::{DiveScore, DiveTurn, Fall, Force, Hush, OtherVoice, score_dive};
 use bf_sound::music::{MusicCtx, fighter_bus};
 use bf_sound::polish;
 
@@ -178,6 +178,16 @@ fn read(m: &Match, t: &Turn) -> Read {
     r
 }
 
+/// The specials whose hit falls out of a silence: the MIC's MIC DROP (it lets go, and it falls), and the BASS OBOE's
+/// THE LAST GRAIN (tink, and it weighs a ton).
+fn hush(fighter: &str, slot: Slot) -> Hush {
+    match (fighter, slot) {
+        ("VOICE", Slot::Low) => Hush::Silent,
+        ("BASS OBOE", Slot::Low) => Hush::Tink,
+        _ => Hush::No,
+    }
+}
+
 /// The match `m` as its score reads it: every turn that has a bar, with its fighter's instrument (its place in
 /// `voices`), steps (when they are seen: somebody who is still being hit sets off a little later) and hits; what hits
 /// by itself; who goes out; and the winners still standing, the one who landed the last hit first.
@@ -212,6 +222,10 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
                 Play::Move(Slot::Ability) if !r.hits.is_empty() => Force::Plain,
                 Play::Move(Slot::Ability) | Play::Spoilt(_) => Force::Soft,
                 Play::Walk | Play::Missed | Play::Taken => Force::Nothing,
+            },
+            hush: match t.play {
+                Play::Move(slot) => hush(m.fighters.get(t.who).map_or("", |x| x.name.as_str()), slot),
+                _ => Hush::No,
             },
             steps: r.steps,
             hits: r.hits,

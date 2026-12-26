@@ -55,11 +55,12 @@ macro_rules! fighters {
             }
         })*
 
-        /// Every fighter that has Stage Dive moves, in the roster's order of families.
-        pub static KITS: [Kit; 49] = [$($file::KIT),*];
+        /// Every fighter that has Stage Dive moves, in the roster's order of families; the Mic and the ten
+        /// fighters of December 22 stand behind the others.
+        pub static KITS: [Kit; 60] = [$($file::KIT),*];
 
         /// Their moves, in the same order.
-        static MOVES: [Moves; 49] = [$($file::MOVES),*];
+        static MOVES: [Moves; 60] = [$($file::MOVES),*];
     };
 }
 
@@ -113,6 +114,17 @@ fighters! {
     accordion Accordion,
     synth Synth,
     turntables Turntables,
+    voice Voice,
+    bass_recorder BassRecorder,
+    contra_alto_clarinet ContraAltoClarinet,
+    cimbasso Cimbasso,
+    bass_flute BassFlute,
+    bass_trombone BassTrombone,
+    alto_clarinet AltoClarinet,
+    sarrusophone Sarrusophone,
+    glockenspiel Glockenspiel,
+    bass_oboe BassOboe,
+    vibraphone Vibraphone,
 }
 
 /// The moves of a fighter that has a kit here, by its roster key.

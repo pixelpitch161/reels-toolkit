@@ -81,7 +81,11 @@ impl Fight {
         let mut went = Vec::with_capacity(go.len());
         for &(v, q, way) in &go {
             let from = self.at(v);
-            let to = self.room(v, q).unwrap_or(from);
+            // (somebody may have got to where it stood, and there is no room on this side of a fence)
+            let to = self.room(v, q).unwrap_or_else(|| {
+                let free = (0..self.field.stage.n()).filter(|&t| self.free(t));
+                best_of(free, |t| -self.straight(t, from)).unwrap_or(from)
+            });
             self.of_mut(v).at = to as u8;
             self.of_mut(v).also.remove(to);
             self.stand(to, Some(v));

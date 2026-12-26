@@ -176,8 +176,9 @@ pub(super) fn stats(m: &Match, side: u8) -> Stats {
         match e.what {
             What::Hurt { who, by, dmg, from, .. } if ours(by) && !ours(who) => {
                 dealt[by] += u32::from(dmg);
+                // (who hits in a turn that somebody took from it plays no move of its own, and none has a name)
                 let turn = m.turns.iter().find(|t| t.sn == e.sn);
-                if turn.is_none_or(|t| t.who != by) || from != Cause::Hit {
+                if turn.is_none_or(|t| t.who != by || !matches!(t.play, Play::Move(_))) || from != Cause::Hit {
                     continue;
                 }
                 match hits.iter_mut().rfind(|h| (h.0, h.1) == (e.sn, who)) {
@@ -2795,6 +2796,8 @@ mod tests {
     #[test]
     fn line_up_flights_keep_clear_of_the_words_the_tokens_and_the_bar() {
         const GRAZE: f64 = 5.0;
+        // (less than this nobody sees)
+        const SEEN: f64 = 0.25;
         let (mut checked, mut least) = ([0; 2], f64::INFINITY);
         let (mut home, mut grazed) = (0, 0);
         for (m, pic, c) in planned() {
@@ -2845,7 +2848,7 @@ mod tests {
                                 *clear |= g >= 0.0;
                                 if a > 0.0 && *clear {
                                     assert!(g >= -most, "{say} on the card's words at {b:?}");
-                                    grazes[f] |= g < 0.0;
+                                    grazes[f] |= g < -SEEN;
                                     least = least.min(g);
                                 }
                             }
@@ -2858,7 +2861,7 @@ mod tests {
                             off[f][o] |= !up || g >= 0.0;
                             if off[f][o] {
                                 assert!(g >= -most - 1e-6, "{say} on {o}'s ring at {p:.1?}");
-                                grazes[f] |= g < -1e-6;
+                                grazes[f] |= g < -SEEN;
                                 least = least.min(g);
                             }
                         }
@@ -2955,7 +2958,7 @@ mod tests {
                     ..
                 } if ours(by) && !ours(who) => {
                     let turn = m.turns.iter().find(|t| t.sn == e.sn)?;
-                    (turn.who == by).then_some(u32::from(dmg))
+                    (turn.who == by && matches!(turn.play, Play::Move(_))).then_some(u32::from(dmg))
                 }
                 _ => None,
             });

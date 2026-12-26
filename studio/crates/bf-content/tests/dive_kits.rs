@@ -11,7 +11,7 @@ use bf_dive::kit::{KITS, kit, no_moves};
 #[test]
 fn every_row_is_a_ported_fighters() {
     let rows: BTreeSet<&str> = KITS.iter().map(|k| k.key).collect();
-    assert!(rows.len() >= 49, "the 49 fighters of December 2026: {}", rows.len());
+    assert!(rows.len() >= 60, "the 60 fighters of December 2026: {}", rows.len());
     let strangers: Vec<&&str> = rows.iter().filter(|name| !PORTED.contains(*name)).collect();
     assert!(strangers.is_empty(), "not fighters of this app: {strangers:?}");
     let offered: BTreeSet<&str> = offered(Game::StageDive).into_iter().collect();

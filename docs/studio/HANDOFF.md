@@ -2369,7 +2369,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `the_chord_balance_is_pythons`, 4 bf-export tests and 17 bf-app lib tests (Windows paths and the environment);
   `starters::the_crossovers_soundtracks_and_frames_are_the_kits` needs this PC's reference cache.
 
-## Stage Dive (Dec 17 to 24)
+## Stage Dive (Dec 17 to 26)
 
 Stage Dive is the Studio's third game: a full health fight on a festival stage of any shape. Everybody has 1000 health.
 One at a time a fighter walks up to three squares and plays a move of its own on the big beat; at zero health the last
@@ -2377,7 +2377,7 @@ hit sends it into the crowd, and the last side standing wins. The search keeps t
 between 0:49 and 0:53 of the 61 s video.
 
 Design: `docs/studio/2026-12-23-stage-dive-full-health-design.md` (approved by Aedan on Dec 23, 2026). Every fighter's
-ability and three specials, all 196 of them, stand in `docs/studio/stage-dive/moves.csv`: they are the second set, which
+ability and three specials, all 240 of them, stand in `docs/studio/stage-dive/moves.csv`: they are the second set, which
 Aedan asked for after the first videos ("I want to make sure each attack is unique and interesting ... Review every
 fighter and give them all unique attacks") and approved as a page. What he wants kept: walking before attacking, moves in
 time with the music, the visuals. The first version of the game (pushing each other off the edge) and its crate are gone;
@@ -2413,12 +2413,13 @@ frames, sound or searches.
 - **Where the code lives.**
   - `bf-dive`, the engine (depends only on bf-core; under `no_std_maths` like the others). `fighters/<name>.rs` holds all
     of a fighter: its kit (names, texts, reach), what its four moves do, and what of it stays on the stage; `fighters/mod.rs`
-    lists the 49 (`KITS`, `MOVES`). `moves.rs` is what a move is (its aim, its walk, what goes along), `lasting.rs` what
+    lists the 60 (`KITS`, `MOVES`). `moves.rs` is what a move is (its aim, its walk, what goes along), `lasting.rs` what
     stays and the questions it is asked (`Lasts`), `state.rs` a fight in progress, `blows.rs` hits, `shoves.rs` everything
     that moves somebody, `turns.rs` the start, the walk and the end of a turn, `brain.rs` (a fighter tries every move from
     every square it can walk to and takes the best), `tape.rs` luck, time and the log, `play.rs` (`run(&Setup) -> Match`,
     and `staged` to order what is played), `record.rs` (`Match`, the log that everything downstream reads), `judge.rs`
-    (what Find fights asks), `stage.rs`, `lineup.rs`, `lights.rs`, `clock.rs`.
+    (what Find fights asks), `memory.rs` (everybody's last walk and every hit so far, for the moves that bring them
+    back), `stage.rs`, `lineup.rs`, `lights.rs`, `clock.rs`.
   - `bf-dive-art`, the drawings: `fighters/<name>.rs` draws the four moves of the rules' file of the same name;
     `shapes/` holds what more than one of them needs (little animals, pieces of the floor, things made of blocks, helpers
     that walk by the beat). It lies over bf-content, so that a changed drawing is seen quickly: `build_dive_picture` is
@@ -2452,7 +2453,11 @@ frames, sound or searches.
   `show.rs`, `floor.rs`, `pits.rs` (fog and lamps in the gaps nobody can get to: Aedan did not want a crowd there),
   `crowd.rs`, `people.rs`; the fighters: `fighters.rs`, `life.rs`, `moments.rs`, `numbers.rs`, `victory.rs`; the screen:
   `hud.rs`, `banner.rs`, `cards.rs`, `neon.rs`, `runs.rs`, `pen.rs`.
-- **Two things at once.** Who has to climb out of somewhere first (`Takes::Climb`) does that before anything else can have its
+- **A moment of silence.** The hits of MIC DROP and THE LAST GRAIN fall out of one still beat (`Hush` in bf-sound's
+  `music/dive.rs`, `hush` in `dive_soundtrack.rs`). It is one of the at most three stops of a match; no other move may ask
+  for one without a good reason (Aedan: too many attacks cut out the music).
+- **Two things at once.** A move that plays on after its own turn (three pieces of glass that roll home) may keep the stage for
+  a moment (`fight.holds(beats)`): whoever comes next takes its steps after that. Who has to climb out of somewhere first (`Takes::Climb`) does that before anything else can have its
   walk or its turn; who gets back onto the stage in the middle of its own walk takes its steps after that (`turns.rs`); and
   whatever an instrument plays that has to wait for a way waits for the next note (`Tape::write`).
 - **How loud everybody is.** The master puts each instrument in its place over the band, as in boxing. In a Stage Dive many hit
@@ -2466,11 +2471,12 @@ frames, sound or searches.
 - **A fighter without moves.** New fighters come to Boxing first, and to Bar Fight and Stage Dive only when Aedan asks
   (Aedan, 2026-12-22). `bf_content::has_moves` (`bf-content/src/moves.rs`) is the one question everything asks: the
   desk's list, the setup sheet's places and auto fills, requests, the autopilot, an opened file and every `ballfight`
-  command. The Mic (roster key VOICE) and the ten fighters of Dec 22 have no Stage Dive moves.
+  command. The Mic (roster key VOICE) and the ten fighters of Dec 22 got theirs on
+  Dec 26, 2026, when he asked for them: today every fighter of the roster has Stage Dive moves.
 - **To give a fighter its moves:**
   1. Its four rows in `docs/studio/stage-dive/moves.csv`; its file in `bf-dive/src/fighters/` (kit, moves, what stays, its
      own tests: copy the build of a fighter with moves of the same kind) and its two lines in `fighters/mod.rs`; then the
-     counts in the tests (49 and 196; bf-content's `tests/dive_kits.rs` compares the table with the kits).
+     counts in the tests (60 and 240; bf-content's `tests/dive_kits.rs` compares the table with the kits).
   2. `a_long_look` in `play/random.rs` with `DIVE_KEYS=<ROSTER KEY> DIVE_FIGHTS=3000` (it is ignored: ask for it): it says
      which fights break a rule of the game, and how. Most faults of a new move are found by it and by nothing else.
   3. Its file in `bf-dive-art/src/fighters/`, a line in `fighters/mod.rs` there, and its scenes in `looks/<name>.txt`: each of

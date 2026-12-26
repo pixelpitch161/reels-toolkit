@@ -793,7 +793,7 @@ impl TopBar {
         };
         // (beside the big token; a very long one starts over its shoulder)
         let x = if duel {
-            BESIDE.0.min(BESIDE.1 + 5.0 - f64::from(width(&text, 1)))
+            BESIDE.0.min(BESIDE.1 + 7.0 - f64::from(width(&text, 1)))
         } else {
             NAME_X
         };

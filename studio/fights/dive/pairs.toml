@@ -6,7 +6,7 @@ arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 157.4
-seed = 3
+seed = 1
 
 [stage_dive]
 kind = "teams"
@@ -16,7 +16,7 @@ name = ""
 map = []
 start = "line"
 squares = []
-pace = 0.8809744748887871
+pace = 0.8524094460555653
 home = [1.0, 1.0]
 
 [pair_rules]
