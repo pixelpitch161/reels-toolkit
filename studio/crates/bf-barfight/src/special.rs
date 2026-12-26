@@ -529,12 +529,16 @@ impl<'w> Strike<'w> {
         })
     }
 
-    /// Every ball: from above, every live enemy ball, the nearest the shooter first, one an eighth, on its top.
+    /// Every ball: from above, every live enemy ball, the nearest the shooter first, one an eighth, on its top; a mirrored
+    /// one goes back on every second beat, the farthest first.
     fn every_ball(&mut self) {
         let from = self.shot.spot(self.shot.shooter);
-        for (k, b) in (self.enemies_by(|b| dist(from, spot(b))).into_iter()).enumerate() {
-            for &(slot, share) in self.beats() {
-                self.strike(eighth(slot, k), b, share, self.top(b));
+        let back = self.sp.how == Some(Manner::Mirrored);
+        let balls = self.enemies_by(|b| dist(from, spot(b)));
+        for (k, &b) in balls.iter().enumerate() {
+            for (round, &(slot, share)) in self.beats().iter().enumerate() {
+                let turn = if back && round % 2 == 1 { balls.len() - 1 - k } else { k };
+                self.strike(eighth(slot, turn), b, share, self.top(b));
             }
         }
     }

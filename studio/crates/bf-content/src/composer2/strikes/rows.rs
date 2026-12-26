@@ -14,16 +14,26 @@
 //! time ([`Row::again`]), by the number the picture goes by (`bf_barfight::Match::nth`).
 //!
 //! A row is written in the chord of the moment ([`P`]), never in fixed notes, so it is in key in every song, and in
-//! beats, so it keeps its place at every tempo. The families have a file each. Every fighter a Bar Fight offers has a
+//! beats, so it keeps its place at every tempo. The families have a file each, and so has each of the ten that came last. Every fighter a Bar Fight offers has a
 //! row; one that is not in the table yet is heard by its path: the figures of [`super`].
 
 use super::super::idiom::Way;
 
+mod alto_clarinet;
+mod bass_flute;
+mod bass_oboe;
+mod bass_recorder;
+mod bass_trombone;
 mod brass;
+mod cimbasso;
+mod contra_alto_clarinet;
 mod drums;
+mod glockenspiel;
 mod keys;
+mod sarrusophone;
 mod saxes;
 mod strings;
+mod vibraphone;
 mod ways;
 mod woodwinds;
 
@@ -229,14 +239,24 @@ impl Row {
 /// How many endings an ordinary attack goes round, as the picture does.
 const ENDINGS: usize = 3;
 
-/// The table, a family after the other, in the kits' order.
-pub(super) const ROWS: [&[Row]; 6] = [
+/// The table, a family after the other, in the kits' order, and then the ten that came last.
+pub(super) const ROWS: [&[Row]; 16] = [
     &brass::ROWS,
     &woodwinds::ROWS,
     &saxes::ROWS,
     &strings::ROWS,
     &drums::ROWS,
     &keys::ROWS,
+    &bass_recorder::ROWS,
+    &contra_alto_clarinet::ROWS,
+    &cimbasso::ROWS,
+    &bass_flute::ROWS,
+    &bass_trombone::ROWS,
+    &alto_clarinet::ROWS,
+    &sarrusophone::ROWS,
+    &glockenspiel::ROWS,
+    &bass_oboe::ROWS,
+    &vibraphone::ROWS,
 ];
 
 /// How `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its specials) is heard after it was fired `before` times:

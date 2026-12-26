@@ -160,11 +160,13 @@ pub(crate) enum What {
     Puff(P, f64, V3, f64, u64),
     /// A side's own ball, see-through: which side's, its middle, its radius, how strong it is.
     Ghost(usize, P, f64, f64),
+    /// A side's instrument alone: which side's, its middle, the radius of the ball it fits in, its turn.
+    Bare(usize, P, f64, f64),
 }
 
 impl Air {
     /// Draws it on `img` as `eye` sees it, what does not shine by itself as lit as `room` says (1: the lamp up). (A
-    /// [`What::Ghost`] is drawn by the frame, which has the balls' pictures.)
+    /// [`What::Ghost`] and a [`What::Bare`] are drawn by the frame, which has the balls' pictures.)
     pub(crate) fn draw(&self, img: &mut Img<f32>, eye: &Eye, room: f64) {
         match &self.what {
             What::Body(parts) => body(img, eye, parts, room),
@@ -196,7 +198,7 @@ impl Air {
                     *seed,
                 );
             }
-            What::Ghost(..) => {}
+            What::Ghost(..) | What::Bare(..) => {}
         }
     }
 }
@@ -638,7 +640,8 @@ pub(crate) fn cast(shade: &mut Shade, eye: &Eye, air: &Air, from: P) {
                 plot::disc(shade, (c.0 + m.0, c.1 + m.1), r * eye.rp + grown, INK, k * a);
             }
         }
-        What::Star(..) | What::Puff(..) => {}
+        // (an instrument alone brings its own)
+        What::Star(..) | What::Puff(..) | What::Bare(..) => {}
     }
 }
 

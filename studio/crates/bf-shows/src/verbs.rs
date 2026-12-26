@@ -424,6 +424,16 @@ pub const VERBS: &[Verb] = &[
         },
     ),
     verb(
+        "instrument(side, at, r, turn)",
+        "a side's instrument out of its glass, as big as in a ball `r` in radius, turned; its shadow comes with it",
+        STILL,
+        |fx, _, c, _| {
+            for (i, turn) in [-0.4, 0.0, 0.4].into_iter().enumerate() {
+                fx.instrument(0, up(off(c, 0.0, -1.7 + 1.7 * i as f64, 0.0), 0.3), 1.2, turn);
+            }
+        },
+    ),
+    verb(
         "pose(ball, Pose { off, lift, size, squash, way, roll, white, glow })",
         "a real ball acting: here squashed, thrown up, swollen and glowing, rolled and pushed aside",
         &[0.0, 0.1, 0.2, 0.3],

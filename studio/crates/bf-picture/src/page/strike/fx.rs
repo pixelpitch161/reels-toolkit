@@ -162,6 +162,8 @@ pub(crate) struct Struck {
     /// burn nothing.
     pub(crate) unringed: Vec<usize>,
     pub(crate) unlaunched: Vec<usize>,
+    /// The balls whose mat a show has taken away for this frame.
+    pub(crate) unmatted: Vec<usize>,
     pub(crate) cold: Vec<usize>,
     /// What the paper is soaked in, the paint on it, both under the light; and light painted on the page.
     pub(crate) stain: Option<Layer>,
@@ -1074,6 +1076,15 @@ impl Fx {
         }
     }
 
+    /// Side `side`'s instrument out of its glass, a solid thing with its line of ink and its own shadow, as big as it is in a
+    /// ball `r` in radius, round `at` and turned by `turn` (radians).
+    pub fn instrument(&mut self, side: usize, at: P3, r: f64, turn: f64) {
+        if r > 0.0 && self.solid > 0.0 {
+            let r = r * self.solid * grow(at.2);
+            self.put(at.2, false, What::Bare(side, (at.0, at.1), r, turn));
+        }
+    }
+
     // ---- light
 
     /// Light added to the picture round `at`, `r` out, for the bloom; `k` about 0 to 1. A little goes far on a bright
@@ -1155,6 +1166,12 @@ impl Fx {
     /// The turn's target ring is not drawn: the show marks its target itself.
     pub fn no_ring(&mut self) {
         self.out.unringed.push(self.turn);
+    }
+
+    /// The mat of the ball `ball` is not there in this frame, nor its gauge: the show has taken it and draws it itself, or
+    /// something lies where it was.
+    pub fn no_mat(&mut self, ball: usize) {
+        self.out.unmatted.push(ball);
     }
 
     /// The star and the two puffs at the shooter's rim as its shot leaves are not drawn: nothing leaves it there (it has

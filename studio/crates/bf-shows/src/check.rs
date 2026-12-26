@@ -1,5 +1,5 @@
 //! Whether a fighter's show holds up in every frame it may have to draw ([`check`]): what the bench's `--check` tells
-//! whoever wrote it, and what the tests ask of all fifty.
+//! whoever wrote it, and what the tests ask of all sixty.
 //!
 //! It plays matches until it has turns of all four attacks, from both sides of the page, with few balls and with many,
 //! ending in every way they can (a hit, a pop, a dome, a friend, a note in the way, a miss, many at once), and draws

@@ -1,4 +1,4 @@
-//! All fifty fighters' shows hold up (`bf_shows::check`): every one of their attacks draws something from its wind-up to
+//! All sixty fighters' shows hold up (`bf_shows::check`): every one of their attacks draws something from its wind-up to
 //! its hit, something happens on the ball on the very frame of every hit, the same frame is always the same, and nothing
 //! panics, whatever a turn ends in, on both sides of the page, at every zoom and over its corners. A fighter without a
 //! show passes: its attacks are drawn by their forms, which `bf-picture`'s own tests hold to.
@@ -67,7 +67,7 @@ fn worn(fx: &mut Fx, w: &Worn) {
 }
 
 /// The engine tells a show of every attack there is and draws it, also of those nobody has drawn yet: [`PLAIN`] holds up
-/// as the show of each of the fifty.
+/// as the show of each of the sixty.
 #[test]
 #[ignore = "minutes long, and it needs release: cargo test --release -p bf-shows --test shows -- --ignored --nocapture"]
 fn every_attack_there_is_can_be_drawn() {

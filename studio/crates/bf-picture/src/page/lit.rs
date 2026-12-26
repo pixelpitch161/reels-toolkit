@@ -218,7 +218,10 @@ impl<'a> World<'a> {
         let now = now.unwrap_or(d.p);
         let struck = strike::gather(d, now, (key[0], key[1]));
         let (balls, stances) = pose::stand(d, now, &struck);
-        let mats = balls::mats(d, now, &balls, &stances);
+        let mats = (balls::mats(d, now, &balls, &stances).into_iter().enumerate())
+            .filter(|(ball, _)| !struck.unmatted.contains(ball))
+            .map(|(_, mat)| mat)
+            .collect();
         let dim = specials::dim(d, &struck.turns).max(struck.dim);
         let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
         let shine = mood.glow_k;

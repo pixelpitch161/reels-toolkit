@@ -8,12 +8,12 @@
 //!     [--rounds 6] [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1] [--only <FIGHTER>] [--table]
 //! ```
 //!
-//! **The table.** `--table` plays nothing but 50 ordered pairs (each kit against the one 23 places on), `--seeds`
+//! **The table.** `--table` plays nothing but 60 ordered pairs (each kit against the one 23 places on), `--seeds`
 //! matches each, and prints how the rules play ([`Table`]): empty turns, wasted specials, shots that hurt two balls, a
 //! special against its fighter's ordinary shot, who wins, how many seeds fit, each next to its aim. A change of the
 //! rules is judged by it.
 //!
-//! **The fighters.** It plays every ordered pair of the 50 kits at the setting given (the desk's by default: 30 bars,
+//! **The fighters.** It plays every ordered pair of the 60 kits at the setting given (the desk's by default: 30 bars,
 //! 3 a side, cover 0.5; the mix is always 0.5), `--seeds` matches a pair from seed `1 << 40` on, and prints each
 //! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, and what a
 //! firing of each of its specials took off the enemy next to its ordinary shot, then the K.O. turn histogram. With
@@ -30,7 +30,7 @@
 //! every other fighter's stay as they are, so no match without it changes: how a new fighter is tuned.
 //!
 //! **The sweep.** Then, at bars 24, 30, 37 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
-//! 350 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
+//! 420 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
 //! table, so every kit is side A of 7 pairs and side B of 7, and no two pairs are the same two kits. At each setting it
 //! reports the most common K.O. turn, the share of matches whose K.O. falls on a K.O. turn ([`ko_turns`]) and
 //! the fit share of a simple filter: a K.O. on a K.O. turn, at least 2 lead changes on the sides' totals (a side
@@ -1202,12 +1202,12 @@ mod tests {
         }
     }
 
-    /// The sweep's sample: 350 ordered pairs, every kit side A of 7 and side B of 7, no kit against itself and no two
+    /// The sweep's sample: 420 ordered pairs, every kit side A of 7 and side B of 7, no kit against itself and no two
     /// pairs of the same two kits.
     #[test]
     fn sample_is_fair() {
         let pairs = sample_pairs();
-        assert_eq!(pairs.len(), 350);
+        assert_eq!(pairs.len(), 420);
         for k in 0..KITS.len() {
             assert_eq!(pairs.iter().filter(|p| p.0 == k).count(), 7);
             assert_eq!(pairs.iter().filter(|p| p.1 == k).count(), 7);
@@ -1215,8 +1215,8 @@ mod tests {
         let mut unordered: Vec<_> = pairs.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
         unordered.sort_unstable();
         unordered.dedup();
-        assert_eq!(unordered.len(), 350);
-        assert_eq!(all_pairs().len(), 50 * 49);
+        assert_eq!(unordered.len(), 420);
+        assert_eq!(all_pairs().len(), 60 * 59);
     }
 
     /// One fighter's pairs are its own of all the pairs, each once: its share is the one the whole run gives it.
@@ -1266,7 +1266,7 @@ mod tests {
         assert_eq!((round3(1.23449), round3(0.0005)), (1.234, 0.001));
     }
 
-    /// `data/power.json` as written: 50 keys sorted, each with four numbers of 3 decimals, reading back as those given.
+    /// `data/power.json` as written: 60 keys sorted, each with four numbers of 3 decimals, reading back as those given.
     #[test]
     fn power_json_reads_back() {
         let powers: Vec<Powers> = (0..KITS.len())
@@ -1274,7 +1274,7 @@ mod tests {
             .collect();
         let json = power_json(&powers);
         let read: BTreeMap<String, Powers> = serde_json::from_str(&json).expect("the JSON parses");
-        assert_eq!(read.len(), 50);
+        assert_eq!(read.len(), 60);
         for (k, kit) in KITS.iter().enumerate() {
             assert_eq!(read.get(kit.fighter), Some(&powers[k]), "{}", kit.fighter);
         }

@@ -20,7 +20,7 @@ use super::plot::{disc, span};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
 use crate::img::{Img, Rgb8};
-use crate::page::glass::{grain, steps};
+use crate::page::glass::{self, grain, steps};
 use crate::page::lit::{World, glass_lamp};
 use crate::raster::Glow;
 
@@ -485,6 +485,12 @@ fn pass(arr: &mut Img<f32>, w: &World, takes: impl Fn(f64) -> bool) {
             What::Ghost(side, at, r, k) => {
                 let sprite = w.d.pic.art.sprites[side.min(1)].at((r * s.eye.rp).round().max(1.0) as u32);
                 stamp(arr, sprite, s.eye.at(at), k, room);
+            }
+            What::Bare(side, at, r, turn) => {
+                let r = r * s.eye.rp;
+                let away = (0.1 + 0.22 * a.h.max(0.0)) * r;
+                let ins = &w.d.pic.scene.instruments[side.min(1)];
+                glass::bare(arr, ins, s.eye.at(at), r, turn, (away, away), 1.0, room);
             }
             _ => a.draw(arr, &s.eye, room),
         }

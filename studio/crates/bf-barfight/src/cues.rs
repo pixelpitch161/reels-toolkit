@@ -6,7 +6,7 @@
 //! before the blow (`a4&`), 0 the one (`h1`), 3.5 the last eighth of the hit bar. A list holds, in order:
 //!
 //! - [`What::Gesture`]: what the wind-up does on its beats (a valve pressed, a hammer struck): the table's
-//!   (`winds.rs`), a row for each of the 200 attacks, and for the endings of the ordinary ones that wind up another way;
+//!   (`winds.rs`), a row for each of the 240 attacks, and for the endings of the ordinary ones that wind up another way;
 //! - [`What::Leave`]: the thing leaves, once a turn. The table's too, and where it says nothing the flight's own time
 //!   ([`flight::beats`]); never before `a2` (the shooter is seen first) and never after `a4&` (something is on its way
 //!   in the breath before the blow);

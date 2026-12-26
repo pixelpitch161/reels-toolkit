@@ -5,18 +5,25 @@ use bf_picture::page::strike::Show;
 
 mod accordion;
 mod acoustic;
+mod alto_clarinet;
 mod alto_sax;
 mod bagpipes;
 mod bari_sax;
 mod baritone_horn;
 mod bass_clarinet;
 mod bass_drum;
+mod bass_flute;
 mod bass_guitar;
+mod bass_oboe;
+mod bass_recorder;
 mod bass_sax;
+mod bass_trombone;
 mod bass_trumpet;
 mod bassoon;
 mod cello;
+mod cimbasso;
 mod clarinet;
+mod contra_alto_clarinet;
 mod contrabass;
 mod contrabass_clarinet;
 mod contrabassoon;
@@ -27,6 +34,7 @@ mod english_horn;
 mod euphonium;
 mod flugelhorn;
 mod flute;
+mod glockenspiel;
 mod harp;
 mod horn;
 mod marimba;
@@ -35,8 +43,10 @@ mod oboe;
 mod octobass;
 mod ophicleide;
 mod organ;
+mod parts;
 mod piano;
 mod piccolo;
+mod sarrusophone;
 mod snare_drum;
 mod soprano_sax;
 mod soprillo_sax;
@@ -50,12 +60,13 @@ mod trumpet;
 mod tuba;
 mod turntables;
 mod ukulele;
+mod vibraphone;
 mod viola;
 mod violin;
 mod voice;
 
 /// Each fighter's show by its roster key, in the kits' order.
-pub static SHOWS: [(&str, &Show); 50] = [
+pub static SHOWS: [(&str, &Show); 60] = [
     ("TRUMPET", &trumpet::SHOW),
     ("CORNET", &cornet::SHOW),
     ("FLUGELHORN", &flugelhorn::SHOW),
@@ -106,6 +117,16 @@ pub static SHOWS: [(&str, &Show); 50] = [
     ("SYNTH", &synth::SHOW),
     ("TURNTABLES", &turntables::SHOW),
     ("VOICE", &voice::SHOW),
+    ("BASS RECORDER", &bass_recorder::SHOW),
+    ("CONTRA-ALTO CLARINET", &contra_alto_clarinet::SHOW),
+    ("CIMBASSO", &cimbasso::SHOW),
+    ("BASS FLUTE", &bass_flute::SHOW),
+    ("BASS TROMBONE", &bass_trombone::SHOW),
+    ("ALTO CLARINET", &alto_clarinet::SHOW),
+    ("SARRUSOPHONE", &sarrusophone::SHOW),
+    ("GLOCKENSPIEL", &glockenspiel::SHOW),
+    ("BASS OBOE", &bass_oboe::SHOW),
+    ("VIBRAPHONE", &vibraphone::SHOW),
 ];
 
 /// The show of the fighter with the roster key `name`; a fighter without Bar Fight moves draws nothing of its own.

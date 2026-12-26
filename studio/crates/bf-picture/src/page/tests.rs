@@ -22,7 +22,7 @@ use crate::sprite::{Face, Mesh};
 pub(super) const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
-const EXTRA: [(&str, &str, u8, f64, u64); 10] = [
+const EXTRA: [(&str, &str, u8, f64, u64); 20] = [
     // a K.O. at the aim (a trap goes off), chains, a special on every ball
     ("PIANO", "ALTO SAX", 3, 140.0, 1026),
     // a K.O. at the aim, at 24 bars
@@ -42,6 +42,17 @@ const EXTRA: [(&str, &str, u8, f64, u64); 10] = [
     ("CONTRABASS CLARINET", "BASS CLARINET", 3, 126.0, 1008),
     // the Voice, the 50th kit: its shot and all three of its specials, MIC DROP the K.O.
     ("VOICE", "TRUMPET", 3, 118.0, 1034),
+    // the ten of December 2026, kits 51 to 60, each against the next: all three of its specials, and a K.O.
+    ("BASS RECORDER", "CONTRA-ALTO CLARINET", 3, 118.0, 1006),
+    ("CONTRA-ALTO CLARINET", "CIMBASSO", 2, 156.0, 1000),
+    ("CIMBASSO", "BASS FLUTE", 4, 104.0, 1013),
+    ("BASS FLUTE", "BASS TROMBONE", 3, 140.0, 1021),
+    ("BASS TROMBONE", "ALTO CLARINET", 2, 96.0, 1004),
+    ("ALTO CLARINET", "SARRUSOPHONE", 3, 126.0, 1000),
+    ("SARRUSOPHONE", "GLOCKENSPIEL", 2, 172.0, 1000),
+    ("GLOCKENSPIEL", "BASS OBOE", 4, 118.0, 1004),
+    ("BASS OBOE", "VIBRAPHONE", 3, 156.0, 1006),
+    ("VIBRAPHONE", "BASS RECORDER", 3, 104.0, 1002),
 ];
 
 /// How many kits the sample pairs by its rule, the table's first ones. A kit that came later has its own match in
@@ -528,7 +539,8 @@ const DOWN_S: f64 = 1.2;
 /// [`Lit::balls`], its middle less than a ball away from it: an earlier blow of the turn may have driven it); half a
 /// beat after the hit the ball is gone from the frame's balls for good. Two beats after the hit, once what the pop threw
 /// up is down again ([`DOWN_S`]), the lit frame shows the rest sign on its mat dark down the spot's middle (at most
-/// [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the guests reach to cheer.
+/// [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the guests reach to cheer, and in a song so
+/// fast that its mat sinks into the dark by then ([`balls::DARKENS`]).
 #[test]
 fn pop_leaves_a_rest() {
     let mut pops = 0;
@@ -567,6 +579,9 @@ fn pop_leaves_a_rest() {
                 continue;
             }
             let down = (m.clock.bar / 2.0).max(DOWN_S);
+            if down / (m.clock.bar / 4.0) > (balls::DARKENS.0 + balls::DARKENS.1) / 2.0 {
+                continue;
+            }
             let lit = pic.lit(h.t + down, None, view);
             let dark = rows(&|x, y| luma(lit.img.px(x, y)) <= LIT_INK);
             let gone = lit.balls.iter().all(|s| s.ball != h.ball);

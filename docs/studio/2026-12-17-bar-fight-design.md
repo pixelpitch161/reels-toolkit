@@ -23,7 +23,7 @@ Bar Fight is a second game in BALLFIGHT Studio, next to boxing: two teams of flo
 **What success looks like**
 
 - From the desk, a request becomes a checked 61 s Bar Fight video as easily as a boxing one, and autopilot can make Bar Fight videos for the rows switched to it.
-- Any of the 50 fighters it has moves for can play, with its own attack and its own three specials, in teams of 1 to 4. (A new fighter goes to Boxing first; it gets its moves here when Aedan asks for them.)
+- Any of the 60 fighters it has moves for can play, with its own attack and its own three specials, in teams of 1 to 4. (A new fighter goes to Boxing first; it gets its moves here when Aedan asks for them.)
 - Every hit lands on the beat grid; the K.O. lands between 0:49 and 0:53; the video loops cleanly.
 - Fight cards range from photo finishes to stomps, and the tags make either easy to find.
 - Boxing is untouched.
@@ -36,7 +36,7 @@ This build is the whole base game for every fighter, team size and theme; arenas
 
 **Goals**
 
-- The match rules of sections 5.1 to 5.6, for the 50 fighters it has moves for, teams of 1 to 4, at all 62 themes.
+- The match rules of sections 5.1 to 5.6, for the 60 fighters it has moves for, teams of 1 to 4, at all 62 themes.
 - The video of section 6: the follow cam and everything on screen, on the paper and ink page.
 - The music of section 7, written by the app’s own composer and voices.
 - The desk, search, fight cards, timeline, autopilot plan and Episodes of section 8.
@@ -114,7 +114,7 @@ Turn 12’s hit falls at 0:48.8, just before the window, so turn 13 lands the K.
 
 ### 5.4 Shots (FS2, LD1 to LD8, FP1 to FP7, RG1, OS2, SL2, SD2)
 
-- Every fighter shoots its own attack from today’s fights. Appendix A lists all 50: what each attack is, how it flies and what it does when it lands. Aedan kept the table as drawn.
+- Every fighter shoots its own attack from today’s fights. Appendix A lists all 60: what each attack is, how it flies and what it does when it lands. Aedan kept the table as drawn.
 - What a shot does when it lands, eight ways: **plain hit**; **area blast** (everything inside the ring is hit); **pierce** (through a ball and on, hitting what is behind); **chain** (jumps from ball to ball); **split** (breaks into three pieces); **sticky** (stays on the ball and goes off at the start of the next turn); **makes cover** (writes new cover in front of the ball it hit); **dig** (bites deep into cover).
 - How a shot flies with no gravity, seven ways: **straight**, **curve**, **wave**, **homing**, **boomerang** (hits going and coming back), **bank** (off the page edge), **steps**. Flight time varies (a straight shot about 2 beats, a homing one about 3.5), but the first contact is always exactly on the one.
 - No range limit (RG1).
@@ -309,7 +309,7 @@ How the code is laid out, how things are drawn and the tuning numbers are the bu
 
 ## The pages this design comes from
 
-All 50 attacks are in Appendix A and all 150 specials in Appendix B; both tables are also CSV files beside the sketches (below).
+All 60 attacks are in Appendix A and all 180 specials in Appendix B; both tables are also CSV files beside the sketches (below).
 
 - [Base page: looks PL1 to PL4, music PM1 to PM4](https://claude.ai/artifact/XssgEmjiGKfQbhmKuNJCEJ)
 - [Phase 1, the game](https://claude.ai/artifact/YKvX8gmqtLBye1XhijjDx9)
@@ -324,9 +324,9 @@ All 50 attacks are in Appendix A and all 150 specials in Appendix B; both tables
 
 The sketches behind each page are in the project files under `ballfight-studio/battle-styles/shots-design/`, folders `phase1` to `phase9`, each with a README. They show every rule above in motion and are a reference, not code to port. The design folder there holds `bar-fight-attacks.csv` and `bar-fight-specials.csv`.
 
-## Appendix A: the 50 attacks
+## Appendix A: the 60 attacks
 
-Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this table as drawn on the phase 3 page; the Voice, the 50th fighter, joined after it (Dec 18), and its row is Claude’s call, from its boxing moves. How a shot flies and what it does when it lands are described in section 5.4.
+Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this table as drawn on the phase 3 page; the Voice, the 50th fighter, joined after it (Dec 18), and its row is Claude’s call, from its boxing moves. The last ten rows, the ten fighters of Dec 22, joined on Dec 25 when Aedan asked for them; their attacks are Claude’s too, and new ones made for this page rather than their boxing moves. How a shot flies and what it does when it lands are described in section 5.4.
 
 | Family | Fighter | Attack | Flies | Lands | Note |
 | --- | --- | --- | --- | --- | --- |
@@ -380,10 +380,20 @@ Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this
 | Keys and electronic | Synth | Patch cables | Straight | Chain | cables patch ball to ball |
 | Keys and electronic | Turntables | The ring is the record | Boomerang | Plain hit | a scratch, back and forth |
 | Voice | Voice | Karaoke line | Steps | Area (small) | hops word by word; the big word slams |
+| Woodwinds | Bass Recorder | Playback | Boomerang | Plain hit | your double, wound of tape: it copies you too late, or shows you what comes, or is played too fast |
+| Woodwinds | Contra-alto Clarinet | See attached | Bank | Plain hit | a paperclip clips on: a tie the shredder wants, a target for pencils, or you, to a washing line |
+| Low brass | Cimbasso | Face in the hole | Homing | Makes cover | a painted seaside board falls on you, your face in its hole: a diva, a peacock, a big baby |
+| Woodwinds | Bass Flute | Allow me | Wave | Area | you run round on an umbrella; or it shelters you and tips out on you; or it does the tablecloth trick |
+| Low brass | Bass Trombone | Don’t look now. | Steps | Plain hit | a statue moves while you look away, and bows into you; or as you blink; or is caught, and falls on you |
+| Woodwinds | Alto Clarinet | Take a seat | Homing | Plain hit | a chair steps back, then sits on you; or an office chair winds you up too high; or a sofa swallows you |
+| Woodwinds | Sarrusophone | Chomp | Straight | Dig | a T. rex skeleton eats you, and you fall out below; or it sneezes itself apart; or a dog steals its shin |
+| Percussion | Glockenspiel | Just a tap | Curve | Area (small) | one tiny tap, then far too much: all the ketchup; or your knee jerks; or there is a smaller you inside |
+| Woodwinds | Bass Oboe | Time flies | Curve | Plain hit | it makes you old: your back goes over a coin; or you are a daisy, plucked; or last month’s pumpkin |
+| Percussion | Vibraphone | Bedtime | Curve | Plain hit | its soft mallet sends you back to sleep; or tucks you in too tight; or something lives under your bed |
 
-## Appendix B: the 150 specials
+## Appendix B: the 180 specials
 
-Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low special, each in one of 17 shapes. Aedan kept this table as drawn on the phase 5 page, and the Voice’s row, as in Appendix A, is Claude’s call; the rules for specials are in section 5.6.
+Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low special, each in one of 17 shapes. Aedan kept this table as drawn on the phase 5 page, and the Voice’s row and the last ten, as in Appendix A, are Claude’s call; the rules for specials are in section 5.6.
 
 | Shape | What it does |
 | --- | --- |
@@ -457,3 +467,13 @@ Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low sp
 | Synth | LFO (2 shots): the cables pulse twice as fast: two jolts | SAWTOOTH (fan): saw-wave cables whip across an area | WHITE NOISE (wave): a wave of static with glitch blocks |
 | Turntables | SCRATCH (2 shots): the record scratches out and back: two passes | REWIND (trick): undoes the damage its side took last turn | BASS DROP (crash): a giant record crashes down on a marked spot |
 | Voice | DOO-WOP (3 shots): doo, wop, sh-boom: one a beat | WORD STEPS (trap): sings a ball up a stair of words; next turn it falls | MIC DROP (crash): the mic drops head first on a marked spot |
+| Bass Recorder | PAUSE (freeze): you are paused in mid-hop, at your silliest, and a loose end of tape strolls up and tips you askew | STUCK ON REPEAT (3 shots): a water balloon, and again; you give up and lean in; it stops a finger before you, and you poke it | HOT CROSS BUNS (every ball): you are all buns on a baking tray and get a cross of icing each; then a bite is out of the fattest |
+| Contra-alto Clarinet | IN A MEETING (freeze): a table, a tie on you, and the chart’s red line falls out of it and hits you; and you have to stay | PINK SLIP (giant): a pink sheet floats down on you and weighs a ton; a box for your things; and your successor sits there | DESK TOY (chain): you all hang in the clicking desk toy: the knock runs from ball to ball, and the last one flies out |
+| Cimbasso | MIND THE GLASS (giant): two notes carry a pane past you; one lets go to lift his cap to you, and down it comes | WRONG DOOR (2 shots): behind the green door is a brick wall; behind the red one a bear in a shower cap, who whacks you | FULL HOUSE (wave): the page is a pop-up theatre, you all take a bow on its stage, and then the page is turned |
+| Bass Flute | AFTER YOU (freeze): you both step left, both step right, bump; then each waves the other past, all through your lost turn | RUSH HOUR (swarm): rain in the city: umbrellas hurry over the page and bounce you from one to the next; you have none | ONE DROP (wave): rain makes the print run: the note you shelter under melts on you, and then your own colour runs too |
+| Bass Trombone | CONDOLENCES. (trap): the funeral comes a little early: a stone wreath, flowers, bows; you protest; then the slab falls | PIGEONS. (fan): fat pigeons take you all for statues and sit down on your heads; one lays an egg; the chick sits too | SO SORRY. (wave): a marble giant bows, his forehead lands on all of you; he is appalled, and apologises: with a bow |
+| Alto Clarinet | FLAT PACK (trap): you build a chair from the parcel and sit down, proud; one screw is left over; it all falls apart | MUSICAL CHAIRS (big ring): you sit down first, in triumph; but the music plays on; then it stops, and they all sit down on you | WRONG ROW (every ball): it squeezes past all of you along the cinema row, finds no seat, and comes all the way back |
+| Sarrusophone | TINY ARMS (many shots): the huge skeleton pats you with arms as long as spoons; it swings so hard that one comes off | DINO NUGGET (2 shots): you are cut out as a dinosaur nugget and dipped; it opens its mouth, sees the shape, and cannot do it | NOT THIS TIME (crash): the meteor comes for the T. rex again; this time its tail bats it on to you, and you are the fossil |
+| Glockenspiel | ONE MORE TAP (giant): it taps you into a splendid glass giraffe, steps back, admires you, and gives you one more tap | TOWN HALL (3 shots): you are the bell between two wooden clock men; one hits the other by mistake; then you get both | HAIRLINE (every ball): one tap on the page: a tiny crack; it hunts you all, one by one, and cuts the page out from under you |
+| Bass Oboe | PARKING (many shots): an old ball on a mobility scooter crawls up and parks on you; not straight; back, forward, back | SATURN RETURNS (big ring): you are Saturn; a comet knocks your ring off; it mows the others down, comes home and slides off you | THE LAST GRAIN (every ball): you all plop through the neck of an hourglass, dig yourselves out, and then it is turned over |
+| Vibraphone | COUNTING SHEEP (3 shots): you are the fence: a sheep brushes you, a fat one bumps you, and the third one is not a sheep | CONTAGIOUS (chain): it yawns, the notes yawn, you hold it in and yawn worse: it sucks in the next one, and he yawns too | SWEET DREAMS (every ball): a sheep that cannot sleep counts you over its fence; you trip; it nods off and rolls over on you |

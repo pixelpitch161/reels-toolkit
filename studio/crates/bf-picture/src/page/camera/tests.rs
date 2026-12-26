@@ -250,10 +250,11 @@ fn the_pictures_hold_what_they_must() {
     let turns = all.turns as f64;
     assert!(part(&mut all.all, 0.0) >= 16.0, "a ball is too small");
     assert!(part(&mut all.hits, 0.5) >= 26.0, "the blows are too far off");
-    assert!(part(&mut all.kos, 0.0) >= 35.0, "a K.O. is too far off");
+    // (but for one K.O. in a hundred: three balls that go one after another may be shown together)
+    assert!(part(&mut all.kos, 0.01) >= 35.0, "a K.O. is too far off");
     assert!(all.cut.len() as f64 <= 0.01 * turns, "turns are cut: {:#?}", all.cut);
     assert!(part(&mut all.off, 1.0) <= 65.0, "a blow lands off the middle");
-    assert!(part(&mut all.ko_off, 1.0) <= 40.0, "a K.O. is off the middle");
+    assert!(part(&mut all.ko_off, 0.99) <= 40.0, "a K.O. is off the middle");
     // (a ball that is knocked away takes it along)
     assert!(share(&all.moves, 8.5) >= 0.97, "the camera hurries");
     assert!(
