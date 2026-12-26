@@ -14,6 +14,7 @@ mod lasting;
 mod lights;
 pub mod lineup;
 mod list;
+mod memory;
 mod moves;
 pub mod play;
 pub mod record;

@@ -8,6 +8,7 @@ impl Fight {
     /// The turn of `me` starts. It may go out over that.
     pub fn start_turn(&mut self, me: usize) {
         (self.now.beats, self.now.steps, self.now.halted) = (0, 0, false);
+        (self.now.start, self.now.path) = (self.of(me).at, Row::new());
         self.stays_start(me);
     }
 
@@ -29,6 +30,7 @@ impl Fight {
 
     /// What `me` has hit is forgotten, and it waits one turn less for its LV2 and LV3.
     fn turn_over(&mut self, me: usize) {
+        self.remember_walk(me);
         self.of_mut(me).hit = false;
         if let Some(tape) = &mut self.tape {
             tape.lights.turn_over(tape.beat_heard(), me);
@@ -51,7 +53,8 @@ impl Fight {
 
     /// `me` walks along `path`: one step a beat up to the beat before its hit, or two a beat for who walks further than
     /// three squares, and a bit closer together than that for six. With a move that begins `lead` beats before its hit
-    /// it has arrived by then, in even steps, as long ones as there is time for. `goes_along` happens on every step.
+    /// it has arrived by then, in even steps, as long ones as there is time for. Somebody may make it run instead
+    /// ([`crate::state::Now::runs`]). `goes_along` happens on every step.
     /// The beats go by meanwhile for what stays on the stage. Its walk is over early when it goes out on its way, or
     /// when something stops it, sends it elsewhere or gets in its way.
     pub fn walk(&mut self, me: usize, path: Row, lead: f64, goes_along: Option<(Along, Aim)>) {
@@ -67,7 +70,9 @@ impl Fight {
             _ => 2.0 / (n - 1) as f64,
         };
         let (mut last, mut space) = (t - 1.0, space);
-        if lead > 0.0 {
+        if let Some(runs) = self.now.runs {
+            (last, space) = (t - 3.0 + runs * (n - 1) as f64, runs);
+        } else if lead > 0.0 {
             // (whatever comes before its hit, its steps are on the beat)
             let lead = (lead * 8.0).ceil() / 8.0;
             let fits = |space: &f64| space * n as f64 <= 3.0 - lead;
