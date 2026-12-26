@@ -130,7 +130,7 @@ jobs:
         id: core-tests
         run: |
           log="$(cygpath -u '${{ runner.temp }}')/core-tests.log"
-          cargo test --release --locked --no-fail-fast -p bf-core -p bf-sim -p bf-barfight -p bf-dive -p bf-pack 2>&1 | tee "$log"
+          cargo test --profile quick --locked --no-fail-fast -p bf-core -p bf-sim -p bf-barfight -p bf-dive -p bf-pack 2>&1 | tee "$log"
 
       # The command line end to end, with the app's own ffmpeg: the build pinned in studio/packaging/ffmpeg.toml (the
       # same exe the owner's PC renders with), not whatever a package manager has today. Only the archive is kept
@@ -193,7 +193,7 @@ jobs:
         if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
         env:
           BF_NEED_FFMPEG: "1"
-        run: cargo test --release --locked -p bf-cli --test e2e -- --exact render_is_reproducible --nocapture
+        run: cargo test --profile quick --locked -p bf-cli --test e2e -- --exact render_is_reproducible --nocapture
 
       # The 3 s clip of the example episode, encoded by the pinned ffmpeg with the default setting and with Faster, is
       # byte for byte its line in studio/replay/encode_hashes.txt for the x264 thread count used here (1.5 times the
@@ -207,7 +207,7 @@ jobs:
           BF_NEED_PINNED_FFMPEG: "1"
         run: |
           log="$(cygpath -u '${{ runner.temp }}')/encode.log"
-          cargo test --release --locked -p bf-cli --test e2e -- --exact the_encode_is_pinned the_faster_clip_is_pinned \
+          cargo test --profile quick --locked -p bf-cli --test e2e -- --exact the_encode_is_pinned the_faster_clip_is_pinned \
             --nocapture 2>&1 | tee "$log"
           # (grep without -q reads to the end, so pipefail never sees sed cut short)
           if ! sed -E 's/\x1b\[[0-9;]*m//g; s/\r$//' "$log" | grep -E '^test result: ok\. 2 passed' >/dev/null; then
@@ -257,7 +257,7 @@ jobs:
           set -o pipefail
           log="$(cygpath -u '${{ runner.temp }}')/app-tests.log"
           echo "the test output is kept in $log"
-          cargo test --release --locked --no-fail-fast -p bf-app --lib --bins --test compat 2>&1 | tee "$log" && exit 0
+          cargo test --profile quick --locked --no-fail-fast -p bf-app --lib --bins --test compat 2>&1 | tee "$log" && exit 0
           code=$?
           # On the owner's PC a few timing tests (the search, update and preview ones) can miss their deadline while
           # the PC is busy (docs/studio/HANDOFF.md: rerun them alone before calling them failures). There, up to 5
@@ -270,7 +270,7 @@ jobs:
           [ "$n" -le 5 ] || { echo "$n tests failed: more than the PC being busy explains"; exit $code; }
           for t in $failed; do
             echo "::group::$t, alone"
-            cargo test --release --locked -p bf-app --lib --bins --test compat -- --exact "$t" 2>&1 \
+            cargo test --profile quick --locked -p bf-app --lib --bins --test compat -- --exact "$t" 2>&1 \
               | tee "$log.alone" || { echo "::endgroup::"; echo "::error title=app tests::$t failed again alone"; exit 1; }
             echo "::endgroup::"
             # (it must really have run: a name that matched nothing would pass by running nothing)
@@ -491,5 +491,5 @@ jobs:
       - name: Test bf-story, bf-sound, bf-picture, bf-content, bf-shows, bf-dive-art and bf-export
         if: ${{ !cancelled() }}
         run: |
-          cargo test --release --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-shows \
+          cargo test --profile quick --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-shows \
             -p bf-dive-art -p bf-export -- --skip the_crossovers_soundtracks_and_frames_are_the_kits

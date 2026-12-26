@@ -57,7 +57,7 @@ function Test-InUse([string]$Path) {
     foreach ($r in $running) { if ($r.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
     foreach ($c in $cmdLines) { if ($c.IndexOf($p.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
     # A cargo lock held right now also counts.
-    foreach ($lock in @("$p.cargo-lock", "${p}debug\.cargo-lock", "${p}release\.cargo-lock")) {
+    foreach ($lock in @("$p.cargo-lock", "${p}debug\.cargo-lock", "${p}release\.cargo-lock", "${p}quick\.cargo-lock")) {
         if (Test-Path -LiteralPath $lock) {
             try { $s = [System.IO.File]::Open($lock, 'Open', 'ReadWrite', 'None'); $s.Close() } catch { return $true }
         }

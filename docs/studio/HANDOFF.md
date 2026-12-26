@@ -338,15 +338,24 @@ version on this PC; no download, no token in the app).
 
 The owner, Nov 16, 2026: speed over exhaustive checks. The full release suite (3,679 tests in 170 groups) took about
 77 minutes on this PC: about 42 minutes to compile the test programs and about 32 minutes to run them. Installs don't
-run it. From `studio/`, in the main folder:
+run it. GitHub's Windows checks run most of the tests before a merge, and an install does not repeat them (the owner,
+Dec 26, 2026). From `studio/`, in the main folder:
 
 1. `cargo build --release -p bf-app -p bf-pack` (the two exes the install uses).
-2. `cargo test --release -p bf-app` (the app's own tests and every screen and flow, including the real-roster check
-   of the fighter and theme counts in `tests/ui/matchup.rs`; about 5 minutes of running).
-3. `cargo test --release -p bf-cli --test e2e` (one whole video renders end to end; about 1 minute).
-4. Only the tests for what changed since the last tag (`git diff --stat studio-v<last>..HEAD`): for a new or changed
-   fighter, its `cargo test --release -p bf-harness --test fighter_<name>`; for a changed crate, `cargo test
-   --release -p <crate>`. Skip the other fighters' match checks, the theme parity checks and the composer sweeps.
+2. `cargo test --profile quick -p bf-app --test ui --test guide` (every screen and flow, which GitHub cannot draw).
+3. Another test only when GitHub's checks failed on it, did not run or did not cover the merged code. When it needs the
+   command line's tests too, name both in one command: `cargo test --profile quick -p bf-app -p bf-cli --test ui
+   --test guide --test e2e`.
+
+Run these in the foreground and stay with them: a session left idle is paused, and its tests stop with it (1.34.0 lost
+eleven hours that way).
+
+**Tests build with `--profile quick`, the app with `--release`.** Quick is the release code without the last pass that
+optimises across crates (`lto`), which starts over for each test program: bf-app's five took 14 minutes to build with
+it and 1 without (4 cores in the cloud). The results are the same bytes; the tests run about 20 % slower. The app keeps
+the pass (without it fights simulate at less than half the speed), so never install, ship or time a quick build.
+Different `-p` choices turn on different features of the shared libraries, and then every crate compiles again: name
+the crates you need in one command instead of one command each.
 
 Then install with `studio\target\release\ballfight-pack.exe install --exe studio\target\release\ballfight-studio.exe
 --from <repo root>`.
@@ -378,7 +387,7 @@ pre-release is offered only to an app that is itself a pre-release of that versi
 
 **The rule for `tests/compat/<version>/`.** Every release adds a folder for its own version, made once with the
 app's own code and then frozen; no folder is ever rewritten. From `studio/`:
-`BF_BLESS=1 cargo test --release -p bf-app --test compat make_this_versions_files` (it refuses a folder that already
+`BF_BLESS=1 cargo test --profile quick -p bf-app --test compat make_this_versions_files` (it refuses a folder that already
 holds files), then add the new folder's SHA-256s to `FROZEN` in `crates/bf-app/tests/compat.rs`, as
 `tests/compat/0.1.0/README.md` describes.
 
@@ -397,7 +406,7 @@ holds files), then add the new folder's SHA-256s to `FROZEN` in `crates/bf-app/t
 - **Tests run on this PC, never in a cloud container** (the owner, Nov 23, 2026). A thread that works on this PC
   (Remote Control) runs its tests here as above. A thread in a cloud container builds and tests nothing there: it
   pushes, and names the tests it needs in its last commit's message, one line each, `PC-Tests: -p bf-sim --test
-  violin_quick` (what follows `cargo test --release --locked` in `studio/`), at most 10 lines; one line can name
+  violin_quick` (what follows `cargo test --profile quick --locked` in `studio/`), at most 10 lines; one line can name
   several test files (`-p bf-harness --test a --test b`) or filters (`--lib -- music:: polish`). The `pc-tests`
   workflow runs them on this PC's runner, with the reference cache and DirectX 12, so bf-harness and the interface
   tests run too; the result is on that run's page (Actions, `pc-tests`). The same rules choose the tests: only what
@@ -1323,7 +1332,7 @@ with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crow
   fight against CELLO or TURNTABLES: let it go on with what it does while it slides. A special that must not be pulled apart
   sets `walking` beside `carried`: knocks, pipes and the CELLO's arms then leave it alone. The CONTRA-ALTO CLARINET's
   shredder holds everybody beyond the ropes: only a ball that nobody holds has to be inside.
-- **To measure it again:** `cargo test --release -p bf-sim --lib brain::tenor::tests::whole_fights -- --ignored --nocapture`
+- **To measure it again:** `cargo test --profile quick -p bf-sim --lib brain::tenor::tests::whole_fights -- --ignored --nocapture`
   prints a line per opponent (`TN_ONLY="CELLO,TUBA"`, `TN_SEEDS=6`); `where_its_time_goes` and `what_stops_it` beside it.
 
 ### The Cello, reworked: William Tell (Dec 23)
@@ -2012,7 +2021,7 @@ the new look too. The original arena and the other eleven venues are untouched, 
 - **What hangs before the signs the whole fight long hides the health.** Such a thing goes behind them
   (`Look::before_signs`, the Contrabass Clarinet's fog bank) or between them (x 164 to 196, the Contrabassoon's chain).
 - **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
-- Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
+- Tests: `cargo test --profile quick -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
   on every thread, the names' room on the signs, the desk's preview).
 - **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
   now, `matchup` and `shell` above all): look at them and make them anew.
@@ -2044,7 +2053,7 @@ hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, 
   beams in its `hall.rs`). It is weaker than one step of the dither, so in steps it was a screen of dots over everybody
   (Aedan, Dec 24). What is painted on a thing (the canvas, the cloth, the crowd's pools of light) may be dithered.
 - **Never in it:** the app's name, white flashes, a hint at the result.
-- Tests: `cargo test --release -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
+- Tests: `cargo test --profile quick -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
 - **At the next install on Windows** the stored UI pictures with the arena list, the Mood row or the autopilot's rules change:
   look at them and make them anew.
 
@@ -2062,7 +2071,7 @@ was lost in the new arenas). It is Boxing's rule: Bar Fight and Stage Dive are o
    the effects lose more than half their pixels or half their strength (how far the pixels move, colour
    included) against the original, and marks one under 70% as weaker. The sheets (`<out>/*_FAIL.png` and
    `*_WEAK.png`, or every moment with `--all-sheets`) show each arena side by side: look at them too.
-2. Fix what fails, then run `cargo test --release -p bf-cli --test every_arena` (known moments held in every
+2. Fix what fails, then run `cargo test --profile quick -p bf-cli --test every_arena` (known moments held in every
    arena). A new arena must pass `ballfight arenas <file> --roster` for the whole roster.
 
 How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,frame}.rs`, `bf-content/src/arena_check.rs`):
@@ -2313,11 +2322,11 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
     bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 24 the sample
     cost 1.41 times Boxing's mean on average and 2.58 at its slowest, cover 1.0 with 4 a side 1.36 and 2.61.
-  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored` draws the
+  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --profile quick -p bf-content --test bar_look_stills -- --ignored` draws the
     sample at five moments. Any other frame: `film` above, or `ballfight frame <fight file> --t <seconds> --up --out <file>`.
   - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next (the last pop may have 18). The quick tests draw the closest
     moments; after a change to the K.O.'s light, a lights-out or the camera, run the whole sweeps by hand: `cargo test
-    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`. Those
+    --profile quick -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`. Those
     draw without the fighters' shows; what flashes in a show is found by its bench's `--check`.
   - **Its tests** in bf-picture: `src/page/look_tests.rs` says how it looks, `src/page/tests.rs` what is drawn, when and
     where, `src/page/screen_tests.rs` that the words can be read, `src/page/camera/tests.rs` what the camera must show, and
@@ -2370,7 +2379,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   **Where they run:** CI runs them all (the release steps above) except bf-cli's `bar_fight_*` tests and bf-app's
   `tests/ui/` and `tests/guide.rs`, which run on this PC through `PC-Tests:` lines; bf-export's Bar Fight clips print a
   notice and pass where no ffmpeg is found. The interface snapshots are made on this PC only
-  (`UPDATE_SNAPSHOTS=true cargo test --release --locked -p bf-app --test ui`): the Mode row, the autopilot plan's switch
+  (`UPDATE_SNAPSHOTS=true cargo test --profile quick --locked -p bf-app --test ui`): the Mode row, the autopilot plan's switch
   and Episodes' Mode column change the desk, small-window, autopilot-plan and Episodes snapshots, made again there
   (ruling R7). This build also ran each changed crate's tests in its cloud container, where these fail on Linux only and
   pass on Windows: 7 bf-core maths tests, 8 bf-picture tests (one ulp from the Python references), bf-content's
@@ -2494,7 +2503,7 @@ frames, sound or searches.
      left to hit) is in no scene. And `any_fight_is_on_the_beat` in bf-export's `checks/dive.rs` with
      `DIVE_BEAT_ANY=1000..9000`: every step and hit of those fights is on a note, in the picture and in the music.
   4. Its Even number: the tune example, which moves every fighter's; then the matches example.
-- **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-dive-art --test look --
+- **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --profile quick -p bf-dive-art --test look --
   --ignored moves` draws the scenes of `looks/*.txt` as contact sheets (`DIVE_LOOK=flute,marching` keeps some), `clips` films
   them with their sound, `stills` draws moments of the sample fights, `strip` the camera's way, `timings` a frame against
   Boxing's. The head of `tests/look/main.rs` lists every variable, that of `stage.rs` how a scene is written.
@@ -2666,7 +2675,7 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take
-   the new name); and `cargo test --release -p bf-sim --test all_pairings` (about 10 to 20 seconds): every
+   the new name); and `cargo test --profile quick -p bf-sim --test all_pairings` (about 10 to 20 seconds): every
    pairing, from both corners, fights 3 seeds to the end with no panic, no NaN and nobody leaving the ring. It
    reads the rosters, so a new fighter is in it as soon as its roster entry is; after a new weapon kind, run it
    once with `ALL_PAIRINGS_SEEDS=40` too (about 2.5 minutes). It caught TUBA v VIOLIN and BASS GUITAR's runaway
@@ -2686,7 +2695,7 @@ reference bit for bit: export its references from the frozen kit (`python -m too
 then `cache fighters/<slug>`, with the Python and environment of `studio/README.md`; an export reads the kit and
 never writes to it), then pass the gates of
 `docs/studio/2026-11-11-ballfight-studio-plan-m3-kit-roster.md` Task 6 step 5: `cargo test -p bf-sim --test
-fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-sim --test fighter_<slug> stats`,
+fighter_<slug>` (and with `-- --include-ignored`), `cargo test --profile quick -p bf-sim --test fighter_<slug> stats`,
 `cargo test -p bf-content --test look_<slug> --test voice_<slug> --test sound_<slug>` (and with
 `--include-ignored`), and milestone 1's `replay`, `golden_frames` and `stems` unchanged.
 

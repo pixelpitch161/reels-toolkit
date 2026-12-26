@@ -6,8 +6,8 @@
 #   - Actions, "pc-tests", "Run workflow" on a branch, with the same text in "tests" (several runs: separate them
 #     with a semicolon).
 #
-# Each line is what follows `cargo test --release --locked` in studio/ (always release, so the PC keeps one build
-# folder, shared with the studio checks). It may start with NAME=value settings (`ALL_PAIRINGS_SEEDS=40 -p bf-sim
+# Each line is what follows `cargo test --profile quick --locked` in studio/ (always the quick profile of
+# studio/Cargo.toml, so the PC keeps one build folder, shared with the studio checks). It may start with NAME=value settings (`ALL_PAIRINGS_SEEDS=40 -p bf-sim
 # --test all_pairings`). Only letters, digits, spaces and . _ : = / , - are allowed. The PC's copy of the git-ignored
 # reference cache is put in studio/reference/.cache first, so bf-harness's fighter checks run too, and the
 # interface tests draw through DirectX 12 there. Only people who can push to the repository can start this; it
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: "What follows `cargo test --release --locked` (several runs: separate with ;)"
+        description: "What follows `cargo test --profile quick --locked` (several runs: separate with ;)"
         type: string
         required: true
 
@@ -64,7 +64,7 @@ jobs:
             if ! grep -Eq '^[A-Za-z0-9_ .:=/,-]+$' <<<"$line"; then
               echo "::error::not allowed (only letters, digits, spaces and . _ : = / , -): $line"; exit 1
             fi
-            echo "will run: cargo test --release --locked $line"
+            echo "will run: cargo test --profile quick --locked $line"
           done < list.txt
           [ "$n" -ge 1 ] || echo "The last commit's message has no line starting with PC-Tests:, so nothing runs."
           echo "count=$n" >> "$GITHUB_OUTPUT"
@@ -140,9 +140,9 @@ jobs:
             for w in "${words[@]}"; do
               if [ ${#args[@]} -eq 0 ] && [[ "$w" =~ ^[A-Z][A-Z0-9_]*= ]]; then envs+=("$w"); else args+=("$w"); fi
             done
-            echo "::group::cargo test --release --locked $line"
+            echo "::group::cargo test --profile quick --locked $line"
             start=$SECONDS
-            env "${envs[@]}" cargo test --release --locked "${args[@]}" < /dev/null
+            env "${envs[@]}" cargo test --profile quick --locked "${args[@]}" < /dev/null
             code=$?
             echo "::endgroup::"
             took=$((SECONDS - start))
@@ -150,7 +150,7 @@ jobs:
               echo "- passed (${took}s): \`$line\`" >> "$GITHUB_STEP_SUMMARY"
             else
               failed=$((failed + 1))
-              echo "::error title=pc-tests::failed (exit $code): cargo test --release --locked $line"
+              echo "::error title=pc-tests::failed (exit $code): cargo test --profile quick --locked $line"
               echo "- **failed** (exit $code, ${took}s): \`$line\`" >> "$GITHUB_STEP_SUMMARY"
             fi
           done <<<"$(tr -d '\r' <<<"$TESTS")"
