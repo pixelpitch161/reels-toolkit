@@ -32,7 +32,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bf_content::{ContentError, build_picture, build_soundtrack};
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_picture::Rgb8;
@@ -90,6 +90,9 @@ pub struct JobOpts {
     /// either way (its seed, its moves, its winner and its sound); a 60 fps video's picture is drawn from the
     /// same fight recorded twice as often, and takes about twice as long to make.
     pub fps: u32,
+    /// How many times the two fighters have met before in this game: a whole video's folder is a rematch's
+    /// (`..._rematch_<N>`) from 1 on ([`output::folder_name`]).
+    pub rematches: u32,
 }
 
 /// The frame rates a video can be made at.
@@ -147,7 +150,7 @@ pub fn run_job_using(
 /// [`run_job`] with the ffmpeg given.
 ///
 /// Before any work: the fight file is checked, the output folder is made if missing and the video's folder name
-/// is decided ([`output::folder_name`], [`output::clip_folder_name`]); a name already taken twice is an error.
+/// is decided ([`output::folder_name`], [`output::clip_folder_name`]); a name that is taken all the same is an error.
 /// Everything is written into a hidden temporary folder beside it, which a failure or a cancel removes.
 ///
 /// # Errors
@@ -176,7 +179,7 @@ fn job_with(
     } else {
         Arc::new(refight(ff, &rec, seed, opts.fps)?)
     };
-    in_new_folder(names, seed, &frames, opts, on, &stop, |tmp, name| {
+    in_new_folder(names, ff.game, seed, &frames, opts, on, &stop, |tmp, name| {
         let job = Job {
             ff,
             rec: &rec,
@@ -223,14 +226,16 @@ pub(crate) fn frames_to_make(opts: &JobOpts, nf_at: &dyn Fn(u32) -> usize) -> Re
 
 /// Makes a video of `names` (fought with `seed`) in a new folder under `opts.out_root` and gives that folder: the
 /// output folder is made if missing, the video's folder name decided ([`output::folder_name`], or
-/// [`output::clip_folder_name`] for the clip `frames`; a name already taken twice is an error before any work), and
+/// [`output::clip_folder_name`] for the clip `frames`; a name that is taken all the same is an error before any work), and
 /// `make(tmp, name)` writes everything into a hidden temporary folder beside it, which is then moved into place and
 /// [`JobEvent::Done`] sent. A failure or a cancel removes the temporary folder.
 ///
 /// # Errors
 /// As [`run_job`].
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn in_new_folder(
     names: [&str; 2],
+    game: Game,
     seed: u64,
     frames: &Range<usize>,
     opts: &JobOpts,
@@ -242,7 +247,10 @@ pub(crate) fn in_new_folder(
     let root = std::path::absolute(&opts.out_root).unwrap_or_else(|_| opts.out_root.clone());
     prepare_root(&root)?;
     let (target, first) = if whole {
-        (output::folder_name(names, seed, &root), root.join(folder_stem(names)))
+        (
+            output::folder_name(names, game, opts.rematches, &root),
+            root.join(output::video_name(names, game, 0)),
+        )
     } else {
         let stem = folder_stem(names);
         (

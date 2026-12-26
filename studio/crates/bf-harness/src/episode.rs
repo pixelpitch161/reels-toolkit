@@ -442,6 +442,7 @@ fn render_fit(pair: &str, ff: &FightFile, seed: u64) -> Result<(f64, String), St
         frames: None,
         speed: Default::default(),
         fps: 30,
+        rematches: 0,
     };
     let done = bf_export::run_job(
         &ff,

@@ -1,6 +1,6 @@
 //! The Bar Fight render job (the Bar Fight plan's Task 19): the video of a Bar Fight match, made as
 //! [`crate::run_job`] makes a boxing fight's. It goes through the same stages and sends the same events
-//! ([`stage`], [`JobEvent`]), makes the same folder (`<a>_vs_<b>`, or `<a>_vs_<b>_seed<N>` when that is taken; a clip
+//! ([`stage`], [`JobEvent`]), makes the same folder (`<a>_vs_<b>_bar_fight`, then `_rematch_<N>` for a rematch; a clip
 //! `<a>_vs_<b>_frames<A>-<B>` holding only its mp4), encodes with the same encoder from the same `audio.wav`, makes the
 //! file a second time when it fails a check of the finished file, and saves the same files beside the video:
 //! `cover.png` (here the line-up card, frame 0, at the video's size), `caption.txt` and the fight file, last.
@@ -93,7 +93,7 @@ fn bar_job_with(
     let saved = belongs(ff, &m)?;
     let names = [ff.fighters[0].as_str(), ff.fighters[1].as_str()];
     let frames = frames_to_make(opts, &|fps| (f64::from(fps) * DUR) as usize)?;
-    in_new_folder(names, m.seed, &frames, opts, on, &stop, |tmp, name| {
+    in_new_folder(names, ff.game, m.seed, &frames, opts, on, &stop, |tmp, name| {
         let job = BarJob {
             ff: &saved,
             m: &m,

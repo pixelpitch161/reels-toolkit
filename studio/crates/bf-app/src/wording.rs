@@ -141,6 +141,12 @@ pub fn folder_stem(names: &[String; 2]) -> String {
     format!("{}_vs_{}", stem(&names[0]), stem(&names[1]))
 }
 
+/// The name of a video's folder and files: the match-up's, its game when that is not Boxing, and its rematch number
+/// when the two have met `rematches` times before in that game ("flute_vs_trombone_bar_fight_rematch_1").
+pub fn video_name(names: &[String; 2], game: bf_core::fightfile::Game, rematches: u32) -> String {
+    bf_export::video_name([&names[0], &names[1]], game, rematches)
+}
+
 /// A match-up as shown: ["FLUTE", "TROMBONE"] -> "Flute vs Trombone".
 pub fn versus(names: &[String; 2]) -> String {
     format!("{} vs {}", display_name(&names[0]), display_name(&names[1]))

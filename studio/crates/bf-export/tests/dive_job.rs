@@ -60,6 +60,7 @@ fn dive_job_refuses_a_fighter_without_moves() {
         frames: Some(0..60),
         speed: EncodeSpeed::Best,
         fps: 30,
+        rematches: 0,
     };
     let mut lead = ff.clone();
     lead.fighters[1] = "TARGET DUMMY".to_string();
@@ -98,6 +99,7 @@ fn dive_job_makes_a_clip() {
         frames: Some(0..60),
         speed: EncodeSpeed::Best,
         fps: 30,
+        rematches: 0,
     };
     let events = Mutex::new(Vec::new());
     let t0 = Instant::now();

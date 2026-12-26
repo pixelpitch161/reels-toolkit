@@ -1837,10 +1837,14 @@ fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
     s.apply(Event::Enqueued { spec: second.clone() });
     // the first is won by the left fighter; the second starts at once, its card counting the first
     let fx = s.apply(job(1, done_at(Some(0), 100)));
-    let Some(Command::RunJob { fight_toml, .. }) = sent(&fx).into_iter().find(|c| matches!(c, Command::RunJob { .. }))
+    let Some(Command::RunJob {
+        fight_toml, rematches, ..
+    }) = sent(&fx).into_iter().find(|c| matches!(c, Command::RunJob { .. }))
     else {
         panic!("the second job starts: {fx:?}")
     };
+    assert_eq!(rematches, 1, "its folder is named rematch 1");
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_rematch_1", "and so the desk says");
     let made = FightFile::parse(&fight_toml).expect("the second job's fight file");
     let o = made.picture.opening.expect("the opening");
     assert_eq!(
@@ -1860,4 +1864,39 @@ fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
         made.picture.opening.expect("the opening").records,
         Some([[0, 0], [0, 0]])
     );
+}
+
+/// The owner, Dec 26, 2026: a repeated battle's folder has a name of its own, by its game and its rematch number.
+#[test]
+fn a_videos_name_says_its_game_and_its_rematch_number() {
+    use bf_core::fightfile::Game;
+    let mut s = ready();
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone");
+    s.vm.draft.game = Game::BarFight;
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_bar_fight");
+    s.vm.draft.game = Game::StageDive;
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_stage_dive");
+    // two uploaded fights, the sides swapped in one, and one that was neither uploaded nor kept
+    s.vm.draft.game = Game::Boxing;
+    let [a, b] = s.vm.draft.fighters.clone();
+    for (fighters, seed, uploaded) in [
+        ([a.clone(), b.clone()], 100_001, true),
+        ([b.clone(), a.clone()], 100_002, true),
+        ([a, b], 100_003, false),
+    ] {
+        let id = s.vm.history.record(fighters, seed, None, 1);
+        s.vm.history.set_uploaded(id, uploaded);
+    }
+    let fx = s.dispatch(Action::SelectSeed(7731));
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_rematch_2");
+    assert!(sent(&fx).contains(&Command::CheckFolder {
+        root: root(),
+        name: "flute_vs_trombone_rematch_2".to_string(),
+    }));
+    // the first of them made again is no rematch of itself
+    s.dispatch(Action::SelectSeed(100_001));
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_rematch_1");
+    // each game counts its own
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.video_name(), "flute_vs_trombone_bar_fight");
 }

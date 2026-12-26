@@ -249,7 +249,7 @@ pub fn thumbnail(cover_png: &[u8]) -> Result<Frame, String> {
 
 /// Whether the output folder can take a video called `name`: `Missing` when `root` is not a folder; `NotWritable`
 /// with the reason in words when a probe file cannot be created and deleted in it; else `Ok`, with `taken` when
-/// `<root>/<name>` exists (false for an empty name).
+/// the name is used in it already (`bf_export::name_used`; false for an empty name).
 pub fn folder_state(root: &Path, name: &str) -> FolderState {
     match fs::metadata(root) {
         Ok(meta) if meta.is_dir() => {}
@@ -267,8 +267,7 @@ pub fn folder_state(root: &Path, name: &str) -> FolderState {
         return FolderState::NotWritable(reason);
     }
     // Anything there, even a broken link, takes the name; so does a name that cannot be checked.
-    let taken = !name.is_empty()
-        && fs::symlink_metadata(root.join(name)).map_or_else(|err| err.kind() != io::ErrorKind::NotFound, |_| true);
+    let taken = !name.is_empty() && bf_export::name_used(root, name);
     FolderState::Ok { taken }
 }
 

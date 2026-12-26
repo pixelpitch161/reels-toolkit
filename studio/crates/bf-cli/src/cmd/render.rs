@@ -1,6 +1,6 @@
 //! `ballfight render <fight.toml> --out <folder> [--seed N | --rec F] [--frames A:B] [--encode best|faster]`: render
 //! the video through the render job (`bf_export::run_job`) into a new folder inside `--out`, and inherit its rules:
-//! the folder is `<a>_vs_<b>` (or `<a>_vs_<b>_seed<N>` when that is taken; both taken is refused before any work),
+//! the folder is `<a>_vs_<b>` (with `_bar_fight` or `_stage_dive` in those games, and `_rematch_<N>` when that is used),
 //! nothing is ever replaced, and a failure or Ctrl+C leaves nothing behind. `--frames A:B` renders a clip of frames
 //! A to B-1 (a folder `<a>_vs_<b>_frames<A>-<B>` holding only the mp4; the whole-video checks are left out).
 //! `--encode faster` encodes with the Faster setting (a faster x264 preset, nothing else changed); its folder also
@@ -177,6 +177,7 @@ fn render_with(
         frames: a.frames.clone(),
         speed: a.encode,
         fps: a.fps,
+        rematches: 0,
     };
     let checks: Mutex<Vec<CheckResult>> = Mutex::new(Vec::new());
     let last = Mutex::new(Instant::now());

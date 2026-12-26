@@ -623,7 +623,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("bf-app-folder-names-{}", std::process::id()));
         assert!(!root.exists(), "{} is left from another run", root.display());
         for pair in [["FLUTE", "TROMBONE"], ["TROMBONE", "FLUTE"]] {
-            let folder = bf_export::folder_name(pair, 7, &root);
+            let folder = bf_export::folder_name(pair, bf_core::fightfile::Game::Boxing, 0, &root);
             let last = folder.file_name().and_then(|n| n.to_str()).expect("a folder name");
             assert_eq!(last, wording::folder_stem(&pair.map(str::to_string)));
         }

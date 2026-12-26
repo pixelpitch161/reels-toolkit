@@ -717,6 +717,7 @@ pub(crate) mod tests {
                 out_root: unused.clone(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             },
             Command::CancelJob { id: 1 },
             Command::CheckTools,
@@ -997,6 +998,7 @@ pub(crate) mod tests {
             out_root: unused.clone(),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let ended = wait_for(&engine, 20.0, |e| {
             matches!(

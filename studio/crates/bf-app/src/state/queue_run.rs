@@ -407,7 +407,7 @@ impl AppState {
             Event::FightOpened { draft, title } => self.on_fight_opened(*draft, title, fx),
             Event::Tools { ffmpeg } => self.vm.ffmpeg = Some(ffmpeg),
             Event::Folder { root, name, state } => {
-                let stem = wording::folder_stem(&self.vm.draft.fighters);
+                let stem = self.vm.video_name();
                 if root != self.vm.settings.output_folder || !(name.is_empty() || name == stem) {
                     return;
                 }
@@ -523,8 +523,20 @@ impl AppState {
                 // Settings' as it stands now.
                 speed: self.vm.settings.encode,
                 fps: job.spec.show.map_or(self.vm.settings.frame_rate, |c| c.frame_rate),
+                rematches: self.job_rematches(&job.spec),
             }));
         }
+    }
+
+    /// How many times a job's fighters have met before in its game, now that it starts: the uploaded fights and the
+    /// videos still to post, this fight not counted.
+    fn job_rematches(&self, spec: &crate::model::queue::JobSpec) -> u32 {
+        let (Some(fighters), Ok(ff)) = (&spec.fighters, bf_core::fightfile::FightFile::parse(&spec.fight_toml)) else {
+            return 0;
+        };
+        let details = crate::model::history::FightDetails::of(&ff);
+        let this = Some((spec.seed, Some(&details)));
+        (self.vm.history).met_before(fighters, ff.game, this, &|row| self.still_to_post(row))
     }
 
     /// The fight file a job renders: its own, with two things worked out now that it starts.
@@ -639,11 +651,18 @@ impl AppState {
     /// Asks about the output folder and the pair's folder name, unless it was last asked for this folder, name and
     /// seed.
     fn check_folder(&mut self, fx: &mut Vec<Effect>) {
+        self.count_rematches();
         let root = self.vm.settings.output_folder.clone();
         let name = if self.vm.roster.is_some() {
-            wording::folder_stem(&self.vm.draft.fighters)
+            self.vm.video_name()
         } else {
             String::new()
+        };
+        // Another rematch number alone (a video of the pair was just made) keeps what is known until the answer comes.
+        let pair = |name: &str| {
+            name.split_once(bf_export::REMATCH)
+                .map_or(name, |(pair, _)| pair)
+                .to_string()
         };
         let key = (root.clone(), name.clone(), self.vm.draft.seed);
         if self.run.checked.as_ref() == Some(&key) {
@@ -653,7 +672,7 @@ impl AppState {
             .run
             .checked
             .as_ref()
-            .is_some_and(|(r, n, _)| r != &root || n != &name)
+            .is_some_and(|(r, n, _)| r != &root || pair(n) != pair(&name))
         {
             self.vm.folder = FolderState::Unknown;
             self.run.folder_named = false;
@@ -662,10 +681,18 @@ impl AppState {
         fx.push(Effect::Send(Command::CheckFolder { root, name }));
     }
 
+    /// Counts the times the draft's two fighters have met before in its game (`ViewModel::rematches`).
+    fn count_rematches(&mut self) {
+        let d = &self.vm.draft;
+        let this = d.seed.map(|seed| (seed, None));
+        self.vm.rematches = (self.vm.history).met_before(&d.fighters, d.game, this, &|row| self.still_to_post(row));
+    }
+
     /// Records the folder the shown state is about, without asking (for `AppState::new` and `showing`).
     pub(super) fn folder_checked_as_shown(&mut self) {
+        self.count_rematches();
         let name = if self.vm.roster.is_some() {
-            wording::folder_stem(&self.vm.draft.fighters)
+            self.vm.video_name()
         } else {
             String::new()
         };

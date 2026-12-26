@@ -163,7 +163,7 @@ pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     c.spacing_mut().item_spacing.x = 0.0;
     label_cell(c, "Saves to");
     c.add_space(LABEL_GAP);
-    let stem = wording::folder_stem(&vm.draft.fighters);
+    let stem = vm.video_name();
     let folder = format!(
         "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
         vm.settings.output_folder.display()
@@ -178,14 +178,12 @@ pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 }
 
 /// What a video of the draft saves, in its folder: "{stem}.mp4, cover.png, caption.txt and the fight file", and
-/// the folder's name when one of that name exists already.
+/// what happens when that name is used already.
 pub(crate) fn saved_files(vm: &ViewModel) -> Vec<String> {
-    let stem = wording::folder_stem(&vm.draft.fighters);
+    let stem = vm.video_name();
     let mut lines = vec![format!("{stem}.mp4, cover.png, caption.txt and the fight file")];
-    if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
-        lines.push(format!(
-            "That folder exists, so this one will be named {stem}_seed{seed}."
-        ));
+    if vm.folder == (FolderState::Ok { taken: true }) {
+        lines.push("That name is used already, so this one gets the next free rematch number.".to_string());
     }
     lines
 }

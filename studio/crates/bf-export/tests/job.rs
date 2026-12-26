@@ -1,7 +1,7 @@
 //! The render job end to end (Review Focus 3): ffmpeg missing or failing, an output folder that cannot be written,
 //! a name already taken, a cancel, and short clips of the example episode (FLUTE against TROMBONE, seed 392)
 //! encoded for real. A clip is never named or filled like a finished video (ruling R41); the plain name and the
-//! seed suffix of a whole video are pinned by `full_render_passes_every_check` and `folder_name`.
+//! rematch number of a whole video are pinned by `full_render_passes_every_check` and `folder_name`.
 //!
 //! Every test writes only under its own folder in Cargo's temporary folder for tests (`CARGO_TARGET_TMPDIR`, under
 //! `studio/target`), named with spaces, a "!" and letters outside ASCII so such paths are exercised. The tests that
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
 use bf_export::{
     EncodeSpeed, ExportError, JobEvent, JobOpts, clip_folder_name, ffmpeg_at, find_ffmpeg, folder_name, run_job,
@@ -108,6 +108,7 @@ fn opts(root: &Path, workers: usize, frames: Option<std::ops::Range<usize>>) -> 
         frames,
         speed: EncodeSpeed::Best,
         fps: 30,
+        rematches: 0,
     }
 }
 
@@ -406,8 +407,8 @@ fn clip_is_valid() {
     let earlier = root.0.join("flute_vs_trombone_frames0-91");
     std::fs::create_dir(&earlier).unwrap();
     assert_eq!(
-        folder_name(["FLUTE", "TROMBONE"], 392, &root.0),
-        root.0.join("flute_vs_trombone_seed392")
+        folder_name(["FLUTE", "TROMBONE"], Game::Boxing, 0, &root.0),
+        root.0.join("flute_vs_trombone_rematch_1")
     );
     let name = "flute_vs_trombone_seed392_frames0-91";
     assert_eq!(

@@ -93,6 +93,7 @@ fn opts(root: &Path, frames: Option<std::ops::Range<usize>>, fps: u32) -> JobOpt
         frames,
         speed: EncodeSpeed::Best,
         fps,
+        rematches: 0,
     }
 }
 

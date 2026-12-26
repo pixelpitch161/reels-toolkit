@@ -379,6 +379,27 @@ impl History {
             .any(|row| pair(&row.fighters) == pair(fighters) && row.game() == game && row.kind() == kind)
     }
 
+    /// How many times the pairing `fighters` (either sides) has met before in `game`: the fights a card counts for the
+    /// fight `this` (seed, details), as [`History::is_rematch_with`] does, but a Stage Dive of any kind counts. A
+    /// video's folder is named by it (`bf_export::video_name`).
+    pub fn met_before(
+        &self,
+        fighters: &[String; 2],
+        game: Game,
+        this: Option<(u64, Option<&FightDetails>)>,
+        waiting: &dyn Fn(&FightRecord) -> bool,
+    ) -> u32 {
+        let [a, b] = fighters;
+        let met = |row: &FightRecord| {
+            let [left, right] = &row.fighters;
+            row.game() == game && ((left == a && right == b) || (left == b && right == a))
+        };
+        let waiting = |row: &FightRecord| met(row) && waiting(row);
+        let this = this.map(|(seed, details)| (fighters, seed, details));
+        let count = self.counted(this, &waiting).filter(|row| met(row)).count();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
     /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
     /// record. It is the fighter's, not a game's: its boxing fights and its Bar Fights count together. `this`
     /// (fighters, seed, details) is the fight being made, which does not count when it is already a row (the same rule

@@ -154,6 +154,8 @@ pub enum Command {
         speed: EncodeChoice,
         /// Settings' "Frame rate" as it stood when the job started.
         fps: FrameRate,
+        /// How many times the two fighters have met before in this game: the video's folder is a rematch's from 1 on.
+        rematches: u32,
     },
     CancelJob {
         id: JobId,
@@ -175,7 +177,7 @@ pub enum Command {
     SetSearchStop(Option<usize>),
     /// Find ffmpeg: `Event::Tools`.
     CheckTools,
-    /// Whether `root` can be written and `name` in it is free: `Event::Folder`.
+    /// Whether `root` can be written and the video name `name` is not used in it yet: `Event::Folder`.
     CheckFolder {
         root: PathBuf,
         name: String,

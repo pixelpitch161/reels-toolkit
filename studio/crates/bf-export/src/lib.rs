@@ -38,7 +38,7 @@ pub use self::encode::{
 #[cfg(feature = "test-support")]
 pub use self::job::run_job_using;
 pub use self::job::{FRAME_RATES, JobEvent, JobOpts, run_job, stage};
-pub use self::output::{clip_folder_name, folder_name};
+pub use self::output::{REMATCH, clip_folder_name, folder_name, name_used, video_name};
 pub use self::probe::{verify_clip, verify_mp4};
 
 /// Why a video was not made. Its text (`Display`) is one plain sentence that says what went wrong and what to
