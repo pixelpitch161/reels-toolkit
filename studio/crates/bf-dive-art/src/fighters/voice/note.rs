@@ -4,8 +4,8 @@ use bf_picture::dive::air::Band;
 
 use super::*;
 
-/// When the note is over the glass and cracks it: how many cracks from when on.
-const CRACKS: [(f64, usize); 3] = [(-2.0, 1), (-1.0, 3), (-0.5, 6)];
+/// When the note cracks the glass: from when on how many of the eight lines run out from the point where it hits it.
+const CRACKS: [(f64, usize); 3] = [(-2.0, 2), (-1.0, 5), (-0.5, 8)];
 
 /// Whom it sings at.
 fn at_whom(p: &Played) -> Option<usize> {
@@ -28,6 +28,11 @@ pub(super) fn high_note(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let waves = lerp(1.2, 9.5, climbs * climbs) * long / 240.0;
         let high = lerp(26.0, 15.0, climbs);
         let n = ((waves * 9.0).ceil() as u32).clamp(14, 96);
+        // (it swings across its way as one sees that, or it would look like a chain where it goes to the front or the back)
+        const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
+        let (gx, gy) = (to.0 - from.0, H * (to.2 - to.1 - from.2 + from.1));
+        let far = gx.hypot(gy).max(1.0);
+        let across = (-gy / far, -H * gx / far, H * gx / far);
         let col = mix(ROSE, WHITE, 0.2 + 0.6 * climbs);
         let wide = lerp(8.0, 6.0, climbs);
         let pts: Vec<(P3, f64)> = (0..=n)
@@ -36,7 +41,7 @@ pub(super) fn high_note(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 let a = waves * u - (2.0 + 3.0 * climbs) * b;
                 let open = seg(u, 0.0, 0.14) * (1.0 - 0.75 * seg(u, 0.86, 1.0));
                 let at = between(from, to, u);
-                (moved(at, (0.0, 0.0, high * open * wave(a))), 0.5 * wide)
+                (moved(at, times(across, high * open * wave(a))), 0.5 * wide)
             })
             .collect();
         let band = |wide: f64, col: V3, core: f64, ink: bool, a: f64| Band {
@@ -60,51 +65,89 @@ pub(super) fn high_note(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             little_star(fx, moved(to, (0.0, 0.0, 26.0)), 17.0 * bump(u), 0.8 * u, WHITE);
         }
     }
-    cracks(fx, s, foe, b, p.sn);
+    cracks(fx, s, foe, b, way, p.sn);
     if b >= 0.0 {
         fx.blow(moved(its, (0.0, 0.0, 12.0)), None, ROSE, 1.5, age, p.sn.into());
         fx.shock(s.foot(foe), 150.0, seg(age, 0.0, 0.4), BLUSH);
         let glass = mix(s.color(foe), WHITE, 0.35);
         fx.chips(its, None, age, 0.9, 16, 420.0, glass, p.sn.into());
         fx.chips(its, None, age, 0.8, 8, 300.0, WHITE, u64::from(p.sn) + 9);
-        // (a fourth piece that nobody finds again)
-        if let Some(u) = after(b, 0.0, 0.75) {
-            let far = Throw::new(its, up(polar(s.foot(foe), way + 2.4, 260.0), -40.0), 190.0);
-            shell(fx, far.at(u), 9.0 * u, 0.95, s.color(foe), 1.0);
-        }
     }
 }
 
-/// White cracks in the glass of `foe`, more and more of them.
-fn cracks(fx: &mut Fx, s: &Scene, foe: usize, b: f64, seed: u32) {
+/// Cracks in the glass of `foe`: they run out from the point where the note, coming along `way`, hits it, more and more of them, and
+/// at last all of it is a white web.
+fn cracks(fx: &mut Fx, s: &Scene, foe: usize, b: f64, way: f64, seed: u32) {
     let n = CRACKS.iter().filter(|c| b >= c.0).map(|c| c.1).max().unwrap_or(0);
     if n == 0 || b >= 0.0 {
         return;
     }
-    let mid = s.mid(foe);
-    let mut t = Tool::new(Place::facing(behind(mid, -34.0), 0.0));
-    // (at last all of it is white)
-    let white = spring(seg(b, -0.62, -0.4));
-    if white > 0.0 {
-        t.dot((0.0, 0.0), 44.0 * white, WHITE).hot();
-    }
-    let col = if white > 0.0 { ROSE } else { WHITE };
-    for i in 0..n {
-        let from = CRACKS.iter().find(|c| i < c.1).map_or(0.0, |c| c.0);
+    // (on the glass as that trembles and swells)
+    let (shakes, swells) = trembles(b);
+    let (x, y, h) = s.mid(foe);
+    let place = Place::facing(behind((x + shakes, y, h + MID * (swells - 1.0)), -34.0), 0.0);
+    let hub = polar((0.0, 4.0), way, -15.0);
+    let hub = (hub.0, 4.0 + 0.5 * (4.0 - hub.1));
+    // the point of line `i` at `u` of its way from there to the rim: crooked, but the same in every frame
+    let line = |i: usize, u: f64| {
+        let i = i % 8;
+        let a = 0.3 + i as f64 * dmath::TAU / 8.0 + 0.35 * (dice(seed, i as u64) - 0.5);
+        let (x, y) = along(hub, polar((0.0, 0.0), a, 41.0), u);
+        let bend = 5.0 * bump(u) * wave(1.5 * u + dice(seed, 40 + i as u64));
+        polar((x, y), a + dmath::PI / 2.0, bend)
+    };
+    // (the first two lie across from each other, and the others between them)
+    const ORDER: [usize; 8] = [1, 5, 3, 7, 0, 4, 2, 6];
+    let mut lines: Vec<Vec<(f64, f64)>> = Vec::new();
+    for (k, &i) in ORDER.iter().enumerate().take(n) {
+        let from = CRACKS.iter().find(|c| k < c.1).map_or(0.0, |c| c.0);
         let runs = eo(seg(b, from, from + 0.2));
-        let d = |k: u64| dice(seed, 20 * i as u64 + k);
-        let a = 0.6 + i as f64 * 2.4 + 0.5 * d(0);
-        let start = polar((0.0, 0.0), a, 38.0);
-        let mut line = vec![start];
-        for k in 1..=3u32 {
-            let u = f64::from(k) / 3.0;
-            let bend = if k % 2 == 0 { 9.0 } else { -9.0 };
-            let p = polar(start, a + dmath::PI + 0.35 * (d(5) - 0.5), 52.0 * u * runs);
-            line.push(polar(p, a + dmath::PI / 2.0, bend * runs));
+        lines.push((0..=5).map(|j| line(i, runs * f64::from(j) / 5.0)).collect());
+    }
+    let white = spring(seg(b, -0.62, -0.4));
+    if white <= 0.0 {
+        for pts in lines {
+            let pts: Vec<(P3, f64)> = pts.iter().map(|&p| (place.point(p), 1.5)).collect();
+            fx.band(
+                Band {
+                    pts: pts.into(),
+                    col: WHITE,
+                    core: 1.0,
+                    ink: false,
+                    a: 1.0,
+                },
+                4,
+            );
         }
-        t.taper(&line, 2.7, 0.9, col).flat();
+        return;
+    }
+    let mut t = Tool::new(place);
+    let r = 43.0 * swells * white;
+    t.dot((0.0, 0.0), r, [172.0, 176.0, 220.0])
+        .flat()
+        .oval((-0.05 * r, 0.09 * r), 0.92 * r, 0.9 * r, [234.0, 240.0, 255.0])
+        .flat();
+    for u in [0.36, 0.72] {
+        // (what holds the web together)
+        lines.push(
+            (0..=8)
+                .map(|i| line(i, u + 0.12 * (dice(seed, 60 + (i % 8) as u64) - 0.5)))
+                .collect(),
+        );
+    }
+    for pts in lines {
+        t.taper(&pts, 1.2, 1.2, [112.0, 96.0, 168.0]).flat();
     }
     fx.tool(t);
+}
+
+/// How the glass that is sung at trembles, and how it swells before it bursts.
+fn trembles(b: f64) -> (f64, f64) {
+    let k = seg(b, -2.6, -0.4);
+    (
+        (0.8 + 3.4 * k * k) * wave((5.0 + 6.0 * k) * b),
+        1.0 + 0.1 * seg(b, -0.62, -0.45),
+    )
 }
 
 /// What the note does to who sings and to who is sung at.
@@ -131,9 +174,10 @@ pub(super) fn sung_at(p: &Played, b: f64, who: usize) -> Body {
     }
     let k = seg(b, -2.6, -0.4);
     let white = seg(b, -0.62, -0.45);
+    let (shakes, swells) = trembles(b);
     Body {
-        by: ((0.8 + 3.4 * k * k) * wave((5.0 + 6.0 * k) * b), 0.0, 0.0),
-        squash: (1.0 + 0.1 * white, 1.0 + 0.1 * white),
+        by: (shakes, 0.0, 0.0),
+        squash: (swells, swells),
         glow: 0.12 * k + 0.6 * white,
         ..Body::SAME
     }

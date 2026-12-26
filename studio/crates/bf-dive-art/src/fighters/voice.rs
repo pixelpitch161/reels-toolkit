@@ -445,17 +445,21 @@ struct Bouncing {
 }
 
 /// How big the ball is: its radius.
-const BALL: f64 = 34.0;
+const BALL: f64 = 37.0;
 /// When it jumps off the wall, in beats after it came.
 const JUMPS: f64 = 2.0;
 /// How high over a head it waits.
 const WAITS: f64 = 58.0;
 
-/// The bars on the wall, and how high the ball hops from one to the next: the middle of the ball at `b`.
+/// The line to sing on the wall, word by word: from where to where each one goes. (Of all lengths, or they would be a bar that loads.)
+const WORDS: [(f64, f64); 5] = [(-2.8, -1.35), (-1.17, -0.5), (-0.32, 0.85), (1.03, 1.5), (1.68, 2.8)];
+
+/// The ball hops from the middle of a word to that of the next: where its own middle is at `b`.
 fn on_the_wall(b: f64) -> (f64, f64) {
     let u = 2.0 * b.clamp(0.0, JUMPS);
-    let (i, u) = (u.floor(), u - u.floor());
-    (-2.3 + 1.15 * (i + u), 0.0 + 0.42 * bump(u))
+    let (i, u) = (u.floor() as usize, u - u.floor());
+    let mid = |i: usize| 0.5 * (WORDS[i.min(4)].0 + WORDS[i.min(4)].1);
+    (lerp(mid(i), mid(i + 1), u), 0.42 * bump(u))
 }
 
 fn bouncing(s: &Scene, it: &Stay, b: f64) -> Option<Bouncing> {
@@ -535,11 +539,9 @@ fn sing_along(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let (x, y) = on_the_wall(b);
         let wall = fx.lamps();
         wall.fill([58.0, 10.0, 62.0], 0.92 * on);
-        for i in 0..5 {
-            let c = -2.3 + 1.15 * f64::from(i);
-            let (l, r) = (c - 0.46, c + 0.46);
-            let bar = |z: f64| [(l, -0.86), (z, -0.86), (z, -0.38), (l, -0.38)];
-            wall.slab(&bar(r), mix(BLUSH, [90.0, 40.0, 96.0], 0.45), on);
+        for (l, r) in WORDS {
+            let bar = |z: f64| [(l, -0.9), (z, -0.9), (z, -0.4), (l, -0.4)];
+            wall.slab(&bar(r), mix(BLUSH, [90.0, 40.0, 96.0], 0.2), on);
             let full = seg(x, l, r);
             if full > 0.0 {
                 wall.slab(&bar(lerp(l, r, full)), ROSE, on);
@@ -592,7 +594,16 @@ fn gold_ball(fx: &mut Fx, at: P3, (wide, high): (f64, f64)) {
         .flat()
         .oval((-0.13 * rx, 0.27 * ry), 0.6 * rx, 0.54 * ry, [255.0, 214.0, 92.0])
         .flat()
-        .oval((-0.3 * rx, 0.46 * ry), 0.22 * rx, 0.16 * ry, WHITE)
+        .oval((-0.42 * rx, 0.5 * ry), 0.2 * rx, 0.14 * ry, WHITE)
+        .flat();
+    // the note on it: this is a ball to sing to
+    let on = |x: f64, y: f64| (x * rx, y * ry);
+    let plum = [128.0, 18.0, 84.0];
+    t.oval(on(-0.17, -0.38), 0.29 * rx, 0.22 * ry, plum)
+        .flat()
+        .rod(on(0.06, -0.36), on(0.06, 0.5), 3.4, plum)
+        .flat()
+        .taper(&[on(0.06, 0.48), on(0.34, 0.24), on(0.46, -0.02)], 5.0, 2.6, plum)
         .flat();
     fx.tool(t);
     fx.glow(at, 58.0, GOLD, 0.12);
