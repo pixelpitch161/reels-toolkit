@@ -1,24 +1,26 @@
 //! BASS OBOE's show ([`Show`]): its four attacks as Bar Fight's page draws them. Its great hour is Saturn, the Bringer of
 //! Old Age, and time is all it throws.
 //!
-//! - Ordinary, Time flies (curve, plain hit): a midnight-blue clock hand goes twice round the enemy, a quarter of night
-//!   behind it. Years have passed; and then comes the bill. Three endings: grey and stooped, it bends down for a peanut,
-//!   and its back goes; for one summer it is a daisy, and it is plucked; it is the balloon a week after the party.
+//! - Ordinary, Time flies (curve, plain hit): two midnight-blue clock hands and twelve gold ticks make a clock of the
+//!   enemy, and it goes round twice, the night behind it. Years have passed; and then comes the bill. Three endings: grey
+//!   and stooped, it bends down for a gold coin, and its back goes; for one summer it is a daisy, and it is plucked; it is
+//!   the finest lantern of Halloween, and Halloween goes by.
 //! - LV2, PARKING (many shots): an old ball in a headscarf on a red mobility scooter crawls up, indicator on, and parks:
 //!   on you. Not straight: back. Forward. Back. The indicator is still on as it drives off.
 //! - LV3, SATURN RETURNS (big ring): night opens round the enemy, a gold ring settles on it: it is the planet, and proud of
-//!   it. The ring flies off, mows down all who admired it, comes home too wide, and slides down like a pair of trousers.
+//!   it. A comet knocks the ring off; that flies out, mows down all who admired it, comes home too wide, and slides down like
+//!   a pair of trousers.
 //! - LOW, THE LAST GRAIN (every ball): they all sit in the top of an hourglass as big as the picture, and plop through its
 //!   neck one by one. They dig themselves out: alive! And the whole glass is turned over.
 
 use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin, smooth,
+    rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, hex,
-    jagged, land, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wants, blob,
+    hex, jagged, land, mix, up,
 };
 
 use super::parts::{CREAM, Eyes, STEEL, STEEL_LO};
@@ -28,18 +30,23 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(time_flies).hit(Hit::NONE).cold(),
     lv2: Act::new(parking).hit(BUMPED).cold().marks(tracks).keeps(souvenirs),
     lv3: Act::new(saturn_returns)
-        .hit(RINGED)
+        .hit(Hit::NONE)
         .cold()
         .marks(star_chart)
         .keeps(souvenirs),
-    low: Act::new(last_grain).hit(Hit::NONE).cold().marks(spilt).keeps(souvenirs),
+    low: Act::new(last_grain)
+        .hit(Hit::NONE)
+        .cold()
+        .marks(spilt)
+        .keeps(souvenirs)
+        .camera(Wants::Foes(2.4), -3.0, -0.5),
     wears: None,
 };
 
 /// How its hits look: the show moves the balls itself.
 const YEARS: Hit = Hit {
     jolt: 0.0,
-    star: 0.7,
+    star: 0.0,
     ..Hit::FULL
 };
 const BUMPED: Hit = Hit {
@@ -71,9 +78,11 @@ const GOLD_LO: Col = hex(0xc0862a);
 /// Old age: the grey of it, and its wrinkles.
 const GREY: Col = hex(0xc8c8d4);
 const WRINKLE: Col = hex(0x4e4a60);
-/// The bar's peanut.
-const NUT: Col = hex(0xffe2a8);
-const NUT_LO: Col = hex(0xb98a4c);
+/// Its moons.
+const MOON: Col = hex(0xd2d4de);
+const MOON_LO: Col = hex(0x8b8fa4);
+/// A comet's tail.
+const ICE: Col = hex(0x9ff0ff);
 
 // ---- a ball that acts
 
@@ -156,47 +165,6 @@ impl Struck {
     }
 }
 
-/// A peanut in its shell, its middle at `at`, `k` big and turned by `roll`; `old` 1 is grey and shrivelled.
-fn peanut(fx: &mut Fx, at: P3, k: f64, roll: f64, old: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let col = mix(NUT, hex(0x9a98a6), old);
-    let line = mix(NUT_LO, WRINKLE, old);
-    let thin = 1.0 - 0.32 * old;
-    let half = [
-        (-0.98, 0.0),
-        (-0.86, 0.3),
-        (-0.52, 0.46),
-        (-0.16, 0.34),
-        (0.06, 0.25),
-        (0.3, 0.33),
-        (0.6, 0.42),
-        (0.88, 0.27),
-        (0.98, 0.0),
-    ];
-    let mut shell: Vec<P> = smooth(&half, 3).iter().map(|p| (p.0, p.1 * thin)).collect();
-    let under: Vec<P> = shell.iter().rev().map(|p| (p.0, -p.1)).collect();
-    shell.extend(under);
-    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
-    t.slab(&shell, col);
-    // its dimples, in rows
-    for (x, y) in [
-        (-0.7, 0.02),
-        (-0.44, 0.02),
-        (0.38, 0.0),
-        (0.66, 0.0),
-        (-0.56, -0.24),
-        (0.52, -0.22),
-        (-0.3, -0.2),
-    ] {
-        t.oval((x, y * thin), 0.09, 0.07 * thin, line).flat();
-    }
-    t.oval((-0.56, 0.27 * thin), 0.2, 0.07, mix(WHITE, col, 0.6 * old))
-        .flat();
-    fx.tool(t);
-}
-
 /// What age does to a face.
 #[derive(Clone, Copy)]
 struct OldFace {
@@ -207,11 +175,16 @@ struct OldFace {
     pain: f64,
 }
 
-/// Old age over the ball that lies at `skin`: the grey, its wrinkles; and the face of it, `r` big, round `face`.
+/// Old age over the ball that lies at `skin`, `old` of it: the grey; and the face of it ([`old_face`]).
 fn aged(fx: &mut Fx, skin: Place, face: P3, r: f64, roll: f64, old: f64, f: OldFace) {
     let mut t = Tool::new(skin);
     t.oval((0.0, 0.0), 1.0, 1.0, GREY).flat().glass(0.74 * old);
     fx.tool(t);
+    old_face(fx, face, r, roll, f);
+}
+
+/// An old face, `r` big, round `face`: wrinkles, bags, two tired eyes and two bushy brows.
+fn old_face(fx: &mut Fx, face: P3, r: f64, roll: f64, f: OldFace) {
     let page = Place::facing(face, roll).scaled(r, r);
     let w = 0.05 * r;
     // the folds of its brow, the bags under its eyes, the crow's feet beside them
@@ -239,76 +212,91 @@ fn aged(fx: &mut Fx, skin: Place, face: P3, r: f64, roll: f64, old: f64, f: OldF
         ..Eyes::to(f.look, mix(GREY, WRINKLE, 0.25))
     };
     eyes.draw(fx, face, r, roll);
-    // two bushy white brows, a tuft each
+    brows(fx, page, f.pain);
+}
+
+/// Two bushy white brows, a tuft each, over the eyes of the face that `page` is: `pain` 1 is up in the middle.
+fn brows(fx: &mut Fx, page: Place, pain: f64) {
     let mut t = Tool::new(page);
     for side in [-1.0, 1.0] {
-        let y = 0.52 + 0.14 * f.pain;
+        let y = 0.52 + 0.14 * pain;
         let tuft = [
-            (0.12, -0.02 + 0.2 * f.pain),
-            (0.3, 0.2 + 0.1 * f.pain),
+            (0.12, -0.02 + 0.2 * pain),
+            (0.3, 0.2 + 0.1 * pain),
             (0.52, 0.18),
-            (0.74, 0.12 - 0.08 * f.pain),
-            (0.92, -0.12 - 0.14 * f.pain),
-            (0.66, -0.06 - 0.06 * f.pain),
-            (0.36, -0.06 + 0.06 * f.pain),
+            (0.74, 0.12 - 0.08 * pain),
+            (0.92, -0.12 - 0.14 * pain),
+            (0.66, -0.06 - 0.06 * pain),
+            (0.36, -0.06 + 0.06 * pain),
         ];
         t.slab(&tuft.map(|p| (side * p.0, y + p.1)), WHITE);
     }
     fx.tool(t);
 }
 
-// ---- Time flies: the hand of a clock, and what it does to one
+// ---- Time flies: the two hands of a clock, and what they do to one
 
-/// How long the hand is from its hub to its point, and how far out its hub's ring lies: round a ball.
-const LONG: f64 = 4.5;
-const HUB: (f64, f64) = (1.4, 1.12);
+/// How long the two hands are from the middle of the ball that is their hub, and how far out its twelve ticks stand.
+const MINUTES: f64 = 3.25;
+const HOURS: f64 = 2.3;
+const TICKS: (f64, f64) = (3.4, 3.95);
 
-/// The outline of a clock hand from its hub on, `g` fatter all round: a slender shaft with a spade for a point.
-fn hand_line(long: f64, g: f64) -> Vec<P> {
-    let k = long / LONG;
+/// The outline of a clock hand from its hub to its point at `long`, `wide` at its belly and `g` fatter all round.
+fn hand_line(long: f64, wide: f64, g: f64) -> Vec<P> {
     let half = [
-        (1.2, 0.17),
-        (2.3, 0.13),
-        (3.0, 0.12),
-        (3.12, 0.3),
-        (3.3, 0.5),
-        (3.52, 0.52),
-        (3.75, 0.38),
-        (4.0, 0.19),
-        (4.5, 0.02),
+        (0.0, 0.42 * wide),
+        (0.5 * long, 0.62 * wide),
+        (0.72 * long, wide),
+        (0.86 * long, 0.62 * wide),
+        (long, 0.03),
     ];
-    let side = |s: f64| move |&(x, y): &P| (x * k + if x > 4.4 { 1.8 * g } else { 0.0 }, s * (y + g));
+    let side = |s: f64| move |&(x, y): &P| (x + if x + 0.01 > long { 2.2 * g } else { 0.0 }, s * (y + g));
     let mut out: Vec<P> = half.iter().map(side(1.0)).collect();
     out.extend(half.iter().rev().map(side(-1.0)));
     out
 }
 
-/// A flat ring round the middle of its page, from `r0` to `r1`.
-fn hoop(r0: f64, r1: f64) -> Vec<P> {
-    let on = |r: f64| (0..=28).map(move |i| polar((0.0, 0.0), TAU * f64::from(i) / 28.0, r));
-    on(r1).chain(on(r0).collect::<Vec<_>>().into_iter().rev()).collect()
-}
-
-/// The hand, its hub round `at` and pointing at `way`, its shaft `long`; all of it `k` big.
-fn hand(fx: &mut Fx, at: P3, way: f64, long: f64, k: f64) {
+/// The two hands round the hub at `at`, `k` big: the long one points at `minute`, the short one at `hour`. (On their way
+/// from ball to ball a knob of gold is their hub.)
+fn hands(fx: &mut Fx, at: P3, hour: f64, minute: f64, k: f64, knob: bool) {
     if k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
-    if long > 1.6 {
-        t.slab(&hand_line(long, 0.12), GOLD);
-    }
-    t.slab(&hoop(HUB.1 - 0.06, HUB.0 + 0.1), GOLD);
-    if long > 1.6 {
-        t.slab(&hand_line(long, 0.0), NIGHT).flat();
-        let eye = 2.62 * long / LONG;
-        t.dot((eye, 0.0), 0.46 * k, GOLD)
-            .dot((eye, 0.0), 0.34 * k, NIGHT)
-            .flat()
-            .dot((eye, 0.0), 0.15 * k, GOLD_HI)
+    for (way, long, wide, dh) in [(hour, HOURS, 0.42, 0.0), (minute, MINUTES, 0.27, 0.1)] {
+        let mut t = Tool::new(Place::along((at.0, at.1, at.2 + dh), way).scaled(k, k));
+        t.slab(&hand_line(long, wide, 0.13), GOLD)
+            .slab(&hand_line(long, wide, 0.0), NIGHT)
             .flat();
+        fx.tool(t);
     }
-    t.slab(&hoop(HUB.1 + 0.04, HUB.0), NIGHT).flat();
+    if knob {
+        let mut t = Tool::new(Place::facing((at.0, at.1, at.2 + 0.2), 0.0));
+        t.dot((0.0, 0.0), 0.62 * k, GOLD).dot((0.0, 0.0), 0.3 * k, NIGHT).flat();
+        fx.tool(t);
+    }
+}
+
+/// The twelve ticks of the clock round `c`: each jumps up as the long hand passes it for the first time (`swept` is how far
+/// that has gone round), and all of them are `k` big; every third one is a big one.
+fn dial(fx: &mut Fx, c: P, swept: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(LOW));
+    for i in 0..12 {
+        let u = f64::from(i) / 12.0;
+        let k = k * pop(seg(swept, u, u + 0.08));
+        if k < 0.05 {
+            continue;
+        }
+        let way = NOON + TAU * u;
+        let big = if i % 3 == 0 { 1.0 } else { 0.0 };
+        let mid = 0.5 * (TICKS.0 + TICKS.1);
+        let long = (0.5 * (TICKS.1 - TICKS.0) + 0.1 * big) * k;
+        let wide = (0.13 + 0.07 * big) * k;
+        let line = [(-long, -wide), (long, -wide), (long, wide), (-long, wide)];
+        t.slab(&line.map(|p| off(polar(c, way, mid), way, p.0, p.1)), GOLD);
+    }
     fx.tool(t);
 }
 
@@ -325,53 +313,53 @@ fn four_points(c: P, r: f64) -> Vec<P> {
         .collect()
 }
 
-/// The quarter of night the hand draws after it, painted on the page round `c`: dark behind the hand at `way`, thinner
-/// and thinner towards its tail, a moon and three stars in it. `turns` is the way it goes round, `a` how much of it there is.
-fn quarter(fx: &mut Fx, c: P, way: f64, turns: f64, a: f64) {
+/// The night the long hand draws after it, painted on the page round `c`: dark behind the hand at `way`, thinner and thinner
+/// towards its tail, a moon and three stars in it; `a` how much of it there is.
+fn quarter(fx: &mut Fx, c: P, way: f64, a: f64) {
     if a <= 0.02 {
         return;
     }
     const PARTS: i32 = 7;
-    let wide = 0.6 * PI;
-    let r = 4.55;
+    let wide = 0.62 * PI;
+    let r = 4.25;
     let mut pen = fx.light();
     for i in 0..PARTS {
         let (u0, u1) = (f64::from(i) / f64::from(PARTS), f64::from(i + 1) / f64::from(PARTS));
-        let on = |u: f64| way - turns * wide * u;
+        let on = |u: f64| way - wide * u;
         let mut pts: Vec<P> = vec![c];
         pts.extend((0..=4).map(|j| polar(c, on(lerp(u0, u1, f64::from(j) / 4.0)), r)));
         pen.poly(&pts, NIGHT, a * (0.95 - 0.8 * u0 * u0));
     }
     // the moon, a sickle; and three stars
-    let m = polar(c, way - turns * 0.26 * PI, 3.3);
+    let m = polar(c, way - 0.24 * PI, 2.55);
     let sickle: Vec<P> = (0..=12)
-        .map(|i| polar(m, -PI / 2.0 + PI * f64::from(i) / 12.0, 0.66))
+        .map(|i| polar(m, -PI / 2.0 + PI * f64::from(i) / 12.0, 0.62))
         .chain((0..=12).map(|i| {
-            let p = polar((0.0, 0.0), PI / 2.0 - PI * f64::from(i) / 12.0, 0.66);
+            let p = polar((0.0, 0.0), PI / 2.0 - PI * f64::from(i) / 12.0, 0.62);
             (m.0 + 0.42 * p.0, m.1 + p.1)
         }))
         .collect();
     pen.poly(&sickle, GOLD_HI, a);
-    for (u, d, k) in [(0.13, 2.2, 0.3), (0.4, 3.9, 0.34), (0.46, 2.3, 0.26)] {
-        pen.poly(&four_points(polar(c, way - turns * u * PI, d), k), CREAM, a);
+    for (u, d, k) in [(0.12, 1.8, 0.28), (0.36, 2.9, 0.32), (0.46, 1.9, 0.26)] {
+        pen.poly(&four_points(polar(c, way - u * PI, d), k), CREAM, a);
     }
 }
 
-/// When the hand is round the enemy, and where it points there: up, as it does at the end of every round.
+/// When the hands are round the enemy, and where noon is.
 const ROUND: f64 = -2.0;
 const NOON: f64 = -PI / 2.0;
 
-/// How far the hand has gone round the enemy at the beat `b`: a round a beat, each off with a jerk and home on the beat.
+/// How far the long hand has gone round the enemy at the beat `b`: a round a beat, each off with a jerk and home on the beat.
 fn rounds(b: f64) -> f64 {
     let v = seg(b, ROUND, 0.0) * 2.0;
     let n = v.floor().min(1.0);
     n + eio(seg(v - n, 0.04, 0.98))
 }
 
-/// The way of the hand, the same for all three: out of its shooter, two ticks; end over end to the enemy; twice round it;
-/// and off with it as soon as the years have passed.
-fn the_hand(fx: &mut Fx, s: &Strike, v: &Struck) {
-    let turns = s.dir();
+/// The way of the hands, the same for all three: the shooter is a clock, and goes tick, tock; they fly end over end to the
+/// enemy, and it is the clock: twice round; and they are gone as soon as the years have passed.
+fn the_clock(fx: &mut Fx, s: &Strike, v: &Struck) {
+    let dir = s.dir();
     let left = s.shots.first().map_or(-2.5, |shot| s.b - shot.gone / s.beat);
     // tick, tock: the shooter swings like a pendulum, and stops at each end
     let side = |b: f64| {
@@ -393,32 +381,35 @@ fn the_hand(fx: &mut Fx, s: &Strike, v: &Struck) {
             ..Pose::REST
         },
     );
+    // (eight o'clock as they come, and an hour a round: ten, as every clock in a shop window)
+    let eight = NOON + TAU * 8.0 / 12.0;
     if s.b < left {
-        let step = |n: f64, b: f64| n * pop(s.on(b, b + 0.22));
-        let way = NOON + turns * (step(0.5, -3.5) + step(0.5, -3.0) - 1.4 * ei(s.on(left - 0.25, left)));
+        let step = |b: f64| pop(s.on(b, b + 0.22));
+        let minute = NOON + TAU * (step(-3.5) + step(-3.0) - 2.0) / 12.0;
         let out = pop(s.on(-4.0, -3.7));
-        hand(fx, up(s.me, MID + 0.6), way, LONG * 0.86 * out, 0.9 + 0.1 * out);
+        hands(fx, up(s.me, LOW), eight, minute, 0.92 * out, false);
     } else if s.b < ROUND {
         let u = s.on(left, ROUND);
         let at = along(s.me, v.at, eio(u));
-        let way = NOON - turns * TAU * 1.0 * (1.0 - u);
-        hand(fx, up(at, MID + 0.8 + 2.4 * bump(u)), way, LONG, 1.0);
+        let spin = dir * TAU * eio(u);
+        hands(
+            fx,
+            up(at, lerp(LOW, MID + 0.8, bump(u).min(0.5) * 2.0) + 1.6 * bump(u)),
+            eight + spin,
+            NOON + spin,
+            1.0,
+            true,
+        );
     } else {
-        let way = NOON + turns * TAU * rounds(s.b);
-        let goes = s.on(0.05, 0.7);
-        // the night goes with the years: it runs out behind the hand
-        let a = eo(s.on(ROUND, ROUND + 0.3)) * (1.0 - s.on(0.0, 0.5));
-        quarter(fx, v.at, way, turns, a);
-        if goes < 1.0 {
-            // tock; and it is off, under whatever the years have made of the enemy
-            let tock = 0.07 * ring(s.now, 7.0, 0.3);
-            let at = (
-                v.at.0 - turns * 9.0 * ei(goes) - turns * 1.5 * goes,
-                v.at.1 + 1.6 * goes,
-            );
-            let h = if s.b > 0.0 { LOW + 0.4 } else { MID + 0.6 };
-            hand(fx, up(at, h), way + tock - turns * 7.0 * goes * goes, LONG, 1.0);
-        }
+        let gone = rounds(s.b);
+        let minute = NOON + TAU * gone;
+        // the night goes with the years
+        let a = eo(s.on(ROUND, ROUND + 0.3)) * (1.0 - s.on(0.15, 0.5));
+        quarter(fx, v.at, minute, a);
+        let k = 1.0 - ei(s.on(0.22, 0.5));
+        dial(fx, v.at, gone, k);
+        let tock = 0.07 * ring(s.now, 7.0, 0.3);
+        hands(fx, up(v.at, LOW), eight + TAU * gone / 12.0, minute + tock, k, false);
     }
 }
 
@@ -426,89 +417,101 @@ fn time_flies(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
     let v = Struck::by(s);
     match s.nth % 3 {
-        0 => the_peanut(fx, s, &v),
+        0 => the_coin(fx, s, &v),
         1 => one_summer(fx, s, &v),
-        _ => after_the_party(fx, s, &v),
+        _ => halloween(fx, s, &v),
     }
-    the_hand(fx, s, &v);
-    // (the bill comes from inside: no star beside the ball it strikes)
+    the_clock(fx, s, &v);
+    // (what strikes it is time: no star beside the ball)
     for b in &s.blows {
-        let hit = if b.slot == 0 { YEARS } else { Hit { star: 0.0, ..YEARS } };
-        land(fx, s, b, &hit);
+        land(fx, s, b, &YEARS);
     }
 }
 
 /// The blow of the bill: on two and a half.
 const BILL: f64 = 2.5;
 
-/// The first time: grey, wrinkled, stooped. A peanut lies there. It bends down for it; and there goes its back.
-fn the_peanut(fx: &mut Fx, s: &Strike, v: &Struck) {
+/// A gold coin with a star on it, its middle at `at`, `r` big and rolled by `roll`: `tall` 1 stands on its edge, face to us,
+/// less lies down flat.
+fn coin(fx: &mut Fx, at: P3, r: f64, roll: f64, tall: f64) {
+    if r < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    let thick = 0.3 * r * (1.0 - tall) + 0.05 * r;
+    let (rx, ry) = (r, r * tall);
+    t.oval((0.0, -thick), rx, ry, GOLD_LO)
+        .bar(-rx, -thick, rx, 0.0, GOLD_LO)
+        .oval((0.0, 0.0), rx, ry, GOLD_HI)
+        .flat()
+        .oval((0.0, 0.0), 0.86 * rx, 0.86 * ry, GOLD_LO)
+        .flat()
+        .oval((0.0, 0.0), 0.76 * rx, 0.76 * ry, GOLD)
+        .flat();
+    let star: Vec<P> = (0..10)
+        .map(|i| {
+            let a = PI / 2.0 - roll + PI * f64::from(i) / 5.0;
+            let d = if i % 2 == 0 { 0.6 } else { 0.27 };
+            (d * rx * cos(a), d * ry * sin(a))
+        })
+        .collect();
+    t.slab(&star, GOLD_HI).flat();
+    fx.tool(t);
+}
+
+/// A star of light that flashes up on something shiny at `at`, `age` seconds ago.
+fn glint(fx: &mut Fx, at: P3, r: f64, age: f64) {
+    let k = bump(seg(age, 0.0, 0.32));
+    if k > 0.05 {
+        let mut t = Tool::new(Place::facing(at, 0.8 * age));
+        t.slab(&four_points((0.0, 0.0), r * k), WHITE).flat();
+        fx.tool(t);
+    }
+}
+
+/// How big the coin is, and where it lies: before the one it tempts.
+const COIN: f64 = 0.85;
+const LIES: P = (-2.75, 1.3);
+/// When it starts to bend down for it.
+const BENDS: f64 = 1.9;
+/// Slippers: their felt, and their fluffy lining.
+const FELT: Col = hex(0xc2375e);
+const FLUFF: Col = hex(0xfff0dc);
+
+/// The first time: grey, wrinkled, stooped. A gold coin rolls up. It bends down for it; and there goes its back.
+fn the_coin(fx: &mut Fx, s: &Strike, v: &Struck) {
     let dir = s.dir();
     let c = v.at;
-    let nut = (c.0 - 2.75 * dir, c.1 + 1.5);
-    let young = eio(s.on(3.95, 4.4));
-    if let Some(ball) = v.there(s.b).filter(|_| s.b > -0.02) {
-        let bends = eio(s.on(1.4, 2.15));
-        let crack = s.on(BILL - 0.02, BILL + 0.02);
-        let since = s.since(BILL);
-        // home again, three little steps of it
-        let walk = s.on(3.25, 3.95);
-        let steps = (walk * 3.0).min(2.999);
-        let home = (steps.floor() + eo(seg(steps.fract(), 0.0, 0.6))) / 3.0;
-        let stoop = lerp(0.22, 0.62, bends) + 0.16 * crack - 0.05 * fade(since, 0.3);
-        // its long side runs from its hump down to its nose
-        let long = if dir > 0.0 { PI - stoop } else { stoop };
-        let reach = bends * (1.0 - home);
-        let totter = 0.04 * sin(9.0 * s.t) * (1.0 - bends);
-        let shock = 0.16 * fade(since, 0.5) * cos(60.0 * s.t);
-        let mut p = Pose {
-            off: (
-                -dir * (0.12 + 0.5 * reach) + totter + shock,
-                0.18 + 0.4 * reach - 0.12 * bump(seg(steps.fract(), 0.0, 0.6)) * f64::from(walk > 0.0 && walk < 1.0),
-            ),
-            squash: -0.17 - 0.13 * bends,
-            size: 0.97,
-            way: long + PI / 2.0,
-            roll: -dir * (16.0 + 30.0 * bends),
-            ..Pose::REST
+    let ends = eio(s.on(3.95, 4.35));
+    let early = v.gone.is_some_and(|g| g < 1.0);
+    // (where nobody is left it comes a little nearer)
+    let coin_at = (c.0 + (LIES.0 + 0.4 * f64::from(early)) * dir, c.1 + LIES.1);
+    // the coin: up it rolls, lies down, and gets up again and goes (where nobody is left it waits a little, standing)
+    let (goes, away) = if early { (1.5, 2.3) } else { (3.0, 4.0) };
+    if s.b > 0.55 && s.b < away {
+        let comes = eo(s.on(0.55, 1.0));
+        let leaves = s.on(goes, away);
+        let x = 5.2 * (1.0 - comes) + 9.0 * leaves * (0.4 + 0.6 * leaves);
+        let lies = if early {
+            0.0
+        } else {
+            let falls = pop(s.on(1.0, 1.2));
+            falls * (1.0 - eo(s.on(goes - 0.2, goes)))
         };
-        p = between(&p, &Pose::REST, young);
-        fx.pose(ball, p);
-        if young < 0.6 {
-            let skin = on_glass(c, &p);
-            let head = polar((c.0 + p.off.0, c.1 + p.off.1), long, 0.34);
-            let sees = angle(head, nut);
-            let hurts = crack * (1.0 - s.on(3.0, 3.3));
-            let f = OldFace {
-                look: if s.b < 0.8 {
-                    (0.0, 0.0)
-                } else if crack > 0.5 && s.b < 3.2 {
-                    (-0.2 * dir, 0.9)
-                } else {
-                    (cos(sees), -sin(sees))
-                },
-                open: if s.b < 0.8 { 0.5 } else { 0.6 + 0.4 * crack } * (1.0 - 0.45 * s.on(3.1, 3.3)),
-                wide: 1.0 + 0.25 * hurts,
-                pain: (0.3 + 0.7 * crack).max(0.25 * bends),
-            };
-            aged(
-                fx,
-                skin,
-                up(head, MID + 0.4),
-                0.8,
-                -dir * (0.12 + 0.3 * bends),
-                1.0 - young,
-                f,
-            );
-            if crack > 0.0 && s.b < 3.3 {
-                cracks_its_back(
-                    fx,
-                    polar((c.0 + p.off.0, c.1 + p.off.1), long + PI * (1.0 + 0.3 * dir), 0.95),
-                    long,
-                    since,
-                );
-            }
+        let tall = 1.0 - 0.5 * lies;
+        let rocks = if early { 0.16 * sin(TAU * s.b) * comes } else { 0.0 };
+        let at = (coin_at.0 - dir * x, coin_at.1 + COIN * (0.5 - tall) + 0.3);
+        coin(fx, up(at, LOW + 0.2), COIN, -dir * x / COIN + rocks, tall);
+        for b in [1.0, 1.5, 2.0] {
+            let shine = (at.0 + 0.45 * COIN, at.1 - 0.6 * COIN * tall);
+            glint(fx, up(shine, MID + 1.0), 0.6, s.since(b - 0.05));
         }
+    }
+    if let Some(ball) = v.there(s.b).filter(|_| s.b > -0.02) {
+        let look_at = |head: P| {
+            let a = angle(head, coin_at);
+            (cos(a), -sin(a))
+        };
         // the years come off it as dust
         for i in 0..6u64 {
             let a = TAU * (i as f64 + 0.4 * rnd(s.seed, i)) / 6.0;
@@ -521,11 +524,120 @@ fn the_peanut(fx: &mut Fx, s: &Strike, v: &Struck) {
                 s.seed + i,
             );
         }
-    } else if s.b >= 0.0 && v.gone.is_some_and(|g| g < 0.2) {
-        // all that is left of it is dust
-        heap_of_dust(fx, (c.0, c.1 + 0.35), pop(s.on(0.35, 0.8)));
-        for i in 0..5u64 {
-            let u = s.on(0.3, 1.3);
+        // it stands on two short legs from now on, in slippers
+        let stands = pop(seg(s.now, 0.0, 0.18)) * (1.0 - seg(ends, 0.0, 0.5));
+        let feet = (c.0 + 0.1 * dir, c.1 + 1.46);
+        slippers(fx, feet, dir, stands);
+        if s.b >= BENDS - SOON && ends < 0.5 {
+            fx.pose(
+                ball,
+                Pose {
+                    size: 0.02,
+                    ..Pose::REST
+                },
+            );
+            // down it goes, creak by creak
+            let creaks = s.on(BENDS, 2.4) * 4.0;
+            let bend = ((creaks.floor() + pop(seg(creaks.fract(), 0.0, 0.5))) / 4.0).min(1.0);
+            let look = if s.b < 3.0 {
+                (-0.7 * dir, -0.7)
+            } else if s.b < 3.45 {
+                // there it goes
+                (-dir, 0.1)
+            } else {
+                (0.0, 0.0)
+            };
+            // (it cracks a hair early, so that it is seen on the beat itself)
+            let since = s.since(BILL) + 0.05;
+            let shakes = if since > 0.0 {
+                0.14 * fade(since, 0.45) * cos(60.0 * s.t)
+            } else {
+                0.0
+            };
+            Hunched {
+                at: (c.0 + 0.1 * dir + shakes, c.1 - 0.02 - 0.36 * stands),
+                dir,
+                k: 1.0 - 0.6 * ends,
+                bend,
+                since,
+                look,
+                blinks: bump(s.on(3.62, 3.78)),
+                side: 1 - s.side,
+                glass: v.glass,
+            }
+            .draw(fx);
+            return;
+        }
+        let old = 1.0 - ends;
+        let stoop = 0.2;
+        // its long side runs from its hump down to its nose
+        let long = if dir > 0.0 { PI - stoop } else { stoop };
+        let totter = 0.05 * sin(9.0 * s.t) * old;
+        let p = Pose {
+            off: (-dir * 0.12 + totter, 0.1 - 0.44 * stands),
+            squash: -0.15,
+            size: 0.97,
+            way: long + PI / 2.0,
+            roll: -dir * 16.0,
+            ..Pose::REST
+        };
+        let p = Pose {
+            way: long + PI / 2.0,
+            ..between(&p, &Pose::REST, seg(ends, 0.5, 1.0))
+        };
+        fx.pose(ball, p);
+        if ends > 0.0 {
+            return;
+        }
+        let head = polar((c.0 + p.off.0, c.1 + p.off.1), long, 0.34);
+        let sees = s.b > 0.8 && !(1.5..1.88).contains(&s.b);
+        let wakes = s.on(1.02, 1.12);
+        let f = OldFace {
+            look: if sees { look_at(head) } else { (0.0, 0.0) },
+            open: lerp(0.5, 0.85, wakes) * (1.0 - bump(s.on(1.62, 1.8))),
+            wide: 1.0 + 0.12 * wakes,
+            pain: 0.3 + 0.35 * bump(s.on(1.0, 1.4)),
+        };
+        aged(fx, on_glass(c, &p), up(head, MID + 0.4), 0.8, -dir * 0.12, old, f);
+    } else if s.b >= 0.0 && early {
+        // for a third of a beat it is seen, as old as the hills; then it falls to dust. All that is left of it are two
+        // eyebrows: they go up for the coin, and after it they hang
+        let foot = (c.0, c.1 + 0.6);
+        let falls = ei(s.on(0.34, 0.56));
+        if s.b < 0.34 {
+            let skin = up((c.0, c.1 - 0.2), MID + 0.6);
+            slippers(fx, (c.0 + 0.1 * dir, c.1 + 1.42), dir, 1.0);
+            fx.ghost(1 - s.side, skin, 0.98, 1.0);
+            let f = OldFace {
+                look: (0.0, 0.0),
+                open: 0.72,
+                wide: 1.05,
+                pain: 0.4,
+            };
+            aged(fx, Place::facing(skin, 0.0), skin, 0.86, -0.1 * dir, 1.0, f);
+        } else if falls < 1.0 {
+            let mut t = Tool::new(Place::facing(
+                up((c.0, lerp(c.1 - 0.2, foot.1 - 0.2, falls)), MID + 0.6),
+                0.0,
+            ));
+            t.slab(
+                &blob((0.0, 0.0), 1.0, 0.12, s.seed)
+                    .iter()
+                    .map(|p| (p.0 * (1.0 + 0.4 * falls), p.1 * (1.0 - 0.7 * falls)))
+                    .collect::<Vec<P>>(),
+                hex(0xb4b0c0),
+            );
+            fx.tool(t);
+        }
+        let k = pop(s.on(0.46, 0.75)) * (1.0 - ends);
+        heap_of_dust(fx, foot, 1.2 * k);
+        if s.b >= 0.56 {
+            let lifts = 0.4 * bump(s.on(0.95, 1.5)) - 0.05;
+            let page = Place::facing(up((foot.0 - 0.06 * dir, foot.1 + 0.2 - lifts), MID + 0.2), 0.0).scaled(k, k);
+            brows(fx, page, 0.35 + 0.5 * s.on(1.5, 1.8));
+        }
+        for i in (0..5u64).filter(|_| s.b >= 0.34) {
+            let u = s.on(0.34, 1.3);
             let a = -PI * (0.1 + 0.2 * i as f64);
             fx.puff(
                 up(polar(c, a, 0.8 + 1.0 * eo(u)), MID),
@@ -536,46 +648,147 @@ fn the_peanut(fx: &mut Fx, s: &Strike, v: &Struck) {
             );
         }
     }
-    // the peanut comes rolling, and lies there; nobody gets it. (Where nobody is left it is its turn to get old.)
-    let comes = eo(s.on(0.5, 1.0));
-    if s.b > 0.5 {
-        let old = v.gone.map_or(0.0, |g| eio(s.on(g + 1.4, g + 1.7)));
-        let at = (nut.0 - dir * 3.2 * (1.0 - comes), nut.1 + 0.3 * (1.0 - comes));
-        let shrinks = 1.0 - 0.18 * old + 0.12 * bump(old);
-        let settles = 0.2 * ring(s.since(1.0), 3.0, 0.4);
-        peanut(
-            fx,
-            up(at, LOW),
-            0.95 * shrinks,
-            -0.35 * dir - dir * 7.0 * (1.0 - comes) + settles,
-            old,
-        );
-        if old > 0.0 && old < 1.0 {
-            fx.puff(up(nut, MID), 0.8, hex(0xbdb8c6), old, s.seed + 9);
-        }
-    }
 }
 
-/// Where a back goes: a crack from the hump at `at` down into the glass (its long side runs at `long`), and a star of pain
-/// over it, `age` seconds old.
-fn cracks_its_back(fx: &mut Fx, at: P, long: f64, age: f64) {
-    let runs = eo(seg(age, 0.0, 0.06));
-    let page = Place::along(up(at, MID + 0.5), angle((0.0, 0.0), (-cos(long), sin(long).abs())));
-    let line = [(0.0, 0.1), (0.1, -0.28), (-0.16, -0.42), (0.08, -0.78), (-0.12, -0.95)];
-    for (g, col) in [(0.1, WHITE), (0.05, INK)] {
-        let to: Vec<P> = line.iter().map(|p| (p.0, p.1 * runs)).collect();
-        crease(fx, &page, &to, g, col);
-    }
-    let k = pop(seg(age, 0.0, 0.1)) * (1.0 - seg(age, 0.32, 0.45));
-    if k <= 0.02 {
+/// `pts`, a closed outline that runs against the clock on a page whose `y` goes up, `g` fatter all round.
+fn fat(pts: &[P], g: f64) -> Vec<P> {
+    let n = pts.len();
+    (0..n)
+        .map(|i| {
+            let (a, b, c) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);
+            let (d0, d1) = (angle(a, b), angle(b, c));
+            let half = 0.5 * (d1 - d0);
+            let way = turn(d0, d1, 0.5) - PI / 2.0;
+            polar(b, way, g / cos(half).abs().max(0.6))
+        })
+        .collect()
+}
+
+/// Two short legs in slippers on the ground at `at`, their toes to what is before them; `k` of them has come out.
+fn slippers(fx: &mut Fx, at: P, dir: f64, k: f64) {
+    if k < 0.05 {
         return;
     }
-    let up_ = polar(at, NOON, 0.75);
-    let mut t = Tool::new(Place::page(MID + 1.2));
-    t.slab(&jagged(up_, 0.85 * k, 7, 0.45, 0.16, 0.3, 5), hex(0xffe14a))
-        .flat();
-    t.slab(&jagged(up_, 0.5 * k, 7, 0.45, 0.16, 0.3, 5), WHITE).flat();
+    let page = Place::facing(up(at, LOW + 0.4), 0.0).scaled(dir * k, k);
+    let mut t = Tool::new(page);
+    // (the far one a little higher and farther on)
+    for (x, y) in [(-0.78, 0.14), (0.62, 0.0)] {
+        t.taper(
+            &[(x - 0.02, y + 1.0), (x + 0.12, y + 0.7), (x + 0.1, y + 0.3)],
+            0.24 * k,
+            0.2 * k,
+            mix(GREY, WHITE, 0.45),
+        );
+        let shoe = [
+            (0.4, -0.06),
+            (0.46, 0.2),
+            (0.32, 0.36),
+            (-0.1, 0.36),
+            (-0.4, 0.4),
+            (-0.68, 0.24),
+            (-0.7, -0.06),
+        ];
+        let shoe: Vec<P> = smooth(&shoe, 3).iter().map(|p| (x + p.0, y + p.1)).collect();
+        t.slab(&shoe, FELT)
+            .taper(&[(x - 0.1, y + 0.4), (x + 0.36, y + 0.4)], 0.14 * k, 0.14 * k, FLUFF);
+    }
     fx.tool(t);
+}
+
+/// An old ball that bends down: its head goes forward and down, and its back is one big round hump. Till its back goes.
+struct Hunched {
+    /// The middle of the ball it was.
+    at: P,
+    dir: f64,
+    k: f64,
+    /// How far down it has got.
+    bend: f64,
+    /// Seconds since its back went, below 0 before that.
+    since: f64,
+    look: P,
+    blinks: f64,
+    /// Whose instrument it has in it, and what glass.
+    side: usize,
+    glass: Col,
+}
+
+impl Hunched {
+    fn draw(&self, fx: &mut Fx) {
+        let (dir, k) = (self.dir, self.k);
+        let page = Place::facing(up(self.at, MID + 0.2), 0.0).scaled(dir * k, k);
+        // against the clock from its seat up its back, over the hump, down its neck and round its head to its belly:
+        // as it stood, and as it stands bent double
+        const LINE: [(P, P); 15] = [
+            ((0.35, -0.98), (0.6, -0.86)),
+            ((0.82, -0.72), (1.16, -0.62)),
+            ((1.05, -0.15), (1.46, -0.02)),
+            ((1.0, 0.45), (1.38, 0.68)),
+            ((0.65, 0.88), (0.94, 1.2)),
+            ((0.1, 1.05), (0.28, 1.42)),
+            ((-0.35, 0.98), (-0.38, 1.22)),
+            ((-0.7, 0.76), (-0.86, 0.74)),
+            ((-0.96, 0.48), (-1.3, 0.56)),
+            ((-1.13, 0.12), (-1.76, 0.2)),
+            ((-1.12, -0.28), (-1.86, -0.34)),
+            ((-0.92, -0.66), (-1.58, -0.84)),
+            ((-0.6, -0.9), (-1.04, -1.0)),
+            ((-0.3, -1.0), (-0.52, -0.8)),
+            ((0.05, -1.03), (0.02, -0.8)),
+        ];
+        let mut line: Vec<P> = LINE.iter().map(|&(a, b)| along(a, b, self.bend)).collect();
+        line.push(line[0]);
+        let mut line = smooth(&line, 4);
+        line.pop();
+        let skin = mix(self.glass, GREY, 0.74);
+        let mut t = Tool::new(page);
+        t.slab(&fat(&line, 0.15), self.glass).slab(&line, skin);
+        // the light on the glass of its back
+        let shine = [(0.62, 0.98), (0.98, 0.72), (1.14, 0.34)].map(|p| along((0.72 * p.0, 0.8 * p.1), p, self.bend));
+        t.taper(&shine, 0.05 * k, 0.1 * k, WHITE).flat();
+        fx.tool(t);
+        let belly = page.point(along((0.36, -0.1), (0.74, 0.12), self.bend));
+        fx.instrument(self.side, up(belly, MID + 0.2), 0.74 * k, 0.0);
+        // the zigzag, from the top of the hump down into it; it runs in as it cracks
+        if self.since > 0.0 {
+            let zigzag = [
+                (0.18, 1.52),
+                (-0.2, 1.16),
+                (0.24, 1.02),
+                (-0.24, 0.66),
+                (0.16, 0.54),
+                (-0.12, 0.2),
+            ];
+            let runs = eo(seg(self.since, 0.0, 0.07));
+            let to: Vec<P> = zigzag.iter().map(|&p| along(zigzag[0], p, runs)).collect();
+            for (g, col) in [(0.17, WHITE), (0.09, INK)] {
+                crease(fx, &page, &to, g, col);
+            }
+        }
+        let hurts = f64::from(self.since > 0.0) * (1.0 - seg(self.since, 0.5, 0.8));
+        let face = page.point(along((-0.34, 0.08), (-1.08, -0.2), self.bend));
+        old_face(
+            fx,
+            up(face, MID + 0.4),
+            0.8 * k,
+            -0.2 * dir * self.bend,
+            OldFace {
+                look: self.look,
+                open: (0.76 + 0.24 * hurts) * (1.0 - self.blinks),
+                wide: 1.05 + 0.25 * hurts,
+                pain: 0.5 + 0.5 * hurts,
+            },
+        );
+        // and a star of pain, on top of it all
+        let k = pop(seg(self.since, 0.0, 0.07)) * (1.0 - seg(self.since, 0.4, 0.5));
+        if k > 0.02 {
+            let c = page.point((0.2, 1.98));
+            let mut t = Tool::new(Place::page(MID + 1.2));
+            t.slab(&jagged(c, 0.95 * k, 7, 0.45, 0.16, 0.3, 5), hex(0xffe14a))
+                .flat();
+            t.slab(&jagged(c, 0.55 * k, 7, 0.45, 0.16, 0.3, 5), WHITE).flat();
+            fx.tool(t);
+        }
+    }
 }
 
 /// A little heap of dust, its foot at `at`.
@@ -585,18 +798,30 @@ fn heap_of_dust(fx: &mut Fx, at: P, k: f64) {
     }
     let mut t = Tool::new(Place::facing(up(at, LOW + 0.3), 0.0).scaled(k, k));
     let line = [
-        (-1.15, 0.0),
-        (-0.8, 0.22),
-        (-0.42, 0.62),
-        (-0.05, 0.86),
-        (0.36, 0.58),
-        (0.78, 0.2),
-        (1.15, 0.0),
+        (-0.6, -0.2),
+        (-1.08, -0.1),
+        (-1.1, 0.12),
+        (-0.8, 0.36),
+        (-0.56, 0.76),
+        (-0.2, 1.1),
+        (0.08, 1.16),
+        (0.32, 0.98),
+        (0.56, 0.6),
+        (0.88, 0.36),
+        (1.12, 0.1),
+        (1.06, -0.12),
+        (0.6, -0.22),
+        (-0.6, -0.2),
     ];
-    t.slab(&smooth(&line, 3), hex(0xb4b0c0));
-    t.oval((-0.2, 0.42), 0.26, 0.12, hex(0xdedbe6)).flat();
-    for (x, y) in [(-1.5, 0.05), (1.45, 0.1), (0.5, 0.2)] {
-        t.dot((x, y), 0.1 * k, hex(0x8c889c));
+    t.slab(&smooth(&line, 3), hex(0xa9a4b4));
+    // the grains of it
+    for i in 0..14u64 {
+        let y = lerp(-0.05, 0.85, rnd(3, i));
+        let x = (0.95 - 0.8 * y) * rnd2(5, i);
+        t.oval((x, y), 0.07, 0.06, hex(0x7d788e)).flat();
+    }
+    for (x, y) in [(-1.45, -0.05), (1.4, 0.0), (1.62, -0.12)] {
+        t.dot((x, y), 0.09 * k, hex(0x8c889c));
     }
     fx.tool(t);
 }
@@ -607,10 +832,10 @@ const PETAL_LO: Col = hex(0xc8d4f0);
 const LEAF: Col = hex(0x2f9a4a);
 const LEAF_LO: Col = hex(0x1c7a4a);
 /// How many petals it has, how high its head stands over the mat, and the beat each petal goes on: the first two are
-/// looked after; the last but one goes on two; and the last one with the bill.
+/// looked after; from two on the last one stands alone, and it goes with the bill.
 const PETALS: usize = 8;
 const STANDS: f64 = 1.25;
-const PLUCKED: [f64; PETALS] = [BILL, 1.5, 1.0, 1.75, 1.5, 1.25, 1.75, 1.25];
+const PLUCKED: [f64; PETALS] = [BILL, 1.5, 1.0, 1.25, 1.5, 1.4, 1.15, 1.35];
 
 /// A petal, its inner end at `root`, pointing at `way`, `k` big.
 fn petal(fx: &mut Fx, root: P3, way: f64, k: f64) {
@@ -667,7 +892,10 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
     let foot = (c.0, c.1 + 0.95);
     // up it shoots; at the end its bald stalk bows, further and further
     let grows = 0.3 + 0.7 * pop(s.on(0.02, 0.45));
-    let bows = eio(s.on(2.85, 3.35));
+    // (with nobody on it there is less to wait for)
+    let early = v.gone.is_some_and(|g| g < 1.0);
+    let last = if early { 1.5 } else { BILL };
+    let bows = eio(s.on(last + 0.4, last + 0.88));
     let ends = eio(s.on(3.9, 4.35));
     let sways = 0.07 * sin(PI * s.b) * (1.0 - bows);
     let high = STANDS * grows * (1.0 - ends);
@@ -693,8 +921,12 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
     let opens = pop(s.on(0.5, 0.72));
     for (i, &off_) in PLUCKED.iter().enumerate() {
         let way = NOON + TAU * i as f64 / PETALS as f64;
-        // (all but the last one are drawn as fallen things from then on)
-        let u = s.on(off_, off_ + 0.62 + 0.1 * rnd(s.seed, i as u64));
+        let off_ = match (i, early) {
+            (0, _) => last,
+            (_, true) => 0.5 * off_ + 0.45,
+            _ => off_,
+        };
+        let u = s.on(off_, off_ + 0.5 + 0.1 * rnd(s.seed, i as u64));
         if opens <= 0.0 {
             continue;
         }
@@ -702,15 +934,19 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
         if u <= 0.0 {
             // the last one trembles as it is held
             let holds = if i == 0 {
-                s.on(1.95, 2.2) * (1.0 - s.on(BILL - 0.1, BILL))
+                s.on(last - 0.5, last - 0.3) * (1.0 - s.on(last - 0.1, last))
             } else {
                 0.0
             };
             petal(fx, up(root, 1.2), way + 0.06 * holds * sin(40.0 * s.t), opens);
             continue;
         }
-        // down it sways, and lies there till the end
-        let gone = ei(s.on(3.85, 4.2));
+        // down it sways, and lies there, smaller; every other one is not to be seen for long
+        let gone = if i % 2 == 1 {
+            ei(s.on(off_ + 0.6, off_ + 0.95))
+        } else {
+            ei(s.on(3.85, 4.2))
+        };
         let lies = (
             c.0 + 3.1 * cos(way) + 0.5 * rnd2(s.seed, 20 + i as u64),
             c.1 + 1.5 + 0.75 * sin(way) + 0.25 * rnd2(s.seed, 30 + i as u64),
@@ -723,7 +959,7 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
             fx,
             up((p.0 + rocks, p.1), lerp(MID + 2.0, 0.2, u)),
             turn_ + 0.6 * rocks,
-            (1.0 - gone) * 0.95,
+            (1.0 - gone) * lerp(0.95, 0.66, u),
         );
     }
     if let Some(ball) = v.there(s.b) {
@@ -743,8 +979,8 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
                 (0.0, 0.1)
             } else if s.b < 1.45 {
                 (0.8, 0.4 - 1.2 * s.on(1.0, 1.4))
-            } else if s.b < 1.95 {
-                (-0.8, 0.2 - 1.0 * s.on(1.5, 1.9))
+            } else if s.b < 1.88 {
+                (-0.8, 0.2 - 1.0 * s.on(1.5, 1.85))
             } else if s.b < BILL + 0.2 {
                 (0.0, 1.0)
             } else {
@@ -752,7 +988,7 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
             };
             let eyes = Eyes {
                 open: if s.b < 0.95 { 0.55 } else { 1.0 },
-                wide: 1.0 + 0.25 * s.on(1.0, 1.1) * (1.0 - bows),
+                wide: 1.0 + (0.15 * s.on(1.0, 1.1) + 0.25 * s.on(1.88, 2.0)) * (1.0 - bows),
                 ..Eyes::to(look, mix(v.glass, INK, 0.35))
             };
             let tilt = -dir * 0.9 * bows;
@@ -764,136 +1000,522 @@ fn one_summer(fx: &mut Fx, s: &Strike, v: &Struck) {
     dust(fx, foot, 1.4, age, s.seed + 51);
 }
 
-/// The balloon's ribbon, its light and the party's colours.
-const RIBBON: Col = hex(0xff5aa8);
-const PARTY: [Col; 4] = [hex(0xff4fa3), hex(0x38c6ff), hex(0xffe14a), hex(0x4fd68a)];
+/// The pumpkin: its shell, light, itself and its shade, the line round what is cut out of it; its stalk; where it goes bad;
+/// and the light in it.
+const PUMPKIN_HI: Col = hex(0xff9a2e);
+const PUMPKIN: Col = hex(0xf47a16);
+const PUMPKIN_LO: Col = hex(0xcf5310);
+const CUT: Col = hex(0x7a2608);
+const STALK: Col = hex(0x4f8f34);
+const MOULD: Col = hex(0x8fa03a);
+const FLAME: Col = hex(0xfff08a);
+/// How big the candle in it is.
+const CANDLE: f64 = 1.15;
+/// How far its middle is over its foot.
+const SHELL: f64 = 1.25;
 
-/// The third time: it is a balloon, the shiniest there ever was; and then it is the week after the party.
-fn after_the_party(fx: &mut Fx, s: &Strike, v: &Struck) {
-    let dir = s.dir();
-    let c = v.at;
-    if s.b < -0.02 {
-        return;
+/// A jack-o'-lantern and what time does to it: 0 is fresh, 1 is all of it.
+#[derive(Clone, Copy)]
+struct Lantern {
+    /// Its foot on the page, and which side goes bad first.
+    foot: P,
+    side: f64,
+    k: f64,
+    /// The corners of its grin go down; one side sinks in; it sags like a bag; it is a flat heap.
+    sulks: f64,
+    dent: f64,
+    bag: f64,
+    flop: f64,
+    /// How bright the candle in it is, and the glass of the one it was: the rim, and the light round it.
+    lit: f64,
+    glass: Col,
+}
+
+impl Lantern {
+    fn page(&self, h: f64) -> Place {
+        Place::facing(up(self.foot, h), 0.0).scaled(self.k, self.k)
     }
-    let ends = eio(s.on(3.9, 4.35));
-    // how full it is, and where it floats: it sinks with each sigh
-    let sigh = |b: f64| eio(s.on(b, b + 0.3));
-    let blown = pop(s.on(0.0, 0.35));
-    let (w1, w2, w3) = (sigh(1.0), sigh(1.5), sigh(2.0));
-    let flat = eo(s.on(BILL, BILL + 0.35));
-    let bob = 0.1 * sin(PI * s.b) * (1.0 - w3);
-    let high = 0.5 + 1.9 * blown - 0.8 * w1 - 0.8 * w2 - 1.2 * w3 + bob;
-    let drag = -dir * (0.35 * w1 + 0.4 * w2 + 1.1 * eio(s.on(2.0, 2.4)));
-    let at = (c.0 + drag, c.1 - high + 0.55 * flat);
-    let size = (0.95 + 0.42 * blown - 0.14 * w1 - 0.14 * w2 - 0.12 * w3) * (1.0 - 0.42 * flat);
-    let gone = v.there(s.b).is_none();
-    let tilt = -dir * (0.25 * w1 + 0.35 * w2 + 0.5 * w3);
-    if let Some(ball) = v.there(s.b) {
-        let p = Pose {
-            off: (at.0 - c.0, at.1 - c.1),
-            size,
-            squash: 0.16 * blown * (1.0 - w1) - 0.1 * w2 - 0.2 * w3 - 0.12 * flat,
-            way: PI / 2.0 + tilt,
-            roll: tilt.to_degrees() + 5.0 * sin(PI * s.b) * (1.0 - w3),
-            ..Pose::REST
-        };
-        let p = between(&p, &Pose::REST, ends);
-        // its knot, under the glass
-        let knot = polar(at, PI / 2.0 + tilt, 1.02 * size * (1.0 + 0.7 * p.squash));
-        if ends < 0.2 {
-            let mut t = Tool::new(Place::facing(up(knot, LOW + 0.5), tilt));
-            t.slab(&[(0.0, 0.25), (0.34, -0.3), (-0.34, -0.3)], v.glass);
+
+    /// Where the point `p` of the fresh shell (its foot is 0, its top 2.5) has sagged to.
+    fn sags(&self, p: P) -> P {
+        let high = (p.1 / (2.0 * SHELL)).clamp(0.0, 1.2);
+        let mut x = p.0;
+        // (the bad side: in, where it is thickest)
+        if x * self.side > 0.0 {
+            x *= 1.0 - 0.42 * self.dent * bump(seg(high, 0.1, 1.0));
+        }
+        let wide = 1.0 + self.bag * lerp(0.3, -0.2, high) + self.flop * lerp(0.35, 0.3, high);
+        let low = 1.0 - 0.34 * self.bag - 0.36 * self.flop;
+        (
+            x * wide + 0.14 * self.side * self.bag * high,
+            p.1 * low - 0.26 * self.dent * self.side * p.0.max(-1.2).min(1.2) * high * 0.5,
+        )
+    }
+
+    fn all(&self, pts: &[P]) -> Vec<P> {
+        pts.iter().map(|&p| self.sags(p)).collect()
+    }
+
+    /// One of its ribs from the front, `half` as wide: an egg with a dip at the top.
+    fn rib(&self, half: f64, g: f64) -> Vec<P> {
+        let line: Vec<P> = (0..32)
+            .map(|i| TAU * f64::from(i) / 32.0)
+            .map(|a| {
+                let (x, y) = (cos(a), sin(a));
+                let dip = 0.2 * bump(seg(x, -0.6, 0.6)) * f64::from(y > 0.0) * f64::from(half > 1.2);
+                ((half + g) * x, SHELL + (SHELL + g) * y - dip)
+            })
+            .collect();
+        self.all(&line)
+    }
+
+    /// Where its top is, on its page.
+    fn top(&self) -> P {
+        if self.flop >= 1.0 {
+            return (0.0, 0.86);
+        }
+        self.sags((0.0, 2.0 * SHELL - 0.16))
+    }
+
+    fn draw(&self, fx: &mut Fx) {
+        if self.k < 0.05 {
+            return;
+        }
+        if self.flop >= 1.0 {
+            self.heap(fx);
+            return;
+        }
+        let h = MID + 0.3;
+        let mut t = Tool::new(self.page(h));
+        t.slab(&self.rib(1.72, 0.2), self.glass)
+            .slab(&self.rib(1.72, 0.0), PUMPKIN_LO)
+            .slab(&self.rib(1.18, 0.0), PUMPKIN)
+            .flat()
+            .slab(&self.rib(0.5, 0.0), PUMPKIN_HI)
+            .flat();
+        // light on its shoulder
+        let shine: Vec<P> = [(-1.32, 1.7), (-1.05, 2.05), (-0.72, 2.2)].to_vec();
+        t.taper(
+            &self.all(&shine),
+            0.05 * self.k,
+            0.09 * self.k,
+            mix(PUMPKIN_HI, WHITE, 0.55),
+        )
+        .flat();
+        fx.tool(t);
+        let page = self.page(h);
+        for half in [0.5, 1.18] {
+            for side in [-1.0, 1.0] {
+                let line: Vec<P> = (0..=10)
+                    .map(|i| -PI / 2.0 + PI * f64::from(i) / 10.0)
+                    .map(|a| (side * half * cos(a), SHELL + SHELL * sin(a) * 0.98))
+                    .collect();
+                crease(fx, &page, &self.all(&line), 0.05 * self.k, CUT);
+            }
+        }
+        if self.dent > 0.03 {
+            // where it goes bad
+            let c = (1.22 * self.side, 0.98);
+            let d = 0.5 * self.dent;
+            let mut t = Tool::new(page);
+            t.slab(&self.all(&blob(c, d, 0.25, 4)), MOULD)
+                .flat()
+                .slab(
+                    &self.all(&blob((c.0 + 0.05, c.1 - 0.03), 0.5 * d, 0.3, 7)),
+                    hex(0x566428),
+                )
+                .flat();
             fx.tool(t);
         }
-        fx.pose(ball, p);
-        let skin = on_glass(c, &p);
-        let mut t = Tool::new(Place {
-            at: skin.at,
-            ..Place::facing(skin.at, tilt).scaled(size, size * (1.0 + p.squash))
-        });
-        // its shine goes; its wrinkles come
-        let shine = 1.0 - w1;
-        if shine > 0.05 {
-            t.oval((-0.42, 0.45), 0.3 * shine, 0.2 * shine, WHITE)
-                .flat()
-                .dot((-0.62, 0.08), 0.11 * shine * size, WHITE)
-                .flat();
-        }
-        let page = t.place();
-        fx.tool(t);
-        for (k, line) in [
-            (w1, [(-0.1, -0.95), (-0.26, -0.6), (-0.3, -0.3)]),
-            (w1, [(0.1, -0.95), (0.3, -0.62), (0.36, -0.34)]),
-            (w2, [(-0.95, 0.05), (-0.68, 0.16), (-0.5, 0.4)]),
-            (w2, [(0.95, 0.12), (0.7, 0.2), (0.52, 0.46)]),
-            (w2, [(0.0, -0.95), (0.04, -0.7), (0.0, -0.5)]),
-            (w3, [(-0.42, 0.9), (-0.2, 0.62), (0.02, 0.72)]),
-            (w3, [(0.4, 0.92), (0.3, 0.7), (0.12, 0.5)]),
-            (w3, [(-0.92, -0.3), (-0.7, -0.25), (-0.5, -0.08)]),
-        ] {
-            if k > 0.1 && ends < 0.2 {
-                let line = line.map(|p| (p.0, p.1 * lerp(0.6, 1.0, k)));
-                crease(fx, &page, &line, 0.07 * k, mix(v.glass, INK, 0.6));
+        self.face(fx, &page);
+    }
+
+    /// All that is left of it when it has flopped: a pumpkin as flat as a cake, its ribs splayed out, its face pressed shut.
+    /// (`flop` over 1 is how far it still wobbles.)
+    fn heap(&self, fx: &mut Fx) {
+        let wobble = self.flop - 1.0;
+        let page = self.page(MID + 0.3).scaled(1.0 + 0.4 * wobble, 1.0 - wobble);
+        // from its foot at `x` up the seam between two ribs
+        let seam = |x: f64| curve((x, 0.04), (1.08 * x, 0.72), (0.24 * x, 0.92), 8);
+        // the ribs from one seam to another, against the clock: each bulges at its foot
+        let ribs = |xs: &[f64], g: f64| -> Vec<P> {
+            let mut line: Vec<P> = Vec::new();
+            for w in xs.windows(2) {
+                line.extend(
+                    (0..5)
+                        .map(|i| f64::from(i) / 5.0)
+                        .map(|u| (lerp(w[0], w[1], u), 0.04 - 0.2 * bump(u))),
+                );
             }
+            line.extend(seam(xs[xs.len() - 1]));
+            line.extend(seam(xs[0]).into_iter().rev());
+            line.pop();
+            if g > 0.0 { fat(&line, g) } else { line }
+        };
+        const EDGES: [f64; 6] = [-2.05, -1.3, -0.46, 0.46, 1.3, 2.05];
+        let mut t = Tool::new(page);
+        t.slab(&ribs(&EDGES, 0.18), self.glass)
+            .slab(&ribs(&EDGES, 0.0), PUMPKIN_LO)
+            .slab(&ribs(&EDGES[1..5], 0.0), PUMPKIN)
+            .flat()
+            .slab(&ribs(&EDGES[2..4], 0.0), PUMPKIN_HI)
+            .flat();
+        t.slab(&blob((1.72 * self.side, 0.3), 0.22, 0.25, 4), MOULD).flat();
+        for side in [-1.0, 1.0] {
+            let eye = [(1.22, 0.36), (0.56, 0.5), (0.74, 0.68)];
+            t.slab(&eye.map(|p| (side * p.0, p.1)), CUT).flat();
+        }
+        let grin: Vec<P> = (0..=10)
+            .chain((1..10).rev().map(|i| i + 100))
+            .map(|i| (i % 100, if i > 100 { 0.09 } else { -0.03 }))
+            .map(|(i, high)| {
+                let u = f64::from(i) / 5.0 - 1.0;
+                let tooth = if i % 2 == 0 { 0.05 } else { -0.05 };
+                (1.25 * u, 0.12 + 0.12 * (1.0 - u * u) + high + tooth)
+            })
+            .collect();
+        t.slab(&grin, CUT).flat();
+        fx.tool(t);
+        for x in &EDGES[1..5] {
+            crease(fx, &page, &seam(*x), 0.05 * self.k, CUT);
         }
     }
-    // its ribbon: up from the mat to the knot, in curls; then along the page; then it looks for whoever it was tied to
-    let k = 1.0 - ends;
-    let knot = if gone { None } else { Some((at.0, at.1 + 0.95 * size)) };
-    let early = v.gone.is_some_and(|g| g < 1.0);
-    let looks = if early {
-        // (nobody here, nobody there, nobody here)
-        eio(s.on(1.35, 1.6)) - eio(s.on(2.35, 2.6))
-    } else {
-        eio(s.on(3.35, 3.6))
-    };
-    let rises = if early {
-        eio(s.on(0.6, 1.0))
-    } else {
-        eio(s.on(2.85, 3.1))
-    };
-    let root = (c.0 + 0.2 * dir, c.1 + 0.8);
-    let lying = |u: f64| -> P {
-        let to = knot.unwrap_or((c.0 - 1.4 * dir, c.1 + 1.0));
-        let p = along(root, to, u);
-        let curl = 0.3 * bump(u) * sin(2.2 * TAU * u + 0.6 * sin(PI * s.b));
-        (p.0 + curl, p.1 + 0.5 * w3 * bump(u))
-    };
-    let standing = |u: f64| -> P {
-        // like a snake that is charmed: its head bends to one side, then to the other
-        let side = lerp(1.0, -1.0, looks) * -dir;
-        let y = 2.7 * sin(PI * 0.62 * u) / sin(PI * 0.5);
-        let x = side * 1.0 * u * u * u + 0.34 * sin(2.0 * TAU * u + 0.5 * sin(PI * s.b)) * (1.0 - u);
-        (root.0 + x, root.1 - y)
-    };
-    let pts: Vec<(P, f64)> = (0..=30)
-        .map(|i| f64::from(i) / 30.0)
-        .map(|u| (along(lying(u), standing(u), rises), 0.115 * k))
+
+    /// Its face, cut out of it: two triangles, and a zigzag for a grin. In a heap only slits of it are left.
+    fn face(&self, fx: &mut Fx, page: &Place) {
+        let slides = 0.3 * self.bag;
+        let eye = |side: f64| -> Vec<P> {
+            let y = 1.42 - slides * if side == self.side { 1.5 } else { 0.6 };
+            let droop = 0.16 * (self.sulks + self.bag) * side;
+            // (against the clock, both of them)
+            let tri = [(-0.42, 0.0), (0.42, 0.0), (0.1 * side, 0.72)];
+            tri.map(|p| (0.72 * side + p.0, y + p.1 - droop * p.0 * 1.2)).to_vec()
+        };
+        // the grin: how high its middle line is, and how far its two zigzag lips are apart there
+        const N: i32 = 10;
+        let mid = |u: f64| {
+            let grins = 1.02 - 0.52 * (1.0 - u * u);
+            let sulks = 0.34 + 0.44 * (1.0 - u * u);
+            lerp(grins, sulks, self.sulks) - 0.2 * self.bag
+        };
+        let lip = |i: i32, side: f64| -> P {
+            let u = f64::from(i) / f64::from(N) * 2.0 - 1.0;
+            let apart = lerp(0.34, 0.2, self.sulks) * (1.0 - u * u * u * u);
+            let tooth = if i % 2 == 0 { 0.1 } else { -0.1 } * (1.0 - u.abs().min(1.0)).min(0.3) * 3.3;
+            (1.22 * u, mid(u) + side * apart + tooth)
+        };
+        let mut mouth: Vec<P> = (0..=N).map(|i| lip(i, -1.0)).collect();
+        mouth.extend((1..N).rev().map(|i| lip(i, 1.0)));
+        let light = mix(hex(0x5a2408), FLAME, self.lit);
+        for shape in [eye(-1.0), eye(1.0), mouth] {
+            let mut t = Tool::new(*page);
+            t.slab(&self.all(&fat(&shape, 0.14)), CUT)
+                .flat()
+                .slab(&self.all(&fat(&shape, 0.06)), mix(CUT, self.glass, self.lit))
+                .flat()
+                .slab(&self.all(&shape), light)
+                .flat();
+            fx.tool(t);
+        }
+    }
+
+    /// The light that comes out of it, on the page and in the air.
+    fn shines(&self, fx: &mut Fx, t: f64) {
+        let k = self.lit * (0.86 + 0.07 * sin(t * 17.0) + 0.07 * sin(t * 26.0 + 1.0));
+        let c = (self.foot.0, self.foot.1 - SHELL * self.k);
+        fx.pool(c, 3.4, self.glass, 0.7 * k);
+        fx.lit(up(c, MID + 2.0), mix(self.glass, FLAME, 0.5), 0.45 * k, 3.4);
+    }
+}
+
+/// The lid with its stalk, the middle of its cut edge at `at`, tilted by `roll` and `k` big.
+fn lid(fx: &mut Fx, at: P3, roll: f64, k: f64, glass: Col) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    let cap = [
+        (-0.92, 0.1),
+        (-0.62, -0.14),
+        (-0.32, 0.04),
+        (0.0, -0.18),
+        (0.32, 0.04),
+        (0.62, -0.14),
+        (0.92, 0.1),
+        (0.7, 0.34),
+        (0.3, 0.44),
+        (-0.3, 0.44),
+        (-0.7, 0.34),
+    ];
+    t.slab(&fat(&cap, 0.12), glass)
+        .slab(&cap, PUMPKIN)
+        .slab(
+            &[(-0.3, -0.02), (0.0, -0.18), (0.3, -0.02), (0.18, 0.44), (-0.18, 0.44)],
+            PUMPKIN_HI,
+        )
+        .flat()
+        .slab(
+            &[
+                (-0.3, 0.36),
+                (0.3, 0.36),
+                (0.2, 0.72),
+                (0.42, 1.08),
+                (0.14, 1.22),
+                (-0.12, 0.8),
+            ],
+            STALK,
+        )
+        .slab(
+            &[(-0.3, 0.36), (-0.06, 0.36), (0.06, 0.8), (-0.12, 0.8)],
+            mix(STALK, WHITE, 0.3),
+        )
+        .flat();
+    fx.tool(t);
+}
+
+/// A candle, its foot at `at`, `k` big; `burns` how high its flame is, `out` seconds since that went out: a thread of smoke.
+fn candle(fx: &mut Fx, at: P3, k: f64, burns: f64, out: f64, t: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut c = Tool::new(Place::facing(at, 0.0).scaled(k, k));
+    c.slab(
+        &[
+            (-0.24, 0.0),
+            (0.24, 0.0),
+            (0.24, 0.8),
+            (0.1, 0.72),
+            (-0.06, 0.84),
+            (-0.24, 0.76),
+        ],
+        CREAM,
+    )
+    .slab(&[(-0.24, 0.3), (-0.12, 0.34), (-0.1, 0.8), (-0.24, 0.76)], WHITE)
+    .flat()
+    .taper(&[(0.0, 0.8), (0.02, 1.0)], 0.04 * k, 0.04 * k, INK);
+    if burns > 0.05 {
+        let sways = 0.07 * sin(t * 13.0);
+        for (r, col) in [(1.0, hex(0xff8a1e)), (0.62, FLAME)] {
+            let line = [
+                (0.0, 0.86),
+                (0.2 * r, 1.0),
+                (0.22 * r, 1.0 + 0.28 * r * burns),
+                (sways, 1.0 + 0.95 * r * burns),
+                (-0.22 * r, 1.0 + 0.28 * r * burns),
+                (-0.2 * r, 1.0),
+                (0.0, 0.86),
+            ];
+            c.slab(&smooth(&line, 3), col).flat();
+        }
+    }
+    fx.tool(c);
+    let tip = (at.0, at.1 - 1.05 * k);
+    if burns > 0.05 {
+        fx.lit(up((tip.0, tip.1 - 0.3), at.2 + 1.0), FLAME, 0.4 * burns, 2.4);
+        fx.glow(up((tip.0, tip.1 - 0.3), at.2), 0.9, FLAME, 0.4 * burns);
+    }
+    smoke(fx, up(tip, at.2 + 0.1), out);
+}
+
+/// A thread of smoke from `at`, `age` seconds after the light went out there: up it goes, and curls, and thins.
+fn smoke(fx: &mut Fx, at: P3, age: f64) {
+    if age <= 0.0 {
+        return;
+    }
+    let long = 2.1 * eo(seg(age, 0.0, 0.55));
+    let thin = 1.0 - seg(age, 0.55, 0.85);
+    let line: Vec<(P, f64)> = (0..=14)
+        .map(|i| f64::from(i) / 14.0)
+        .map(|u| {
+            let y = long * u;
+            let x = 0.26 * u * sin(3.4 * y - 5.0 * age);
+            ((at.0 + x, at.1 - y), lerp(0.07, 0.13, u) * thin)
+        })
         .collect();
-    fx.pipe(lerp(LOW, MID + 0.8, rises), &pts, RIBBON, 0.0);
-    // the party: as long as it lasts
-    let age = s.since(0.0);
-    for (i, col) in PARTY.iter().enumerate() {
-        fx.scraps(
-            up((c.0, c.1 - 2.0), MID + 1.5),
-            age,
-            1.1,
-            6,
-            7.5,
-            *col,
-            s.seed + 60 + i as u64,
+    if thin > 0.1 {
+        fx.pipe(at.2, &line, hex(0xe6e2ee), 0.0);
+    }
+}
+
+/// The third time: Halloween has come, and it is the finest lantern in the street; and Halloween goes by.
+fn halloween(fx: &mut Fx, s: &Strike, v: &Struck) {
+    let dir = s.dir();
+    let c = v.at;
+    let ends = eio(s.on(3.92, 4.35));
+    let early = v.gone.is_some_and(|g| g < 1.0);
+    // (the lamp goes down for it, and comes up again as it goes bad)
+    fx.dim(0.42 * eio(s.on(-2.0, -0.2)) * (1.0 - 0.6 * eio(s.on(1.5, 3.0))) * (1.0 - eio(s.on(3.2, 4.2))));
+    if s.b < -SOON {
+        return;
+    }
+    let foot = (c.0, c.1 + 1.12);
+    if early {
+        nobody_home(fx, s, v, foot, ends);
+        return;
+    }
+    let flop = ei(s.on(BILL - 0.14, BILL - SOON));
+    let peeps = pop(s.on(2.95, 3.2)) * (1.0 - ends);
+    let me = Lantern {
+        foot,
+        side: -dir,
+        k: (1.0 + 0.08 * bump(seg(s.now, 0.0, 0.3))) * (1.0 - ends),
+        sulks: eio(s.on(0.85, 1.05)),
+        dent: eio(s.on(1.35, 1.6)),
+        bag: eio(s.on(1.85, 2.1)),
+        flop: flop + 0.3 * f64::from(flop >= 1.0) * fade(s.since(BILL), 0.4),
+        lit: (1.0 - 0.3 * s.on(0.8, 1.6) - 0.3 * s.on(1.8, 2.1)) * (1.0 - s.on(BILL - 0.05, BILL + 0.1)),
+        glass: v.glass,
+    };
+    me.shines(fx, s.t);
+    let there = v.there(s.b);
+    if let Some(ball) = there {
+        // what is left of the ball: later on, its head
+        let size = lerp(0.02, 0.86, seg(peeps, 0.0, 0.3)).max(ends);
+        let rise = lerp(0.75, 0.02, peeps) * (1.0 - ends);
+        fx.pose(
+            ball,
+            Pose {
+                off: (0.0, rise),
+                size: if peeps > 0.0 || ends > 0.0 { size } else { 0.02 },
+                ..Pose::REST
+            },
         );
     }
-    let pfff = s.since(BILL);
-    if !gone {
-        for i in 0..4u64 {
-            let u = seg(pfff, 0.05 * i as f64, 0.35 + 0.05 * i as f64);
-            if u <= 0.0 {
-                continue;
-            }
-            let p = (at.0 + dir * (0.8 + 1.4 * eo(u)), at.1 - 0.2 * i as f64);
-            fx.puff(up(p, MID), 0.4, hex(0xf4ecf6), u, s.seed + 70 + i);
+    if s.b >= BILL - SOON {
+        // the candle that was in it: it hops as the shell comes down round it, and burns on, for nobody has told it
+        let hops = 0.4 * bump(seg(s.since(BILL), 0.0, 0.2));
+        let puffed = s.since(3.44);
+        candle(
+            fx,
+            up((c.0 + 1.55 * dir, foot.1 - 0.45 - hops), MID + 0.25),
+            CANDLE * (1.0 - ends),
+            f64::from(puffed < 0.0),
+            puffed,
+            s.t,
+        );
+    }
+    me.draw(fx);
+    let top = me.page(MID).point(me.top());
+    let slips = -me.side * 0.1 * me.dent + me.side * 0.22 * me.bag * (1.0 - flop);
+    let bounce = 0.7 * bump(seg(s.since(BILL), 0.0, 0.22));
+    let head = (c.0, c.1 + lerp(0.75, 0.02, peeps));
+    let hat = if there.is_some() && peeps > 0.0 {
+        along(top, (head.0 + 0.08 * dir, head.1 - 0.62), seg(peeps, 0.0, 0.5))
+    } else {
+        // (with nobody under it, it only hops)
+        (top.0, top.1 - 0.5 * bump(s.on(2.95, 3.3)))
+    };
+    let k = 1.0 - ends;
+    lid(
+        fx,
+        up((hat.0 + slips, hat.1 - bounce + 0.12), MID + 0.6),
+        1.1 * slips + 0.16 * dir * peeps + 0.14 * ring(s.since(BILL + 0.2), 4.0, 0.4),
+        k,
+        v.glass,
+    );
+    if peeps > 0.6 && there.is_some() && ends < 0.2 {
+        let look = if s.b < 3.3 { (0.0, 0.0) } else { (dir, 0.25) };
+        Eyes {
+            open: 1.0 - bump(s.on(3.24, 3.34)),
+            wide: 1.12,
+            ..Eyes::to(look, mix(v.glass, INK, 0.35))
         }
+        .draw(fx, up((head.0, head.1 - 0.02), MID + 0.35), 0.86, 0.0);
+    }
+    let flat = s.since(BILL);
+    dust(fx, foot, 2.2, flat, s.seed + 61);
+    fly(fx, s, (c.0 + 1.0 * me.side, c.1 - 0.2 + 0.6 * me.bag));
+}
+
+/// A little fly, that has found something at `c`: round it, and round, and off as it flops.
+fn fly(fx: &mut Fx, s: &Strike, c: P) {
+    let comes = eo(s.on(1.3, 1.6));
+    let goes = ei(s.on(BILL, 3.1));
+    if comes <= 0.0 || goes >= 1.0 {
+        return;
+    }
+    let v = TAU * 0.75 * s.b;
+    let round = (0.95 * cos(v), 0.55 * sin(2.0 * v));
+    let from = (3.0 * (1.0 - comes) + 4.0 * goes) * -s.dir();
+    let at = (
+        c.0 + round.0 + from,
+        c.1 - 0.75 + round.1 - 3.0 * (1.0 - comes) - 5.0 * goes,
+    );
+    let flaps = 0.5 + 0.5 * sin(s.t * 80.0);
+    let mut t = Tool::new(Place::facing(up(at, MID + 1.6), 0.3 * cos(v)));
+    for side in [-1.0, 1.0] {
+        let wing = [
+            (0.0, 0.05),
+            (0.42 * side, 0.2 + 0.25 * flaps),
+            (0.3 * side, 0.02 + 0.1 * flaps),
+        ];
+        t.slab(&wing, hex(0xe8f4ff));
+    }
+    t.oval((0.0, 0.0), 0.15, 0.2, hex(0x3a3350));
+    fx.tool(t);
+}
+
+/// Halloween with nobody at home: the shell flies to pieces, the candle stands there, down comes the lid, over it; and it
+/// goes out.
+fn nobody_home(fx: &mut Fx, s: &Strike, v: &Struck, foot: P, ends: f64) {
+    let k = 1.0 - ends;
+    let whole = s.age <= 0.0;
+    if whole {
+        let me = Lantern {
+            foot,
+            side: -s.dir(),
+            k: 1.0 + 0.1 * seg(s.now, 0.0, 0.12),
+            sulks: 0.0,
+            dent: 0.0,
+            bag: 0.0,
+            flop: 0.0,
+            lit: 1.0,
+            glass: v.glass,
+        };
+        me.shines(fx, s.t);
+        me.draw(fx);
+        let top = me.page(MID).point(me.top());
+        lid(fx, up((top.0, top.1 + 0.12), MID + 0.6), 0.0, 1.0, v.glass);
+        return;
+    }
+    // pieces of the shell, each a slice with its rind; they lie there
+    for i in 0..6u64 {
+        let a = TAU * (i as f64 + 0.3 * rnd2(s.seed, 80 + i)) / 6.0 + 0.4;
+        let u = seg(s.age, 0.0, 0.5 + 0.15 * rnd(s.seed, 90 + i));
+        let at = polar((foot.0, foot.1 - 0.9), a, 0.8 + 2.1 * eo(u));
+        let turn_ = a + 5.0 * rnd2(s.seed, 100 + i) * eo(u);
+        let mut t = Tool::new(Place::facing(up(at, lerp(0.3, 0.3 + 3.0, bump(u))), turn_).scaled(0.9 * k, 0.9 * k));
+        let slice = [(-0.75, 0.1), (-0.2, -0.32), (0.4, -0.3), (0.78, 0.12), (0.1, 0.34)];
+        t.slab(&slice, PUMPKIN)
+            .slab(&[(-0.75, 0.1), (0.1, 0.34), (0.78, 0.12), (0.1, 0.12)], PUMPKIN_HI)
+            .flat();
+        fx.tool(t);
+    }
+    // the lid: thrown up, it turns over twice, and sits down on the candle, for a hat; and on one and a half it is too heavy
+    let u = s.on(0.05, 0.95);
+    let sat = s.since(0.95);
+    let puffed = s.since(1.5);
+    let squat = ei(s.on(1.4, 1.5));
+    let rest = lerp(foot.1 - 1.72, foot.1 - 0.22, squat);
+    let at = (
+        foot.0 + 0.5 * sin(PI * u),
+        lerp(foot.1 - 2.4 - 1.5 * bump(eo(u)), rest, ei(u)) - 0.16 * bump(seg(sat, 0.0, 0.2)),
+    );
+    if puffed < 0.0 {
+        fx.pool(foot, 2.6, FLAME, 0.8);
+        let burns = lerp(1.0, 0.6, ei(s.on(0.8, 0.95)));
+        candle(fx, up(foot, MID), CANDLE, burns, 0.0, s.t);
+    }
+    lid(
+        fx,
+        up(at, MID + 0.5),
+        2.0 * TAU * eo(u) + 0.2 * ring(sat, 3.0, 0.5) + 0.2 * ring(puffed, 4.0, 0.4),
+        1.25 * k,
+        v.glass,
+    );
+    dust(fx, foot, 1.7, puffed, s.seed + 62);
+    for x in [-1.0, 1.0] {
+        smoke(fx, up((foot.0 + 1.0 * x, foot.1 - 0.15), MID + 0.6), puffed - 0.03 * x);
     }
 }
 
@@ -903,12 +1525,15 @@ fn after_the_party(fx: &mut Fx, s: &Strike, v: &Struck) {
 const RED: Col = hex(0xe03040);
 const RED_LO: Col = hex(0x9c1c34);
 const BLACK: Col = hex(0x2a2634);
-const AMBER: Col = hex(0xffb01e);
+const ORANGE: Col = hex(0xff8a12);
 const SCARF_DOT: Col = hex(0x1f4fd8);
 const LEEK: Col = hex(0x3fa84e);
-/// How far its wheels stand from its middle, and how big they are.
-const WHEELS: f64 = 1.5;
+/// How far its wheels stand from its middle and how big they are, on its own page; how big it is; and how far they stand
+/// apart then.
+const AXLE: f64 = 1.5;
 const WHEEL: f64 = 0.78;
+const SMALL: f64 = 0.74;
+const WHEELS: f64 = AXLE * SMALL;
 
 /// How far the scooter's middle is past the middle of whom it parks on, in balls ahead: it crawls up; its front wheel is on
 /// you on the one, and it stands with its back wheel on you; and so on: back, forward, back. Each wheel is there on the beat.
@@ -1068,7 +1693,7 @@ impl Scooter {
         ] {
             crease(fx, &page, &[p, along(p, q, 0.5), q], 0.05 * k, STEEL_LO);
         }
-        for x in [-WHEELS, WHEELS] {
+        for x in [-AXLE, AXLE] {
             let c = page.point((x, WHEEL));
             let mut t = Tool::new(Place::facing(up(c, h), self.roll + self.rolls));
             t.dot((0.0, 0.0), WHEEL * k, BLACK).dot((0.0, 0.0), 0.44 * k, STEEL);
@@ -1085,29 +1710,24 @@ impl Scooter {
             t.dot((0.0, 0.0), 0.12 * k, BLACK).flat();
             fx.tool(t);
         }
-        // the indicator: as big as her patience
-        let lamp = page.point((-1.72, 1.55));
+        // the indicator: a small lamp, and three short rays as it is lit
+        let lamp = page.point((-2.32, 1.5));
         let mut t = Tool::new(Place::facing(up(lamp, h), 0.0));
-        t.dot((0.0, 0.0), 0.4 * k, if self.lit { AMBER } else { hex(0x8a5418) });
+        t.dot((0.0, 0.0), 0.3 * k, if self.lit { ORANGE } else { hex(0x8a4a18) });
         if self.lit {
-            t.flat().dot((0.0, 0.0), 0.22 * k, hex(0xfff3b0)).flat();
+            t.flat().dot((0.0, 0.0), 0.14 * k, hex(0xffe08a)).flat();
         }
         fx.tool(t);
         if self.lit {
-            for i in 0..5 {
-                let a = PI + (f64::from(i) - 2.0) * 0.55;
+            for i in [-1.0, 0.0, 1.0] {
+                let a = PI + 0.7 * i;
                 let a = if self.dir < 0.0 { PI - a } else { a };
-                fx.pipe(
-                    h,
-                    &[
-                        (polar(lamp, a, 0.62 * k), 0.08 * k),
-                        (polar(lamp, a, 0.95 * k), 0.05 * k),
-                    ],
-                    AMBER,
-                    0.0,
-                );
+                let ray = [
+                    (polar(lamp, a, 0.52 * k), 0.085 * k),
+                    (polar(lamp, a, 0.92 * k), 0.085 * k),
+                ];
+                fx.pipe(h, &ray, ORANGE, 0.0);
             }
-            fx.glow(up(lamp, h), 1.5, AMBER, 0.5);
         }
     }
 
@@ -1183,10 +1803,16 @@ fn parking(fx: &mut Fx, s: &Strike) {
         // nobody there any more: it stands in the middle of the bay, dead straight
         x = lerp(parked(g, far), 0.0, eio(s.on(g, g + 0.7)));
     }
-    let turns = eio(s.on(3.3, 3.62));
-    let off_ = ei(s.on(3.45, 4.35));
+    // (round she goes on the spot, and off you by three and a half)
+    let turns = eio(s.on(3.12, 3.36));
+    let drives = s.on(3.16, 4.3);
+    let off_ = drives * (0.55 + 0.45 * drives);
     let come = s.on(-4.0, -0.55);
-    let slope = sin(start) * far * (1.0 - come);
+    // (a little below you, so that all of her is in the picture; and up on to you as on to a kerb)
+    let climbs = s.on(-0.95, -0.03);
+    let deep = 3.1_f64.min(s.page.1 - 0.3 - ground).max(0.0);
+    let below = deep * eio(s.on(-3.6, -2.4)) * (1.0 - eio(climbs));
+    let slope = (sin(start) * far * (1.0 - come)).max(below);
     let line = if s.b < -0.55 { x } else { x - 10.0 * off_ };
     let at = (c.0 + dir * line, ground + slope);
     // (what a dome takes does not press anybody: it stands on top of the whole ball then)
@@ -1206,11 +1832,11 @@ fn parking(fx: &mut Fx, s: &Strike) {
     };
     let (rear, front) = (lift(-WHEELS), lift(WHEELS));
     let putt = 0.035 * sin(s.t * 34.0);
-    let roll = -dir * (front - rear) / (2.0 * WHEELS);
+    let roll = -dir * ((front - rear) / (2.0 * WHEELS) + 0.24 * bump(climbs) * f64::from(below > 0.0));
     if let Some(ball) = alive {
         let (_, p0) = under_wheel(line - WHEELS, times);
         let (_, p1) = under_wheel(line + WHEELS, times);
-        let press = p0.max(p1) * (1.0 - s.on(3.45, 3.6));
+        let press = p0.max(p1) * (1.0 - s.on(3.2, 3.4));
         flattened(fx, s, ball, c, press, times, line);
     }
     let lit = match gone {
@@ -1218,7 +1844,7 @@ fn parking(fx: &mut Fx, s: &Strike) {
         Some(g) if s.b >= g + 1.5 => false,
         _ => ticks(s.b),
     };
-    let k = eo(s.on(-4.0, -3.75)) * (1.0 - s.on(4.1, 4.45));
+    let k = SMALL * eo(s.on(-4.0, -3.75)) * (1.0 - s.on(4.1, 4.45));
     let sees = if gone.is_some() {
         (0.0, -0.6)
     } else if s.b < -0.3 {
@@ -1234,7 +1860,7 @@ fn parking(fx: &mut Fx, s: &Strike) {
         dir: dir * cos(PI * turns),
         roll,
         k,
-        rolls: line / WHEEL,
+        rolls: line / (WHEEL * SMALL),
         lit,
         look: sees,
         open: if gone.is_some_and(|g| s.b > g + 1.5) { 0.0 } else { 0.62 },
@@ -1364,8 +1990,9 @@ fn whole_ring(fx: &mut Fx, at: P, tilt: f64, rx: f64, ry: f64, c: P) {
     ring_(fx, MID, &round);
 }
 
-/// The night round the planet at `c`: `open` of it, a pale edge, and a dozen stars.
-fn sky(fx: &mut Fx, c: P, open: f64, seed: u64) {
+/// The night round the planet at `c`: `open` of it, a pale edge, and a dozen stars; on every beat another four of them
+/// flare up.
+fn sky(fx: &mut Fx, s: &Strike, c: P, open: f64) {
     if open < 0.03 {
         return;
     }
@@ -1373,22 +2000,37 @@ fn sky(fx: &mut Fx, c: P, open: f64, seed: u64) {
     let mut pen = fx.light();
     pen.disc(c, r + 0.12, NIGHT_HI, 1.0).disc(c, r, NIGHT, 1.0);
     for i in 0..13u64 {
-        let a = TAU * (i as f64 * 0.382 + 0.06 * rnd2(seed, i));
-        let d = 1.7 + 2.5 * rnd(seed, 20 + i);
-        let k = [0.2, 0.36, 0.24, 0.3][i as usize % 4];
+        let a = TAU * (i as f64 * 0.382 + 0.06 * rnd2(s.seed, i));
+        let d = 1.7 + 2.5 * rnd(s.seed, 20 + i);
+        let mine = (s.b + SOON).floor() as i64 + i as i64;
+        let flares = f64::from(mine.rem_euclid(3) == 0) * fade(s.since(s.b.floor()), 0.8 * s.beat);
+        let k = [0.2, 0.34, 0.24, 0.3][i as usize % 4] * (1.0 + 0.75 * flares);
         if d * open + k < r {
             pen.poly(&four_points(polar(c, a, d * open), k * open), CREAM, 1.0);
         }
     }
 }
 
-/// Its two moons, `k` big: peanuts, round and round; `out` how far. They pass behind it and before it.
+/// A small grey moon, `r` big round `at`, with its craters; the `i`th has them elsewhere.
+fn moon(fx: &mut Fx, at: P3, r: f64, i: i32) {
+    if r < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 2.2 * f64::from(i)).scaled(r, r));
+    t.oval((0.0, 0.0), 1.0, 1.0, MOON);
+    for (x, y, d) in [(-0.34, 0.3, 0.32), (0.42, -0.06, 0.24), (-0.16, -0.5, 0.2)] {
+        t.oval((x, y), d, 0.9 * d, MOON_LO).flat();
+    }
+    fx.tool(t);
+}
+
+/// Its two moons, `k` big, round and round: they pass behind it and before it.
 fn moons(fx: &mut Fx, s: &Strike, c: P, tilt: f64, k: f64) {
     for i in 0..2 {
         let a = 1.15 * PI * 0.5 * (s.b + 4.0) + PI * f64::from(i);
         let p = off(c, tilt, 3.75 * cos(a), 1.55 * sin(a));
         let h = if sin(a) > 0.0 { MID + 1.2 } else { LOW - 0.1 };
-        peanut(fx, up(p, h), 0.62 * k, a + 0.8, 0.0);
+        moon(fx, up(p, h), 0.44 * k, i);
     }
 }
 
@@ -1424,10 +2066,20 @@ fn saturn_returns(fx: &mut Fx, s: &Strike) {
         fx.tool(t);
     }
     let open = pop(s.on(-3.0, -2.6)) * (1.0 - eio(s.on(3.75, 4.3)));
-    sky(fx, c, open, s.seed);
+    sky(fx, s, c, open);
     let tilt = SITS.2 * dir;
     moons(fx, s, c, tilt, pop(s.on(-2.7, -2.3)) * (1.0 - ei(s.on(3.8, 4.2))));
     the_ring(fx, s, c, tilt, gone);
+    comet(fx, s, c, tilt);
+    for b in &s.blows {
+        // (the star of the first is where the comet comes from)
+        let way = if b.slot == 0 && b.kind == HitKind::Own {
+            angle(s.me, c)
+        } else {
+            b.way
+        };
+        land(fx, s, &Blow { way, ..*b }, &RINGED);
+    }
     planet(fx, s, &v, tilt);
     // whoever is near admires it; till it has them
     for f in s.foes.iter().filter(|f| Some(f.ball) != v.ball && !f.domed) {
@@ -1461,6 +2113,62 @@ fn saturn_returns(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// What knocks the ring off: a comet out of the shooter, its tail of ice behind it; it hits the ring where that is nearest,
+/// and is in pieces.
+fn comet(fx: &mut Fx, s: &Strike, c: P, tilt: f64) {
+    let (rx, ry, _) = SITS;
+    let from = angle(c, s.me);
+    // (where the way to the shooter crosses the ring, but never on the planet itself)
+    let (x, y) = (cos(from - tilt) / rx, sin(from - tilt) / ry);
+    let to = polar(c, from, (1.0 / (x * x + y * y).sqrt()).max(1.3) + 0.3);
+    if s.now >= 0.0 {
+        fx.star(up(to, MID + 1.2), 1.1, ICE, s.now, s.seed + 94);
+    }
+    if s.age > 0.0 {
+        fx.chips(up(to, MID + 1.0), Some(from), s.age, 0.6, 9, 6.0, ICE, s.seed + 95);
+    }
+    let left = -1.5;
+    if s.b < left || s.age > 0.0 {
+        return;
+    }
+    let u = s.on(left, 0.0);
+    let at = along(s.me, to, u * (0.6 + 0.4 * u));
+    let k = pop(seg(u, 0.0, 0.12));
+    let way = from + PI;
+    // its tail waves; the tip of each strand is somewhere behind it
+    let mut t = Tool::new(Place::along(up(at, MID + 1.4), way).scaled(k, k));
+    let w = |i: f64| 0.16 * sin(s.t * 21.0 + 2.0 * i);
+    t.slab(
+        &[
+            (0.2, 0.44),
+            (-0.9, 0.5 + 0.4 * w(0.0)),
+            (-2.0, 0.66 + w(0.0)),
+            (-1.35, 0.24),
+            (-2.9, 0.06 + w(1.0)),
+            (-1.4, -0.2),
+            (-2.1, -0.6 + w(2.0)),
+            (-0.9, -0.48 + 0.4 * w(2.0)),
+            (0.2, -0.44),
+        ],
+        ICE,
+    )
+    .slab(
+        &[
+            (0.1, 0.26),
+            (-1.0, 0.2),
+            (-1.9, 0.05 + 0.6 * w(1.0)),
+            (-1.0, -0.18),
+            (0.1, -0.26),
+        ],
+        WHITE,
+    )
+    .flat()
+    .oval((0.1, 0.0), 0.5, 0.5, ICE)
+    .oval((0.16, 0.0), 0.38, 0.38, WHITE)
+    .flat();
+    fx.tool(t);
+}
+
 /// The ring's way: down on the planet, flat out over the page, home again, and down.
 fn the_ring(fx: &mut Fx, s: &Strike, c: P, tilt: f64, gone: Option<f64>) {
     let dir = s.dir();
@@ -1488,11 +2196,11 @@ fn the_ring(fx: &mut Fx, s: &Strike, c: P, tilt: f64, gone: Option<f64>) {
         return;
     }
     let far = s.reach.max(4.0) + 0.6;
-    let back = if gone.is_some() { (0.95, 1.25) } else { (1.45, 2.0) };
+    let back = (0.78, 1.25);
     if s.b < back.0 {
         // it lets go: wider and flatter, and out of the picture
         let u = s.on(0.0, 0.5);
-        let r = lerp(rx, far, ei(u).max(0.6 * u)) + 9.0 * s.on(0.5, 0.95);
+        let r = lerp(rx, far, ei(u).max(0.6 * u)) + 9.0 * s.on(0.5, 0.78);
         if r > far + 7.5 {
             return;
         }
@@ -1506,7 +2214,8 @@ fn the_ring(fx: &mut Fx, s: &Strike, c: P, tilt: f64, gone: Option<f64>) {
         let (falls, lies) = if gone.is_some() {
             (ei(s.on(1.6, 1.8)), 1.8)
         } else {
-            (ei(s.on(2.85, 3.1)), 3.1)
+            // (it slips a little, and hangs on; and down it goes)
+            (0.22 * eo(s.on(2.5, 2.62)) + 0.78 * ei(s.on(2.76, 3.0)), 3.0)
         };
         let clonk = ring(s.since(lies), 5.0, 0.5);
         let r = lerp(far + 8.0, 3.6, u);
@@ -1521,16 +2230,26 @@ fn the_ring(fx: &mut Fx, s: &Strike, c: P, tilt: f64, gone: Option<f64>) {
     }
 }
 
-/// The planet itself: proud; a top; and then without.
+/// The planet itself: proud; a top; proud again; and then without.
 fn planet(fx: &mut Fx, s: &Strike, v: &Struck, tilt: f64) {
-    let Some(ball) = v.there(s.b) else { return };
+    let Some(ball) = v.there(s.b) else {
+        // all it had on hangs there a while longer, and follows the ring
+        if s.b > 0.3 && v.ball.is_some() {
+            let falls = ei(s.on(1.85, 2.15));
+            let at = (v.at.0 + 0.1 * sin(PI * s.b), v.at.1 + 1.3 * falls);
+            let k = 1.14 * pop(s.on(0.3, 0.5)) * (1.0 - s.on(3.8, 4.1));
+            let page = Place::facing(up(at, MID + 0.3), 0.1 * sin(PI * s.b)).scaled(k, k * (1.0 - 0.45 * falls));
+            shorts(fx, page, 1.0);
+        }
+        return;
+    };
     let dir = s.dir();
     let c = v.at;
     let is_one = eio(s.on(-2.6, -2.0)) * (1.0 - eio(s.on(3.9, 4.3)));
     let proud = pop(s.on(-2.0, -1.6)) * (1.0 - s.on(0.0, 0.1));
-    let spins = s.on(0.0, 1.4);
+    let spins = s.on(0.0, 1.0);
     let whirl = 360.0 * 3.0 * eo(spins);
-    let dizzy = 0.1 * bump(s.on(0.9, 1.5)) * sin(TAU * 2.0 * s.b);
+    let dizzy = 0.1 * bump(s.on(0.8, 1.2)) * sin(TAU * 2.0 * s.b);
     fx.pose(
         ball,
         Pose {
@@ -1542,24 +2261,32 @@ fn planet(fx: &mut Fx, s: &Strike, v: &Struck, tilt: f64) {
             ..Pose::REST
         },
     );
-    if s.b < -2.0 || (0.02..1.25).contains(&s.b) || s.b > 4.0 {
+    if s.b < -2.0 || (0.02..0.85).contains(&s.b) || s.b > 4.0 {
         return;
     }
-    let sees = if s.b < -0.02 {
+    // proud; where is it? There it comes; proud again; it slips; it looks down at it; and at us
+    if s.b > 2.8 {
+        let k = 1.0 + 0.14 * is_one;
+        let page = Place::facing(up((c.0, c.1), MID + 0.3), 0.0).scaled(k, k);
+        shorts(fx, page, seg(s.b, 2.8, 3.0) * (1.0 - s.on(3.95, 4.15)));
+    }
+    let (sees, open, wide) = if s.b < -0.02 {
         // (it does not have to look at anybody)
-        (0.55 * dir, 0.55)
-    } else if s.b < 1.6 {
-        (0.0, -0.2)
-    } else if s.b < 2.0 {
-        (0.0, -1.0)
-    } else if s.b < 2.9 {
-        (0.7 * dir, -0.7)
+        ((0.55 * dir, 0.55), 0.55, 1.0)
+    } else if s.b < 1.12 {
+        ((0.0, -1.0), 1.0, 1.2)
+    } else if s.b < 1.5 {
+        ((0.6 * dir, -0.6), 1.0, 1.1)
+    } else if s.b < 2.5 {
+        ((0.55 * dir, 0.55), 0.55, 1.0)
+    } else if s.b < 3.4 {
+        ((0.0, -1.0), 1.0, 1.25)
     } else {
-        (0.0, -1.0)
+        ((0.0, 0.0), 1.0 - bump(s.on(3.62, 3.78)), 1.25)
     };
     Eyes {
-        open: if s.b < -0.02 { 0.55 } else { 1.0 },
-        wide: if s.b < 1.5 { 1.0 } else { 1.18 },
+        open,
+        wide,
         ..Eyes::to(sees, mix(v.glass, INK, 0.35))
     }
     .draw(
@@ -1568,6 +2295,56 @@ fn planet(fx: &mut Fx, s: &Strike, v: &Struck, tilt: f64) {
         1.1,
         0.5 * tilt * is_one,
     );
+}
+
+/// What a planet has on under its ring: white shorts with pink hearts, on the ball whose page `page` is; `shown` of them, from
+/// the belt down.
+fn shorts(fx: &mut Fx, page: Place, shown: f64) {
+    if shown < 0.05 {
+        return;
+    }
+    const BELT: f64 = -0.24;
+    let down = |p: P| (p.0, BELT + (p.1 - BELT) * shown);
+    let rim = |a: f64| (1.03 * cos(a), 1.03 * sin(a));
+    let mut line: Vec<P> = vec![(0.0, -0.66), (0.1, -0.98)];
+    line.extend((0..=6).map(|i| rim(lerp(-1.32, -0.235, f64::from(i) / 6.0))));
+    let other: Vec<P> = line.iter().skip(1).rev().map(|p| (-p.0, p.1)).collect();
+    line.extend(other);
+    let line: Vec<P> = line.into_iter().map(down).collect();
+    let mut t = Tool::new(page);
+    t.slab(&line, WHITE);
+    let heart = [
+        (0.0, -0.16),
+        (0.16, 0.02),
+        (0.13, 0.12),
+        (0.05, 0.13),
+        (0.0, 0.07),
+        (-0.05, 0.13),
+        (-0.13, 0.12),
+        (-0.16, 0.02),
+    ];
+    for c in [
+        (-0.62, -0.5),
+        (-0.2, -0.5),
+        (0.24, -0.5),
+        (0.66, -0.48),
+        (-0.4, -0.8),
+        (0.42, -0.8),
+    ] {
+        t.slab(&heart.map(|p| down((c.0 + p.0, c.1 + p.1))), hex(0xff4f8a))
+            .flat();
+    }
+    t.slab(
+        &[
+            down((-1.0, BELT - 0.06)),
+            down((1.0, BELT - 0.06)),
+            (0.98, BELT + 0.06),
+            (-0.98, BELT + 0.06),
+        ],
+        hex(0xff4f8a),
+    )
+    .flat();
+    fx.tool(t);
 }
 
 // ---- THE LAST GRAIN: an hourglass, and everybody in it
@@ -1579,8 +2356,9 @@ const PANE: Col = hex(0xd4f8ff);
 const SAND: Col = hex(0xf0c468);
 const SAND_HI: Col = hex(0xfff0c0);
 const SAND_LO: Col = hex(0xc08a3c);
-/// How far its two floors lie from its neck, and half as wide as it is there and at the neck.
+/// How far its two floors lie from its neck, on its own page; and how big that is: the whole of it is in the picture.
 const FLOOR: f64 = 4.15;
+const GLASS: f64 = 0.86;
 
 /// Half of how wide the glass is inside, `y` above or below the neck.
 fn bulb(y: f64) -> f64 {
@@ -1717,6 +2495,8 @@ struct Grain {
     glass: Col,
     plop: f64,
     gone: Option<f64>,
+    /// Whether it goes on at another place of the page from then on, on its mat.
+    knocked: bool,
 }
 
 /// Where each of them sits before (as the glass comes; when it has slid; the first one is the cork) and lies after, in the
@@ -1729,18 +2509,9 @@ const SITS_IN: [[P; 3]; 4] = [
 ];
 const LIES_IN: [P; 4] = [(-0.25, -3.5), (1.85, -3.75), (-2.0, -3.75), (0.7, -3.1)];
 
-/// How high the heap is when it has all run down, and how high over the neck one sits on it that far to the side.
+/// How high the heap is when it has all run down, and how high over the heap one sits that has dug itself out.
 const HEAPED: f64 = 2.3;
-fn heaped(x: f64) -> f64 {
-    let all = Sand {
-        level: 0.0,
-        heap: HEAPED,
-        hangs: 0.0,
-        runs: 0.0,
-        hollow: 0.0,
-    };
-    all.top(x) + 0.42
-}
+const ON_TOP: f64 = 0.55;
 
 /// When it is turned over, and how long that takes.
 const TURNED: (f64, f64) = (2.92, 3.22);
@@ -1760,6 +2531,7 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
                 gone: (s.blows.iter())
                     .find(|b| b.ball == f.ball && b.popped)
                     .map(|b| 0.5 * b.slot as f64),
+                knocked: s.blows.iter().any(|b| b.ball == f.ball && b.knocked),
             }
         })
         .collect();
@@ -1787,18 +2559,24 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
     let shakes: f64 = all.iter().map(|g| 0.05 * ring(s.since(g.plop), 7.0, 0.3)).sum();
     let settles = 0.06 * ring(s.since(TURNED.1), 4.0, 0.5);
     let tilt = turned + shakes + settles;
-    let page = |h: f64| Place::facing(up(neck, h), tilt).scaled(up_, up_);
+    let page = |h: f64| Place::facing(up(neck, h), tilt).scaled(up_ * GLASS, up_ * GLASS);
     // the sand: it sinks as they slide; it stops at the cork; it runs; and all of it is down there, over them
     let slid = 0.5 * eio(s.on(-3.2, -2.6)) + 0.5 * eio(s.on(-2.4, -2.0));
     let runs = eio(s.on(0.1, last + 1.1));
+    let level = |runs: f64| lerp(3.1 - 0.75 * slid, 0.0, runs);
+    let heap = |runs: f64| 0.15 + (HEAPED - 0.15) * runs;
+    // (since the last of them went, where all of them did)
+    let since = s.b - all.iter().filter_map(|g| g.gone).fold(0.0, f64::max);
     let sand = if nobody {
-        let had = all.iter().filter_map(|g| g.gone).fold(0.0, f64::max);
+        // what was left of them trickles down like all the rest
+        let had = eio(seg(s.b - since, 0.1, last + 1.1));
+        let trickles = eio(seg(since, 0.15, 1.15));
         Sand {
-            level: 2.0 - 0.9 * eio(seg(had, 0.1, last + 1.1)),
-            heap: 0.15 + (HEAPED - 0.15) * eio(seg(had, 0.1, last + 1.1)),
+            level: level(had) * (1.0 - trickles),
+            heap: lerp(heap(had), ALL_OF_IT, trickles),
             hangs: 0.0,
-            runs: 0.0,
-            hollow: 0.5,
+            runs: seg(since, 0.1, 0.25) * (1.0 - seg(since, 1.1, 1.25)),
+            hollow: 1.4,
         }
     } else if over {
         // (it comes loose from what is the ceiling now)
@@ -1812,8 +2590,8 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
         }
     } else {
         Sand {
-            level: lerp(3.1 - 0.75 * slid, 0.0, runs),
-            heap: 0.15 + (HEAPED - 0.15) * runs,
+            level: level(runs),
+            heap: heap(runs),
             hangs: 0.0,
             runs: s.on(0.02, 0.15) * (1.0 - s.on(last + 0.55, last + 0.8)),
             hollow: lerp(0.5, 1.4, eio(s.on(-2.4, -2.0))),
@@ -1833,17 +2611,24 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
     sand.draw(fx, own(LOW + 0.1), false);
     // they
     for (i, g) in all.iter().enumerate() {
-        fx.no_mat(g.ball);
-        if g.gone.is_none_or(|b| s.b + SOON < b) {
-            in_the_glass(fx, s, g, i, &own(MID), neck, up_, turned);
+        let there = g.gone.is_none_or(|b| s.b + SOON < b);
+        if there || !g.knocked {
+            fx.no_mat(g.ball);
+        }
+        if there {
+            in_the_glass(fx, s, g, i, &own(MID), &sand, neck, up_, turned);
         }
     }
-    // before them: the sand's near side, the splinter and the grain, the light on the glass, the wood
-    sand.draw(fx, own(MID), true);
+    // before them: the sand's near side, the grain, the light on the glass, the wood
+    // (with none of them left to lie in it, all of it lies low: so the shadows on it are short)
+    let near = if nobody { LOW + 0.2 } else { MID };
+    sand.draw(fx, own(near), true);
     if nobody {
-        stuck(fx, s, &all, &page(MID), &sand);
+        // all that is left is sand, and what no neck could stop; and one last grain
+        buried(fx, 1 - s.side, since, &page(near), &sand);
+        very_last(fx, since, &page(MID), &sand);
     } else {
-        the_grain(fx, s, &page(MID), all.first());
+        the_grain(fx, s, &page(MID));
     }
     let shine = own(MID);
     for (x, y0, y1) in [(-3.0, 2.1, 3.7), (-3.0, -3.7, -2.1)] {
@@ -1852,7 +2637,7 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
     }
     let mut t = Tool::new(page(MID));
     for x in [-4.05, 4.05] {
-        t.taper(&[(x, -FLOOR), (x, FLOOR)], 0.2 * up_, 0.2 * up_, WOOD);
+        t.taper(&[(x, -FLOOR), (x, FLOOR)], 0.2 * up_ * GLASS, 0.2 * up_ * GLASS, WOOD);
         for y in [-3.6, 0.0, 3.6] {
             t.oval((x, y), 0.32, 0.22, WOOD_HI);
         }
@@ -1871,7 +2656,7 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
         for (b, seed) in [(-3.75, 0), (TURNED.1, 9)] {
             dust(
                 fx,
-                (neck.0 + x, neck.1 + 4.8),
+                (neck.0 + GLASS * x, neck.1 + GLASS * 4.8),
                 1.1,
                 s.since(b),
                 s.seed + seed + if x > 0.0 { 1 } else { 0 },
@@ -1879,28 +2664,29 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
         }
     }
     if let Some(b) = s.blows.iter().find(|b| b.slot == 0 && b.kind == HitKind::Own) {
-        land(fx, s, b, &SANDED);
+        // (its star is round the one it strikes, who hangs under the neck by then)
+        let at = page(MID).point((0.0, -0.72));
+        land(fx, s, &Blow { at, rim: at, ..*b }, &SANDED);
     }
-    // plop: a burst of sand under the neck, each time
+    // plop: grains spray out under the neck, each time
     for (i, g) in all.iter().enumerate() {
         let age = s.since(g.plop);
         if (0.0..0.7).contains(&age) {
-            let at = page(MID).point((0.0, -0.9));
-            fx.splash(
-                up(at, MID + 0.5),
-                Some(PI / 2.0),
-                age,
-                0.55,
-                12,
-                7.0,
-                SAND,
-                s.seed + 100 + i as u64,
-            );
+            let mut t = Tool::new(page(MID));
+            for j in 0..10u64 {
+                let side = rnd2(s.seed + i as u64, j);
+                let u = age / 0.55;
+                let y = -0.9 - 1.2 * rnd(s.seed, 40 + j) * u - 3.2 * u * u;
+                if u < 1.0 && y > sand.top(0.0) {
+                    t.dot((1.9 * side * u, y), 0.11 * up_, SAND).flat();
+                }
+            }
+            fx.tool(t);
             let u = seg(s.now - g.plop * s.beat, 0.0, 0.3);
             for x in [-1.0, 1.0] {
                 fx.arc3(
                     up(neck, MID + 0.6),
-                    lerp(1.2, 2.2, u),
+                    GLASS * lerp(1.2, 2.2, u),
                     PI / 2.0 + 1.57 * x - 0.4,
                     PI / 2.0 + 1.57 * x + 0.4,
                     0.13 * (1.0 - u),
@@ -1914,7 +2700,17 @@ fn last_grain(fx: &mut Fx, s: &Strike) {
 
 /// One of them, the `i`th, on its way through the glass whose upright page is `page`.
 #[allow(clippy::too_many_arguments)] // all of them the glass's own
-fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck: P, up_: f64, turned: f64) {
+fn in_the_glass(
+    fx: &mut Fx,
+    s: &Strike,
+    g: &Grain,
+    i: usize,
+    page: &Place,
+    sand: &Sand,
+    neck: P,
+    up_: f64,
+    turned: f64,
+) {
     let [comes, slid, waits] = SITS_IN[i];
     let lies = LIES_IN[i];
     let v = s.b - g.plop;
@@ -1925,7 +2721,7 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
     let at: P = if over {
         // from what is the ceiling now, and down again already
         let u = ei(s.on(TURNED.1, TURNED.1 + 0.3));
-        let was = (-lies.0, -heaped(lies.0));
+        let was = (-lies.0, FLOOR - HEAPED - ON_TOP);
         let slides = eio(s.on(TURNED.1 + 0.35, 4.3));
         along(along(was, slid, u), waits, slides)
     } else if v < 0.0 {
@@ -1944,11 +2740,14 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
         let falls = ei(seg(v, 0.02, 0.4)).max(0.0);
         squash = 0.5 * (1.0 - seg(v, 0.05, 0.3)) - 0.25 * fade(v - 0.4, 0.3) * f64::from(v > 0.4);
         let p = along((0.0, -0.72), lies, falls);
-        // it digs itself out, and it hops
-        let digs = pop(s.on(1.7 + 0.12 * i as f64, 2.0 + 0.12 * i as f64));
+        // two eyes come out of the heap; it digs itself out; and it hops
+        let late = 0.12 * i as f64;
+        let peeps = pop(seg(v, 0.6, 0.85));
+        let digs = pop(s.on(1.75 + late, 2.0 + late)) * seg(v, 0.85, 0.9);
         let hops = 0.6 * (bump(s.on(2.5, 2.7)) + 0.8 * bump(s.on(2.7, 2.9)));
-        let free = (lies.0, heaped(lies.0));
-        let p = along(p, free, digs);
+        let top = sand.top(lies.0);
+        let p = along(p, (lies.0, top + 0.12), peeps);
+        let p = along(p, (lies.0, top + ON_TOP), digs);
         (p.0, p.1 + hops)
     };
     let to = page.point(at);
@@ -1956,7 +2755,7 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
     let away = eio(s.on(-4.0, -3.55)) * (1.0 - eio(s.on(3.9, 4.35)));
     let p = along(g.home, to, away);
     let arc = 1.6 * bump(away) * f64::from(away < 1.0);
-    let size = lerp(1.0, 0.92, away);
+    let size = lerp(1.0, 0.94 * GLASS, away);
     let tumbles = if s.b > TURNED.0 {
         360.0 * eio(s.on(TURNED.0, TURNED.1 + 0.2))
     } else {
@@ -1974,7 +2773,7 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
         ..Pose::REST
     };
     fx.pose(g.ball, pose);
-    let buried = v > 0.45 && s.b < 1.7 + 0.12 * i as f64;
+    let buried = (0.42..0.6).contains(&v);
     if away < 0.8 || buried || up_ < 0.9 {
         return;
     }
@@ -1992,8 +2791,16 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
     } else if v < 0.0 {
         let a = angle(page.point(at), neck);
         (cos(a), -sin(a))
-    } else if s.b < 2.0 {
-        (0.0, 1.0)
+    } else if s.b < 1.95 {
+        // is it over? Left; right
+        (
+            if (2.0 * (s.b + SOON)).floor() % 2.0 == 0.0 {
+                -1.0
+            } else {
+                1.0
+            },
+            0.1,
+        )
     } else {
         (0.0, 0.2)
     };
@@ -2012,54 +2819,95 @@ fn in_the_glass(fx: &mut Fx, s: &Strike, g: &Grain, i: usize, page: &Place, neck
     );
 }
 
-/// The one white grain: out of nowhere, down, and on the cork's head on the beat before the one; there it lies.
-fn the_grain(fx: &mut Fx, s: &Strike, page: &Place, first: Option<&Grain>) {
-    if first.is_none() || !(-1.6..0.05).contains(&s.b) {
+/// The one white grain: out of nowhere, down, and tock, on the cork's head on the beat before the one; off that it hops into
+/// the sand beside.
+fn the_grain(fx: &mut Fx, s: &Strike, page: &Place) {
+    if !(-1.6..0.3).contains(&s.b) {
         return;
     }
     let u = s.on(-1.6, -1.0);
-    let hop = 0.45 * bump(s.on(-1.0, -0.75));
-    // (and it goes down after it)
-    let after = 1.75 * s.on(-0.06, -0.01);
-    let at = (0.12, lerp(FLOOR - 0.2, 2.2, ei(u).max(0.3 * u)) + hop - after);
+    let v = s.on(-1.0, -0.65);
+    // (and it goes with the sand)
+    let sinks = s.on(0.05, 0.3);
+    let at = (
+        0.1 + 1.55 * v - 0.6 * sinks,
+        lerp(FLOOR - 0.2, 2.2, ei(u).max(0.3 * u)) + 0.6 * bump(v) - 0.72 * v * v - 0.8 * sinks,
+    );
     let mut t = Tool::new(*page);
-    t.dot(at, 0.24, WHITE).flat();
+    t.dot(at, 0.24 * (1.0 - sinks), WHITE).flat();
     fx.tool(t);
 }
 
-/// Nobody left: a splinter sticks in the neck where the cork was; and past it, plip, the last grain.
-fn stuck(fx: &mut Fx, s: &Strike, all: &[Grain], page: &Place, sand: &Sand) {
-    let since = s.b - all.iter().filter_map(|g| g.gone).fold(0.0, f64::max);
-    let comes = pop(seg(since, 0.35, 0.65));
-    if comes > 0.05 {
-        let glass = all.last().map_or(WHITE, |g| g.glass);
-        let jumps = 0.12 * fade((since - 1.3) * s.beat, 0.25);
-        let mut t = Tool::new(*page);
-        let line = [(-0.72, 0.95), (0.2, 1.3), (0.78, 0.62), (0.22, -0.95)];
-        let line = line.map(|p| (p.0 * comes, p.1 * comes + jumps));
-        t.slab(&line, mix(glass, WHITE, 0.35))
-            .slab(&[line[0], line[1], (0.1 * comes, 0.2 + jumps)], WHITE)
-            .flat();
-        fx.tool(t);
+/// How high the heap is with all of them in it too; where on it the instrument sticks, from its top; and how far askew.
+const ALL_OF_IT: f64 = 3.4;
+const STICKS: P = (0.1, -0.5);
+const ASKEW: f64 = 0.8;
+/// When the last grain of all falls on it, beats after the last of them went.
+const PLIP: f64 = 1.5;
+
+/// Nobody left, `since` beats ago: what they were runs down as sand; and their instrument, side `side`'s, drops into the heap
+/// and sticks out of it, askew.
+fn buried(fx: &mut Fx, side: usize, since: f64, page: &Place, sand: &Sand) {
+    let u = seg(since, 0.45, 0.85);
+    if u <= 0.0 {
+        return;
     }
-    // (it lies on the sand; it rolls, it drops through; it is the only one down there)
-    let lands = sand.top(0.0) + 0.2;
-    let (u, v) = (seg(since, 1.05, 1.3), seg(since, 1.3, 1.5));
-    if since > 0.9 {
-        let at = if v > 0.0 {
-            (0.5, lerp(0.2, lands, v * v) + 0.5 * bump(seg(since, 1.5, 1.75)))
-        } else {
-            (lerp(1.6, 0.6, u), lerp(sand.level + 0.2, 0.5, u * u))
-        };
-        let mut t = Tool::new(*page);
-        t.dot(at, 0.26, WHITE).flat();
-        fx.tool(t);
+    let rests = (STICKS.0, sand.top(0.0) + STICKS.1);
+    let at = along((0.0, -0.4), rests, ei(u));
+    let nods = 0.16 * ring(since - 0.85, 2.5, 0.35) * f64::from(since > 0.85)
+        + 0.12 * ring(since - PLIP, 3.0, 0.4) * f64::from(since > PLIP);
+    let r = 2.0 * GLASS * seg(since, 0.45, 0.6);
+    fx.instrument(side, up(page.point(at), 0.0), r, ASKEW + 2.2 * (1.0 - u) + nods);
+    // the sand it is stuck in, before its lower half
+    let covers = eio(seg(since, 0.7, 1.0));
+    if covers > 0.05 {
+        let drift = [
+            (-1.6, -1.6, 0.1),
+            (-0.9, -1.46, 0.42),
+            (0.0, -1.5, 0.42),
+            (0.9, -1.46, 0.42),
+            (1.6, -1.6, 0.1),
+        ]
+        .map(|(x, y, w)| (page.point((x, sand.top(0.0) + y)), w * covers));
+        fx.band(page.at.2, drift.to_vec(), SAND, 0.0, false, 1.0);
+    }
+}
+
+/// And one last grain comes after it: plip, on its upper end, and off that into the sand.
+fn very_last(fx: &mut Fx, since: f64, page: &Place, sand: &Sand) {
+    let top = sand.top(0.0) + STICKS.1;
+    let (falls, hops) = (seg(since, 1.1, PLIP), seg(since, PLIP, PLIP + 0.45));
+    if falls <= 0.0 || hops >= 1.0 {
+        return;
+    }
+    let x = 0.0;
+    let head = top + 1.05;
+    let at = if hops <= 0.0 {
+        (x, lerp(2.4, head, falls * falls))
+    } else {
+        let to = 1.5;
+        (
+            lerp(x, to, hops),
+            lerp(head, sand.top(to), hops * hops) + 1.1 * bump(hops),
+        )
+    };
+    let mut t = Tool::new(*page);
+    t.dot(at, 0.19, SAND).flat();
+    fx.tool(t);
+    // plip
+    let k = bump(seg(since, PLIP - 0.02, PLIP + 0.3));
+    if k > 0.1 {
+        let c = page.point((x, head));
+        for a in [-2.4, -1.57, -0.74] {
+            let ray = [(polar(c, a, 0.35), 0.06), (polar(c, a, 0.35 + 0.4 * k), 0.06)];
+            fx.pipe(page.at.2, &ray, WHITE, 0.0);
+        }
     }
 }
 
 // ---- what stays
 
-/// What the balls keep: the print of a tyre across the glass; a moon that has not noticed; and a little sand on the head.
+/// What the balls keep: the print of a tyre across the glass; a moon that has not noticed; and a little sand on one shoulder.
 fn souvenirs(fx: &mut Fx, w: &Kept) {
     if w.gone.is_some() || w.size < 0.3 {
         return;
@@ -2086,21 +2934,22 @@ fn souvenirs(fx: &mut Fx, w: &Kept) {
                 let a = 0.35 * PI * w.t / w.beat + (w.seed % 7) as f64;
                 let p = off(w.at, -0.3, 1.5 * cos(a), 0.6 * sin(a));
                 let h = if sin(a) > 0.0 { h } else { LOW };
-                peanut(fx, up(p, h), 0.4 * k, a + 0.8, 0.0);
+                moon(fx, up(p, h), 0.3 * k, 0);
             }
             Some(Level::Low) => {
                 let page = Place::facing(up(w.at, h), w.roll).scaled(w.size * k, w.size * k);
-                let cap = [
-                    (-0.72, 0.62),
-                    (-0.3, 1.02),
-                    (0.05, 1.3),
-                    (0.4, 1.0),
-                    (0.74, 0.6),
-                    (0.3, 0.72),
-                    (-0.3, 0.74),
+                // (a drift of it, as it blew over one shoulder)
+                let drift = [
+                    (0.2, 0.98),
+                    (0.44, 0.86),
+                    (0.7, 0.72),
+                    (0.95, 0.34),
+                    (0.76, 0.5),
+                    (0.5, 0.62),
+                    (0.3, 0.8),
                 ];
                 let mut t = Tool::new(page);
-                t.slab(&cap, SAND).dot((0.05, 1.36), 0.13 * w.size, WHITE).flat();
+                t.slab(&drift, SAND).flat();
                 fx.tool(t);
             }
             None => {}

@@ -21,17 +21,22 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(chomp).hit(Hit::NONE).cold(),
+    ordinary: Act::new(chomp).hit(Hit::NONE).cold().keeps(souvenir),
     lv2: Act::new(tiny_arms)
         .marks(footprint)
         .hit(Hit::NONE)
         .cold()
         .keeps(souvenir),
-    lv3: Act::new(dino_nugget).marks(grease).hit(Hit::NONE).cold(),
+    lv3: Act::new(dino_nugget)
+        .marks(grease)
+        .hit(Hit::NONE)
+        .cold()
+        .keeps(souvenir),
     low: Act::new(not_this_time)
         .marks(crater)
         .hit(Hit::NONE)
-        .camera(Wants::Shooter((1.2, -1.2), 4.2), -4.0, -1.0),
+        .camera(Wants::Shooter((1.2, -1.2), 4.2), -4.0, -1.0)
+        .keeps(souvenir),
     wears: None,
 };
 
@@ -500,23 +505,7 @@ fn leg(t: &mut Heap, hip: &Sheet, foot: P, whole: bool, col: Col) {
     let bend = (0.98 * 0.98 - 0.25 * d * d).max(0.02).sqrt();
     let knee = off(along((0.0, 0.0), ankle, 0.5), angle((0.0, 0.0), ankle), 0.0, bend);
     if whole {
-        t.piece().rod(
-            hip,
-            &[(foot.0 - 0.36, foot.1 + 0.55), (foot.0, foot.1 + 0.16)],
-            0.17,
-            0.16,
-            col,
-        );
-        t.piece();
-        for x in [-0.22, 0.24, 0.68] {
-            t.rod(
-                hip,
-                &[(foot.0 + 0.1 * x, foot.1 + 0.18), (foot.0 + x, foot.1 + 0.1)],
-                0.16,
-                0.1,
-                col,
-            );
-        }
+        toes(t, hip, foot, col);
         t.piece()
             .rod(hip, &[knee, ankle], 0.2, 0.15, col)
             .dot(hip, ankle, 0.21, col);
@@ -525,6 +514,27 @@ fn leg(t: &mut Heap, hip: &Sheet, foot: P, whole: bool, col: Col) {
         .rod(hip, &[(0.0, 0.0), knee], 0.32, 0.22, col)
         .dot(hip, knee, 0.27, col)
         .dot(hip, (0.0, 0.0), 0.42, col);
+}
+
+/// The end of a leg, on the ground at `foot` of the page `s`: the long bone of the foot and three toes.
+fn toes(t: &mut Heap, s: &Sheet, foot: P, col: Col) {
+    t.piece().rod(
+        s,
+        &[(foot.0 - 0.36, foot.1 + 0.55), (foot.0, foot.1 + 0.16)],
+        0.17,
+        0.16,
+        col,
+    );
+    t.piece();
+    for x in [-0.22, 0.24, 0.68] {
+        t.rod(
+            s,
+            &[(foot.0 + 0.1 * x, foot.1 + 0.18), (foot.0 + x, foot.1 + 0.1)],
+            0.16,
+            0.1,
+            col,
+        );
+    }
 }
 
 /// An arm no longer than a spoon, two claws at its end: its shoulder at the corner of the page `s`, and it reaches to the
@@ -704,6 +714,11 @@ impl You {
     /// It stands at the page point `at`, `size` big, squashed by `flat` from above and rolled by `roll` (radians); with
     /// `eyes`, if it has some just now.
     fn act(&self, fx: &mut Fx, at: P, size: f64, flat: f64, roll: f64, eyes: Option<Eyes>) {
+        self.pressed(fx, at, size, (flat, PI / 2.0), roll, eyes);
+    }
+
+    /// The same, pressed by `flat` along the way `way`.
+    fn pressed(&self, fx: &mut Fx, at: P, size: f64, (flat, way): (f64, f64), roll: f64, eyes: Option<Eyes>) {
         let Some(ball) = self.ball else { return };
         fx.pose(
             ball,
@@ -711,13 +726,14 @@ impl You {
                 off: (at.0 - self.c.0, at.1 - self.c.1),
                 size,
                 squash: -flat,
-                way: PI / 2.0,
+                way,
                 roll: roll.to_degrees(),
                 ..Pose::REST
             },
         );
         if let Some(eyes) = eyes {
-            eyes.draw(fx, up((at.0, at.1 + 0.4 * flat * size), MID + 0.3), size, roll);
+            let down = 0.4 * flat * size * sin(way).abs();
+            eyes.draw(fx, up((at.0, at.1 + down), MID + 0.3), size, roll);
         }
     }
 
@@ -730,6 +746,15 @@ impl You {
 /// Whether the show has struck the blow `b` itself (and not a chord's note, or what flies on from a burst ball).
 fn own(b: &Blow) -> bool {
     !matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_) | HitKind::ThrownBack)
+}
+
+/// The shared hit of the blow `b`, `hit` strong, on a ball that the show has at `at`, struck toward `way`.
+fn struck_from(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit, at: P, way: f64) {
+    let mut moved = *b;
+    moved.at = at;
+    moved.rim = polar(at, way + PI, 1.0);
+    moved.way = way;
+    land(fx, s, &moved, hit);
 }
 
 /// The shared hit of each of its own blows, `hit` strong, on the ball where the show has it: `at` says where.
@@ -748,6 +773,11 @@ fn strikes(fx: &mut Fx, s: &Strike, hit: &Hit, at: impl Fn(&Blow) -> P) {
 
 fn chomp(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    no_arm(fx, s, -3.6);
+    if s.nth % 3 > 0 && s.b > -1.6 {
+        // (it stands so near that the ring would lie across its face)
+        fx.no_ring();
+    }
     let you = You::of(s);
     match s.nth % 3 {
         0 => straight_through(fx, s, &you),
@@ -856,17 +886,17 @@ fn straight_through(fx: &mut Fx, s: &Strike, you: &You) {
     };
     undigested(fx, s, runs, &[-1.4, -0.9, -0.5]);
     let mut rex = if s.b < -2.0 { up_ } else { runs(s.b) };
-    // after it: gulp, head back; proud; and what was that
-    let mut proud = Rex::at((c.0 - 0.1 * dir, c.1 + 1.45), dir, 0.95);
-    proud.hip.1 = 2.65;
+    // after it: gulp, head back; proud, its feet before the mat and its belly over it; and what was that
+    let mut proud = Rex::at((c.0 - 2.05 * dir, c.1 + 1.15), dir, 0.86);
+    proud.hip.1 = 2.6;
     proud.lean = 0.42;
-    proud.neck = 1.6;
-    proud.long = 1.15;
-    proud.head = 0.5;
+    proud.neck = 1.45;
+    proud.long = 1.1;
+    proud.head = 0.45;
     proud.jaw = 0.0;
     proud.lid = 1.0;
     proud.tail = 0.3;
-    proud.feet = [(1.55, 0.0), (-1.25, 0.0)];
+    proud.feet = [(0.55, 0.0), (-0.95, 0.0)];
     let gulp = Rex {
         head: 0.85,
         jaw: 0.35,
@@ -878,31 +908,36 @@ fn straight_through(fx: &mut Fx, s: &Strike, you: &You) {
         lid: 0.0,
         look: (0.1, -1.0),
         jaw: 0.1,
+        lean: 0.62,
         ..proud
     };
-    // (a step on, and back between its own legs)
+    // (it steps over you, and looks back between its own legs)
     let looks = Rex {
-        at: (c.0 + 1.35 * dir, c.1 + 1.45),
+        at: (c.0 + 1.4 * dir, c.1 + 1.3),
         lean: -0.05,
         neck: -0.62,
-        long: 2.0,
+        long: 1.95,
         head: -2.9,
         jaw: 0.3,
         look: (1.0, 0.2),
         tail: 0.5,
         curl: -0.05,
         spark: 1.3,
-        feet: [(1.35, 0.0), (0.3, 0.0)],
+        feet: [(1.5, 0.0), (0.4, 0.0)],
         ..puzzled
     };
     let popped = !you.plays(0.0);
     if s.b >= 0.0 {
         let keys = if popped {
             // it chews on nothing, and wonders
+            // (its head low: the picture is a close one then)
             let chew = Rex {
-                head: 0.35,
+                lean: 0.3,
+                neck: 0.75,
+                long: 0.95,
+                head: 0.12,
                 lid: 0.0,
-                look: (0.2, 0.2),
+                look: (0.2, 0.0),
                 ..proud
             };
             vec![Key(0.3, 0.95, chew), Key(2.0, 2.4, puzzled), Key(2.9, 3.35, looks)]
@@ -910,8 +945,8 @@ fn straight_through(fx: &mut Fx, s: &Strike, you: &You) {
             vec![
                 Key(0.3, 0.75, gulp),
                 Key(0.8, 1.0, proud),
-                Key(2.25, 2.5, puzzled),
-                Key(2.95, 3.4, looks),
+                Key(2.3, 2.55, puzzled),
+                Key(3.0, 3.4, looks),
             ]
         };
         rex = acts(held, &keys, s.b);
@@ -919,55 +954,83 @@ fn straight_through(fx: &mut Fx, s: &Strike, you: &You) {
         let u = s.on(0.3, 0.75);
         rex.feet[1].1 += 0.8 * bump(seg(u, 0.0, 0.6));
         rex.feet[0].1 += 0.8 * bump(seg(u, 0.45, 1.0));
+        // (and later over you)
+        let u = s.on(if popped { 2.9 } else { 3.0 }, if popped { 3.35 } else { 3.4 });
+        rex.feet[0].1 += 1.3 * bump(seg(u, 0.0, 0.7));
+        rex.feet[1].1 += 1.3 * bump(seg(u, 0.3, 1.0));
         if popped {
             rex.jaw = 0.7 * claps(s.b, &[0.75, 1.0, 1.25, 1.5, 1.75]) + 0.15 * s.on(2.0, 2.3);
         }
     }
-    // down it goes: on each rib a while
-    let trunk = rex.sheet(TRUNK);
-    let nest = |i: usize| trunk.at([(2.0, -0.95), (1.5, -1.0), (0.95, -1.0)][i]);
+    // down it goes: a while on each rib, and each gives under it
+    let nest = |i: usize| [(1.95, -0.8), (1.4, -1.0), (0.85, -1.15)][i];
     let hits = [1.0, 1.5, 2.0];
-    if !popped {
+    if !popped && s.b >= 0.0 {
         for (i, &b) in hits.iter().enumerate() {
-            let rib = [3, 2, 1][i];
-            rex.ribs[rib] = 0.9 * bump(s.on(b - 0.06, b + 0.3)) + 0.5 * ring(s.since(b + 0.3), 6.0, 0.6);
+            let near = [3, 2, 1][i];
+            let gives = s.on(b - 0.08, b) * (1.0 - s.on(b + 0.3, b + 0.45)) + 0.45 * ring(s.since(b), 7.0, 0.3);
+            rex.ribs[near] += 1.5 * gives;
+            rex.ribs[near - 1] += 0.5 * gives;
+            // (all of it jolts)
+            rex.hip.1 -= 0.14 * fade(s.since(b), 0.2);
+            rex.head += 0.1 * fade(s.since(b), 0.2);
         }
-        rex.ribs[0] += 0.8 * bump(s.on(2.6, 2.95));
+        // (you look out between two of them)
+        let parts = eio(s.on(2.2, 2.4)) * (1.0 - s.on(2.9, 3.0));
+        rex.ribs[1] -= 1.1 * parts;
+        rex.ribs[2] += 1.5 * parts;
     }
+    let trunk = rex.sheet(TRUNK);
     if you.plays(s.b) && s.b >= 0.0 {
         let (mut at, mut size, mut roll) = (c, 1.0, 0.0);
         if s.b < 0.62 {
             at = rex.mouth();
-            size = lerp(1.0, 0.85, s.on(0.3, 0.62));
+            size = lerp(1.0, 0.8, s.on(0.3, 0.62));
         } else if s.b < 3.0 {
-            size = 0.82;
+            size = 0.76;
             let throat = rex.sheet(SKULL).at((0.3, -0.2));
             let mouth = rex.mouth();
             let mut stops = vec![(0.62, mouth), (0.8, throat)];
-            stops.extend((0..3).map(|i| (hits[i], nest(i))));
-            stops.push((2.62, nest(2)));
+            stops.extend((0..3).map(|i| (hits[i], trunk.at(nest(i)))));
+            stops.push((2.68, trunk.at(nest(2))));
             let i = stops.iter().rposition(|p| s.b >= p.0).unwrap_or(0);
             let (b0, p) = stops[i];
             let (b1, q) = stops.get(i + 1).copied().unwrap_or((3.0, c));
             // (it drops, and rests)
-            let from = if i >= 2 && i < 5 { b1 - 0.3 } else { b0 };
+            let from = if (2..5).contains(&i) { b1 - 0.2 } else { b0 };
             let u = seg(s.b, from, b1);
             at = along(p, q, u * u);
-            at.1 -= 0.3 * bump(u) * f64::from(i >= 2);
-            size = lerp(size, 1.0, seg(s.b, 2.7, 3.0));
-            roll = 1.4 * (s.b - 0.6) * dir;
+            at.1 -= 0.35 * bump(u) * f64::from((2..5).contains(&i));
+            size = lerp(size, 1.0, seg(s.b, 2.75, 3.0));
+            roll = 0.35 * dir * ring(s.since(b0), 2.5, 0.35) * f64::from(i >= 2);
             if i >= 2 {
-                at.1 -= 0.12 * fade(s.since(b0), 0.2);
+                at.1 -= 0.14 * bump(seg(s.since(b0), 0.0, 0.14));
             }
         }
-        let stares = (s.b >= 3.15).then(|| you.eyes((0.9 * dir, 0.1)));
-        let flat = 0.18
+        // what a ball looks like that is on its way through somebody
+        let eyes = if s.b < 0.85 {
+            None
+        } else {
+            let mut e = you.eyes((0.0, 0.0));
+            let thump = hits.iter().map(|&b| fade(s.since(b), 0.2)).fold(0.0, f64::max);
+            if s.b < 3.0 {
+                e.look = if s.b < 2.2 { (0.3 * dir, 0.9) } else { (0.0, 0.0) };
+                e.open = 1.0 - (1.6 * thump).min(1.0);
+                e.wide = 1.25;
+            } else if s.b < 3.2 {
+                e.open = s.on(3.05, 3.2);
+            } else {
+                e.look = (0.9 * dir, 0.1);
+            }
+            Some(e)
+        };
+        let flat = 0.2
             * hits
                 .iter()
                 .chain(&[3.0])
                 .map(|&b| fade(s.since(b), 0.22))
                 .fold(0.0, f64::max);
-        you.act(fx, at, size, flat, roll, stares);
+        you.act(fx, at, size, flat, roll, eyes);
     }
     rex.draw(fx, LOW, MID + 1.0);
     if popped {
@@ -989,269 +1052,367 @@ fn straight_through(fx: &mut Fx, s: &Strike, you: &You) {
             fx.tool(t);
         }
     }
-    strikes(fx, s, &Hit::FULL, |b| b.at);
+    for b in s.blows.iter().filter(|b| own(b)) {
+        // (out at the bottom it only comes down on its mat: tok)
+        let falls = b.slot >= 6 && Some(b.ball) == you.ball;
+        if falls {
+            struck_from(
+                fx,
+                s,
+                b,
+                &Hit {
+                    star: 0.0,
+                    light: 0.3,
+                    ..Hit::FULL
+                },
+                b.at,
+                PI / 2.0,
+            );
+        } else {
+            land(fx, s, b, &Hit::FULL);
+        }
+    }
 }
 
-/// Where each of its pieces lies when it has fallen to bits round a ball at the corner of the page `s` (as on
-/// [`Rex::apart`]): the skull on top of it like a hat, the ribs, the tail and two legs round it.
-fn heap_of(s: &Sheet, i: usize) -> (P, f64) {
+/// Where each of its pieces flies when it sneezes itself to bits, round a ball at the corner of the page `s` (as on
+/// [`Rex::apart`]): a ring of bones, the ball free in its middle.
+fn ring_of(s: &Sheet, i: usize) -> (P, f64) {
     let (p, a) = [
-        ((-1.75, 0.95), 0.2),
-        ((1.5, 1.35), -0.6),
-        ((-3.6, -0.55), 0.12),
-        ((3.9, 0.35), 0.5),
-        ((0.9, -1.75), 1.35),
-        ((-1.2, -1.95), 1.75),
+        ((-3.7, 1.75), 0.35),
+        ((0.7, 2.35), -1.35),
+        ((-4.1, -0.5), -0.1),
+        ((2.5, 1.5), 2.35),
+        ((2.3, -2.35), -1.5),
+        ((-0.5, -2.85), -1.6),
     ][i];
     (s.at(p), a)
 }
 
-/// The second ending: it sneezes, and falls to bits all over you; and as it puts itself together again, clack, clack,
-/// clack, it takes the wrong thing for its head.
+/// The second ending: it sneezes, and flies to bits all round you; and as it puts itself together again, clack, clack,
+/// clack, it takes the wrong thing for its head, and has its own at the other end.
 fn put_together(fx: &mut Fx, s: &Strike, you: &You) {
-    const ACHOO: f64 = -1.0;
     let (c, dir) = (you.c, s.dir());
     let burst = !you.plays(0.0);
+    let page = Sheet::new(c, dir, 1.0, 0.0);
+    let ahead = |a: f64| if dir > 0.0 { -a } else { PI + a };
     let up_ = gets_up(fx, s, &[-4.0, -3.0]);
-    // it walks up to you, nose to nose, and there is all that museum dust in its nose
-    let mut near = Rex::at((c.0 - 6.3 * dir, c.1 + 2.0), dir, 0.95);
-    near.lean = 0.3;
-    near.neck = 1.2;
-    near.head = -0.05;
-    near.jaw = 0.1;
-    near.look = (0.8, -0.3);
+    // it walks up to you, and there is all that museum dust in its nose
+    let near = Rex {
+        lean: 0.6,
+        neck: 1.2,
+        long: 1.1,
+        head: -0.25,
+        jaw: 0.1,
+        look: (0.8, -0.5),
+        tail: -0.25,
+        curl: 0.2,
+        ..Rex::at(page.at((-4.0, -2.0)), dir, SNEEZER)
+    };
     let walks = |b: f64| {
         let u = seg(b, -3.0, -2.0);
         let mut r = up_.to(&near, eio(u));
         r.walk(dist(up_.at, near.at) * eio(u), 1.6, bump(u).min(0.5) * 2.0);
         r
     };
-    let breathes = |k: f64| Rex {
-        lean: 0.3 + 0.2 * k,
-        neck: 1.2 + 0.6 * k,
-        head: -0.05 + 0.6 * k,
-        jaw: 0.1 + 0.5 * k,
-        lid: 0.6 * k,
-        slant: -0.6,
+    let itches = Rex {
+        head: -0.05,
+        neck: 1.35,
+        lid: 0.45,
+        slant: -1.0,
+        jaw: 0.25,
+        ..near
+    };
+    // the breath before: its head right back, its eyes shut
+    let breath = Rex {
+        lean: 0.8,
+        neck: 1.95,
+        head: 0.95,
+        jaw: 0.9,
+        lid: 1.0,
+        slant: -1.0,
+        tail: -0.45,
+        arms: [0.5, 0.6],
         ..near
     };
     let achoo = Rex {
-        at: (near.at.0 + 0.5 * dir, near.at.1),
-        lean: -0.05,
-        neck: 0.45,
-        head: -0.32,
-        jaw: 1.0,
+        lean: 0.05,
+        neck: 0.0,
+        long: 1.35,
+        head: -0.22,
+        jaw: 0.75,
         lid: 1.0,
-        tail: 0.6,
+        slant: 1.0,
+        tail: 0.7,
         ..near
-    };
-    let blank = Rex {
-        jaw: 0.3,
-        lid: 0.0,
-        look: (0.0, 0.0),
-        ..breathes(0.1)
-    };
+    }
+    .with(|r| r.sheet(SKULL).at((2.95, 0.3)), page.at((-1.25, 0.35)));
     let mut rex = acts(
         if s.b < -2.0 { walks(s.b) } else { near },
         &[
-            Key(-2.0, -1.75, breathes(0.5)),
-            Key(-1.7, -1.55, breathes(0.35)),
-            Key(-1.5, -1.15, breathes(1.0)),
-            Key(ACHOO - 0.12, ACHOO, achoo),
-            Key(-0.85, -0.7, blank),
+            Key(-1.95, -1.7, itches),
+            Key(-1.55, -1.05, breath),
+            Key(-0.2, 0.0, achoo),
         ],
         s.b,
     );
-    let since = s.since(ACHOO);
-    if (0.0..0.7).contains(&since) {
-        // the cloud it has carried about for so long
-        let nose = rex.sheet(SKULL).at((3.0, 0.3));
-        for i in 0..6u64 {
-            let u = seg(since - 0.02 * i as f64, 0.0, 0.55);
-            let far = (0.6 + 0.5 * i as f64) * eo(u);
-            let p = off(
-                nose,
-                if dir > 0.0 { 0.2 } else { PI - 0.2 },
-                far,
-                0.8 * rnd2(s.seed, 90 + i) * u,
-            );
-            fx.puff(up(p, MID + 2.0), 0.95, SMOKE, u, s.seed + 90 + i);
+    if s.b < -0.2 {
+        // aah, aah: it swells, and quivers
+        let full = s.on(-1.2, -1.0);
+        rex.head += 0.03 * full * sin(60.0 * s.t);
+        for (i, r) in rex.ribs.iter_mut().enumerate() {
+            *r = 0.5 * full * (1.0 + 0.1 * i as f64);
         }
-        fx.streaks(
-            up(nose, MID + 1.5),
-            if dir > 0.0 { 0.2 } else { PI - 0.2 },
-            2.6,
-            1.3,
-            WHITE,
-            fade(since, 0.3),
-        );
-        if you.plays(s.b) {
-            let blown = fade(since, 0.5);
-            you.act(fx, (c.0 + 0.45 * dir * blown, c.1), 1.0, 0.0, 0.5 * dir * blown, None);
-        }
-    }
-    let page = Sheet::new(c, dir, 1.0, 0.0);
-    // at first it rattles; then it lets go of itself
-    let rattles = s.on(-0.8, -0.45) * f64::from(s.b < -0.4);
-    rex.at.0 += 0.07 * rattles * sin(95.0 * s.t);
-    rex.head += 0.05 * rattles * sin(80.0 * s.t);
-    if s.b >= -0.45 {
-        let whole = blank.joints();
-        for i in 0..6 {
-            // (the skull last, for it comes down on top)
-            let (from, to) = [
-                (-0.34, 0.0),
-                (-0.4, -0.02),
-                (-0.42, -0.02),
-                (-0.36, 0.0),
-                (-0.45, -0.05),
-                (-0.42, -0.03),
-            ][i];
-            let u = s.on(from, to);
-            let (p, a) = whole[i];
-            let (q, end) = heap_of(&page, i);
-            let at = along(p, q, u);
-            let tumbles = if i == SKULL { 0.0 } else { 2.0 * PI * (1.0 - u) * u };
-            rex.apart[i] = Some(((at.0, at.1 - 2.2 * bump(u)), lerp(a, end, u) + tumbles));
-        }
-        rex.spark = 1.0 + 0.4 * s.on(-0.4, 0.0);
-    }
-    // where it stands in the end: under the ball, which is its head
-    let raised = if burst { (0.0, 0.4) } else { (0.0, 1.35) };
-    let head_at = page.at(raised);
-    let mut wrong = Rex::at(c, dir, 0.92);
-    wrong.lean = 0.45;
-    wrong.neck = 1.25;
-    wrong.long = 0.95;
-    wrong.tail = -0.1;
-    wrong.curl = 0.05;
-    wrong.feet = [(0.95, 0.0), (-0.65, 0.0)];
-    wrong.hip.1 = 2.2;
-    let wrong = wrong.with(
-        |r| {
-            let root = Sheet::new(r.at, r.dir, r.k, 0.0);
-            root.on(r.hip, 0.0).at(polar(r.crown(), r.neck, 0.9 / r.k))
-        },
-        head_at,
-    );
-    // it comes round with its tail to look at whoever has taken its place
-    let (clacks, stands) = if burst {
-        ([0.5, 0.8, 1.1], 1.5)
-    } else {
-        ([1.0, 1.5, 2.0], 2.5)
-    };
-    let bites = if burst { 9.0 } else { 3.0 };
-    let mut ball_at = c;
-    if s.b >= 0.2 {
-        let grown = pop(s.on(stands - 0.35, stands));
-        let mut r = wrong;
-        // (till it stands it is down on its knees)
-        r.at.1 += 0.9 * (1.0 - grown);
-        r.hip.1 -= 0.75 * (1.0 - grown);
-        // (its tail stands up behind it, with that skull to carry)
-        let holds = page.at((raised.0 - 3.6, raised.1 + 0.15 - 0.12 * sin(3.0 * s.b)));
-        let up_left = if dir > 0.0 { PI + 0.75 } else { -0.75 };
-        if s.b >= clacks[2] - 0.3 {
-            r.tail_to = Some((holds, up_left));
-        }
-        let order = [2, 1, 1, 2, 0, 0];
-        for i in 1..6 {
-            let at = clacks[order[i]];
-            let u = s.on(at - 0.3, at);
-            let (p, a) = heap_of(&page, i);
-            let (q, end) = r.joints()[i];
-            if u < 1.0 {
-                let m = along(p, q, ei(u));
-                r.apart[i] = Some(((m.0, m.1 - 1.3 * bump(u)), lerp(a, end, eio(u))));
+        let nose = rex.sheet(SKULL).at((3.0, 0.62));
+        let draws = s.on(-1.6, -1.45) * (1.0 - s.on(-0.9, -0.7));
+        for i in 0..4 {
+            let u = (s.b * 2.0 + 0.27 * f64::from(i)).rem_euclid(1.0);
+            let far = |u: f64| {
+                let a = ahead(0.55 - 0.45 * f64::from(i) + 0.5 * u);
+                polar(nose, a, 0.35 + 2.0 * (1.0 - u))
+            };
+            let pts: Vec<(P, f64)> = (0..=4)
+                .map(|j| {
+                    (
+                        far((u + 0.07 * f64::from(j)).min(1.0)),
+                        0.1 * draws * bump(f64::from(j) / 4.0 * 0.9 + 0.05) * bump(u),
+                    )
+                })
+                .collect();
+            if draws > 0.0 {
+                fx.band(MID + 2.0, pts, WHITE, 0.0, true, 1.0);
             }
         }
-        // the skull: off the ball, and on to the end of its tail, where it looks out behind; then it comes round, sees
-        // what has taken its place, and bites it
-        let (p, a) = heap_of(&page, SKULL);
-        let end = holds;
-        let u = s.on(clacks[2] - 0.3, clacks[2]);
-        let round = eio(s.on(bites - 0.55, bites - 0.25));
-        let at = along(p, end, eio(u));
-        let mut skull = ((at.0, at.1 - 1.6 * bump(u)), lerp(a, 0.05, u));
-        r.about = u > 0.5 && round < 0.45;
-        if round > 0.0 {
-            let lunge = ei(s.on(bites - 0.2, bites)) - 0.25 * bump(s.on(bites - 0.25, bites - 0.05));
-            let sees = page.at((raised.0 - 4.1, raised.1 + 1.55));
-            let has = page.at((raised.0 - 3.05, raised.1 + 0.95));
-            let to = along(along(end, sees, round), has, lunge);
-            skull = (to, lerp(0.05, -0.3, round));
-            // (round by way of straight up)
-            let way = up_left + dir * (PI - 0.4) * round;
-            r.tail_to = Some((to, way));
-        }
-        r.apart[SKULL] = Some(skull);
-        r.jaw = lerp(0.3, 0.1, u) + 1.0 * eio(s.on(bites - 0.3, bites - 0.08)) - 0.3 * s.on(bites - 0.06, bites);
-        r.look = (0.8 * round, -0.2 * round);
-        r.spark = 1.0 + 0.4 * round;
-        for &b in &clacks {
-            let k = fade(s.since(b), 0.22);
-            r.at.1 += 0.12 * k;
-            r.at.0 += 0.05 * k * sin(90.0 * s.now);
-        }
-        ball_at = along(c, head_at, eio(s.on(stands - 0.35, stands)));
-        rex = r;
     }
-    for (i, &b) in clacks.iter().enumerate() {
-        let where_ = page.at([(-1.5, -1.6), (-1.6, 0.0), (-3.4, 0.4)][i]);
-        fx.dust(where_, 1.2, seg(s.since(b), 0.0, 0.4), s.seed + 50 + i as u64);
-        fx.chips(
-            up(where_, MID + 2.0),
-            None,
-            s.since(b),
-            0.35,
-            5,
-            6.0,
-            WHITE,
-            s.seed + 60 + i as u64,
-        );
-    }
-    let low = if s.b < 0.0 && s.b > -0.4 { MID } else { LOW };
-    rex.draw(fx, low, MID + 1.0);
-    if you.plays(s.b) && s.b >= 0.0 {
-        let hop = 0.5 * bump(s.on(stands - 0.35, stands));
-        let bitten = fade(s.since(bites), 0.4);
-        let at = (ball_at.0 + 0.12 * dir * bitten, ball_at.1 - hop);
-        let open = s.on(0.7, 0.9);
-        let mut eyes = if s.b < 2.35 {
-            you.eyes((0.2 * dir, 0.95))
-        } else if s.b < 2.75 {
-            you.eyes((0.0, 0.0))
-        } else {
-            you.eyes((-0.95 * dir, 0.35))
+    // where the ball sits as its head, and where its own is then, on the end of its tail
+    // (with you gone all of it stands nearer to your place)
+    let head_at = page.at(if burst { (0.75, 0.95) } else { (0.0, 1.25) });
+    let tail_end = page.at(if burst { (-2.75, 1.85) } else { (-3.7, 1.75) });
+    let mut wrong = Rex {
+        lean: 0.3,
+        neck: 1.05,
+        long: 0.85,
+        feet: [(1.0, 0.0), (-0.55, 0.0)],
+        hip: (0.0, 2.1),
+        arms: [0.25, 0.1],
+        spark: 1.15,
+        jaw: 0.12,
+        ..Rex::at(page.at((if burst { -1.6 } else { -2.35 }, -2.5)), dir, SNEEZER)
+    };
+    let clacks = if burst { [0.7, 1.0, 1.0] } else { [1.0, 1.5, 2.0] };
+    let bites = if burst || !you.plays(0.5) { 9.0 } else { 3.0 };
+    let mut ball_at = c;
+    if s.b >= 0.0 {
+        let whole = achoo.joints();
+        let mut r = Rex {
+            lid: 1.0 - s.on(0.6, 0.75),
+            jaw: lerp(0.75, 0.12, s.on(0.3, 0.6)),
+            ..wrong
         };
-        eyes.open = open;
-        eyes.wide = 1.0 + 0.35 * s.on(2.75, 3.0);
-        let nod = 0.12 * fade(s.since(1.0), 0.2) + 0.12 * fade(s.since(1.5), 0.2) + 0.12 * fade(s.since(2.0), 0.2);
-        you.act(
-            fx,
-            at,
-            1.0,
-            nod + 0.12 * bitten,
-            0.1 * dir * ring(s.since(stands), 3.0, 0.5),
-            (open > 0.0).then_some(eyes),
-        );
-    } else if burst && !you.domed && s.b > 1.1 {
+        // (a nod of all of it at every clack, and it breathes)
+        for &b in &clacks {
+            wrong.hip.1 -= 0.16 * fade(s.since(b), 0.22);
+        }
+        r.hip = wrong.hip;
+        let joints = r.joints();
+        let order = [2, 1, 0, 2, 0, 0];
+        for i in 0..6 {
+            let at = clacks[order[i]];
+            let out = 0.1 + 0.9 * eo(s.on(0.0, 0.45));
+            let (p, a) = whole[i];
+            let (q, end) = ring_of(&page, i);
+            let spins = [0.0, 3.0, 0.0, -2.0, 4.0, -4.0][i] * bump(out);
+            let hop = 0.8 * bump(s.on(0.0, 0.45));
+            let m = along(p, q, out);
+            let lies = ((m.0, m.1 - hop), lerp(a, end, out) + spins);
+            // (it twitches before it jumps)
+            let u = s.on(at - 0.3, at);
+            let (to, rest) = if i == SKULL { (tail_end, 0.1) } else { joints[i] };
+            if u < 1.0 || i == SKULL {
+                let m = along(lies.0, to, eio(u));
+                r.apart[i] = Some(((m.0, m.1 - 1.4 * bump(u)), lerp(lies.1, rest, eio(u))));
+            }
+        }
+        if s.b >= clacks[2] - 0.12 {
+            // its tail comes round behind it with that skull on its end
+            let lunge = ei(s.on(bites - 0.22, bites))
+                - 0.35 * eio(s.on(bites - 0.55, bites - 0.25)) * (1.0 - s.on(bites - 0.22, bites));
+            let off_ = s.on(bites + 0.12, bites + 0.45);
+            let sways = 0.12 * sin(2.6 * (s.b - 2.0)) * s.on(2.1, 2.4) * (1.0 - s.on(bites - 0.5, bites - 0.3));
+            let tilt = 0.1 - 0.22 * eio(s.on(2.2, 2.4)) * (1.0 - s.on(bites - 0.5, bites - 0.25)) + 0.12 * eio(off_);
+            r.jaw = 0.12 + 1.15 * eio(s.on(bites - 0.55, bites - 0.2)) - 0.22 * s.on(bites - 0.06, bites);
+            if !you.plays(s.b) && s.b > bites {
+                // (it was more brittle than it looked)
+                r.jaw = 0.45 * claps(s.b, &[3.4, 3.8]);
+            }
+            let teeth = polar((0.0, 0.0), tilt - 0.31 * 1.05, 2.6 * SNEEZER);
+            let at_ball = page.at((0.0 - teeth.0, 1.25 - teeth.1));
+            let mut to = along(tail_end, at_ball, lunge);
+            // (and off it carries you, as a dog does a ball)
+            let wags = 0.1 * sin(TAU * s.b) * s.on(bites + 0.5, bites + 0.7);
+            to = (to.0 - (0.95 * eio(off_) + wags) * dir, to.1 + sways - 0.3 * bump(off_));
+            r.apart[SKULL] = Some((to, tilt));
+            r.tail_to = Some((to, ahead(tilt + 0.25)));
+            r.look = along((0.9, -0.3), (0.0, 0.0), eio(s.on(bites + 0.25, bites + 0.4)));
+            r.lid = 0.0;
+        }
+        let on = s.on(clacks[1] - 0.3, clacks[1]);
+        ball_at = along(c, head_at, eio(on));
+        ball_at.1 -= 0.9 * bump(on);
+        if s.b >= bites {
+            // it has you
+            let m = r.mouth();
+            ball_at = along(ball_at, m, s.on(bites, bites + 0.12));
+        }
+        rex = r;
+        // (every piece throws up a little dust where it comes down)
+        for i in 0..6 {
+            let p = ring_of(&page, i).0;
+            fx.dust(
+                (p.0, p.1 + 0.3),
+                0.9,
+                seg(s.since(0.45), 0.0, 0.35),
+                s.seed + 40 + i as u64,
+            );
+        }
+        for (i, &b) in clacks.iter().enumerate() {
+            fx.dust(
+                page.at((-2.2, -2.6)),
+                1.6,
+                seg(s.since(b), 0.0, 0.4),
+                s.seed + 50 + i as u64,
+            );
+        }
+    }
+    let low = if s.b < 0.0 { MID } else { LOW };
+    rex.draw(fx, low, MID + 1.0);
+    sneeze(fx, s, page.at((-1.1, 0.45)), ahead(-0.08));
+    if you.plays(s.b) && s.b > -2.0 {
+        let mut eyes = you.eyes((-0.9 * dir, -0.8));
+        let (mut flat, mut way, mut at) = (0.0, PI / 2.0, ball_at);
+        let mut roll = 0.0;
+        if s.b < -0.05 {
+            // it does not like the look of this
+            let leans = eio(s.on(-1.4, -1.0));
+            eyes.wide = 1.0 + 0.3 * leans;
+            at.0 += 0.15 * dir * leans;
+            roll = 0.12 * dir * leans;
+        } else if s.b < clacks[1] {
+            // blown as flat as a plate against the wind; then it shakes it off
+            let blown = 1.0 - eio(s.on(0.55, 0.85));
+            flat = 0.42 * blown;
+            way = 0.0;
+            at.0 += 0.55 * dir * blown;
+            eyes.open = 1.0 - bump(s.on(0.72, 0.9));
+            eyes.wide = lerp(1.0, 1.3, blown);
+            eyes.look = if s.b < 0.8 { (0.0, 0.0) } else { (-0.9 * dir, 0.5) };
+        } else if s.b < bites {
+            eyes.wide = 1.3;
+            eyes.look = if s.b < 2.0 {
+                (0.0, 0.9)
+            } else if s.b < 2.3 {
+                (0.0, 0.0)
+            } else {
+                (-1.0 * dir, -0.1)
+            };
+            eyes.open = 1.0 - bump(s.on(2.5, 2.65));
+            flat = 0.2 * fade(s.since(clacks[1]), 0.25) + 0.12 * fade(s.since(clacks[2]), 0.2);
+        } else {
+            let bitten = fade(s.since(bites), 0.35);
+            way = 0.0;
+            flat = 0.2 * bitten;
+            eyes.wide = 1.0 + 0.3 * bitten;
+            eyes.look = (0.0, 0.0);
+            eyes.open = 1.0 - 0.45 * s.on(3.3, 3.45);
+            roll = -0.12 * dir * s.on(3.1, 3.4);
+        }
+        you.pressed(fx, at, 1.0, (flat, way), roll, Some(eyes));
+    } else if burst && !you.domed && s.b > 1.15 {
         // the ball is gone: it takes the mat
-        let u = eio(s.on(1.15, 1.5));
+        let u = eio(s.on(1.2, 1.5));
         let at = along(c, head_at, u);
         card(
             fx,
             up((at.0, at.1 - 0.8 * bump(u)), MID + 1.6),
             0.08 * dir + 0.12 * ring(s.since(1.5), 3.0, 0.5),
-            lerp(1.0, 0.82, u),
+            lerp(1.0, 0.72, u),
             you.glass,
         );
         if let Some(ball) = you.ball {
             fx.no_mat(ball);
         }
     }
-    let there = |b: &Blow| b.slot >= 6 && Some(b.ball) == you.ball && !burst;
-    strikes(fx, s, &Hit::FULL, |b| if there(b) { head_at } else { b.at });
+    for b in s.blows.iter().filter(|b| own(b)) {
+        if b.slot >= 6 && Some(b.ball) == you.ball && !burst {
+            struck_from(
+                fx,
+                s,
+                b,
+                &Hit {
+                    star: 0.55,
+                    ..Hit::FULL
+                },
+                head_at,
+                ahead(-0.2),
+            );
+        } else {
+            struck_from(
+                fx,
+                s,
+                b,
+                &Hit { star: 0.0, ..Hit::FULL }.in_col(WHITE),
+                b.at,
+                ahead(0.0),
+            );
+        }
+    }
+}
+
+/// How big it is as it sneezes, and as it stands there afterwards.
+const SNEEZER: f64 = 0.82;
+
+/// ... tchoo: a big white cloud out of its nose at `nose`, blown toward `way`, that parts round whoever is in it.
+fn sneeze(fx: &mut Fx, s: &Strike, nose: P, way: f64) {
+    if s.b < -0.06 || s.b > 1.1 {
+        return;
+    }
+    let out = 0.62 + 0.38 * eo(s.on(-0.06, 0.4));
+    let goes = s.on(0.35, 1.1);
+    fx.streaks(
+        up(off(nose, way, 1.2, 0.0), LOW),
+        way,
+        4.2,
+        2.2,
+        WHITE,
+        1.0 - s.on(0.1, 0.6),
+    );
+    // (a thin jet as far as the ball, and beyond it a great cloud)
+    const PUFFS: [(f64, f64, f64); 13] = [
+        (0.0, 0.0, 0.34),
+        (0.45, -0.18, 0.4),
+        (0.5, 0.28, 0.4),
+        (1.1, -0.62, 0.5),
+        (1.1, 0.6, 0.5),
+        (1.9, -1.15, 0.62),
+        (1.9, 1.05, 0.62),
+        (2.8, -1.4, 0.85),
+        (2.8, 1.3, 0.85),
+        (3.9, -1.25, 0.95),
+        (3.9, 1.15, 0.95),
+        (4.6, 0.0, 1.05),
+        (3.2, 0.0, 1.3),
+    ];
+    let mut t = Tool::new(Place::page(LOW + 0.5));
+    for (i, (x, y, r)) in PUFFS.into_iter().enumerate() {
+        // (gone from the nose first)
+        let r = r
+            * (1.0 - ei(seg(goes, 0.09 * (4.6 - x), 0.6 + 0.09 * (4.6 - x))))
+            * (0.95 + 0.05 * sin(9.0 * s.now + 2.0 * i as f64));
+        let p = off(nose, way, x * out + 1.3 * eo(goes), y * (0.6 + 0.4 * out + 0.3 * goes));
+        if r > 0.04 {
+            t.dot(p, r, WHITE);
+        }
+    }
+    fx.tool(t);
 }
 
 /// A ball's mat by itself: a card in the frame of its side's colour, `k` times its size, turned by `roll`.
@@ -1410,19 +1571,23 @@ fn shin(t: &mut Heap, s: &Sheet) {
 /// many bones in one place. It takes only the one.
 fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
     const ROAR: f64 = -3.0;
-    const SNAP: f64 = -1.0;
     let (c, dir) = (you.c, s.dir());
     let burst = !you.plays(0.0);
     let up_ = gets_up(fx, s, &[-4.0]);
-    // over you, and as big as it can make itself
-    let mut roar = Rex::at((c.0 - 5.3 * dir, c.1 + 2.1), dir, 0.95);
+    // it stands on the way from the shooter to you, where one looks just then: the middle of it, and its feet
+    let from_you = 0.42 * dist(s.me, c);
+    let mid = polar(c, angle(c, s.me), from_you.clamp(2.6, 5.0));
+    let mid = (c.0 - dir * (dir * (c.0 - mid.0)).max(2.6), mid.1);
+    let ground = (mid.0 - 1.4 * dir, mid.1 + 1.9);
+    let mut roar = Rex::at(ground, dir, 0.72);
     roar.lean = 0.35;
     roar.neck = 1.1;
     roar.head = -0.22;
     roar.jaw = 1.25;
     roar.lid = 0.3;
     roar.slant = 1.0;
-    roar.tail = 0.4;
+    roar.tail = 0.5;
+    roar.curl = 0.18;
     roar.arms = [0.7, 0.7];
     let comes = Rex {
         jaw: 0.5,
@@ -1439,30 +1604,53 @@ fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
         arms: [0.0; 2],
         ..roar
     };
-    // on one leg, and it knows
-    let one_leg = Rex {
-        jaw: 0.45,
+    // pop: a jump goes through it
+    let robbed = Rex {
+        jaw: 0.9,
+        head: 0.1,
+        neck: 1.6,
+        look: (0.0, -0.5),
+        spark: 1.5,
+        lean: 0.55,
+        shin: false,
+        feet: [roar.feet[0], (-0.35, 0.4)],
+        arms: [1.1, 1.1],
+        ..what
+    };
+    // and it looks round, and down at the gap
+    let looks = Rex {
+        about: true,
+        jaw: 0.6,
+        head: -0.5,
+        neck: 1.0,
+        long: 1.45,
+        look: (0.6, -0.8),
+        spark: 1.4,
+        ..robbed
+    };
+    let mut fallen = Rex {
+        k: 0.82,
         head: 0.05,
         neck: 1.5,
         look: (0.0, 0.0),
         spark: 0.75,
         lean: 0.5,
-        shin: false,
         feet: [(0.25, 0.0), (0.5, 0.75)],
-        arms: [1.1, 1.1],
-        ..what
+        ..robbed
     };
-    let mut fallen = one_leg;
+    let one_leg = fallen;
+    // (it lies across you, its neck over your head: one sees your face between its ribs and its chin)
     fallen.hip.1 = 1.0;
-    fallen.lean = 0.0;
-    fallen.neck = -0.1;
-    fallen.head = -0.12;
-    fallen.jaw = 0.5;
+    fallen.lean = 0.08;
+    fallen.neck = -0.05;
+    fallen.long = 1.5;
+    fallen.head = -0.1;
+    fallen.jaw = 0.4;
     fallen.tail = 0.3;
     fallen.feet = [(-1.45, 0.5), (-0.3, -0.2)];
-    fallen.arms = [-0.6, -1.3];
+    fallen.arms = [2.3, 2.0];
     fallen.spark = 1.3;
-    let fallen = fallen.with(|r| r.sheet(TRUNK).at((2.95, -0.8)), c);
+    let fallen = fallen.with(|r| r.sheet(TRUNK).at((3.05, 0.0)), (c.0, c.1 - 0.62));
     let leaves = 0.9 * dist(up_.at, roar.at);
     let mut rex = if s.b < ROAR - 0.12 {
         let u = s.on(-3.72, ROAR - 0.12);
@@ -1475,7 +1663,8 @@ fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
             &[
                 Key(ROAR - 0.12, ROAR, roar),
                 Key(-2.3, -2.0, what),
-                Key(SNAP, SNAP + 0.18, one_leg),
+                Key(SNAP, SNAP + 0.12, robbed),
+                Key(-0.78, -0.6, looks),
             ],
             s.b,
         )
@@ -1506,23 +1695,34 @@ fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
             you.act(fx, p, 1.0, 0.1 * roars, 0.15 * dir * roars, Some(eyes));
         }
     } else if you.plays(s.b) && s.b > ROAR && s.b < -0.05 {
-        let mut eyes = you.eyes(if s.b < SNAP {
-            (-0.8 * dir, -0.8)
-        } else {
-            (-0.7 * dir, 0.8)
-        });
+        let mut eyes = you.eyes(polar(
+            (0.0, 0.0),
+            angle(c, if s.b < SNAP { rex.mouth() } else { ground }),
+            0.95,
+        ));
         eyes.open = 1.0 - s.on(-0.25, -0.1);
         eyes.wide = lerp(1.2, 1.0, s.on(-2.2, -2.0));
         you.act(fx, c, 1.0, 0.0, 0.0, Some(eyes));
     }
-    // it totters, and holds still, and goes over
+    // it pulls, and the leg goes with it
+    let tugs = s.on(-1.38, -1.3) * (1.0 - s.on(SNAP - 0.02, SNAP));
+    rex.feet[1].0 += tugs * (0.22 + 0.1 * sin(9.0 * PI * s.b));
     if s.b >= SNAP {
-        let totters = s.on(SNAP, SNAP + 0.1) * (1.0 - s.on(-0.62, -0.5));
-        rex.roll += 0.07 * totters * sin(7.0 * PI * (s.b - SNAP));
-        let u = s.on(-0.36, 0.0);
+        // it wants to go after that, and there is nothing under it
+        let u = s.on(-0.42, 0.0);
         if u > 0.0 {
-            rex = one_leg.to(&fallen, u * u);
+            rex = looks.to(&fallen, u * u);
+            rex.at.1 -= 1.1 * bump(u);
             rex.roll = -0.55 * bump(u * u);
+        }
+        let stays = 1.0 - s.on(-0.34, -0.2);
+        if stays > 0.0 {
+            // (its foot has noticed nothing)
+            let mut t = Heap::new();
+            let foot = Sheet::new(roar.sheet(LEGS[1]).at((0.0, -roar.hip.1)), dir, roar.k * stays, 0.0);
+            toes(&mut t, &foot, roar.feet[1], BONE);
+            t.dot(&foot, (roar.feet[1].0 - 0.42, 0.62), 0.21, BONE);
+            t.draw(fx, LOW, MID + 0.9, 0.12 * foot.k(), GREEN);
         }
     }
     let mut lies = 0.0;
@@ -1539,7 +1739,7 @@ fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
             rex = after_the_dog(s, c, dir, &fallen, &one_leg);
             // (if that bursts you there is nothing left to stand on)
             if you.gone < 3.2 {
-                rex.at.1 += 1.7 * ei(s.on(3.05, 3.35));
+                rex.at.1 += 1.7 * ei(s.on(3.05, 3.3));
             }
         }
         let age = s.since(0.0);
@@ -1556,33 +1756,35 @@ fn the_dog(fx: &mut Fx, s: &Strike, you: &You) {
     rex.draw(fx, low, MID + 1.0);
     if you.plays(s.b) && s.b >= 0.0 {
         let trodden = s.on(2.93, 3.0);
-        let eyes = if s.b < 0.8 {
-            None
+        let mut e = if s.b < 0.75 {
+            you.eyes((0.0, -0.6))
+        } else if s.b < 1.6 {
+            you.eyes((0.8 * dir, 0.8))
+        } else if s.b < 2.9 {
+            // (it sees it come, hop by hop)
+            you.eyes((-0.9 * dir, -0.3))
         } else {
-            let mut e = if s.b < 2.6 {
-                you.eyes((0.8 * dir * s.on(1.0, 1.4), 0.3))
-            } else {
-                you.eyes((0.0, 1.0 - 1.0 * s.on(3.4, 3.5)))
-            };
-            e.open = s.on(0.8, 1.0) * (1.0 - trodden) + 0.55 * s.on(3.25, 3.4);
-            Some(e)
+            you.eyes((0.0, 0.9 - 0.9 * s.on(3.4, 3.5)))
         };
-        let flat = 0.12 * lies + 0.3 * trodden * (1.0 - 0.35 * s.on(3.05, 3.4)) + 0.02 * sin(9.0 * s.t) * trodden;
-        you.act(fx, (c.0, c.1 + 0.3 * trodden), 1.0, flat, 0.0, eyes);
+        e.wide = 1.0 + 0.3 * (1.0 - s.on(0.5, 0.9)) + 0.3 * s.on(2.4, 2.6);
+        let blinks = bump(s.on(0.62, 0.82)) + bump(s.on(2.05, 2.2));
+        e.open = ((1.0 - blinks) * (1.0 - trodden) + 0.55 * s.on(3.25, 3.4)).clamp(0.0, 1.0);
+        let flat = 0.22 * lies + 0.34 * trodden * (1.0 - 0.35 * s.on(3.05, 3.4)) + 0.02 * sin(9.0 * s.t) * trodden;
+        you.act(fx, (c.0, c.1 + 0.18 * lies + 0.35 * trodden), 1.0, flat, 0.0, Some(e));
     }
-    small_dog(fx, s, c, dir, &rex, burst);
-    if s.b >= SNAP && s.b < SNAP + 0.5 {
-        let knee = roar.sheet(LEGS[1]).at((0.2, -1.6));
-        fx.star(up(knee, MID + 2.0), 0.9, WHITE, s.since(SNAP), s.seed + 7);
+    small_dog(fx, s, c, ground, &rex, burst);
+    for b in s.blows.iter().filter(|b| own(b)) {
+        // (both come down on it from above)
+        let star = if b.slot >= 6 { 1.0 } else { 0.5 };
+        struck_from(fx, s, b, &Hit { star, ..Hit::FULL }, b.at, PI / 2.0);
     }
-    strikes(fx, s, &Hit::FULL, |b| b.at);
 }
 
 /// It gets up again on the leg it has, and goes after its shin in hops: the third is on you, and there it stays.
 fn after_the_dog(s: &Strike, c: P, dir: f64, fallen: &Rex, one_leg: &Rex) -> Rex {
     let hops = Rex {
-        at: (c.0 - 4.1 * dir, c.1 + 2.0),
-        k: 0.9,
+        at: (c.0 - 4.0 * dir, c.1 + 2.0),
+        k: 0.8,
         lean: 0.25,
         neck: 1.0,
         head: -0.1,
@@ -1619,7 +1821,8 @@ fn after_the_dog(s: &Strike, c: P, dir: f64, fallen: &Rex, one_leg: &Rex) -> Rex
     }
     if s.b >= 3.0 {
         // on a round thing, on one leg
-        r.hip.1 = 1.95;
+        r.hip.1 = 1.9 - 0.3 * fade(s.since(3.0), 0.3);
+        r.lean = 0.35;
         r.roll = 0.06 * sin(5.0 * s.now) * (1.0 - s.on(3.4, 3.6));
         r.arms = [1.3, 1.2];
         r.lid = 0.0;
@@ -1631,16 +1834,19 @@ fn after_the_dog(s: &Strike, c: P, dir: f64, fallen: &Rex, one_leg: &Rex) -> Rex
     r
 }
 
-/// What the dog does all this time: in it trots, sniffs, takes the bone and is off past you; and there it sits with it.
-fn small_dog(fx: &mut Fx, s: &Strike, c: P, dir: f64, rex: &Rex, burst: bool) {
-    let feet = c.1 + 2.45;
-    let leg = c.0 - 4.2 * dir;
-    let at = |x: f64| (leg + x * dir, feet);
+/// When the bone comes out.
+const SNAP: f64 = -1.1;
+
+/// What the dog does all this time: in it trots to the feet at `ground`, sniffs, takes hold of the bone and pulls, and is
+/// off past you with it; and there it sits.
+fn small_dog(fx: &mut Fx, s: &Strike, c: P, ground: P, rex: &Rex, burst: bool) {
+    let dir = s.dir();
+    let at = |x: f64| (ground.0 + x * dir, ground.1 + 0.35);
     let mut dog = Dog {
-        at: at(10.0),
+        at: at(9.0),
         dir: -dir,
-        k: 1.0,
-        long: 2.5,
+        k: 0.85,
+        long: 2.2,
         gone: 0.0,
         wag: 0.4,
         nose: 0.0,
@@ -1651,37 +1857,44 @@ fn small_dog(fx: &mut Fx, s: &Strike, c: P, dir: f64, rex: &Rex, burst: bool) {
     if s.b < -2.6 {
         return;
     }
-    if s.b < -0.95 {
+    // where it has the shin between its teeth, and where it lands when that gives
+    const BITES: f64 = 0.95;
+    const LANDS: f64 = 3.4;
+    if s.b < SNAP {
         let u = eo(s.on(-2.6, -1.95));
-        dog.at = at(lerp(10.0, 0.0, u));
-        dog.gone = if u < 1.0 { 10.0 * u } else { 0.0 };
-        // sniff, sniff; and up with it
-        dog.nose = 0.5 + 0.25 * bump(s.on(-1.95, -1.7)) + 0.25 * bump(s.on(-1.65, -1.4));
-        dog.at.0 += -0.3 * dir * bump(s.on(-1.3, -1.0)) * -1.0;
+        dog.at = at(lerp(9.0, BITES, u));
+        dog.gone = if u < 1.0 { 9.0 * u } else { 0.0 };
+        // sniff, sniff; and it has it, and pulls
+        let has = s.on(-1.45, -1.35);
+        dog.nose = (0.55 + 0.3 * bump(s.on(-1.95, -1.7)) + 0.3 * bump(s.on(-1.7, -1.45))) * (1.0 - has);
+        dog.at.0 += dir * s.on(-1.38, -1.3) * (0.16 + 0.07 * sin(9.0 * PI * s.b));
         dog.wag = s.on(-1.95, -1.8);
     } else {
-        // off with it, past you
-        let u = eo(s.on(-0.95, 0.55));
-        let far = 9.1;
-        dog.dir = dir;
+        // plop, out it is; off with it, past you; it looks round there, and sits down
+        dog.at = at(lerp(BITES + 0.2, LANDS, eo(s.on(SNAP, SNAP + 0.2))));
+        dog.at.1 -= 0.35 * bump(s.on(SNAP, SNAP + 0.2));
+        let u = eio(s.on(-0.72, 0.0));
         dog.bone = true;
-        dog.at = at(lerp(1.0, far, u));
-        dog.gone = if u > 0.0 && u < 1.0 { far * u } else { 0.0 };
-        dog.nose = 0.0;
-        if u >= 1.0 {
-            // it turns round and sits down with it
+        if s.b >= -0.72 {
+            dog.dir = dir;
+            // (it turns round on the spot)
+            let from = at(LANDS + 1.9);
+            dog.at = along(from, (c.0 + 2.0 * dir, c.1 + 2.55), u);
+            dog.gone = if u > 0.0 && u < 1.0 { 7.0 * u } else { 0.0 };
+        }
+        dog.wag = 0.6;
+        if s.b > 0.55 {
             dog.dir = -dir;
-            dog.at.0 -= 2.4 * dir * 0.6;
+            dog.at.0 += 0.45 * dir;
             dog.sits = s.on(0.7, 0.95);
             dog.glad = s.b > 1.6;
             dog.wag = 1.0;
-            dog.at.1 = feet - 0.1;
         }
     }
     if burst && s.b > 0.8 {
         // and back it comes, for all the others
         let u = eo(s.on(0.8, 1.4));
-        let chin = rex.sheet(SKULL).at((3.3, -0.55));
+        let chin = rex.sheet(SKULL).at((1.9, -0.75));
         dog.sits = 0.0;
         dog.glad = false;
         dog.bone = s.b < 0.85;
@@ -1690,7 +1903,7 @@ fn small_dog(fx: &mut Fx, s: &Strike, c: P, dir: f64, rex: &Rex, burst: bool) {
         } else {
             3.0 * s.b * f64::from(s.b > 1.5)
         };
-        dog.at = along(dog.at, (chin.0 + 1.45 * dir, chin.1 + 0.95), u);
+        dog.at = along(dog.at, (chin.0 + 1.35 * dir, chin.1 + 0.95), u);
         dog.nose = 0.25 * u;
         dog.wag = 1.0;
     }
@@ -1707,20 +1920,50 @@ const PAT: Hit = Hit {
     jolt: 0.45,
     ..Hit::FULL
 };
+const SPARK: Col = hex(0xffd83a);
 /// How big the giant is, and when its little arm lies on you.
-const GIANT: f64 = 1.48;
+const GIANT: f64 = 1.22;
 const TOCK: f64 = 3.0;
+/// Its little arms: pinker than all its other bones, for they are what one is to look at.
+const ARM: Col = hex(0xffc4a2);
+const ARM_LO: Col = hex(0xe09a78);
 
-/// The page of the giant's arm `i`, the shoulder at its corner: before the chest, where one sees it.
-fn reach(rex: &Rex, i: usize) -> Sheet {
-    let o = rex.sheet(TRUNK).at([(2.85, -0.62), (2.6, -0.95)][i]);
-    Sheet::new(o, rex.dir, rex.k, rex.arms[i])
+/// The page of the giant's arm `i`, the shoulder at its corner: before the chest, over the bare page. It is stretched by
+/// `out` (0 to 1) as far as it goes.
+fn reach(rex: &Rex, i: usize, out: f64) -> Sheet {
+    let o = rex.sheet(TRUNK).at([(2.2, -1.75), (2.75, -1.45)][i]);
+    Sheet::new(
+        (o.0 + 0.42 * out * rex.dir, o.1),
+        rex.dir,
+        rex.k * (1.0 + 0.14 * out),
+        rex.arms[i],
+    )
+}
+
+/// Draws a little arm on the page `s` in a thick line of ink, so that nobody takes it for a rib.
+fn spoon(fx: &mut Fx, s: &Sheet, col: Col, h: f64) {
+    let mut t = Heap::new();
+    little_arm(&mut t, s, col);
+    t.draw(fx, h, h, 0.13, INK);
+}
+
+/// Pit, pat, pit, pat: how far its arm `i` is stretched out at the beat `b`, if it pats till `until`.
+fn pats(b: f64, i: usize, until: f64) -> f64 {
+    if b >= until {
+        return 0.0;
+    }
+    let mine = [0.5, 0.0][i];
+    [mine, mine + 1.0]
+        .into_iter()
+        .map(|at| ei(seg(b, at - 0.2, at)) * (1.0 - eio(seg(b, at + 0.14, at + 0.42))))
+        .fold(0.0, f64::max)
 }
 
 /// The page shakes with its steps, the light goes, a head as big as a sofa comes in over you; and all it has to hit you
 /// with is that.
 fn tiny_arms(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    no_arm(fx, s, -1.6);
     let you = You::of(s);
     let (c, dir) = (you.c, s.dir());
     let burst = you.gone < 2.9;
@@ -1771,10 +2014,9 @@ fn tiny_arms(fx: &mut Fx, s: &Strike) {
             ..rex
         };
         bare.draw(fx, MID + 1.2, MID + 1.2);
+        let until = if burst { you.gone + 0.3 } else { 2.0 };
         for i in (0..2).filter(|&i| rex.armed[i]) {
-            let mut t = Heap::new();
-            little_arm(&mut t, &reach(&rex, i), [mix(BONE, BONE_LO, 0.4), BONE][i]);
-            t.draw(fx, MID + 1.4, MID + 1.4, 0.17, GREEN);
+            spoon(fx, &reach(&rex, i, pats(s.b, i, until)), [ARM_LO, ARM][i], MID + 1.4);
         }
         let head = rex.sheet(SKULL);
         if s.b < 0.0 {
@@ -1788,31 +2030,40 @@ fn tiny_arms(fx: &mut Fx, s: &Strike) {
         off_it_comes(fx, s, &you, &rex, burst);
     }
     looks_on(fx, s, &you);
-    // pit: two little strokes where it touches
+    // pit: three little sparks where it touches
     for b in s
         .blows
         .iter()
         .filter(|b| own(b) && b.slot < 6 && b.ball == you.ball.unwrap_or(usize::MAX))
     {
-        let u = seg(b.now, 0.0, 0.22);
+        let u = seg(b.now, 0.0, 0.26);
         if b.landed() && u < 1.0 {
-            for a in [-2.5, -2.0, -1.5] {
-                let a = if dir > 0.0 { a + 0.4 } else { -PI - a - 0.4 };
-                let at = polar((c.0 + 0.45 * dir, c.1 - 0.9), a, 0.55 + 0.35 * u);
-                fx.band(
-                    MID + 2.4,
-                    vec![(at, 0.09), (polar(at, a, 0.4 * (1.0 - u)), 0.05)],
-                    WHITE,
-                    0.0,
-                    true,
-                    1.0,
-                );
+            let y = if b.slot % 2 == 0 { -0.2 } else { 0.5 };
+            let mut t = Tool::new(Place::page(MID + 2.4));
+            for a in [-1.15, -0.35, 0.45] {
+                let a = if dir > 0.0 { a - 0.6 } else { PI - a + 0.6 };
+                let at = polar((c.0 + 0.85 * dir, c.1 + y), a, 0.4 + 0.35 * u);
+                t.taper(&[at, polar(at, a, 0.45 * (1.0 - u) + 0.05)], 0.1, 0.05, SPARK)
+                    .flat();
             }
+            fx.tool(t);
         }
     }
     strikes(fx, s, &PAT, |b| if b.slot >= 6 { (1e4, 1e4) } else { b.at });
     for b in s.blows.iter().filter(|b| own(b) && b.slot >= 6) {
-        land(fx, s, b, &Hit { dust: 0.5, ..Hit::FULL });
+        // (it comes down on your head)
+        struck_from(
+            fx,
+            s,
+            b,
+            &Hit {
+                star: 0.8,
+                dust: 0.5,
+                ..Hit::FULL
+            },
+            b.at,
+            PI / 2.0,
+        );
     }
 }
 
@@ -1820,16 +2071,27 @@ fn tiny_arms(fx: &mut Fx, s: &Strike) {
 fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
     let (c, dir) = (you.c, s.dir());
     let mut over = Rex::at(c, -dir, GIANT);
-    over.lean = 0.72;
-    over.neck = 1.2;
-    over.long = 1.0;
-    over.head = -0.06;
+    over.lean = 1.12;
+    over.neck = 1.75;
+    over.long = 0.95;
+    over.head = -0.08;
     over.jaw = 0.12;
-    over.look = (0.1, -1.0);
+    over.look = (0.3, -0.9);
     over.lid = 0.35;
     over.slant = 1.0;
-    over.arms = [0.62, 0.95];
-    let over = over.with(|r| reach(r, 1).o, (c.0 + 2.15 * dir, c.1 - 1.15));
+    over.arms = [0.0, 0.12];
+    let over = over.with(|r| reach(r, 1, 0.0).o, (c.0 + 3.0 * dir, c.1 - 0.25));
+    // (it is a long way for such arms: its chest comes after them, its head stays behind)
+    let strains = Rex {
+        at: (over.at.0 - 0.12 * dir, over.at.1 - 0.1),
+        lean: 1.0,
+        neck: 2.1,
+        head: 0.12,
+        jaw: 0.3,
+        lid: 0.55,
+        look: (0.6, -0.9),
+        ..over
+    };
     let out = Rex {
         at: (over.at.0 + 7.0 * dir, over.at.1 - 0.6),
         jaw: 0.6,
@@ -1852,22 +2114,22 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
         ..over
     };
     let winds = Rex {
-        at: (over.at.0 + 1.5 * dir, over.at.1 - 0.7),
-        lean: 0.98,
+        at: (over.at.0 + 0.9 * dir, over.at.1 - 0.15),
+        lean: 1.3,
         lid: 0.4,
         slant: 1.0,
         look: (0.6, -0.7),
         jaw: 0.6,
         head: 0.12,
-        arms: [0.7, 2.3],
+        arms: [0.4, 2.2],
         ..over
     };
     let swings = Rex {
-        at: (over.at.0 + 0.2 * dir, over.at.1 + 0.1),
-        lean: 0.6,
+        at: (over.at.0 - 0.1 * dir, over.at.1 + 0.1),
+        lean: 0.95,
         jaw: 0.3,
         head: -0.1,
-        arms: [0.7, -0.3],
+        arms: [0.4, -0.3],
         ..winds
     };
     let other = Rex {
@@ -1877,8 +2139,8 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
         spark: 1.25,
         head: -0.22,
         jaw: 0.32,
-        arms: [1.1, 0.0],
-        at: (over.at.0 + 0.8 * dir, over.at.1 - 0.1),
+        arms: [0.7, 0.0],
+        at: (over.at.0 + 0.35 * dir, over.at.1 - 0.1),
         ..over
     };
     let mut r = if burst {
@@ -1888,12 +2150,12 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
             out,
             &[
                 Key(-1.8, -1.0, roars),
-                Key(-0.6, -0.3, over),
+                Key(-0.95, -0.55, over),
                 Key(
                     g + 0.35,
                     g + 0.6,
                     Rex {
-                        arms: [0.95, 0.95],
+                        arms: [0.3, 0.4],
                         ..doubts
                     },
                 ),
@@ -1913,8 +2175,9 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
             out,
             &[
                 Key(-1.8, -1.0, roars),
-                Key(-0.6, -0.3, over),
-                Key(2.3, 2.5, doubts),
+                Key(-0.95, -0.55, over),
+                Key(0.3, 0.9, strains),
+                Key(2.05, 2.3, doubts),
                 Key(2.55, 2.84, winds),
                 Key(2.86, TOCK, swings),
                 Key(3.2, 3.45, other),
@@ -1922,18 +2185,17 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
             s.b,
         )
     };
-    // pit, pat, pit, pat
-    let pats = if burst { you.gone + 0.3 } else { 2.0 };
-    if s.b < pats {
-        for i in 0..2 {
-            let mine = [0.5, 0.0][i];
-            let down = [mine, mine + 1.0]
-                .into_iter()
-                .map(|b| ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.12, b + 0.4))))
-                .fold(0.0, f64::max);
-            r.arms[i] = lerp(r.arms[i], [-0.22, 0.02][i], down);
-        }
-        r.head += 0.035 * sin(2.0 * TAU * s.b) * f64::from(s.b > -0.2);
+    // it goes into every pat with all it has
+    let until = if burst { you.gone + 0.3 } else { 2.0 };
+    for i in 0..2 {
+        let out = pats(s.b, i, until);
+        r.at.0 -= 0.18 * out * dir;
+        r.head += 0.05 * out;
+        r.arms[i] += 0.35 * (1.0 - out) * bump(s.on(-0.4, 2.0)).min(0.4) / 0.4;
+    }
+    if !burst {
+        let shakes = s.on(0.6, 0.9) * (1.0 - s.on(1.9, 2.0));
+        r.at.0 += 0.03 * shakes * sin(75.0 * s.t);
     }
     if !burst && s.b > 3.45 {
         r.arms[0] += 0.18 * sin(TAU * 2.0 * s.b);
@@ -1946,7 +2208,7 @@ fn giant(s: &Strike, you: &You, burst: bool) -> Rex {
 /// is nobody, and there it goes on: pit, pat.
 fn off_it_comes(fx: &mut Fx, s: &Strike, you: &You, rex: &Rex, burst: bool) {
     let (c, dir) = (you.c, s.dir());
-    let root = reach(rex, 1);
+    let root = reach(rex, 1, 0.0);
     let (from, to) = if burst {
         (you.gone + 0.6, you.gone + 0.95)
     } else {
@@ -1982,9 +2244,27 @@ fn off_it_comes(fx: &mut Fx, s: &Strike, you: &You, rex: &Rex, burst: bool) {
         GIANT * 0.95,
         lerp(1.4, 0.0, u) + 0.6 * pats,
     );
-    let mut t = Heap::new();
-    little_arm(&mut t, &page, BONE);
-    t.draw(fx, MID + 1.6, MID + 1.6, 0.15, GREEN);
+    spoon(fx, &page, ARM, MID + 1.6);
+}
+
+/// How far a ball is off the page while one of these acts has it, in balls: nobody sees that but the arm it has kept.
+const HAIR: f64 = 0.003;
+
+/// The balls that this act strikes put away the arm they have kept, from the beat `from` to the hit (from there on
+/// [`souvenir`] knows by itself): it would lie across their faces.
+fn no_arm(fx: &mut Fx, s: &Strike, from: f64) {
+    let u = s.on(from, from + 0.3) * f64::from(s.b < 0.1);
+    for (i, b) in s.blows.iter().enumerate() {
+        if u > 0.0 && s.blows[..i].iter().all(|o| o.ball != b.ball) {
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: HAIR * u,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
 }
 
 /// What you make of it: frightened to death; then puzzled; and in the end bored.
@@ -2036,20 +2316,26 @@ fn souvenir(fx: &mut Fx, w: &Kept) {
         return;
     };
     let b = age / w.beat;
-    if b < TOCK - 0.001 || w.gone.is_some() || w.size < 0.2 {
+    // (nor while an act has the ball small: inside something, or as something else)
+    if b < TOCK - 0.001 || w.gone.is_some() || w.size < 0.85 {
+        return;
+    }
+    // (put away while another of these acts has the ball: see `no_arm`; and out again when that is over)
+    let before = if w.lift < 1.01 * HAIR { w.lift / HAIR } else { 0.0 };
+    let since = w.had.iter().filter(|h| h.0 != Some(Level::Lv2));
+    let after = since.map(|h| 1.0 - seg(h.1 / w.beat, 4.1, 4.4)).fold(0.0, f64::max);
+    let away = f64::max(before, after);
+    if away > 0.95 {
         return;
     }
     let dir = if w.side == 1 { 1.0 } else { -1.0 };
-    let k = lerp(GIANT * 0.95, 1.25, s_curve(b));
+    let k = lerp(GIANT * 0.95, 1.25, s_curve(b)) * (1.0 - away);
     let head = Sheet::new(w.at, 1.0, w.size, -w.roll);
     let pat = bump(seg((b / 2.0).rem_euclid(1.0), 0.82, 1.0)) * f64::from(b > 5.0);
     let bounce = ring(age - TOCK * w.beat, 5.0, 0.35) * f64::from(b < 5.0);
     let root = head.at((0.92 * dir, 0.93));
     let page = Sheet::new(root, -dir, k * w.size, 0.1 - w.roll * -dir + 0.5 * pat + 0.25 * bounce);
-    let mut t = Heap::new();
-    little_arm(&mut t, &page, BONE);
-    let h = MID + 1.4 + w.lift;
-    t.draw(fx, h, h, 0.12, GREEN);
+    spoon(fx, &page, ARM, MID + 1.4 + w.lift);
 }
 
 /// How far the souvenir has shrunk to its size by the beat `b`.
@@ -2104,18 +2390,19 @@ const DIP: Col = hex(0xf6fbe8);
 const HERB: Col = hex(0x4f9a3a);
 const BLUE: Col = hex(0x1f4fd8);
 
-/// The outline of a stumpy little T. rex, as nuggets have it, looking to the front: 5.2 balls long, 4.1 high, the middle of
-/// its belly at the corner of its page.
-const NUGGET: [P; 38] = [
-    (2.32, 2.12),
-    (2.42, 1.72),
-    (2.1, 1.52),
-    (1.42, 1.44),
-    (2.0, 1.2),
-    (2.05, 0.92),
-    (1.62, 0.74),
-    (1.08, 0.72),
-    (0.98, 0.46),
+/// The outline of a stumpy little T. rex, as nuggets have it, looking to the front: 5.2 balls long, 4 high, the middle of
+/// its belly at the corner of its page. Its head has the outline of the great one's skull ([`SKULL_LINE`]), jaw and all.
+const NUGGET: [P; 46] = [
+    (2.26, 1.88),
+    (2.46, 1.62),
+    (2.47, 1.3),
+    (2.3, 1.18),
+    (1.7, 1.13),
+    (2.22, 1.0),
+    (2.2, 0.82),
+    (1.98, 0.7),
+    (1.05, 0.66),
+    (0.96, 0.42),
     (1.3, 0.38),
     (1.72, 0.5),
     (1.86, 0.2),
@@ -2137,21 +2424,31 @@ const NUGGET: [P; 38] = [
     (-2.74, -0.12),
     (-2.1, -0.2),
     (-1.35, 0.0),
-    (-0.85, 0.55),
-    (-0.4, 1.05),
-    (-0.22, 1.6),
-    (-0.05, 2.1),
-    (0.4, 2.38),
-    (0.95, 2.4),
-    (1.35, 2.22),
-    (1.9, 2.24),
+    (-0.85, 0.5),
+    (-0.4, 0.9),
+    (-0.08, 1.2),
+    (0.14, 1.46),
+    (0.17, 1.78),
+    (0.36, 2.1),
+    (0.68, 2.26),
+    (1.02, 2.28),
+    (1.2, 2.2),
+    (1.34, 2.06),
+    (1.6, 2.03),
+    (1.86, 2.0),
+    (2.0, 1.98),
+    (2.1, 1.95),
+    (2.2, 1.91),
 ];
 /// Where its face is.
-const FACE: P = (0.72, 1.76);
+const FACE: P = (0.9, 1.6);
 /// When it is dipped, when the great mouth is over it, and when that shuts again.
 const DUNK: f64 = 1.5;
 const GAPES: f64 = 2.5;
 const SHUTS: f64 = 3.0;
+/// When it nudges you with its nose, and how far you have shrunk back from it by then.
+const NUDGE: f64 = 3.5;
+const SHY: f64 = 1.05;
 
 /// The outline of the nugget on the page `s`, `by` balls bigger all round.
 fn nugget_line(s: &Sheet, by: f64) -> Vec<P> {
@@ -2189,35 +2486,42 @@ fn nugget(fx: &mut Fx, s: &Sheet, k: f64, dipped: f64, eyes: Option<Eyes>, seed:
         t.dot(s.at(q), r * s.k(), if i % 3 == 0 { CRUST_LO } else { CRUST_HI })
             .flat();
     }
+    // its nostril, and its mouth, shut on a straight line
+    t.dot(s.at((2.2, 1.6)), 0.08 * s.k(), CRUST_LO).flat().taper(
+        &[s.at((2.3, 1.12)), s.at((1.7, 1.1)), s.at((1.02, 1.04))],
+        0.07 * s.k(),
+        0.04 * s.k(),
+        CRUST_LO,
+    );
+    t.flat();
     fx.tool(t);
     if dipped > 0.02 {
-        // its head has been in the dip: white down to its throat, and it runs
-        let run = 0.35 * dipped;
-        let cap: Vec<P> = [
-            (2.36, 2.14),
-            (2.46, 1.72),
-            (2.1, 1.48),
-            (1.42, 1.42),
-            (1.2, 1.3 - run),
-            (0.98, 1.36),
-            (0.72, 1.18 - 2.0 * run),
-            (0.46, 1.32),
-            (0.18, 1.16 - run),
-            (0.0, 1.3),
-            (-0.28, 1.36),
-            (-0.26, 1.62),
-            (-0.08, 2.14),
-            (0.4, 2.44),
-            (0.95, 2.46),
-            (1.35, 2.28),
-            (1.9, 2.3),
-        ]
-        .iter()
-        .map(|&p| s.at(along(FACE, p, dipped.min(1.0))))
+        // the top of its head has been in the dip: a smooth white cap
+        let cap: Vec<P> = smooth(
+            &[
+                (1.92, 2.0),
+                (1.62, 1.72),
+                (1.3, 1.84),
+                (0.95, 1.62),
+                (0.55, 1.78),
+                (0.2, 1.52),
+                (0.0, 1.5),
+                (-0.02, 1.8),
+                (0.2, 2.18),
+                (0.6, 2.42),
+                (1.06, 2.44),
+                (1.36, 2.26),
+                (1.75, 2.18),
+                (1.92, 2.0),
+            ],
+            3,
+        )
+        .into_iter()
+        .map(|p| s.at(along(FACE, p, dipped.min(1.0))))
         .collect();
         let mut t = Tool::new(Place::page(MID + 0.4));
         t.slab(&cap, DIP);
-        for (x, y) in [(1.5, 1.98), (1.95, 1.74), (0.05, 1.5), (1.32, 1.62)] {
+        for (x, y) in [(0.16, 1.82), (0.55, 2.2), (1.0, 2.22), (1.6, 1.96)] {
             t.dot(s.at((x, y)), 0.07 * s.k(), HERB).flat();
         }
         fx.tool(t);
@@ -2226,7 +2530,7 @@ fn nugget(fx: &mut Fx, s: &Sheet, k: f64, dipped: f64, eyes: Option<Eyes>, seed:
         let face = s.at(FACE);
         let up_ = s.y;
         let roll = angle((0.0, 0.0), up_) + PI / 2.0;
-        eyes.draw(fx, up(face, MID + 0.6), 0.82 * s.k(), roll);
+        eyes.draw(fx, up(face, MID + 0.6), 0.8 * s.k(), roll);
     }
 }
 
@@ -2328,6 +2632,11 @@ fn parsley(fx: &mut Fx, at: P, k: f64, roll: f64) {
 /// It cuts you out, dips you, opens its mouth: and it is one of its own. It cannot do it.
 fn dino_nugget(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    no_arm(fx, s, -3.6);
+    if s.b > -2.0 {
+        // (the cutter shows well enough where it is going)
+        fx.no_ring();
+    }
     let you = You::of(s);
     let (c, dir) = (you.c, s.dir());
     let face = -dir;
@@ -2356,18 +2665,24 @@ fn dino_nugget(fx: &mut Fx, s: &Strike) {
         );
     }
     let dish = (c.0 + 2.75 * face, c.1 + 1.25);
-    let come = eo(s.on(0.55, 0.95)) * left;
-    let bowl_at = (dish.0 + 5.0 * face * (1.0 - eo(s.on(0.55, 0.95))), dish.1);
+    // (it has gone again before anybody comes to eat)
+    let come = eo(s.on(0.55, 0.95)) * (1.0 - ei(s.on(2.0, 2.35)));
+    let bowl_at = (dish.0 + 5.0 * face * (1.0 - come), dish.1);
     let dunked = eio(s.on(1.12, 1.42)) * (1.0 - eio(s.on(1.78, 2.1)));
     if s.b >= 0.0 && s.b < you.gone - 0.02 && you.ball.is_some() {
         // cut out; then head first into the dip, and up again
         let hop = bump(s.on(1.05, 1.42)) + 0.6 * bump(s.on(1.75, 2.1));
-        let strokes = s.on(3.15, 3.35) * bump((s.b * 2.0).rem_euclid(1.0));
+        // (it shrinks back from the great mouth; and is nudged)
+        let back = SHY * eio(s.on(2.0, 2.35));
+        let nudged = bump(s.on(NUDGE - 0.12, NUDGE + 0.3));
         let page = Sheet::new(
-            (c.0 + 0.75 * face * dunked, c.1 + 0.2 - 0.5 * hop - 0.5 * dunked),
+            (
+                c.0 + (0.75 * dunked - back - 0.2 * nudged) * face,
+                c.1 + 0.2 - 0.5 * hop - 0.5 * dunked,
+            ),
             face,
             0.95 + 0.06 * fade(s.since(0.0), 0.3),
-            -1.2 * dunked + 0.04 * strokes,
+            -1.2 * dunked + 0.09 * nudged + 0.03 * sin(PI * s.b) * s.on(0.3, 0.6) * (1.0 - s.on(0.9, 1.1)),
         );
         let mut eyes = you.eyes((0.0, 0.0));
         eyes.lid = CRUST;
@@ -2381,24 +2696,31 @@ fn dino_nugget(fx: &mut Fx, s: &Strike) {
             eyes.lid = DIP;
         } else {
             eyes.lid = DIP;
-            eyes.look = (0.8 * face, 0.5);
-            eyes.wide = lerp(1.35, 1.0, s.on(3.0, 3.3));
-            eyes.open = 1.0 - s.on(3.25, 3.45);
+            // (up into the mouth; across at that nose, so like its own; and it shuts them, happy)
+            eyes.look = along((0.7 * face, -0.8), (0.9 * face, 0.1), s.on(3.05, 3.15));
+            eyes.wide = lerp(1.3, 1.0, s.on(3.0, 3.3));
+            eyes.open = (1.0 - bump(s.on(3.12, 3.28))) * (1.0 - s.on(NUDGE - 0.08, NUDGE));
         }
         let shows = (s.b < 1.25 || s.b > 1.95).then_some(eyes);
-        if you.gone > DUNK {
-            fx.star(up(c, LOW + 0.3), 2.1, hex(0x9fd0ff), s.since(DUNK), seed + 4);
+        if you.gone > DUNK && s.b > DUNK - 0.1 {
+            fx.crown(
+                up(dish, MID + 0.9),
+                2.2,
+                seg(s.since(DUNK - 0.1), 0.0, 0.32),
+                DIP,
+                seed + 4,
+            );
         }
         nugget(fx, &page, 1.0, s.on(1.45, 1.55), shows, seed);
         let belly = page.at((0.08, -0.22));
-        let quakes = 0.05 * sin(80.0 * s.t) * s.on(2.2, 2.4) * (1.0 - s.on(2.9, 3.0));
+        let quakes = 0.06 * sin(80.0 * s.t) * s.on(2.2, 2.4) * (1.0 - s.on(2.9, 3.0));
         you.act(fx, (belly.0 + quakes, belly.1), 0.74, 0.0, 1.2 * dunked * dir, None);
         breaded(fx, (belly.0 + quakes, belly.1), 0.76, seed);
         if you.gone > DUNK - 0.1 {
             bowl(
                 fx,
                 bowl_at,
-                1.35 * come,
+                1.35,
                 if dunked > 0.5 { MID + 0.8 } else { LOW - 0.1 },
                 seed,
             );
@@ -2423,17 +2745,17 @@ fn dino_nugget(fx: &mut Fx, s: &Strike) {
     }
     // the cutter: out of the shooter, round, over you; down; and up and away
     if s.b > -3.05 && s.b < 1.0 {
-        let u = eio(s.on(-3.0, -1.1));
+        let u = eio(s.on(-3.0, -1.65));
         let over = (c.0, c.1 - 0.1);
         let falls = ei(s.on(-0.34, 0.0));
         let gone = ei(s.on(0.35, 0.95));
         let mut p = along(s.me, over, u);
         p.1 -= 2.6 * bump(u) + 17.0 * gone;
         p.0 -= 3.0 * dir * gone;
-        let k = lerp(0.3, 1.5, u) * lerp(1.0, 1.0 / 1.5, falls) * (1.0 + 0.5 * gone);
+        let k = lerp(0.3, 1.2, u) * lerp(1.0, 1.0 / 1.2, falls) * (1.0 + 0.5 * gone);
         let k = k * pop(s.on(-3.0, -2.8)) * (1.0 - s.on(0.8, 1.0));
         let ways = if u < 1.0 { TAU * (1.0 - u) } else { 0.0 };
-        let sways = 0.08 * sin(PI * 3.0 * s.b) * s.on(-1.2, -1.0) * (1.0 - falls);
+        let sways = 0.05 * sin(PI * 2.0 * s.b) * s.on(-1.6, -1.4) * (1.0 - falls);
         cutter(
             fx,
             p,
@@ -2481,109 +2803,135 @@ fn crumbs(fx: &mut Fx, s: &Strike, you: &You, dish: P, come: f64) {
     fx.tool(t);
 }
 
-/// The T. rex that wanted to eat you: its mouth is over you, and it sees what shape you are.
+/// The T. rex that wanted to eat you: its jaws are wide open over you, and it sees what shape you are. It shuts them; and
+/// there they are nose to nose, the one in bone, the other in bread crumbs, and the one the image of the other.
 fn comes_to_eat(fx: &mut Fx, s: &Strike, you: &You, whole: bool) {
     let (c, dir) = (you.c, s.dir());
-    let face = -dir;
-    let mut gapes = Rex::at(c, dir, 1.05);
-    gapes.lean = 0.3;
-    gapes.neck = 0.9;
-    gapes.head = -0.35;
-    gapes.jaw = 1.45;
-    gapes.lid = 0.35;
-    gapes.slant = 1.0;
-    gapes.look = (0.8, -0.5);
-    gapes.arms = [0.6, 0.6];
-    let gapes = gapes.with(Rex::mouth, (c.0 + 2.2 * face, c.1 - 1.85));
+    // where the tip of your nose is by then
+    let nose = (c.0 + (SHY - 2.36) * dir, c.1 - 1.18);
+    let stands = Rex {
+        lean: 0.12,
+        neck: 0.55,
+        long: 1.1,
+        tail: 0.2,
+        feet: [(0.9, 0.0), (-0.5, 0.0)],
+        arms: [0.35, 0.35],
+        ..Rex::at(c, dir, 0.98)
+    };
+    let gapes = Rex {
+        head: 0.34,
+        neck: 0.75,
+        jaw: 1.75,
+        lid: 0.3,
+        slant: 1.0,
+        look: (0.8, -0.6),
+        ..stands
+    }
+    .with(Rex::mouth, (nose.0 + 0.6 * dir, nose.1 + 0.2));
     let out = Rex {
-        at: (gapes.at.0 - 7.0 * dir, gapes.at.1 - 0.6),
+        at: (gapes.at.0 - 6.0 * dir, gapes.at.1),
         jaw: 0.3,
+        head: 0.1,
         ..gapes
     };
     // it stops: the spark gets big, the brow goes up
     let sees = Rex {
-        lid: 0.12,
-        slant: -1.0,
-        spark: 1.4,
-        look: (0.8, -0.7),
+        lid: 0.0,
+        spark: 1.5,
+        look: (0.9, -0.5),
         ..gapes
     };
-    let mut shut = Rex {
+    let shut = Rex {
         jaw: 0.0,
-        head: -0.42,
-        neck: 1.5,
-        long: 1.2,
-        lean: 0.5,
-        lid: 0.3,
-        arms: [0.5, 0.75],
-        ..sees
-    };
-    let nose = (c.0 + 2.5 * face, c.1 - 1.6);
-    shut = shut.with(|r| r.arm(1).at((1.05, 0.05)), nose);
+        head: 0.0,
+        neck: 0.5,
+        lid: 0.0,
+        spark: 1.25,
+        look: (0.9, -0.1),
+        ..stands
+    }
+    .with(|r| r.sheet(SKULL).at((2.95, 0.3)), (nose.0 - 0.16 * dir, nose.1));
     let mut rex = if whole && you.gone > 2.0 {
         acts(
             out,
             &[
-                Key(1.65, 2.35, gapes),
-                Key(GAPES - 0.1, GAPES, sees),
-                Key(SHUTS - 0.2, SHUTS + 0.05, shut),
+                Key(1.7, 2.35, gapes),
+                Key(GAPES + 0.02, GAPES + 0.14, sees),
+                Key(SHUTS - 0.2, SHUTS, shut),
             ],
             s.b,
         )
     } else {
         // nobody to eat: it saw nothing, and it was not there; and then it is ashamed all the same
         let g = you.gone;
+        let ashamed = Rex {
+            lean: 0.45,
+            neck: 1.5,
+            long: 1.2,
+            jaw: 0.0,
+            ..sees
+        }
+        .with(|r| r.sheet(SKULL).at((0.0, 0.0)), (c.0 - 3.4 * dir, c.1 - 1.0));
         let away = Rex {
-            head: 0.55,
+            head: 0.6,
             neck: 1.9,
             look: (-0.6, 0.9),
             lid: 0.35,
+            slant: -1.0,
             spark: 1.0,
-            ..shut
+            ..ashamed
         };
         acts(
             out,
             &[
-                Key(g + 0.3, g + 0.85, Rex { jaw: 0.6, ..sees }),
+                Key(
+                    g + 0.3,
+                    g + 0.8,
+                    Rex {
+                        jaw: 0.5,
+                        head: -0.25,
+                        ..ashamed
+                    },
+                ),
                 Key(g + 0.95, g + 1.2, away),
             ],
             s.b,
         )
     };
     if whole && s.b > SHUTS {
-        // there, there
-        let u = (2.0 * (s.b - SHUTS - 0.1)).rem_euclid(1.0);
-        let on = s.on(3.1, 3.25);
-        rex.arms[1] += on * (0.35 * bump(u) - 0.1);
-        rex.lid = 0.3 + 0.7 * s.on(3.3, 3.5);
+        // there, there: once, with its nose
+        let nudge = bump(s.on(NUDGE - 0.2, NUDGE + 0.3));
+        rex.at.0 += (0.36 * nudge + 0.02 * sin(TAU * s.b)) * dir;
+        rex.lid = 0.85 * s.on(NUDGE - 0.1, NUDGE);
+        rex.slant = 0.0;
+        rex.tail += 0.2 * sin(TAU * 1.5 * s.b);
     }
-    let bare = Rex {
+    if whole && you.gone > 2.0 {
+        rex.draw(fx, MID + 1.2, MID + 1.2);
+        return;
+    }
+    Rex {
         armed: [true, false],
         ..rex
-    };
-    bare.draw(fx, MID + 1.2, MID + 1.2);
+    }
+    .draw(fx, MID + 1.2, MID + 1.2);
+    // the arm it does it with: it need not look
+    let g = you.gone;
+    let u = eio(s.on(g + 1.2, g + 1.5));
+    let from = rex.arm(1);
+    let rest = Sheet::new(from.o, dir, 1.05, -0.2 - 0.1 * u);
     let mut t = Heap::new();
-    if whole && you.gone > 2.0 {
-        little_arm(&mut t, &rex.arm(1), BONE);
-        t.draw(fx, MID + 1.5, MID + 1.5, 0.13, GREEN);
-    } else {
-        // the arm it does it with: it need not look
-        let g = you.gone;
-        let u = eio(s.on(g + 1.2, g + 1.5));
-        let from = rex.arm(1);
-        let rest = Sheet::new(from.o, dir, 1.05, -0.2 - 0.1 * u);
-        little_arm(&mut t, &rest, BONE);
-        t.draw(fx, MID + 1.5, MID + 1.5, 0.13, GREEN);
-        if s.b > g + 1.0 {
-            let hand = rest.at((1.35, 0.0));
-            let to = along(hand, (c.0, c.1 + 0.1), u);
-            parsley(
-                fx,
-                to,
-                1.05 * pop(s.on(g + 1.0, g + 1.2)) * (1.0 - s.on(3.95, 4.3)),
-                0.5 * dir,
-            );
-        }
+    little_arm(&mut t, &rest, BONE);
+    t.draw(fx, MID + 1.5, MID + 1.5, 0.13, GREEN);
+    if s.b > g + 1.0 {
+        let hand = rest.at((1.35, 0.0));
+        let to = along(hand, (c.0, c.1 + 0.1), u);
+        parsley(
+            fx,
+            to,
+            1.05 * pop(s.on(g + 1.0, g + 1.2)) * (1.0 - s.on(3.95, 4.3)),
+            0.5 * dir,
+        );
     }
 }
 
@@ -2608,11 +2956,14 @@ fn grease(fx: &mut Fx, s: &Strike) {
 
 // ---- Not This Time
 
-/// The burning rock and its cracks, its flames from the outside in, and the slate it lays bare.
+/// The burning rock and its cracks, its flames from the outside in, and the sandstone it lays bare: its face, its broken
+/// edge, and what is engraved in it.
 const ROCK: Col = hex(0x4a2a24);
 const EMBER: Col = hex(0xff6a1e);
 const FLAMES: [Col; 3] = [hex(0xff9a1a), hex(0xffd23a), hex(0xfff2a0)];
-const SLATE: Col = hex(0x3c4254);
+const SAND: Col = hex(0xe2b878);
+const SAND_LO: Col = hex(0x9a6432);
+const CARVED: Col = hex(0x6b3f1e);
 
 /// When its tail meets the rock, and when it is seen what became of you.
 const SWING: f64 = -1.0;
@@ -2622,6 +2973,7 @@ const DUG: f64 = 1.5;
 /// a fossil now, and it is not the T. rex.
 fn not_this_time(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    no_arm(fx, s, -3.6);
     let you = You::of(s);
     let (c, dir) = (you.c, s.dir());
     // where the tail meets the rock
@@ -2705,7 +3057,7 @@ fn not_this_time(fx: &mut Fx, s: &Strike) {
         s.seed + 2,
     );
     comes_down(fx, s, &you, hit);
-    if s.b > 2.1 {
+    if s.b > 1.6 {
         cheers(fx, s, &you);
     }
     strikes(
@@ -2917,14 +3269,15 @@ fn comes_down(fx: &mut Fx, s: &Strike, you: &You, hit: P) {
     // the smoke stands over it for a beat, and is gone
     for i in 0..9u64 {
         // (sooner gone where there is something to see sooner)
-        let quick = if you.gone < 0.5 { 0.55 } else { 1.0 };
+        let quick = if you.gone < 0.5 { 0.42 } else { 1.0 };
         let b0 = 0.3 + 0.07 * quick * i as f64;
         let u = s.on(b0, b0 + 1.15 * quick);
         if u <= 0.0 {
             continue;
         }
         let a = TAU * i as f64 / 9.0 + rnd(seed, 710 + i);
-        let p = polar(c, a, 0.5 + 1.6 * rnd(seed, 720 + i) + 1.0 * u);
+        let far = if you.gone < 0.5 { 1.9 } else { 0.5 };
+        let p = polar(c, a, far + 1.6 * rnd(seed, 720 + i) + 1.0 * u);
         fx.puff(
             up((p.0, p.1 - 1.2 * u), MID + 2.0),
             1.25 + 0.5 * rnd(seed, 730 + i),
@@ -2935,8 +3288,8 @@ fn comes_down(fx: &mut Fx, s: &Strike, you: &You, hit: P) {
     }
 }
 
-/// The slab of slate round the page point `at`, `k` big, with your fossil in it; `over` (0 to 1) is how far it has gone
-/// over on its face.
+/// The slab of sandstone round the page point `at`, `k` big, with your fossil in it; `over` (0 to 1) is how far it has
+/// gone over on its face.
 fn slab_of(fx: &mut Fx, s: &Strike, you: &You, at: P, k: f64, over: f64, dir: f64) {
     if k < 0.03 {
         return;
@@ -2948,83 +3301,102 @@ fn slab_of(fx: &mut Fx, s: &Strike, you: &You, at: P, k: f64, over: f64, dir: f6
         at.1 - 1.3 * bump(over) + 0.06 * ring(s.since(DUG), 9.0, 0.3) * f64::from(back),
     );
     let p = |x: f64, y: f64| (at.0 + k * dir * x, at.1 - k * v * y);
-    const EDGE: [P; 12] = [
-        (-1.75, -1.5),
-        (-1.9, -0.3),
-        (-1.65, 0.85),
-        (-1.8, 1.55),
-        (-0.8, 1.95),
-        (0.7, 1.75),
-        (2.1, 1.98),
-        (3.35, 1.5),
-        (3.2, 0.3),
-        (3.5, -0.8),
-        (3.0, -1.75),
-        (0.2, -1.9),
+    // broken out of the ground, not cut: no two of its edges are alike
+    const EDGE: [P; 19] = [
+        (-1.45, -1.75),
+        (-1.95, -1.2),
+        (-1.7, -0.55),
+        (-2.1, 0.1),
+        (-1.75, 0.75),
+        (-1.95, 1.35),
+        (-1.2, 1.75),
+        (-0.7, 1.6),
+        (0.0, 2.05),
+        (0.75, 1.75),
+        (1.5, 2.0),
+        (2.3, 1.55),
+        (3.15, 1.7),
+        (3.2, 0.95),
+        (3.7, 0.35),
+        (3.3, -0.35),
+        (3.55, -1.15),
+        (2.6, -1.8),
+        (0.6, -2.05),
     ];
-    let line = |by: f64| -> Vec<P> {
-        (EDGE.iter())
-            .map(|&(x, y)| p(x + by * (x - 0.8).signum(), y + by * y.signum()))
-            .collect()
-    };
+    let line = |by: f64| -> Vec<P> { EDGE.iter().map(|&(x, y)| p(0.8 + by * (x - 0.8), by * y)).collect() };
     let mut t = Tool::new(Place::page(LOW));
-    let thick: Vec<P> = line(0.14).iter().map(|q| (q.0, q.1 + 0.34 * k)).collect();
-    t.slab(&thick, mix(SLATE, INK, 0.5));
-    t.slab(&line(0.14), CREAM).flat().slab(&line(-0.06), SLATE);
+    let thick: Vec<P> = line(1.0).iter().map(|q| (q.0, q.1 + 0.42 * k)).collect();
+    t.slab(&thick, SAND_LO);
+    t.slab(&line(1.0), mix(SAND, WHITE, 0.45))
+        .flat()
+        .slab(&line(0.93), SAND)
+        .flat();
+    // its grain: a chip out of it here and there
+    for (x, y, r) in [
+        (-1.35, 1.2, 0.13),
+        (3.0, -1.0, 0.15),
+        (2.7, 1.25, 0.1),
+        (-1.3, -1.15, 0.1),
+        (0.9, -1.65, 0.11),
+    ] {
+        t.oval(p(x, y), r * k, 0.7 * r * k * v, SAND_LO).flat();
+    }
     let head = p(0.0, 0.0);
-    let bone = |t: &mut Tool, at: P, r: f64, col: Col| {
-        t.oval(at, r * k, r * k * v, col).flat();
-    };
     // the rest of you: a spine, ribs up and down, and a fin at the end; from behind it only stands out a little
     let (col, side) = if back {
-        (mix(SLATE, WHITE, 0.4), -1.0)
+        (mix(SAND, WHITE, 0.45), -1.0)
     } else {
-        (CREAM, 1.0)
+        (BONE, 1.0)
     };
     let q = |x: f64, y: f64| p(0.8 + side * (x - 0.8), y);
-    let stroke = |t: &mut Tool, pts: &[P], r0: f64, r1: f64| {
-        let pts: Vec<P> = pts.iter().map(|&(x, y)| q(x, y)).collect();
-        t.taper(&pts, r0 * k, r1 * k, col).flat();
-    };
-    stroke(&mut t, &[(1.0, 0.0), (1.8, 0.08), (2.6, 0.0)], 0.16, 0.12);
-    for (x, l) in [(1.32, 1.0), (1.78, 0.82), (2.22, 0.56)] {
+    let mut bones: Vec<(Vec<P>, f64, f64)> = vec![(vec![(0.9, 0.0), (1.8, 0.08), (2.7, 0.0)], 0.17, 0.13)];
+    for (x, l) in [(1.36, 1.05), (1.82, 0.85), (2.26, 0.58)] {
         for y in [-1.0, 1.0] {
-            stroke(
-                &mut t,
-                &[(x - 0.05, 0.05), (x + 0.08, 0.6 * y * l), (x + 0.26, y * l)],
-                0.13,
-                0.1,
-            );
+            bones.push((
+                vec![(x - 0.05, 0.05), (x + 0.08, 0.6 * y * l), (x + 0.26, y * l)],
+                0.14,
+                0.11,
+            ));
         }
     }
-    stroke(&mut t, &[(3.0, 0.62), (2.62, 0.0), (3.0, -0.62)], 0.15, 0.15);
-    if you.gone >= 0.5 {
-        bone(&mut t, head, 1.12, CREAM);
-        bone(&mut t, head, 1.0, mix(SLATE, INK, 0.4));
-    } else if !back {
-        // where you were: a round hollow, its lower edge in the light
-        bone(&mut t, head, 1.12, CREAM);
-        bone(&mut t, head, 1.02, mix(SLATE, INK, 0.65));
-        t.oval(
-            (head.0, head.1 + 0.12 * k),
-            0.82 * k,
-            0.82 * k * v,
-            mix(SLATE, INK, 0.4),
-        )
-        .flat();
-        for x in [-0.36, 0.36] {
-            t.oval((head.0 + x * k, head.1 - 0.12 * k), 0.26 * k, 0.3 * k * v, CREAM)
-                .flat();
+    bones.push((vec![(3.05, 0.62), (2.68, 0.0), (3.05, -0.62)], 0.16, 0.16));
+    // (all of it sunk in the stone: a dark rim, then the bone)
+    for (rim, col) in [(0.1, CARVED), (0.0, col)] {
+        for (pts, r0, r1) in &bones {
+            let pts: Vec<P> = pts.iter().map(|&(x, y)| q(x, y)).collect();
+            t.taper(&pts, (r0 + rim) * k, (r1 + rim) * k, col).flat();
         }
-    } else {
-        // from behind: as round, and no face
-        t.oval(q(0.0, 0.0), 1.12 * k, 1.12 * k * v, col);
+        t.oval(q(0.0, 0.0), (1.08 + rim) * k, (1.08 + rim) * k * v, col).flat();
+    }
+    if !back {
+        // where you are, or were: a round hollow
+        t.oval(head, 0.98 * k, 0.98 * k * v, CARVED).flat();
+        if you.gone < 0.5 {
+            t.oval(
+                (head.0, head.1 + 0.14 * k),
+                0.8 * k,
+                0.76 * k * v,
+                mix(CARVED, SAND, 0.3),
+            )
+            .flat();
+            for x in [-0.36, 0.36] {
+                t.oval((head.0 + x * k, head.1 - 0.12 * k), 0.26 * k, 0.3 * k * v, BONE)
+                    .flat();
+            }
+        }
     }
     fx.tool(t);
     if you.plays(s.b) {
-        let look = if s.b < 2.35 { (0.0, -0.9) } else { (-0.9 * dir, 0.1) };
+        // (alive all the same: it blinks, it sees who is standing there, and it has nothing to say to that)
+        let look = if s.b < 2.35 {
+            (0.0, 0.0)
+        } else if s.b < 3.35 {
+            (-0.95 * dir, -0.2)
+        } else {
+            (0.0, 0.0)
+        };
         let mut eyes = you.eyes(look);
-        eyes.open = s.on(DUG + 0.35, DUG + 0.5) * (1.0 - bump(s.on(2.2, 2.4)));
+        eyes.open = s.on(DUG + 0.35, DUG + 0.5) * (1.0 - bump(s.on(2.2, 2.4))) * (1.0 - 0.5 * s.on(3.35, 3.5));
         eyes.wide = 1.15;
         you.act(fx, head, 0.92 * k.max(0.3), 0.0, 0.0, Some(eyes));
     }
@@ -3033,33 +3405,53 @@ fn slab_of(fx: &mut Fx, s: &Strike, you: &You, at: P, k: f64, over: f64, dir: f6
 /// It has come to look at the hole: this time it was somebody else. Up go its arms, both of them, as far as they go.
 fn cheers(fx: &mut Fx, s: &Strike, you: &You) {
     let (c, dir) = (you.c, s.dir());
-    let stand = (c.0 - 5.7 * dir, c.1 + 2.3);
-    let u = eo(s.on(2.15, 2.75));
+    // (with nobody left to look at, it is it that must be seen: nearer, all of its laugh in the picture, and half a beat
+    // sooner, before the camera goes on)
+    let (stand, k, b) = if you.gone < 0.5 {
+        ((c.0 - 3.2 * dir, c.1 + 3.0), 0.7, s.b + 0.5)
+    } else {
+        ((c.0 - 5.0 * dir, c.1 + 2.5), 0.85, s.b)
+    };
+    let u = eo(seg(b, 2.15, 2.75));
     let mut r = Rex::at(
         (stand.0 - 5.0 * dir * (1.0 - u), stand.1),
         dir,
-        0.92 * pop(s.on(2.1, 2.3)),
+        k * pop(seg(b, 2.1, 2.3)),
     );
     r.lean = 0.7;
     r.neck = 1.4;
     r.head = -0.3;
     r.jaw = 0.1;
     r.look = (0.8, -0.6);
-    r.walk(5.5 * u, 1.5, 1.0 - s.on(2.55, 2.75));
+    r.walk(5.5 * u, 1.5, 1.0 - seg(b, 2.55, 2.75));
+    // (its head right back, its eyes shut, its jaws wide: haha)
     let glad = Rex {
-        lean: 0.98,
-        neck: 2.05,
-        head: 0.8,
-        jaw: 1.1,
-        hip: (0.0, 2.4),
-        arms: [0.75, 1.15],
-        look: (0.3, 0.6),
-        tail: 0.2,
+        lean: 0.85,
+        neck: 2.0,
+        long: 1.15,
+        head: 1.0,
+        jaw: 1.25,
+        lid: 0.75,
+        slant: -1.2,
+        hip: (0.0, 2.2),
+        arms: [0.95, 1.35],
+        tail: 0.3,
         ..r
     };
-    r = acts(r, &[Key(2.8, 3.0, glad)], s.b);
-    let hop = bump(s.on(3.0, 3.22)) + 0.6 * bump(s.on(3.25, 3.45));
-    r.at.1 -= 0.45 * hop;
+    r = acts(r, &[Key(2.8, 3.0, glad)], b);
+    // it shakes with it: shoulders, jaw and arms, four times a beat
+    let laughs = seg(b, 2.98, 3.05) * (1.0 - s.on(3.85, 4.05));
+    let ha = bump((4.0 * (s.b - 3.0)).rem_euclid(1.0));
+    r.hip.1 += 0.3 * laughs * ha;
+    r.lean += 0.07 * laughs * ha;
+    r.head -= 0.14 * laughs * ha;
+    r.jaw -= 0.55 * laughs * ha;
+    for (i, a) in r.arms.iter_mut().enumerate() {
+        *a += (0.35 + 0.1 * i as f64) * laughs * ha;
+    }
+    for (i, bent) in r.ribs.iter_mut().enumerate() {
+        *bent = 0.5 * laughs * ha * (1.0 - 0.1 * i as f64);
+    }
     r.k *= 1.0 - ei(s.on(3.95, 4.25));
     // (before all of it: these arms are easily missed)
     Rex { armed: [false; 2], ..r }.draw(fx, LOW, MID + 1.0);

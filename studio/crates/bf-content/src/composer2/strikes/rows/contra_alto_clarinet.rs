@@ -20,6 +20,23 @@ const ROLLS_OFF: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.8, 0.1
 const OVER: &[Way] = &[Way::Slide(1200.0), Way::Hairpin(1.0, 0.4)];
 /// It sees what hangs on its back.
 const OH: &[Way] = &[Way::Slide(200.0), Way::Staccato];
+/// The little shredder rolls up.
+const ROLLS_UP: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.1, 0.8)];
+/// A washing line that snaps taut, and hums; the wind in it, from one side and from the other; wet linen in the face.
+const TWANGS: &[Way] = &[
+    Way::Tech(Technique::Slap),
+    Way::Slide(500.0),
+    Way::Wobble(90.0, 11.0),
+    Way::Hairpin(1.0, 0.12),
+];
+const SAGGING: &[Way] = &[Way::Wobble(60.0, 8.0), Way::Slide(-300.0), Way::Hairpin(0.4, 0.9)];
+const WIND_UP: &[Way] = &[Way::Tech(Technique::AirTone), Way::Slide(500.0), Way::Hairpin(0.2, 1.0)];
+const WIND_DOWN: &[Way] = &[
+    Way::Tech(Technique::AirTone),
+    Way::Slide(-500.0),
+    Way::Hairpin(1.0, 0.3),
+];
+const SLAPS_WET: &[Way] = &[Way::Tech(Technique::Slap), Way::Fall(-400.0)];
 /// A line on a chart: a step up; and all the way down.
 const STEP: &[Way] = &[Way::Scoop(-150.0), Way::Hairpin(0.6, 1.0)];
 const PLUNGES: &[Way] = &[Way::Slide(-2400.0), Way::Hairpin(1.0, 0.7)];
@@ -37,6 +54,11 @@ const SAILS: &[Way] = &[
     Way::Hairpin(0.8, 0.2),
 ];
 const FLATTENS: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(-150.0), Way::Hairpin(1.0, 0.15)];
+const SLIPS_OFF: &[Way] = &[
+    Way::Tech(Technique::AirTone),
+    Way::Slide(-400.0),
+    Way::Hairpin(0.8, 0.2),
+];
 /// A box on the floor; and leaves that tremble.
 const SLIDES_IN: &[Way] = &[Way::Tech(Technique::AirTone), Way::Slide(300.0), Way::Hairpin(0.3, 1.0)];
 const TREMBLES: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.6, 0.2)];
@@ -49,11 +71,12 @@ const STEEL: &[Way] = &[
     Way::Hairpin(1.0, 0.1),
 ];
 
-/// The paperclip is bent, and bent, and off it goes; and click, a tie: how smart.
+/// The paperclip is bent, and bent, and off it goes; something rolls up; and click, a tie: how smart.
 const TIE_WIND: &[N] = &[
     n(-4.0, 0.2, C(0)).by(BENDS),
     n(-3.5, 0.2, C(1)).by(BENDS),
     n(-3.0, 0.5, C(1)).by(THROWN),
+    n(-1.9, 0.75, L(0)).by(ROLLS_UP).db(-6.0),
     n(-1.0, 0.12, C(2)).by(STOP),
     n(-0.8, 0.2, C(3)).by(STOP),
 ];
@@ -65,12 +88,13 @@ const TARGET_WIND: &[N] = &[
     n(-1.0, 0.18, C(0)),
     n(-0.8, 0.28, C(2)),
 ];
-/// The same; and it is pinned to its mat: clack.
-const MAT_WIND: &[N] = &[
+/// The same; and click, it is pegged to the washing line, which sags.
+const LINE_WIND: &[N] = &[
     n(-4.0, 0.2, C(0)).by(BENDS),
     n(-3.5, 0.2, C(1)).by(BENDS),
     n(-3.0, 0.5, C(1)).by(THROWN),
-    n(-1.0, 0.2, C(-1)).by(SLAP),
+    n(-1.0, 0.12, C(3)).by(SLAP),
+    n(-0.85, 0.33, C(1)).by(SAGGING).db(-2.0),
 ];
 
 pub(super) const ROWS: [Row; 1] = [row(
@@ -101,8 +125,9 @@ pub(super) const ROWS: [Row; 1] = [row(
             n(2.5, 0.7, L(0)).by(ROLLS_OFF).db(-6.0),
         ]),
         // IN A MEETING: the table: clack; a tie; and the line on the chart goes up, and up, and up, and up, and all look up with it;
-        // all the way down, and it has you: clack. Somebody snores; its mouth falls shut: clack; and snores on; the mug looks at
-        // you, and away. With nobody in the tie: the mug moves up a seat, tock, tock
+        // all the way down, and it has you; tock, once more on your head. Somebody snores; its mouth falls shut: clack; and snores
+        // on; and hop, tock: the mug has moved a seat away. With nobody in the tie: the mug leans over, creak; there is nobody in
+        // it; and the tie falls down
         own(
             &[
                 n(-4.0, 0.3, L(0)).with(&[C(0)]).by(SLAP),
@@ -112,22 +137,26 @@ pub(super) const ROWS: [Row; 1] = [row(
                 n(-1.5, 0.35, S(3)).by(STEP).db(1.0),
                 n(-1.0, 0.48, S(4)).by(STEP).db(2.0),
             ],
-            &[&[
-                n(0.0, 0.42, C(3)).with(&[C(0)]).by(PLUNGES),
-                n(0.45, 0.2, L(0)).by(SLAP),
-            ]],
+            &[&[n(0.0, 0.42, C(3)).with(&[C(0)]).by(PLUNGES)]],
         )
         .act(&[
+            n(1.0, 0.14, C(3)).by(STOP),
             n(1.45, 0.45, C(0)).by(SNORES_IN).db(2.0),
             n(2.0, 0.16, C(2)).by(SLAP),
-            n(2.45, 0.45, C(0)).by(SNORES_OUT).db(2.0),
-            n(3.0, 0.1, C(1)).by(CLICK).db(4.0),
-            n(3.42, 0.1, C(2)).by(CLICK).db(4.0),
+            n(2.2, 0.42, C(0)).by(SNORES_OUT).db(2.0),
+            n(2.7, 0.24, C(1)).by(RISES),
+            n(3.0, 0.14, C(0)).by(SLAP),
+            n(3.45, 0.1, C(2)).by(CLICK).db(4.0),
         ])
-        .alone(&[n(1.5, 0.14, C(-1)).by(SLAP), n(1.8, 0.14, C(0)).by(SLAP).db(-3.0)]),
-        // PINK SLIP: a sheet of paper sails down, left, right, left, right; it lies on you, and weighs a ton; a box slides in, and off
-        // you shuffle in it; ting: somebody new; back you shuffle; out with it. With you gone it sits there already: ting; sees
-        // the box; hop, behind the plant; and the leaves tremble
+        .alone(&[
+            n(0.75, 0.4, C(-1)).by(PULLS),
+            n(1.5, 0.2, S(6)).by(OH).db(-2.0),
+            n(1.95, 0.12, C(3)).by(STOP),
+            n(2.2, 0.2, L(1)).by(SLAP),
+        ]),
+        // PINK SLIP: a sheet of paper sails down, left, right, left, right; it lies on you, and weighs a ton; it slips off; a box
+        // comes up round you: clonk; and you shuffle off in it, tap tap, tap tap; ting: somebody new; tap; and hop, home. With you
+        // gone it sits there already: ting; and hop, clonk: it has your plant, too, and the leaves tremble
         own(
             &[
                 n(-4.0, 0.85, C(3)).by(SAILS),
@@ -138,7 +167,7 @@ pub(super) const ROWS: [Row; 1] = [row(
             &[
                 &[
                     n(0.0, 0.16, L(0)).with(&[C(-1), C(1)]).by(SLAP),
-                    n(0.17, 1.1, L(0)).by(FLATTENS),
+                    n(0.17, 0.65, L(0)).by(FLATTENS),
                 ],
                 &[
                     n(0.0, 0.16, L(1)).with(&[C(-1)]).by(SLAP),
@@ -147,24 +176,24 @@ pub(super) const ROWS: [Row; 1] = [row(
             ],
         )
         .act(&[
-            n(0.72, 0.25, C(0)).by(SLIDES_IN).db(2.0),
-            n(1.75, 0.12, L(2)).by(STAC),
-            n(1.92, 0.12, L(1)).by(STAC),
-            n(2.08, 0.12, L(2)).by(STAC).db(-1.0),
-            n(2.25, 0.12, L(1)).by(STAC).db(-2.0),
+            n(0.85, 0.35, C(1)).by(SLIPS_OFF).db(2.0),
+            n(1.22, 0.25, C(0)).by(SLIDES_IN).db(2.0),
+            n(1.5, 0.16, L(1)).by(SLAP),
+            n(1.8, 0.1, L(2)).by(STAC),
+            n(1.92, 0.1, L(1)).by(STAC),
+            n(2.28, 0.1, L(2)).by(STAC),
+            n(2.4, 0.09, L(1)).by(STAC),
             n(2.5, 0.12, T(1)).by(STOP),
             n(2.65, 0.14, T(0)).by(STOP),
-            n(3.0, 0.1, L(1)).by(STAC),
-            n(3.13, 0.1, L(2)).by(STAC),
-            n(3.26, 0.16, C(0)).by(SLAP).hard(),
-            n(3.45, 0.4, C(3)).by(DROPS),
+            n(2.9, 0.1, L(2)).by(STAC).db(-1.0),
+            n(3.7, 0.25, C(1)).by(RISES),
         ])
         .alone(&[
-            n(0.5, 0.12, T(1)).by(STOP),
-            n(0.65, 0.14, T(0)).by(STOP),
-            n(0.9, 0.3, C(0)).by(SLIDES_IN).db(2.0),
-            n(1.45, 0.25, C(2)).by(RISES),
-            n(1.9, 0.6, C(2)).by(TREMBLES).db(-4.0),
+            n(0.7, 0.12, T(1)).by(STOP),
+            n(0.85, 0.14, T(0)).by(STOP),
+            n(1.15, 0.3, C(1)).by(RISES),
+            n(1.5, 0.16, C(-1)).by(SLAP).hard(),
+            n(1.7, 0.6, C(2)).by(TREMBLES).db(-4.0),
         ]),
         // DESK TOY: a wire as thick as you, bent into a stand; clink, clink, clink, on their strings; the last ball is drawn back, and
         // held. CLACK, CLACK, CLACK: out flies the last; CLACK, the other end; all of them at once; tick, tick, tick. Through a gap
@@ -204,7 +233,7 @@ pub(super) const ROWS: [Row; 1] = [row(
 )
 .again(&[
     // THE TARGET: thock, do; thock, mi; thock, sol: a chord, a pencil at a time, and nearer; oh; and the last one in the middle,
-    // and it quivers. With nobody before it the target gets that one all the same
+    // and it quivers. Where the first one is enough the target gets the last one all the same
     own(TARGET_WIND, &[&[n(0.0, 0.2, C(0)).with(&[L(0)]).by(SLAP)]])
         .act(&[
             n(1.0, 0.18, C(1)).by(SLAP),
@@ -217,29 +246,24 @@ pub(super) const ROWS: [Row; 1] = [row(
             n(1.5, 0.16, C(3)).with(&[C(0)]).by(SLAP).hard(),
             n(1.68, 0.5, C(3)).by(QUIVERS).db(-3.0),
         ]),
-    // YOUR OWN MAT: whack; hop, whack; and round, and round, hop and whack, hop and whack, faster and faster; oh dear; and it
-    // folds up over you. With nobody to swat it goes round by itself, whack, itself, and lies down
-    own(MAT_WIND, &[&[n(0.0, 0.2, C(-1)).with(&[L(0)]).by(SLAP)]])
+    // THE WASHING LINE: twang, up it snaps, and you hang on it; the wind; the wind the other way, and wet drawers in the face;
+    // ping, the clip lets go; down you come, the drawers on your head; the sock comes down, too: slap; and a drop. With nobody
+    // on it: the drawers swing; the clip opens; and shuts, clack, on nothing
+    own(LINE_WIND, &[&[n(0.0, 0.42, C(1)).with(&[L(0)]).by(TWANGS)]])
         .act(&[
-            n(0.55, 0.14, C(2)).by(STAC),
-            n(1.0, 0.18, L(0)).by(SLAP),
-            n(1.4, 0.14, C(2)).by(STAC),
-            n(1.7, 0.14, L(2)).by(SLAP),
-            n(1.95, 0.12, C(2)).by(STAC),
-            n(2.17, 0.12, L(2)).by(SLAP),
-            n(2.36, 0.12, C(2)).by(STAC),
-            n(2.53, 0.12, L(2)).by(SLAP),
-            n(2.69, 0.11, C(2)).by(STAC),
-            n(2.84, 0.11, L(2)).by(SLAP),
-            n(3.05, 0.5, C(0)).by(SIGH),
-            n(3.6, 0.2, L(0)).by(SOFT).db(-4.0),
+            n(0.6, 0.4, C(1)).by(WIND_UP).db(2.0),
+            n(1.15, 0.33, C(2)).by(WIND_DOWN).db(2.0),
+            n(1.5, 0.22, L(2)).with(&[C(1)]).by(SLAPS_WET).hard(),
+            n(2.25, 0.14, T(1)).by(STOP),
+            n(2.5, 0.2, L(0)).by(SLAPS_WET),
+            n(2.75, 0.23, C(2)).by(FALLS),
+            n(3.0, 0.22, L(1)).with(&[C(0)]).by(SLAPS_WET).hard(),
+            n(3.8, 0.08, C(3)).by(STOP).db(-4.0),
         ])
         .alone(&[
-            n(0.55, 0.14, C(2)).by(STAC),
-            n(0.8, 0.14, L(2)).by(SLAP),
-            n(1.03, 0.12, C(2)).by(STAC),
-            n(1.22, 0.12, L(2)).by(SLAP),
-            n(1.5, 0.2, L(0)).with(&[C(0)]).by(SLAP).hard(),
-            n(2.05, 0.4, C(-1)).by(SAGS).db(-4.0),
+            n(0.65, 0.35, C(1)).by(WIND_UP).db(2.0),
+            n(1.02, 0.12, C(2)).by(BENDS),
+            n(1.5, 0.14, C(3)).with(&[L(1)]).by(SLAP).hard(),
+            n(1.66, 0.45, C(3)).by(QUIVERS).db(-4.0),
         ]),
 ])];

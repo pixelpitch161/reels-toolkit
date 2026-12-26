@@ -1,27 +1,31 @@
 //! GLOCKENSPIEL's show ([`Show`]): its four attacks as Bar Fight's page draws them. It has one little striped mallet
 //! with a gold head, and that is a person: it taps, ting, waits, leans in to listen, and then it is far too much.
 //!
-//! - Ordinary, Just a tap (curve, area (small)): it hops off its own glass and gives the enemy a tap. Three endings:
+//! - Ordinary, Just a tap (curve, area (small)): it flies out of its own ball in a wide curve and gives the enemy a
+//!   tap. Three endings:
 //!   (1) a ketchup bottle upside down over the enemy: a tap, nothing, a tap, one drop; the enemy looks up into its
-//!   neck, and out comes all of it. Two eyes open in the heap, and there is one more drop.
-//!   (2) the enemy is on vibrate: like a phone on a table it buzzes along with its mat, sees the edge coming, and hangs
-//!   over it.
-//!   (3) the enemy opens like a locket, on a hinge, and there stands its instrument with nothing on. It pulls itself
-//!   shut.
+//!   neck, and out comes all of it. Two eyes open in the heap, and the last drop is its clown's nose, which bursts.
+//!   (2) the reflex: the enemy has one long leg, and this is the doctor's little hammer. A tap on the knee, nothing; a
+//!   tap, nothing; and then the leg kicks the enemy in the face, and does it again, and kicks the mallet out of the
+//!   picture.
+//!   (3) the enemy is a nesting doll: its glass opens across the middle, and in it sits the enemy, smaller, and in that
+//!   one a smaller one, and so on; the lids lie in a row below. They all jump back on, the last one upside down.
 //! - LV2, ONE MORE TAP (giant): out of a block of glass it taps a splendid clear giraffe, whose belly is the enemy. It
-//!   steps back, all admire it, and it gives it one more tap.
+//!   steps back, all admire it, and it gives it one more tap. It sets the top of the giraffe's head on the enemy's.
 //! - LV3, TOWN HALL (3 shots): the enemy is the bell of a town clock; two painted wooden men come out of their doors
-//!   and strike it, one from each side; one of them misses and hits the other. Then both swing with all they have.
-//! - LOW, HAIRLINE (every ball): it taps the page, and there is a small crack. The crack thinks, goes hunting, gets
-//!   every enemy from behind, and then takes a piece of the page with it.
+//!   and strike it, one from each side; one of them misses and hits the other. Then both swing with all they have, and
+//!   fall over.
+//! - LOW, HAIRLINE (every ball): it taps the page, and there is a small crack with two eyes at its front end. It
+//!   thinks, goes hunting, runs round the enemy and gets it from behind, and then the others; it comes back and closes
+//!   the circle, and the disc of page in it drops out, with whoever sits on it.
 //!
 //! From Boxing: only the mallet's two colours. New: the rest.
 
-use super::parts::{CREAM, CREAM_LO, Eyes, STEEL, STEEL_LO};
+use super::parts::{CREAM, CREAM_LO, Eyes};
 use bf_barfight::HitKind;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin, smooth,
+    rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wants, blob, hex, mix,
@@ -30,14 +34,18 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(just_a_tap).hit(QUIET),
-    lv2: Act::new(one_more_tap).marks(crumbs).hit(QUIET).cold(),
-    lv3: Act::new(town_hall).marks(dial).hit(DONG).cold(),
+    ordinary: Act::new(just_a_tap).hit(QUIET).camera(Wants::Foes(2.5), -2.25, -0.5),
+    lv2: Act::new(one_more_tap)
+        .marks(crumbs)
+        .hit(QUIET)
+        .cold()
+        .camera(Wants::Foes(3.7), -2.25, -1.5),
+    lv3: Act::new(town_hall).marks(flakes).hit(DONG).cold(),
     low: Act::new(hairline)
         .marks(crack_stays)
         .hit(QUIET)
         .cold()
-        .camera(Wants::Foot(9.0), 2.2, 3.6),
+        .camera(Wants::Foes(2.6), 1.5, 3.6),
     wears: None,
 };
 
@@ -72,10 +80,8 @@ const CYAN: Col = hex(0x00a0c8);
 struct You {
     c: P,
     ball: Option<usize>,
-    /// Whether it is gone with the blow on the one, and whether a dome took that.
-    gone: bool,
-    domed: bool,
-    side: usize,
+    /// The beat of the blow that bursts it, if one does.
+    gone: Option<f64>,
     /// Its glass, and the dark one of its lids.
     glass: Col,
     lid: Col,
@@ -100,13 +106,10 @@ fn you(s: &Strike) -> You {
     You {
         c,
         ball: first.map(|b| b.ball),
-        gone: first.is_some_and(|b| b.popped),
-        domed: first.is_some_and(|b| b.shielded),
-        side: if first.is_some_and(|b| b.friendly) {
-            s.side
-        } else {
-            1 - s.side
-        },
+        gone: first.and_then(|f| {
+            let last = s.blows.iter().find(|b| b.ball == f.ball && b.popped);
+            last.map(|b| 0.5 * b.slot as f64)
+        }),
         glass,
         lid: mix(glass, INK, 0.4),
     }
@@ -189,17 +192,7 @@ impl Mallet {
         (self.bend * u * u, TALL * u)
     }
 
-    /// Its head's middle, on the page.
-    fn head(&self) -> P {
-        self.place().point(self.stick(1.0))
-    }
-
     fn draw(&self, fx: &mut Fx) {
-        self.tinted(fx, 0.0);
-    }
-
-    /// The same, `pale` toward white: an after-image.
-    fn tinted(&self, fx: &mut Fx, pale: f64) {
         if self.k < 0.05 {
             return;
         }
@@ -227,9 +220,6 @@ impl Mallet {
             .flat()
             .oval((c.0 - 0.17, c.1 + 0.18), 0.17, 0.13, WHITE)
             .flat();
-        if pale > 0.0 {
-            t.tint(WHITE, pale);
-        }
         fx.tool(t);
     }
 }
@@ -263,29 +253,44 @@ fn ting(fx: &mut Fx, at: P, way: f64, age: f64) {
     }
 }
 
-/// It hops off its own glass, which rings, over to `foot`, head over heels, and stands there leaning by `lean`: from
-/// the beat -4 to -3.3.
-fn comes(fx: &mut Fx, s: &Strike, foot: P, lean: f64) -> Mallet {
+/// It flies out of its own ball, which rings, over to `foot` in a wide curve, head over heels, and stands there leaning
+/// by `lean`: from the beat -4 to `lands`.
+fn comes(fx: &mut Fx, s: &Strike, foot: P, lean: f64, lands: f64) -> Mallet {
     fx.no_launch();
     let since = s.since(-4.0);
     fx.pose(
         s.who,
         Pose {
-            squash: -0.22 * fade(since, 0.22) + 0.1 * ring(since, 5.0, 0.4),
+            squash: -0.28 * fade(since, 0.22) + 0.14 * ring(since, 5.0, 0.4),
             way: PI / 2.0,
             ..Pose::REST
         },
     );
-    ting(fx, (s.me.0, s.me.1 - 0.9), -PI / 2.0, since);
-    let from = (s.me.0, s.me.1 - 0.8);
-    let u = s.on(-3.92, -3.3);
-    let lands = fade(s.since(-3.3), 0.18);
-    Mallet {
-        h: MID + 0.7 + 3.0 * bump(u),
-        bend: 0.35 * ring(s.since(-3.3), 4.0, 0.35),
-        k: pop(s.on(-4.25, -3.85)) * (1.0 - 0.1 * lands),
-        ..Mallet::at(along(from, foot, eio(u)), (lean + s.dir() * TAU) * eio(u))
+    let u = s.on(-3.95, lands);
+    let far = dist(s.me, foot);
+    let mid = along(s.me, foot, 0.42);
+    let way = curve(s.me, (mid.0, mid.1 - 0.6 * far), foot, 24);
+    let u_ = 0.35 * u + 0.65 * eio(u);
+    let (at, _) = along_path(&way, u_);
+    let lands_ = fade(s.since(lands), 0.18);
+    let m = Mallet {
+        h: MID + 0.9 + 2.6 * bump(u),
+        bend: 0.35 * ring(s.since(lands), 4.0, 0.35),
+        k: lerp(0.15, 1.0, eo(s.on(-4.0, -3.7))) * f64::from(s.b >= -4.0) * (1.0 - 0.1 * lands_),
+        ..Mallet::at(at, lerp(0.0, lean + s.dir() * TAU, u_))
+    };
+    if u > 0.0 && u < 1.0 {
+        // the curve it flies hangs in the air behind it
+        let from = (u_ - 0.3).max(0.0);
+        let trail: Vec<(P, f64)> = (0..=12)
+            .map(|i| f64::from(i) / 12.0)
+            .map(|k| (along_path(&way, lerp(from, u_, k)).0, 0.13 * k * (1.0 - u)))
+            .map(|(p, w)| ((p.0, p.1 - 1.2), w))
+            .collect();
+        fx.band(MID + 0.7, trail, WHITE, 0.0, false, 0.85);
     }
+    ting(fx, (s.me.0, s.me.1 - 0.9), -PI / 2.0, since);
+    m
 }
 
 /// And off it hops again at the beat `from`, over the page to `way`.
@@ -311,8 +316,8 @@ fn home(s: &Strike) -> f64 {
 fn just_a_tap(fx: &mut Fx, s: &Strike) {
     match s.nth % 3 {
         0 => ketchup(fx, s),
-        1 => on_vibrate(fx, s),
-        _ => all_apart(fx, s),
+        1 => reflex(fx, s),
+        _ => dolls(fx, s),
     }
 }
 
@@ -323,6 +328,9 @@ const SAUCE: Col = hex(0xe8421a);
 const SAUCE_LO: Col = hex(0x9c1c0c);
 const SAUCE_HI: Col = hex(0xff8a52);
 const GLOSS: Col = hex(0xfff0e2);
+/// The tomato painted on the bottle.
+const TOMATO: Col = hex(0xe02c1c);
+const LEAF: Col = hex(0x2f8f3a);
 /// The bottle's clear glass.
 const CLEAR: Col = hex(0xe2f4ee);
 
@@ -388,6 +396,18 @@ fn bottle(fx: &mut Fx, at: P3, roll: f64, full: f64) {
         .bar(-0.2, 0.55, -0.05, 1.35, WHITE)
         .flat();
     t.bar(-0.5, 0.0, 0.5, 0.3, CLEAR);
+    // a tomato is painted on it, upside down as the bottle is
+    let (x, y) = (0.12, 3.12);
+    t.oval((x, y), 0.68, 0.74, CREAM)
+        .flat()
+        .oval((x, y + 0.06), 0.52, 0.48, TOMATO)
+        .oval((x - 0.2, y + 0.22), 0.12, 0.1, GLOSS)
+        .flat();
+    for a in [-2.5, -2.0, -1.57, -1.14, -0.64] {
+        let from = (x, y - 0.36);
+        t.taper(&[from, (x + 0.36 * cos(a), y - 0.26 + 0.24 * sin(a))], 0.09, 0.03, LEAF)
+            .flat();
+    }
     fx.tool(t);
 }
 
@@ -472,16 +492,16 @@ const HEAP: Goo = Goo {
     ],
 };
 const SPATTER: Goo = Goo {
-    wide: 0.95,
-    foot: 0.1,
-    top: 0.85,
-    curl: 0.0,
+    wide: 0.98,
+    foot: 0.12,
+    top: 0.92,
+    curl: 0.1,
     drips: [
-        (0.72, 0.18, -0.35),
-        (0.33, 0.17, -0.1),
-        (-0.02, 0.16, -0.85),
-        (-0.38, 0.17, -0.2),
-        (-0.74, 0.17, -0.55),
+        (0.7, 0.27, -0.02),
+        (0.25, 0.25, -0.12),
+        (-0.12, 0.2, -0.16),
+        (-0.42, 0.22, -0.62),
+        (-0.76, 0.2, -0.05),
     ],
 };
 
@@ -538,6 +558,15 @@ fn drop_of(fx: &mut Fx, at: P3, r: f64, long: f64) {
     fx.tool(t);
 }
 
+/// A clown's nose, `r` round.
+fn nose(fx: &mut Fx, at: P3, r: f64) {
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    t.dot((0.0, 0.0), r, hex(0xff5236))
+        .oval((-0.34 * r, 0.36 * r), 0.27 * r, 0.2 * r, WHITE)
+        .flat();
+    fx.tool(t);
+}
+
 /// A spatter of it that hangs on a glass at `at`, `k` big.
 fn spatter(fx: &mut Fx, at: P3, k: f64, seed: u64) {
     if k < 0.05 {
@@ -550,9 +579,12 @@ fn spatter(fx: &mut Fx, at: P3, k: f64, seed: u64) {
     fx.tool(t);
 }
 
-/// The beats of its taps on the bottle, and of the last drop on your nose.
-const KNOCKS: [f64; 3] = [-3.0, -2.0, 3.0];
-const LAST_DROP: f64 = 3.45;
+/// The beats of its taps on the bottle, of the last drop, which is your nose, and of that one's end; and how far it is
+/// under your middle.
+const KNOCKS: [f64; 3] = [-3.0, -2.0, 2.5];
+const LAST_DROP: f64 = 3.0;
+const BURSTS: f64 = 3.32;
+const NOSE: f64 = 0.62;
 
 /// How high over the ball's middle the mouth of the bottle hangs.
 const MOUTH: f64 = 1.7;
@@ -618,7 +650,6 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
     let d = hang.d;
     let at = |x: f64, y: f64| (c.0 + d * x, c.1 - y);
     fx.no_ring();
-    let gone = you.gone && b >= 0.0;
     // it runs out over the page
     let left = 1.0 - s.on(3.6, 4.2);
     let out = eo(s.on(0.0, 0.8));
@@ -672,7 +703,7 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
     // all of it
     if b >= 0.0 {
         let u = eio(s.on(0.12, 0.85));
-        let sunk = if gone { 1.5 * eio(s.on(1.05, 1.6)) } else { 0.0 };
+        let sunk = (you.gone).map_or(0.0, |t| 1.5 * eio(s.on(t + 1.05, t + 1.6)));
         let wobble = 0.05 * ring(s.since(0.8), 3.0, 0.7);
         if left > 0.0 {
             let thin = 1.0 - s.on(0.45, 0.8);
@@ -699,16 +730,31 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
             SAUCE,
             s.seed + 9,
         );
-        // two eyes in it
-        if you.stands(s) && b > 1.75 && left > 0.4 {
-            let open = eo(s.on(1.85, 2.05)) * (1.0 - bump(s.on(2.35, 2.55))) * (1.0 - s.on(3.6, 3.75));
-            let nose = s.on(3.1, 3.3);
+        // two eyes in it: they open, look at what is left of it, to one side, to the other, up into the bottle
+        if you.stands(s) && b > 0.85 && left > 0.4 {
+            let blinks = bump(s.on(1.3, 1.42)) + bump(s.on(1.95, 2.07)) + bump(s.on(3.3, 3.44));
+            let open = eo(s.on(0.9, 1.1)) * (1.0 - blinks) * (1.0 - s.on(3.6, 3.75));
+            let look = if b < 1.36 {
+                (0.0, 0.0)
+            } else if b < 1.65 {
+                (-1.0, -0.4)
+            } else if b < 2.01 {
+                (1.0, -0.4)
+            } else if b < 2.5 {
+                (0.0, 0.0)
+            } else if b < 2.9 {
+                (0.0, 1.0)
+            } else if b < 3.37 {
+                (0.0, -1.0)
+            } else {
+                (0.0, 0.0)
+            };
             let eyes = Eyes {
                 open,
-                wide: 1.1,
-                ..Eyes::to((0.0, nose * (1.0 - 1.6 * s.on(LAST_DROP, LAST_DROP + 0.1))), you.glass)
+                wide: 1.15 + 0.15 * s.on(LAST_DROP - 0.1, LAST_DROP),
+                ..Eyes::to(look, SAUCE_LO)
             };
-            eyes.draw(fx, up((c.0, c.1 - 0.05), MID + 0.3), 1.05, 0.0);
+            eyes.draw(fx, up((c.0, c.1 - 0.1), MID + 0.3), 1.15, 0.0);
         }
     }
     for n in neighbours(s, &you) {
@@ -718,7 +764,7 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
         if u > 0.0 && u < 1.0 {
             let p = along(at(0.0, 1.0), n.at, u);
             drop_of(fx, up(p, MID + 1.0 + 2.5 * bump(u)), 0.42, 0.2);
-        } else if u >= 1.0 && !n.popped {
+        } else if u >= 1.0 && !s.blows.iter().any(|o| o.ball == n.ball && o.popped && o.landed()) {
             let slip = 0.5 * ei(s.on(3.0, 4.2));
             let k = pop(s.on(lands, lands + 0.2)) * (1.0 - s.on(3.6, 4.2));
             spatter(
@@ -743,25 +789,33 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
             1.0 - 0.97 * empties,
         );
         // one drop, and one more
-        for (from, lands, y) in [(-2.0, -1.5, 1.0), (3.05, LAST_DROP, 0.1)] {
-            let grows = eo(s.on(from, from + 0.25));
-            let falls = s.on(from + 0.25, lands);
+        for (from, lands, y, r) in [(-2.0, -1.5, 1.0, 0.34), (2.5, LAST_DROP, -NOSE, 0.66)] {
+            let grows = eo(s.on(from, from + 0.28));
+            let falls = s.on(from + 0.28, lands);
             if grows > 0.0 && falls < 1.0 && up_ < 0.01 {
-                let q = at(0.0, lerp(MOUTH - 0.15 * grows, y, falls * falls));
-                drop_of(fx, up(q, MID + 0.45), 0.34 * grows, 0.6);
+                let q = at(0.0, lerp(MOUTH - 0.45 * r * grows, y, falls * falls));
+                drop_of(fx, up(q, MID + 0.45), r * grows, 0.6);
             }
         }
-        if b > LAST_DROP && left > 0.4 {
-            // on its nose
-            let k = pop(s.on(LAST_DROP, LAST_DROP + 0.15));
-            drop_of(fx, up(at(0.0, 0.05), MID + 0.45), 0.36 * k * left, 0.0);
+        if b > LAST_DROP && you.stands(s) {
+            // a clown's nose: it swells, and bursts
+            let swells = eio(s.on(LAST_DROP + 0.08, BURSTS));
+            let k = 1.0 + 0.2 * ring(s.since(LAST_DROP), 4.0, 0.2) + 0.95 * swells;
+            let on = up(at(0.0, -NOSE - 0.4 * swells), MID + 0.45);
+            if b < BURSTS {
+                nose(fx, on, 0.7 * k);
+            }
+            let bursts = s.on(BURSTS, BURSTS + 0.2);
+            if bursts > 0.0 && bursts < 1.0 {
+                fx.crown(on, 1.5, bursts, SAUCE_LO, s.seed + 11);
+            }
         }
     }
     // the mallet
     let touch = hang.on(-d, 2.3);
     let lean = 0.62 * d;
     let foot = Mallet::foot_for(touch, lean);
-    let mut m = comes(fx, s, foot, lean - 0.55 * d);
+    let mut m = comes(fx, s, foot, lean - 0.55 * d, -3.3);
     if b >= -3.3 {
         let bow = taps(b, &KNOCKS);
         // it looks into it with the other one, and leaps back when it comes
@@ -778,495 +832,729 @@ fn ketchup(fx: &mut Fx, s: &Strike) {
     m.draw(fx);
 }
 
-// ---- its second ending: on vibrate
+// ---- its second ending: the reflex
 
-/// Where the enemy walks to on its mat, like a phone on a table: which way and how far, till half of it hangs over;
-/// and, where the page's own edge is too far, the hole the mallet knocks into the page for it.
-struct Walk {
-    way: f64,
-    far: f64,
-    hole: Option<P>,
+/// A bare knee; the sock's stripes; the shoe and its pale sole.
+const SKIN: Col = hex(0xffcf9e);
+const SKIN_LO: Col = hex(0xd98f62);
+const SOCK: Col = hex(0xe23c8c);
+const SHOE: Col = hex(0x86451c);
+const SHOE_HI: Col = hex(0xc98448);
+
+/// How long the shin is, from the knee to the ankle.
+const SHIN: f64 = 1.75;
+/// Where the hip and the hanging knee are from the ball's middle: ahead, where its toes point, and up.
+const HIP: P = (0.25, -0.55);
+const KNEE: P = (1.95, -1.05);
+/// The beats on which it kicks: in your face, once more all by itself, and the mallet.
+const KICKS: [f64; 3] = [0.0, 1.0, 3.0];
+
+/// One long leg seen from the side, on a page whose `x` runs to where its toes point: where its hip and its knee are,
+/// and which way its shin hangs (radians: `-PI / 2` straight down, 0 straight ahead).
+#[derive(Clone, Copy)]
+struct Limb {
+    hip: P,
+    knee: P,
+    shin: f64,
 }
 
-/// How big that hole is, and the farthest the page's edge may be to be walked to.
-const PIT: f64 = 1.6;
-const EDGE: f64 = 5.4;
+impl Limb {
+    /// The leg of a ball: `up_` 0 it hangs, 1 its shoe is in the ball's own face.
+    fn hangs(up_: f64) -> Limb {
+        let u = up_.clamp(-0.2, 1.1);
+        Limb {
+            hip: HIP,
+            knee: (
+                lerp(KNEE.0, 2.3, u),
+                lerp(KNEE.1, -0.95, u) + 0.35 * bump(u.clamp(0.0, 1.0)),
+            ),
+            shin: lerp(-PI / 2.0, PI / 2.0 + 0.5, u),
+        }
+    }
 
-fn walk(s: &Strike, c: P) -> Walk {
-    let (over, under) = (c.1, s.page.1 - c.1);
-    if over.min(under) <= EDGE {
-        let up_ = over < under;
-        return Walk {
-            way: if up_ { -PI / 2.0 } else { PI / 2.0 },
-            far: over.min(under) + 0.15,
-            hole: None,
+    /// The point `u` down the shin from its ankle, and `v` to where the toes point.
+    fn foot(&self, u: f64, v: f64) -> P {
+        let (c, s) = (cos(self.shin), sin(self.shin));
+        (
+            self.knee.0 + (SHIN + u) * c - v * s,
+            self.knee.1 + (SHIN + u) * s + v * c,
+        )
+    }
+
+    /// Draws it at `place`: the thigh at the height of the place, and the shin `over` higher.
+    fn draw(&self, fx: &mut Fx, place: Place, over: f64) {
+        let mut t = Tool::new(place);
+        t.taper(&[self.hip, self.knee], 0.46, 0.4, SKIN);
+        fx.tool(t);
+        let mut t = Tool::new(Place {
+            at: (place.at.0, place.at.1, place.at.2 + over),
+            ..place
+        });
+        // the shoe: a heel, a tongue, a fat round toe on a pale sole
+        let shoe = [
+            (-0.34, -0.4),
+            (-0.34, 0.36),
+            (0.02, 0.62),
+            (0.06, 1.0),
+            (0.16, 1.42),
+            (0.42, 1.62),
+            (0.66, 1.56),
+            (0.66, -0.5),
+            (0.2, -0.54),
+        ];
+        let sole = [
+            (0.62, -0.58),
+            (0.62, 1.64),
+            (0.88, 1.6),
+            (0.88, 0.32),
+            (0.8, 0.16),
+            (0.88, 0.04),
+            (0.88, -0.58),
+        ];
+        let on = |pts: &[P]| -> Vec<P> { pts.iter().map(|&(u, v)| self.foot(u, v)).collect() };
+        t.slab(&on(&shoe), SHOE).slab(&on(&sole), CREAM);
+        t.taper(&on(&[(0.3, 1.3), (0.28, 1.05)]), 0.09, 0.07, SHOE_HI).flat();
+        for v in [0.12, 0.42] {
+            t.taper(
+                &on(&[(0.02 + 0.42 * v, v), (0.24 + 0.42 * v, v + 0.05)]),
+                0.05,
+                0.05,
+                CREAM,
+            )
+            .flat();
+        }
+        // the knee, round as a ball; and the sock up to it, striped, with a fat cuff
+        t.dot(self.knee, 0.52, SKIN)
+            .taper(
+                &[self.near_knee(-0.9), self.near_knee(-0.2), self.near_knee(0.5)],
+                0.05,
+                0.05,
+                SKIN_LO,
+            )
+            .flat();
+        let ring = |k: f64, w: f64, r: f64| -> [P; 4] {
+            let (u, z) = (SHIN * (k - 1.0), SHIN * (k + w - 1.0));
+            [self.foot(u, -r), self.foot(u, r), self.foot(z, r), self.foot(z, -r)]
         };
-    }
-    // to where there is most room, rather down or to the shooter's side than to where the numbers stand
-    let far = 3.7;
-    let room = |a: f64| {
-        let p = polar(c, a, far + PIT);
-        (s.foes.iter().chain(&s.mates))
-            .map(|o| dist(o.at, p))
-            .fold(4.0, f64::min)
-            .min(s.page.1 - p.1 + 1.0)
-            .min(p.1 + 1.0)
-            - 0.6 * cos(a) * s.dir()
-            + 0.5 * sin(a)
-    };
-    let mut way = PI / 2.0;
-    for i in 0..16 {
-        let a = f64::from(i) * TAU / 16.0;
-        if room(a) > room(way) + 1e-9 {
-            way = a;
+        t.slab(&ring(0.34, 0.72, 0.34), CREAM);
+        for k in [0.56, 0.78] {
+            t.slab(&ring(k, 0.11, 0.35), SOCK).flat();
         }
+        t.slab(&ring(0.27, 0.18, 0.45), SOCK);
+        fx.tool(t);
     }
-    Walk {
-        way,
-        far,
-        hole: Some(polar(c, way, far + PIT - 0.2)),
+
+    /// A point of the round of the kneecap.
+    fn near_knee(&self, a: f64) -> P {
+        polar(self.knee, self.shin + PI / 2.0 + a, 0.27)
     }
 }
 
-/// Whether it buzzes at the beat `b`: twice a beat, short and long, as those things do; quiet at 3, and once more.
-fn buzzes(b: f64) -> f64 {
-    let on = if b < 2.8 {
-        (0.0..0.78).contains(&b.fract()) && b >= 0.0
-    } else {
-        (3.45..3.72).contains(&b)
-    };
-    f64::from(on)
-}
-
-/// How much of its way it has gone at the beat `b`.
-fn walked(b: f64) -> f64 {
-    0.14 * seg(b, 0.35, 0.78) + 0.4 * seg(b, 1.0, 1.78) + 0.46 * seg(b, 2.0, 2.78) + 0.09 * seg(b, 3.45, 3.72)
-}
-
-/// The mat of a ball, carried along with it: a cream card in its side's colour.
-fn card(fx: &mut Fx, at: P3, roll: f64, col: Col) {
-    let r = 1.35;
-    let q = 0.3;
-    let corners = |r: f64| {
-        let mut pts: Vec<P> = Vec::new();
-        for (i, (x, y)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
-            .into_iter()
-            .enumerate()
-        {
-            for j in 0..=3 {
-                let a = (i as f64 + f64::from(j) / 3.0) * PI / 2.0;
-                pts.push((x * (r - q) + q * cos(a), y * (r - q) + q * sin(a)));
-            }
-        }
-        pts
-    };
-    let mut t = Tool::new(Place::facing(at, roll));
-    t.bar(-1.25, -1.75, 1.25, -1.0, col)
-        .slab(&corners(r), col)
-        .slab(&corners(r - 0.2), CREAM)
-        .flat();
+/// The print of a shoe's sole on a ball at `at`.
+fn sole_print(fx: &mut Fx, at: P3, k: f64, roll: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.oval((0.0, 0.26), 0.36, 0.48, SHOE)
+        .oval((0.0, -0.58), 0.27, 0.23, SHOE);
+    for y in [0.46, 0.22, -0.02] {
+        t.bar(-0.24, y - 0.05, 0.24, y + 0.05, SHOE_HI).flat();
+    }
     fx.tool(t);
 }
 
-/// The strokes a thing gives off to both sides of `at` as it buzzes.
-fn hum(fx: &mut Fx, at: P, r: f64, k: f64, t: f64) {
-    if k <= 0.0 {
-        return;
+/// How far up the leg is at the beat `b`: 1 in the ball's own face. It swings out after each kick.
+fn kicked(b: f64, beat: f64) -> f64 {
+    let mut v = 0.0;
+    for (i, t) in KICKS.into_iter().enumerate() {
+        let far = if i == 2 { 0.62 } else { 1.0 };
+        v += far * ei(seg(b, t - 0.17, t)) * (1.0 - eio(seg(b, t + 0.26, t + 0.55)));
+        v += 0.07 * ring((b - t - 0.55) * beat, 2.2, 0.6);
     }
-    let out = 0.12 * sin(t * 40.0);
-    for side in [0.0, PI] {
-        for (i, w) in [0.13, 0.1].into_iter().enumerate() {
-            let q = r + 0.5 * i as f64 + out;
-            let half = 0.5 - 0.06 * i as f64;
-            let line: Vec<(P, f64)> = (0..=6)
-                .map(|j| {
-                    let a = side + half * (f64::from(j) / 3.0 - 1.0);
-                    (polar(at, a, q), w)
-                })
-                .collect();
-            fx.band(MID + 0.9, line, WHITE, 0.0, true, k);
-        }
+    // it twitches; and once more
+    for t in [1.5, 2.0] {
+        v += 0.16 * bump(seg(b, t, t + 0.2));
     }
+    v
 }
 
-/// The ball `ball` of the side `side` on vibrate at `at`: itself, trembling, and itself again to both sides.
-fn vibrates(fx: &mut Fx, side: usize, at: P, k: f64, t: f64) {
-    for x in [-0.55, 0.55] {
-        let x = x * (1.0 + 0.2 * sin(t * 47.0 + x));
-        fx.ghost(side, up((at.0 + x, at.1), MID - 0.1), 1.0, 0.6 * k);
-    }
-    hum(fx, at, 1.85, k, t);
-}
-
-/// On vibrate: a tap, it leans in to listen, and the enemy buzzes off along the page.
-fn on_vibrate(fx: &mut Fx, s: &Strike) {
-    let (b, d, you) = (s.b, s.dir(), you(s));
+/// The reflex: the doctor's little hammer. A tap on the knee: nothing. A tap: nothing. And then the leg kicks you in
+/// the face; and it has only just begun.
+fn reflex(fx: &mut Fx, s: &Strike) {
+    let (b, you) = (s.b, you(s));
     let c = you.c;
-    let go = walk(s, c);
     fx.no_ring();
-    if let Some(p) = go.hole {
-        // the mallet's first tap went through the page
-        let k = pop(s.on(-3.0, -2.85)) * (1.0 - ei(s.on(3.95, 4.4)));
-        if k > 0.05 {
-            fx.hole(&blob(p, PIT * k, 0.5, s.seed), s.seed);
-        }
-        fx.scraps(up(p, 1.0), s.since(-3.0), 0.8, 7, 4.0, CREAM, s.seed + 3);
-    }
-    let bz = buzzes(b);
-    let shake = 0.13 * bz * sin(s.t * 61.0);
-    // off it goes, and hops home at the end
-    let back = eio(s.on(3.85, 4.3));
-    let along_ = go.far * walked(b) * (1.0 - back);
-    let walks = you.stands(s) && b >= 0.0 && !you.domed;
-    let sway = 0.05 * sin(b * 9.0) * bz;
-    let at = off(c, go.way, along_, 0.35 * sin(2.6 * walked(b) * TAU) * (1.0 - walked(b)));
-    if walks {
+    // the toes point at the shooter; the other way where the leg would hang over another ball
+    let d = {
+        let bad = |d: f64| {
+            let at = |x: f64, y: f64| (c.0 - d * x, c.1 - y);
+            hides(
+                s,
+                &you,
+                &[
+                    (at(2.0, -1.2), 0.5),
+                    (at(2.0, -2.4), 0.5),
+                    (at(2.6, -3.5), 0.7),
+                    (at(3.6, -1.0), 0.4),
+                ],
+            )
+        };
+        let d = s.dir();
+        if bad(d) > bad(-d) + 0.6 { -d } else { d }
+    };
+    let there = you.stands(s) && you.ball.is_some();
+    let grown = pop(s.on(-3.3, -2.8)) * (1.0 - ei(s.on(3.7, 4.2)));
+    let up_ = kicked(b, s.beat);
+    let sway = 0.05 * sin(b * PI) * (1.0 - s.on(-0.6, -0.3)) * f64::from(b < 0.0);
+    let limb = Limb::hangs(up_ + sway);
+    if there && grown > 0.05 {
+        let press = [0.0, 1.0]
+            .iter()
+            .map(|&t| s.on(t - 0.05, t) * (1.0 - s.on(t + 0.26, t + 0.45)))
+            .sum::<f64>();
+        // it holds its breath
+        let breath = eio(s.on(1.55, 1.9)) * (1.0 - eo(s.on(2.45, 2.7)));
+        let wobble = 0.16 * ring(s.since(0.45), 1.7, 0.8) + 0.16 * ring(s.since(1.45), 1.7, 0.4);
+        let by = (0.32 * d * press, 0.0);
         if let Some(ball) = you.ball {
-            let hop = 1.6 * bump(back);
-            let tips = s.on(3.45, 3.6) * (1.0 - back);
-            let hangs = eio(s.on(2.3, 2.8)) * (1.0 - back);
-            let roll = 0.12 * d * hangs + sway + 0.16 * d * tips;
-            let p = (at.0 + shake, at.1);
-            fx.no_mat(ball);
-            // where it came from: its mat's trace, buzzed into the paper
-            let n = 14;
-            for i in 0..n {
-                let u = f64::from(i) / f64::from(n) * walked(b);
-                let q = off(c, go.way, go.far * u, 0.35 * sin(2.6 * u * TAU) * (1.0 - u));
-                let side = if i % 2 == 0 { 0.5 } else { -0.5 };
-                let a = 0.4 * (1.0 - back);
-                let across = go.way + PI / 2.0;
-                fx.paper()
-                    .line(polar(q, across, 1.2 + side * 0.4), polar(q, across, 0.9), 0.1, INK, a);
-                fx.paper()
-                    .line(polar(q, across, -1.2 - side * 0.4), polar(q, across, -0.9), 0.1, INK, a);
-            }
-            for x in [-0.4, 0.4] {
-                if bz > 0.0 {
-                    let q = up((at.0 + x * (1.0 + 0.3 * sin(s.t * 43.0)), at.1), 0.3);
-                    let mut t = Tool::new(Place::facing(q, roll));
-                    t.bar(-1.32, -1.32, 1.32, 1.32, mix(you.glass, CREAM, 0.6)).flat();
-                    fx.tool(t);
-                }
-            }
-            card(fx, up(p, 0.35 + hop), roll, you.glass);
             fx.pose(
                 ball,
                 Pose {
-                    off: (p.0 - c.0, p.1 - c.1),
-                    lift: hop,
-                    roll: roll * 180.0 / PI,
-                    ..Pose::REST
-                },
-            );
-            if bz > 0.0 {
-                vibrates(fx, you.side, at, 1.0, s.t);
-            }
-            // it notices; it sees what comes; it looks down there
-            let open = pop(s.on(0.85, 1.05)) * (1.0 - s.on(3.75, 3.85));
-            if open > 0.0 {
-                let to = if b < 1.4 {
-                    (0.0, 0.0)
-                } else {
-                    (0.9 * cos(go.way), -0.9 * sin(go.way))
-                };
-                let eyes = Eyes {
-                    open,
-                    wide: 1.05 + 0.2 * s.on(2.0, 2.2) + 0.12 * tips,
-                    ..Eyes::to(to, you.lid)
-                };
-                eyes.draw(fx, up(p, MID + 0.3), 1.0, roll);
-            }
-        }
-    }
-    // the neighbours have it too, for a beat
-    for n in neighbours(s, &you) {
-        let since = b - 0.5 * n.slot as f64;
-        if (0.0..1.8).contains(&since) && !n.popped && buzzes(since) > 0.0 {
-            vibrates(fx, you.side, n.at, 1.0, s.t);
-            fx.pose(
-                n.ball,
-                Pose {
-                    off: (0.1 * sin(s.t * 61.0), 0.0),
+                    off: by,
+                    size: 1.0 + 0.12 * breath,
+                    squash: -0.26 * press,
+                    way: 0.0,
+                    roll: (0.18 * d * press + wobble) * 180.0 / PI,
                     ..Pose::REST
                 },
             );
         }
-    }
-    // the mallet: a tap (or the first one through the page), and it lays its head on the glass
-    let touch = (c.0 - 0.72 * d, c.1 - 0.72);
-    let lean = 0.75 * d;
-    let foot = Mallet::foot_for(touch, lean);
-    let mut m = comes(fx, s, foot, lean - 0.6 * d);
-    let mut on: &[f64] = &[-3.0, -2.0];
-    if let (Some(p), true) = (go.hole, b < -2.6) {
-        on = &[-3.0];
-        let away = Mallet::foot_for(p, lean);
-        m.foot = off(m.foot, 0.0, away.0 - foot.0, away.1 - foot.1);
-    }
-    if b >= -3.3 {
-        let tap = taps(b, on);
-        let listens = eio(s.on(-1.35, -1.0)) * (1.0 - eo(s.on(0.0, 0.2)));
-        m.lean = lean - 0.6 * d * (1.0 - tap.max(listens));
-        m.bend = 0.25 * d * listens;
-        if go.hole.is_some() {
-            let over = s.on(-2.8, -2.35);
-            let away = Mallet::foot_for(go.hole.unwrap_or(c), lean);
-            m.foot = along(away, foot, eio(over));
-            m.h += 1.2 * bump(over);
-        }
-        if you.gone && b >= 0.0 {
-            // nobody there to have it: it has it itself
-            // and off it goes, to where the ball would have gone
-            let bz = buzzes(b) * f64::from(b < 2.0);
-            let to = go.hole.unwrap_or(off(c, go.way, go.far + 1.0, 0.0));
-            let u = 0.25 * seg(b, 0.4, 0.78) + 0.75 * seg(b, 1.0, 1.78);
-            let falls = s.on(1.78, 2.15);
-            m.lean = lerp(lean, 0.0, eo(s.on(0.3, 0.7))) + 0.9 * cos(go.way) * ei(falls);
-            m.foot = along(foot, (to.0, to.1 + 0.5), u);
-            m.k = 1.0 - ei(falls);
-            if bz > 0.0 && m.k > 0.3 {
-                for x in [-0.45, 0.45] {
-                    let mut o = m;
-                    o.h = MID + 0.1;
-                    o.foot.0 += x * (1.0 + 0.3 * sin(s.t * 47.0));
-                    o.tinted(fx, 0.55);
+        let p = (c.0 + by.0, c.1 + by.1);
+        limb.draw(
+            fx,
+            Place::facing(up((c.0 + 0.6 * by.0, c.1), 1.1), 0.0).scaled(-d * grown, grown),
+            MID - 0.4,
+        );
+        // the hammer; the knee; you; its own knee, and not a breath
+        let f = -d;
+        let (look, open, wide) = if b < -1.7 {
+            ((0.9 * f, -0.7), 1.0, 1.0)
+        } else if b < -1.2 {
+            ((0.0, 0.0), 0.62, 1.0)
+        } else if b < -0.8 {
+            ((0.9 * f, -0.7), 1.0, 1.0)
+        } else if b < -0.4 {
+            ((0.0, 0.0), 0.62, 1.0)
+        } else if b < 0.4 {
+            ((f, -0.1), 1.0, 1.3)
+        } else if b < 0.9 {
+            ((0.8 * f, -1.0), 1.0, 1.1)
+        } else if b < 1.45 {
+            ((f, -0.1), if b < 1.3 { 1.0 } else { 0.6 }, 1.3)
+        } else if b < 2.4 {
+            ((0.8 * f, -1.0), 1.0, 1.3)
+        } else if b < 3.0 {
+            ((f, -0.4), 0.8, 1.0)
+        } else if b < 3.35 {
+            ((f, 1.0), 1.0, 1.2)
+        } else {
+            ((0.0, 0.0), 0.62, 1.0)
+        };
+        let blink = bump(s.on(0.55, 0.7)) + bump(s.on(2.45, 2.6));
+        let eyes = Eyes {
+            open: pop(s.on(-3.0, -2.7)) * open * (1.0 - blink) * (1.0 - s.on(3.7, 3.85)),
+            wide,
+            ..Eyes::to(look, you.lid)
+        };
+        eyes.draw(
+            fx,
+            up((p.0, p.1 - 0.05), MID + 0.25),
+            1.0 + 0.12 * breath,
+            0.18 * d * press + wobble,
+        );
+        // where the shoe lands
+        for t in [0.0, 1.0] {
+            let u = seg(s.now - t * s.beat, 0.0, 0.35);
+            if b >= t && u < 1.0 {
+                for i in 0..4 {
+                    let a = -PI / 2.0 + d * (0.25 + 0.55 * f64::from(i));
+                    let (r0, r1) = (1.3 + 0.4 * eo(u), 1.75 + 0.6 * eo(u));
+                    let line = vec![(polar(p, a, r0), 0.12 * (1.0 - u)), (polar(p, a, r1), 0.17 * (1.0 - u))];
+                    fx.band(MID + 0.4, line, WHITE, 0.0, true, 1.0);
                 }
-                m.foot.0 += 0.13 * sin(s.t * 61.0);
-                hum(fx, m.head(), 1.1, 1.0, s.t);
             }
-        } else if b >= 0.0 {
-            // it goes along beside it, and looks
-            m.foot.0 -= 1.0 * d * eo(s.on(0.0, 0.3));
-            m = goes(s, m, 3.6, home(s));
+        }
+    } else if let Some(t) = you.gone.filter(|&t| b >= t) {
+        stands_alone(fx, s, c, d, t);
+    }
+    // the neighbours get one too
+    for n in neighbours(s, &you) {
+        let lands = 0.5 * n.slot as f64;
+        if b >= lands && !n.popped {
+            let k = pop(s.on(lands, lands + 0.15)) * (1.0 - ei(s.on(3.6, 4.1)));
+            sole_print(
+                fx,
+                up(n.at, MID + 0.25),
+                0.95 * k,
+                0.5 * rnd2(s.seed, n.i as u64) - 0.35 * d,
+            );
         }
     }
-    for &t in on {
-        let p = if t < -2.5 { go.hole.unwrap_or(touch) } else { touch };
-        ting(fx, p, if d > 0.0 { PI + 0.7 } else { -0.7 }, s.since(t));
+    // the mallet: tap, nothing; tap, nothing, and it leans in to listen; one tiny tap
+    let touch = (c.0 - d * (KNEE.0 + 0.42), c.1 - KNEE.1 + 0.2);
+    let lean = 0.85 * d;
+    let foot = Mallet::foot_for(touch, lean);
+    let mut m = comes(fx, s, foot, lean - 0.6 * d, -2.45);
+    const TAPS: [f64; 3] = [-2.0, -1.0, -0.2];
+    if b >= -2.45 {
+        let bow = taps(b, &TAPS[..2]).max(eio(s.on(-0.8, -0.5)) * (1.0 - 0.25 * bump(s.on(-0.42, -0.2))));
+        let back = eo(s.on(-0.17, 0.15));
+        let near = if there { eio(s.on(2.2, 2.85)) } else { 0.0 };
+        m.lean = lean - 0.6 * d * (1.0 - bow);
+        m.lean = lerp(m.lean, lerp(-0.12, 0.5, near) * d, back);
+        m.foot = along(foot, (foot.0 - 0.1 * d + 0.75 * d * near, foot.1 - 0.6), back);
+        // on tiptoe
+        m.h += 0.9 * bump(s.on(-0.17, 0.15)) + 0.5 * near * bump((2.0 * near).fract());
+        m.bend = 0.25 * d * eio(s.on(-0.8, -0.5)) * (1.0 - back) + 0.3 * d * ring(s.since(0.15), 3.0, 0.5);
+        if there && b >= 2.98 {
+            // and out it goes
+            let t = s.since(2.98) / s.beat;
+            m.foot = (m.foot.0 - d * 11.0 * t, m.foot.1 - 10.0 * t);
+            m.lean -= d * 14.0 * t;
+            m.k = 1.0 - s.on(3.75, 3.85);
+        } else if !there {
+            m = goes(s, m, 2.6, home(s));
+        }
+    }
+    for t in TAPS {
+        ting(fx, touch, if d > 0.0 { PI - 0.3 } else { 0.3 }, s.since(t));
+    }
+    if there {
+        let p = (c.0 - 4.1 * d, c.1 - 0.7);
+        fx.star(up(p, MID + 0.6), 0.9, GOLD_HI, s.since(3.0), s.seed + 11);
     }
     m.draw(fx);
 }
 
-// ---- its third ending: all apart
-
-/// The satin inside a locket, and its steel.
-const SATIN: Col = hex(0xffe3d8);
-const SATIN_LO: Col = hex(0xd88f9c);
-const RIM: Col = hex(0xb4bed6);
-
-/// A ball that opens: its back half with its steel rim, and its lid on a hinge at the side `side` (1 right, -1 left),
-/// `open` 0 shut to 1 as far as it goes.
-#[derive(Clone, Copy)]
-struct Locket {
-    at: P3,
-    k: f64,
-    side: f64,
-    open: f64,
-    glass: Col,
+/// Where nobody is left since the beat `gone` there stands the leg. It kicks, once, and falls over.
+fn stands_alone(fx: &mut Fx, s: &Strike, c: P, d: f64, gone: f64) {
+    let on = |a: f64, b: f64| s.on(gone + a, gone + b);
+    let left = 1.0 - ei(s.on(3.5, 4.0));
+    if left < 0.05 {
+        return;
+    }
+    let kick = ei(on(1.32, 1.5)) * (1.0 - eio(on(1.62, 1.85)));
+    let falls = ei(on(1.7, 2.15));
+    let lands = on(0.0, 0.3);
+    // its sole on the mat
+    let sole = (c.0 + 0.4 * d, c.1 + 1.35);
+    let hop = 0.7 * bump(on(1.35, 1.85)) + 0.9 * (1.0 - ei(lands));
+    let tilt = 0.12 * ring(s.since(gone + 0.3), 1.6, 0.8);
+    let limb = Limb {
+        hip: (-0.35, SHIN + 0.9 + 1.55),
+        knee: (0.0, SHIN + 0.9),
+        shin: -PI / 2.0 + 1.75 * kick + 0.35 * (1.0 - lands),
+    };
+    let roll = (tilt + (PI / 2.0 - 0.1 * bump(on(2.15, 2.35))) * falls) * d;
+    limb.draw(
+        fx,
+        Place::facing(up((sole.0, sole.1 - hop), MID), roll).scaled(-d * left, left),
+        0.2,
+    );
+    fx.dust(
+        (sole.0 + 1.8 * d, sole.1),
+        2.0,
+        seg(s.since(gone + 2.15), 0.0, 0.45),
+        s.seed + 12,
+    );
 }
 
-impl Locket {
-    /// The point of its lid `u` from the hinge (0 to 2, across it) and `v` up, on the locket's own page.
-    fn lid(&self, u: f64, v: f64) -> P {
-        let a = self.open * 2.55;
-        let near = 1.0 + 0.13 * u * sin(a);
-        (self.side * (1.08 - u * cos(a)), v * near + 0.1 * u * sin(a))
-    }
+// ---- its third ending: smaller and smaller
 
-    /// A round on its lid, `r` of it.
-    fn rim(&self, r: f64) -> Vec<P> {
-        (0..32)
-            .map(|i| f64::from(i) * TAU / 32.0)
-            .map(|a| self.lid(1.08 + r * cos(a), r * sin(a)))
-            .collect()
-    }
+/// How big each of the dolls is that sit in one another, the last one like an egg in its cup; and the beats on which
+/// the one after the other opens.
+const DOLLS: [f64; 5] = [1.0, 0.82, 0.67, 0.56, 0.5];
+const OPENS: [f64; 4] = [0.0, 0.75, 1.25, 1.75];
+/// Its last tap; and when each lid is on again, the smallest one last in this row but first to jump.
+const ENOUGH: f64 = 3.0;
+/// When the neighbours open, once each.
+const THEY: f64 = 2.0;
+const SHUTS: [f64; 4] = [3.5, 3.36, 3.24, 3.12];
 
-    /// The half that lies on the mat.
-    fn back(&self, fx: &mut Fx) {
-        let mut t = Tool::new(Place::facing(self.at, 0.0).scaled(self.k, self.k));
-        t.bar(
-            1.0 * self.side - 0.16,
-            -0.42,
-            1.34 * self.side + 0.16 * self.side,
-            0.42,
-            STEEL_LO,
-        )
-        .oval((0.0, 0.0), 1.22, 1.22, RIM)
-        .metal()
-        .oval((0.0, 0.0), 1.02, 1.02, INK)
-        .flat()
-        .oval((0.0, 0.0), 0.95, 0.95, SATIN_LO)
-        .flat()
-        .oval((0.0, -0.1), 0.84, 0.8, SATIN)
-        .flat();
-        // the catch, opposite the hinge
-        t.dot((-1.25 * self.side, 0.0), 0.17, STEEL);
-        fx.tool(t);
-    }
-
-    /// The half that swings: a steel rim with the ball's own glass in it.
-    fn front(&self, fx: &mut Fx) {
-        let at = (self.at.0, self.at.1, self.at.2 + 0.3);
-        let mut t = Tool::new(Place::facing(at, 0.0).scaled(self.k, self.k));
-        let mut hoop = self.rim(1.14);
-        hoop.push(hoop[0]);
-        let mut inner = self.rim(0.93);
-        inner.push(inner[0]);
-        hoop.extend(inner.into_iter().rev());
-        t.slab(&self.rim(0.97), mix(self.glass, WHITE, 0.25)).glass(0.62);
-        t.slab(&hoop, RIM);
-        // the light on its glass
-        let shine: Vec<P> = [2.0, 2.35, 2.7]
-            .into_iter()
-            .map(|a| self.lid(1.08 + 0.62 * cos(a), 0.62 * sin(a)))
-            .collect();
-        t.taper(&shine, 0.07, 0.11, WHITE).flat();
-        fx.tool(t);
-    }
+/// How high over the ball's middle the cut edge of the doll `i` is, and the middle of the doll that sits in it: they
+/// lie in one another like bowls, and one looks out.
+fn rim(i: usize) -> f64 {
+    0.05 * i as f64
 }
 
-/// How far its lid is open at the beat `b`: a creak and it gives, wide; it is pulled shut at 3, and swings open again.
-fn ajar(b: f64) -> f64 {
-    let opens = 0.13 + 0.12 * eio(seg(b, 0.25, 0.5)) + 0.75 * eio(seg(b, 0.5, 1.0));
-    let shut = ei(seg(b, 2.72, 3.0));
-    let again = 0.8 * pop(seg(b, 3.4, 3.75));
-    if b < 3.2 {
-        opens * (1.0 - shut)
+fn sits(i: usize) -> f64 {
+    if i == 0 {
+        0.0
     } else {
-        again * (1.0 - ei(seg(b, 4.0, 4.3)))
+        rim(i - 1) + 0.17 + 0.2 * DOLLS[i]
     }
 }
 
-/// All apart: a tap, it listens, and the enemy opens like a locket. Nothing flies: that is what a ball does that is
-/// gone.
-fn all_apart(fx: &mut Fx, s: &Strike) {
+/// Which side of half a glass is drawn: all of it, or what lies behind the one who sits in it, or before.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    All,
+    Behind,
+    Before,
+}
+
+/// Half of a round glass, `r` big, its cut edge up, turned by `roll`: a bowl. `view` 1 one looks into it, -1 one sees
+/// it from outside.
+fn half(fx: &mut Fx, at: P3, r: f64, roll: f64, view: f64, glass: Col, part: Part) {
+    if r < 0.05 {
+        return;
+    }
+    const FLAT: f64 = 0.4;
+    const N: i32 = 14;
+    let e = FLAT * view.abs();
+    let edge = mix(glass, WHITE, 0.72);
+    let glass = mix(glass, INK, 0.16);
+    let arc = |from: f64, to: f64, rx: f64, ry: f64| -> Vec<P> {
+        (0..=N)
+            .map(|i| lerp(from, to, f64::from(i) / f64::from(N)))
+            .map(|a| (rx * cos(a), ry * sin(a)))
+            .collect()
+    };
+    let into = view > 0.0;
+    let mut t = Tool::new(Place::facing(at, roll).scaled(r, r));
+    if part != Part::Before && into {
+        t.oval((0.0, 0.0), 1.0, e, edge)
+            .flat()
+            .oval((0.0, -0.02), 0.87, 0.78 * e, mix(glass, INK, 0.72))
+            .flat();
+    }
+    if part != Part::Behind {
+        // its belly, and the cut edge that is nearer to us
+        let near = if into { -e } else { e };
+        let mut pts = arc(PI, TAU, 1.0, 1.0);
+        pts.extend(arc(0.0, PI, 1.0, near));
+        t.slab(&pts, glass);
+        t.taper(&arc(3.62, 4.25, 0.76, 0.76), 0.06, 0.09, WHITE).flat();
+        t.taper(&arc(0.0, PI, 0.96, near), 0.085, 0.085, edge).flat();
+    }
+    fx.tool(t);
+}
+
+/// Smaller and smaller: ting, ting, and the enemy opens like a nesting doll, and in it sits the enemy, smaller, and in
+/// that one ... Nothing flies about here: that is what a ball does that is gone.
+fn dolls(fx: &mut Fx, s: &Strike) {
     let (b, d, you) = (s.b, s.dir(), you(s));
     let c = you.c;
     fx.no_ring();
-    let there = you.stands(s) && !you.domed;
-    if b >= 0.0 && (there || you.gone) {
-        let k = if you.gone { 1.0 - ei(s.on(3.3, 3.8)) } else { 1.0 };
-        // (the empty one stays open)
-        let open = ajar(if you.gone { b.min(1.0) } else { b });
-        let shuts = f64::from(there);
-        let clack = shuts * fade(s.since(3.0), 0.3);
-        let shake = shuts * 0.09 * ring(s.since(3.0), 9.0, 0.35);
-        let creak = 0.02 * sin(b * 40.0) * (1.0 - s.on(0.9, 1.0));
-        let l = Locket {
-            at: up((c.0 + shake, c.1), MID - 0.05),
-            k: k * (1.0 + 0.05 * clack),
-            side: d,
-            open: (open + creak).max(0.0),
-            glass: you.glass,
-        };
-        if k > 0.05 {
-            l.back(fx);
+    let there = you.stands(s) && you.ball.is_some();
+    let left = 1.0 - ei(s.on(3.8, 4.3));
+    // the row the lids lie in, below, large to small, where it hides nobody; and the empty ones on the bare mat
+    const K: f64 = 0.92;
+    let place = |i: usize, x: f64, y: f64| -> P {
+        let long = |n: usize| DOLLS[..n].iter().map(|r| 2.0 * K * r + 0.16).sum::<f64>();
+        (c.0 + x + long(i) + K * DOLLS[i] - 0.5 * long(4), c.1 + y - K * DOLLS[i])
+    };
+    let costs = |(x, y): P| {
+        let on: Vec<(P, f64)> = (0..4).map(|i| (place(i, x, y), DOLLS[i])).collect();
+        hides(s, &you, &on) + 0.12 * x.abs() + 0.2 * (y - 2.5).abs()
+    };
+    let (x, y) = if there {
+        let mut best = (0.0, 2.5);
+        for x in [0.0, -0.8, 0.8, -1.6, 1.6, -2.4, 2.4] {
+            for y in [2.5, 3.0] {
+                if costs((x, y)) < costs(best) - 1e-9 {
+                    best = (x, y);
+                }
+            }
         }
+        best
+    } else {
+        (0.0, 1.75)
+    };
+    let row = |i: usize| place(i, x, y);
+    let over = |i: usize| (c.0, c.1 - rim(i));
+    let gone = you.gone.filter(|&t| !there && b >= t);
+    if b >= 0.0 && (there || gone.is_some()) {
+        // how many are open
+        let open = OPENS.iter().filter(|&&t| b >= t).count();
+        let shut = SHUTS[1..].iter().filter(|&&t| b >= t).count();
+        let now = if there { open.min(4 - shut) } else { 0 };
         if there {
+            for i in 0..now {
+                let k = DOLLS[i] * if i == 0 { left } else { 1.0 };
+                half(
+                    fx,
+                    up(over(i), MID - 0.6 + 0.05 * i as f64),
+                    k,
+                    0.0,
+                    1.0,
+                    you.glass,
+                    Part::Behind,
+                );
+            }
+            for i in (0..now).rev() {
+                let k = DOLLS[i] * if i == 0 { left } else { 1.0 };
+                half(
+                    fx,
+                    up(over(i), MID + 0.45 - 0.05 * i as f64),
+                    k,
+                    0.0,
+                    1.0,
+                    you.glass,
+                    Part::Before,
+                );
+            }
+            // the one who sits in it: it is the ball itself
+            let since = s.since(OPENS[open - 1]);
+            let up_ = if b < ENOUGH { pop(seg(since, -0.02, 0.16)) } else { 1.0 };
+            let r = lerp(DOLLS[now], 1.0, 1.0 - left);
+            let home = lerp(sits(now), 0.0, 1.0 - left);
+            let peeks = home - 0.3 * r * (1.0 - up_);
+            let clack: f64 = SHUTS.iter().map(|&t| fade(s.since(t), 0.12)).sum();
             if let Some(ball) = you.ball {
                 fx.pose(
                     ball,
                     Pose {
-                        size: if b < 4.28 { 0.02 } else { 1.0 },
+                        off: (0.0, -peeks),
+                        size: r,
+                        squash: -0.18 * clack.min(1.0),
+                        way: PI / 2.0,
                         ..Pose::REST
                     },
                 );
             }
-            // it, with nothing on
-            let stands = eio(s.on(0.6, 1.0)) * (1.0 - eio(s.on(2.6, 2.85))) + 0.35 * s.on(3.5, 3.8);
-            let sees =
-                pop(s.on(1.85, 2.0)) * (1.0 - s.on(2.75, 2.85)) + pop(s.on(3.5, 3.65)) * (1.0 - s.on(3.95, 4.05));
-            let duck = eio(s.on(2.55, 2.8)) * (1.0 - s.on(3.0, 3.1));
-            let look = 0.12 * sin(b * 5.0) * bump(s.on(0.9, 1.9));
-            let p = up((c.0 + shake, c.1 - 0.12 * stands), MID + 0.1 + 0.9 * stands);
-            fx.pool(c, 2.6, WHITE, 0.4 * stands);
-            fx.instrument(you.side, p, lerp(0.95, 1.75, stands), look - 0.1 * d * duck);
-            if sees > 0.0 {
-                let shy = b > 3.2;
-                let eyes = Eyes {
-                    open: if shy { 0.62 * sees } else { sees },
-                    wide: if shy { 0.85 } else { 1.15 },
-                    ..Eyes::to(if shy { (-0.9 * d, -0.3) } else { (0.0, 0.0) }, you.lid)
+            let f = -d;
+            let (look, wide) = if b < 0.45 {
+                ((0.0, 0.0), 1.3)
+            } else if b < 1.75 {
+                // after the lid
+                let i = open - 1;
+                if s.on(OPENS[i], OPENS[i] + 0.3) < 1.0 {
+                    ((0.0, 0.0), 1.25)
+                } else {
+                    ((f, -1.0), 1.0)
+                }
+            } else if b < 2.2 {
+                ((0.0, 0.6), 1.15)
+            } else if b < 2.6 {
+                ((f, -1.0), 1.1)
+            } else if b < ENOUGH + 0.1 {
+                ((f, 0.6), 1.2)
+            } else if b < 3.65 {
+                ((0.0, 1.0), 1.2)
+            } else {
+                ((0.0, 0.0), 1.1)
+            };
+            let blink = bump(s.on(2.15, 2.27)) + bump(s.on(3.62, 3.74));
+            let eyes = Eyes {
+                open: (1.0 - blink) * (1.0 - s.on(3.8, 3.9)),
+                wide,
+                ..Eyes::to(look, you.lid)
+            };
+            // (the smallest one's eyes are bigger than it is)
+            let big = r.max(0.62);
+            eyes.draw(fx, up((c.0, c.1 - peeks - 0.1 * r), MID + 0.2), big, 0.0);
+        }
+        // the lids: off, over and into the row; and at the end back on again, the last one upside down
+        for i in 0..4 {
+            let (from, to) = (OPENS[i], OPENS[i] + if i == 0 { 0.6 } else { 0.42 });
+            let lid_on = over(i);
+            // (each by the side it lies on, so that none goes past the face)
+            let by = if row(i).0 < c.0 { -1.0 } else { 1.0 };
+            if there && b >= from {
+                let k = lerp(DOLLS[i], 0.92 * DOLLS[i], s.on(from, to));
+                let back = s.on(SHUTS[i] - 0.3, SHUTS[i]);
+                if back >= 1.0 && i > 0 {
+                    continue;
+                }
+                let u = 0.16 + 0.84 * s.on(from, to);
+                let lies = row(i);
+                let (p, roll, view, high) = if back <= 0.0 {
+                    let hop = 0.18 * bump(seg(s.since(to), 0.0, 0.16));
+                    (
+                        (
+                            lerp(lid_on.0, lies.0, u * u) + 1.5 * by * bump(u),
+                            lerp(lid_on.1, lies.1, ei(u)) - 2.6 * DOLLS[i] * bump(u) - hop,
+                        ),
+                        -by * PI * (1.0 - eio(u)),
+                        2.0 * eio(u) - 1.0,
+                        1.5 * bump(u),
+                    )
+                } else if i == 0 {
+                    // (upside down: a bowl on its head)
+                    let head = (c.0, c.1 - sits(1) - DOLLS[1] - 0.8);
+                    let p = along(lies, head, eio(back));
+                    let tips = 0.22 * ring(s.since(SHUTS[0]), 2.2, 0.7) + 0.1 * d;
+                    let gone_ = 1.0 - left;
+                    (
+                        (p.0, p.1 - 1.2 * bump(back) - 0.5 * gone_),
+                        d * TAU * eio(back) + tips,
+                        1.0,
+                        1.5 * bump(back),
+                    )
+                } else {
+                    let p = along(lies, lid_on, eio(back));
+                    (
+                        (p.0 + 1.3 * by * bump(back), p.1 - 1.0 * bump(back)),
+                        -by * PI * eio(back),
+                        1.0 - 2.0 * eio(back),
+                        1.0 * bump(back),
+                    )
                 };
-                let brow = (c.0 + shake, c.1 - 0.52);
-                eyes.draw(fx, up(brow, MID + 1.1), 0.95, 0.0);
-                // it blushes
-                let red = s.on(2.1, 2.3).max(f64::from(shy)) * sees;
-                if red > 0.3 {
-                    let mut t = Tool::new(Place::facing(up(brow, MID + 1.1), 0.0));
-                    for x in [-0.78, 0.78] {
-                        t.oval((x, -0.32), 0.2 * red, 0.13 * red, hex(0xff6a7a)).flat();
+                let k = lerp(k, DOLLS[i], back) * if i == 0 { left } else { 1.0 };
+                half(fx, up(p, MID + 0.9 + high), k, roll, view, you.glass, Part::All);
+            } else if let Some(gone) = gone {
+                // four empty halves come down in a row; and the smallest hops into the next, and those into the next
+                let lands = gone + 0.55 + 0.13 * i as f64;
+                let u = s.on(lands - 0.45, lands);
+                if u <= 0.0 {
+                    continue;
+                }
+                let k = 0.92 * DOLLS[i] * (1.0 - ei(s.on(3.6, 4.1)));
+                let hop = 0.2 * bump(seg(s.since(lands), 0.0, 0.16));
+                let mut p = along(c, row(i), u);
+                p.1 -= 2.2 * bump(u) + hop;
+                let mut h = MID + 0.9 + bump(u);
+                for (n, t) in [1.5, 2.0, 2.5].into_iter().enumerate() {
+                    let into = 2 - n;
+                    let v = s.on(gone + t - 0.3, gone + t);
+                    if i > into && v > 0.0 {
+                        let (was, to) = (row(into + 1), row(into));
+                        p.0 += (to.0 - was.0) * eio(v);
+                        p.1 += (to.1 - was.1 - 0.05) * eio(v) - 1.1 * bump(v);
+                        h += 0.6 * bump(v);
                     }
-                    fx.tool(t);
+                }
+                let sunk = gone + [f64::MAX, 2.5, 2.0, 1.5][i];
+                if b >= sunk {
+                    half(
+                        fx,
+                        up(p, MID + 0.6 + 0.02 * i as f64),
+                        k,
+                        0.0,
+                        1.0,
+                        you.glass,
+                        Part::Behind,
+                    );
+                    half(
+                        fx,
+                        up(p, MID + 1.8 - 0.05 * i as f64),
+                        k,
+                        0.0,
+                        1.0,
+                        you.glass,
+                        Part::Before,
+                    );
+                } else {
+                    half(fx, up(p, h), k, 0.0, 1.0, you.glass, Part::All);
                 }
             }
         }
-        if k > 0.05 {
-            l.front(fx);
-        }
-        if you.gone {
-            // a tiny picture of the mallet in the lid
-            let u = pop(s.on(1.4, 1.6)) * k;
-            if u > 0.05 {
-                let p = l.lid(1.08, 0.0);
-                let mut t = Tool::new(Place::facing(up((c.0 + p.0, c.1 - p.1), MID + 0.6), 0.12 * d).scaled(u, u));
-                t.oval((0.0, 0.0), 0.62, 0.74, GOLD)
-                    .oval((0.0, 0.0), 0.48, 0.6, CREAM)
-                    .flat()
-                    .rod((0.0, -0.45), (0.0, 0.1), 0.09, CYAN)
-                    .flat()
-                    .dot((0.0, 0.2), 0.2, GOLD);
-                fx.tool(t);
-            }
-        }
-        // the clack as it shuts
-        if there && b > 3.0 {
-            ting(fx, (c.0 - 1.1 * d, c.1), if d > 0.0 { PI } else { 0.0 }, s.since(3.0));
-            fx.dust(c, 1.8, seg(s.since(3.0), 0.0, 0.35), s.seed + 4);
-        }
     }
-    // the neighbours' glass springs open a crack, and shuts
-    for n in neighbours(s, &you) {
-        let since = b - 0.5 * n.slot as f64;
-        if (0.0..1.3).contains(&since) && !n.popped {
-            let open = 0.42 * pop(seg(since, 0.0, 0.25)) * (1.0 - ei(seg(since, 0.9, 1.2)));
-            let l = Locket {
-                at: up(n.at, MID - 0.05),
-                k: 1.0,
-                side: d,
-                open: open.max(0.0),
-                glass: n.glass,
-            };
-            l.back(fx);
+    if there && b < 0.0 {
+        // it looks up at the mallet; and there is a seam round its middle
+        let seam = eo(s.on(-1.0, -0.85));
+        let rattles = 0.05 * ring(s.since(-1.0), 9.0, 0.3);
+        if let Some(ball) = you.ball {
+            let tapped: f64 = [-3.0, -1.0].iter().map(|&t| fade(s.since(t), 0.2)).sum();
             fx.pose(
-                n.ball,
+                ball,
                 Pose {
-                    size: 0.02,
+                    off: (rattles, 0.0),
+                    squash: -0.18 * tapped,
+                    way: PI / 2.0,
                     ..Pose::REST
                 },
             );
-            fx.instrument(you.side, up(n.at, MID + 0.1), 0.95, 0.0);
-            l.front(fx);
+        }
+        if seam > 0.0 {
+            let mut t = Tool::new(Place::facing(up((c.0 + rattles, c.1), MID + 0.1), 0.0));
+            let n = 14;
+            let pts: Vec<P> = (0..=n)
+                .map(|i| PI + PI * f64::from(i) / f64::from(n) * seam)
+                .map(|a| (0.97 * cos(a), 0.3 * sin(a)))
+                .collect();
+            t.taper(&pts, 0.06, 0.06, mix(you.glass, WHITE, 0.72)).flat();
+            fx.tool(t);
+        }
+        let f = -d;
+        let look = if b < -0.8 {
+            (f, 0.7)
+        } else if b < -0.45 {
+            (0.0, -1.0)
+        } else {
+            (0.0, 0.0)
+        };
+        let eyes = Eyes {
+            open: pop(s.on(-2.8, -2.5)) * (1.0 - bump(s.on(-1.9, -1.75))),
+            wide: 1.0 + 0.2 * s.on(-0.8, -0.7),
+            ..Eyes::to(look, you.lid)
+        };
+        eyes.draw(fx, up((c.0 + rattles, c.1 - 0.12), MID + 0.25), 1.0, 0.0);
+    }
+    // the neighbours look into themselves: their lids hop up, and there sits a smaller one; and shut they are
+    for n in neighbours(s, &you) {
+        let since = b - THEY;
+        let stands = !s.blows.iter().any(|o| o.ball == n.ball && o.popped);
+        if (0.0..0.7).contains(&since) && stands {
+            let lifts = pop(seg(since, 0.0, 0.2)) * (1.0 - ei(seg(since, 0.45, 0.68)));
+            let r = DOLLS[1];
+            half(fx, up(n.at, MID - 0.6), 1.0, 0.0, 1.0, n.glass, Part::Behind);
+            half(fx, up(n.at, MID + 0.4), 1.0, 0.0, 1.0, n.glass, Part::Before);
+            fx.pose(
+                n.ball,
+                Pose {
+                    off: (0.0, -sits(1) * lifts),
+                    size: r,
+                    ..Pose::REST
+                },
+            );
+            let eyes = Eyes {
+                wide: 1.25,
+                ..Eyes::to((0.0, 0.0), mix(n.glass, INK, 0.4))
+            };
+            eyes.draw(fx, up((n.at.0, n.at.1 - sits(1) * lifts - 0.08), MID + 0.2), r, 0.0);
+            let lid = (n.at.0 - 0.35 * d * lifts, n.at.1 - 1.25 * lifts);
+            half(
+                fx,
+                up(lid, MID + 0.6),
+                1.0,
+                PI - 0.4 * d * lifts,
+                -1.0,
+                n.glass,
+                Part::All,
+            );
         }
     }
     // the mallet
-    let touch = (c.0 - 0.85 * d, c.1 - 0.6);
-    let lean = 0.8 * d;
+    let touch = (c.0 - 0.72 * d, c.1 - 0.72);
+    let lean = 0.75 * d;
     let foot = Mallet::foot_for(touch, lean);
-    let mut m = comes(fx, s, foot, lean - 0.6 * d);
-    if b >= -3.3 {
-        let tap = taps(b, &[-3.0, -2.0]);
-        let listens = eio(s.on(-1.35, -1.0)) * (1.0 - eo(s.on(0.15, 0.6)));
-        m.lean = lean - 0.6 * d * (1.0 - tap.max(listens));
-        m.bend = 0.25 * d * listens;
-        // it takes a step back; and looks away, for that is only decent
-        m.foot.0 -= 1.0 * d * eio(s.on(0.5, 1.0));
-        m.lean -= 0.35 * d * eio(s.on(2.0, 2.3)) * (1.0 - s.on(3.0, 3.2));
-        m = goes(s, m, 3.6, home(s));
+    let mut m = comes(fx, s, foot, lean - 0.6 * d, -3.15);
+    let on = [-3.0, -1.0];
+    if b >= -3.15 {
+        let last = Mallet::foot_for((c.0 - 0.3 * d, c.1 - sits(4) - 0.25), lean);
+        let near = if there { eio(s.on(2.35, 2.8)) } else { 0.0 };
+        // it leaps back, and cannot believe it
+        let back = eo(s.on(0.02, 0.3)) * (1.0 - near);
+        let bow = taps(b, &on).max(0.0) + taps(b, &on).min(0.0) + if there { taps(b, &[ENOUGH]) } else { 0.0 };
+        m.foot = along(foot, last, near);
+        m.foot.0 -= 1.0 * d * back + 0.9 * d * eo(s.on(3.02, 3.2)) * f64::from(there);
+        m.h += 1.0 * bump(s.on(0.02, 0.3));
+        m.lean = lean - 0.6 * d * (1.0 - bow) - 0.25 * d * back;
+        for t in &OPENS[1..] {
+            m.lean -= 0.14 * d * ring(s.since(*t), 2.5, 0.35);
+        }
+        m.bend = 0.3 * d * ring(s.since(0.3), 3.0, 0.5);
+        m = goes(s, m, 3.65, home(s));
     }
-    for t in [-3.0, -2.0] {
+    for t in on {
         ting(fx, touch, if d > 0.0 { PI + 0.7 } else { -0.7 }, s.since(t));
+    }
+    if there {
+        let p = (c.0 - 0.3 * d, c.1 - sits(4) - 0.25);
+        ting(fx, p, if d > 0.0 { PI + 0.7 } else { -0.7 }, s.since(ENOUGH));
     }
     m.draw(fx);
 }
@@ -1282,7 +1570,7 @@ const ICE_HI: Col = hex(0xf6fdff);
 const PLINTH: Col = hex(0x4a3a78);
 
 /// How big the giraffe is next to its own numbers.
-const GROWN: f64 = 0.92;
+const GROWN: f64 = 0.86;
 
 /// What the block of glass still is before the first tap, after it and after the second; the giraffe's own page, which
 /// looks to the right, its belly in the middle.
@@ -1333,7 +1621,8 @@ const LEGS: [(f64, bool); 4] = [(-0.5, true), (1.0, true), (-0.9, false), (0.62,
 
 /// Its neck leans forward, away from where the blow's number stands: what lies above its shoulders, moved.
 fn neck(x: f64, y: f64) -> P {
-    (x + 0.24 * (y - 0.9).max(0.0), y)
+    let above = (y - 0.9).max(0.0);
+    (x + 0.42 * above, y - 0.16 * above)
 }
 
 /// A block of glass with the ball in it, as far as it is carved.
@@ -1518,6 +1807,61 @@ fn giraffe(fx: &mut Fx, place: Place, spots: Col, look: P, wide: f64) {
     fx.tool(t);
 }
 
+/// The top of its head, broken off over the eyes: two little horns with a knob in the colour `spots`, and an ear at
+/// each side. `at` is where its broken edge is.
+fn head_top(fx: &mut Fx, at: P3, roll: f64, k: f64, spots: Col) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    for side in [-1.0, 1.0] {
+        let on = |pts: &[P]| -> Vec<P> { pts.iter().map(|&(x, y)| (side * x, y)).collect() };
+        // an ear, a leaf that hangs a little; and a horn
+        t.slab(
+            &round(
+                &on(&[
+                    (0.55, 0.3),
+                    (1.05, 0.62),
+                    (1.65, 0.3),
+                    (1.8, -0.08),
+                    (1.3, -0.08),
+                    (0.75, 0.0),
+                ]),
+                3,
+            ),
+            ICE,
+        )
+        .slab(
+            &round(&on(&[(0.95, 0.27), (1.2, 0.38), (1.52, 0.12), (1.2, 0.08)]), 3),
+            ICE_LO,
+        )
+        .flat()
+        .taper(&on(&[(0.3, 0.45), (0.4, 1.3)]), 0.21, 0.16, ICE)
+        .dot((side * 0.42, 1.5), 0.32, spots);
+    }
+    t.slab(
+        &[
+            (-0.82, -0.02),
+            (-0.76, 0.42),
+            (-0.4, 0.78),
+            (0.4, 0.78),
+            (0.76, 0.42),
+            (0.82, -0.02),
+            (0.45, 0.1),
+            (0.1, -0.08),
+            (-0.3, 0.1),
+        ],
+        ICE,
+    )
+    .slab(&[(-0.3, 0.3), (-0.12, 0.6), (0.2, 0.52), (0.16, 0.24)], spots)
+    .flat()
+    .slab(&[(0.38, 0.3), (0.42, 0.55), (0.64, 0.38)], spots)
+    .flat()
+    .slab(&[(-0.68, 0.22), (-0.56, 0.44), (-0.42, 0.26)], spots)
+    .flat();
+    fx.tool(t);
+}
+
 /// A splinter of glass, about `r` round, no two alike.
 fn splinter(fx: &mut Fx, at: P3, roll: f64, r: f64, col: Col, n: u64) {
     if r < 0.04 {
@@ -1609,7 +1953,7 @@ fn one_more_tap(fx: &mut Fx, s: &Strike) {
     let whole = b < FALLS;
     if (-3.0..FALLS + 0.06).contains(&b) {
         // (clear glass is not seen on a cream card: it stands on a dark foot of its own, as such things do)
-        if let Some(ball) = you.ball.filter(|_| b < 0.0 || !you.gone || you.stands(s)) {
+        if let Some(ball) = you.ball.filter(|_| b < 0.0 || you.gone != Some(0.0) || you.stands(s)) {
             fx.no_mat(ball);
         }
         let mut t = Tool::new(Place {
@@ -1651,7 +1995,7 @@ fn one_more_tap(fx: &mut Fx, s: &Strike) {
                 look,
                 wide,
             );
-            for (x, y, t) in [(0.75, 2.6, -1.9), (-1.0, 0.75, -1.5), (2.5, 3.5, -1.15)] {
+            for (x, y, t) in [(-1.0, 0.75, -1.8), (1.2, 0.5, -1.3)] {
                 glint(fx, on(x, y), 0.8, s.since(t));
             }
         }
@@ -1726,39 +2070,38 @@ fn one_more_tap(fx: &mut Fx, s: &Strike) {
     if b >= FALLS {
         comes_down(fx, s, &you, place);
     }
-    // the splinter it puts back
+    // what it puts back, on the wrong head: the top of the giraffe's, with both its little horns and its ears
     let done = 1.0 - ei(s.on(3.7, 4.2));
-    let (low, brow) = ((c.0 - 1.75 * d, c.1 + 0.85), (c.0 - 0.12 * d, c.1 - 0.95));
+    let (low, brow) = ((c.0 - 2.0 * d, c.1 + 0.7), (c.0, c.1 - 0.78));
     let lifts = eio(s.on(1.45, 1.95));
-    let drops = s.on(3.0, 3.35);
-    let fell = (c.0 + 1.5 * d, c.1 + 1.0);
-    let way_up = curve(low, (c.0 - 2.1 * d, c.1 - 1.3), brow, 12);
-    let at = if drops > 0.0 {
-        let p = along(brow, fell, drops);
-        (p.0, p.1 - 0.9 * bump(drops))
-    } else {
-        along_path(&way_up, lifts).0
-    };
+    // (and it slips a little)
+    let slips = pop(s.on(3.0, 3.25));
+    let way_up = curve(low, (c.0 - 2.1 * d, c.1 - 1.8), brow, 12);
+    let at = along_path(&way_up, lifts).0;
     if b > 1.1 && ball.is_some() {
-        let mut t = Tool::new(
-            Place::facing(up(at, MID + 0.6), d * (0.25 - 1.0 * (1.0 - lifts) + 2.3 * drops)).scaled(done, done),
+        let at = (at.0 + 0.16 * d * slips, at.1 + 0.12 * slips);
+        head_top(
+            fx,
+            up(at, MID + 0.6),
+            d * (0.3 * slips - 0.7 * (1.0 - lifts)),
+            pop(s.on(1.1, 1.3)) * done,
+            you.glass,
         );
-        t.slab(
-            &[(-0.34, -0.3), (0.3, -0.36), (0.42, 0.1), (0.08, 1.05), (-0.25, 0.35)],
-            ICE,
-        )
-        .taper(&[(-0.12, 0.2), (0.04, 0.7)], 0.07, 0.04, WHITE)
-        .flat();
-        fx.tool(t);
     }
     if let (Some(_), true) = (ball, b > 0.95) {
-        let open = pop(s.on(0.95, 1.15)) * (1.0 - bump(s.on(1.3, 1.42)));
+        let blinks = bump(s.on(1.3, 1.42)) + bump(s.on(2.55, 2.67)) + bump(s.on(2.72, 2.84));
+        let open = pop(s.on(0.95, 1.15)) * (1.0 - blinks);
         let look = if b < 1.6 {
             (-0.8 * d, 0.0)
-        } else if b < 3.05 {
+        } else if b < 2.25 {
             (-0.1 * d, 1.0)
+        } else if b < 2.6 {
+            // is that all?
+            (-0.95 * d, 0.1)
+        } else if b < 3.05 {
+            (0.0, 0.0)
         } else if b < 3.4 {
-            (0.8 * d, -0.8)
+            (0.3 * d, 1.0)
         } else {
             (0.0, 0.0)
         };
@@ -1773,7 +2116,7 @@ fn one_more_tap(fx: &mut Fx, s: &Strike) {
     let neck = on(2.2, 1.7);
     let lean = 0.62 * d;
     let foot = |p: P| Mallet::foot_for(p, lean);
-    let mut m = comes(fx, s, foot(touch(0)), lean - 0.6 * d);
+    let mut m = comes(fx, s, foot(touch(0)), lean - 0.6 * d, -3.3);
     if b >= -3.3 {
         let i = CARVES.iter().filter(|&&t| b > t + 0.12).count();
         let before = foot(if i == 0 { touch(0) } else { touch(i - 1) });
@@ -1862,7 +2205,7 @@ fn comes_down(fx: &mut Fx, s: &Strike, you: &You, place: Place) {
         );
     }
     fx.dust((c.0, c.1 + 1.2), 2.3, seg(since, 0.1, 0.5), s.seed + 60);
-    if !you.gone {
+    if you.gone != Some(0.0) {
         return;
     }
     // four legs, and nobody on them
@@ -1918,7 +2261,7 @@ fn crumbs(fx: &mut Fx, s: &Strike) {
         pen.poly(&tri(k + 0.08), INK, 0.9)
             .poly(&tri(k), if i % 4 == 0 { you.glass } else { ICE }, 1.0);
     }
-    if you.gone {
+    if you.gone == Some(0.0) {
         for i in 0..6 {
             let u = f64::from(i);
             if s.b < 1.6 + 0.3 * u {
@@ -1950,10 +2293,10 @@ const WOOD: Col = hex(0xf0cf96);
 
 /// How far from the bell the two stand, how far out their doors are, how far under its middle the rail runs, and how
 /// long the arm with the mallet is.
-const STANDS: f64 = 3.7;
-const DOORS: f64 = 5.25;
+const STANDS: f64 = 3.25;
+const DOORS: f64 = 4.95;
 const RAIL: f64 = 2.0;
-const ARM: f64 = 2.15;
+const ARM: f64 = 1.8;
 
 /// A painted wooden man on his peg, `at` his feet. Lengths are balls; he looks to the right, or to the left with
 /// `flip`.
@@ -1965,8 +2308,9 @@ struct Man {
     turned: f64,
     /// How far he has fallen over backwards, radians.
     fallen: f64,
-    /// Where his mallet points: 0 straight at the bell, above 0 up (radians).
+    /// Where his mallet points: 0 straight at the bell, above 0 up (radians); and how long its stick is run out.
     arm: f64,
+    reach: f64,
     /// His head: tipped back (radians), and where it looks: -1 away from the bell, 0 at us, 1 at the bell.
     nod: f64,
     look: f64,
@@ -1983,7 +2327,7 @@ impl Man {
 
     /// The middle of his mallet's head, on his own page.
     fn mallet(&self) -> P {
-        (0.3 + ARM * cos(self.arm), 1.85 + ARM * sin(self.arm))
+        (0.3 + self.reach * cos(self.arm), 1.85 + self.reach * sin(self.arm))
     }
 
     fn draw(&self, fx: &mut Fx) {
@@ -2039,7 +2383,7 @@ impl Man {
         let (m, sh) = (self.mallet(), (0.3, 1.85));
         let (ca, sa) = (cos(self.arm), sin(self.arm));
         let out = |u: f64| (sh.0 + u * ca, sh.1 + u * sa);
-        t.taper(&[out(0.4), out(ARM)], 0.12, 0.12, WOOD)
+        t.taper(&[out(0.4), out(self.reach)], 0.12, 0.12, WOOD)
             .taper(&[sh, out(0.85)], 0.3, 0.26, self.coat)
             .taper(&[out(0.78), out(0.92)], 0.29, 0.29, GOLD);
         let head = |x: f64, y: f64| (m.0 + x * ca - y * sa, m.1 + x * sa + y * ca);
@@ -2181,11 +2525,11 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
             swing += way * 0.42 * ring(s.since(t), 1.0 / (1.6 * s.beat), 1.7 * s.beat);
         }
     }
-    let ducks = eio(s.on(1.72, 1.95)) * (1.0 - eio(s.on(2.3, 2.5)));
+    let ducks = eio(s.on(1.65, 1.88)) * (1.0 - eio(s.on(2.3, 2.5)));
     let both = fade(s.since(3.0), 0.5);
     let worn = pop(s.on(-3.35, -3.1));
     let off_ = ei(s.on(3.6, 4.1));
-    let hang = (c.0 + 1.5 * sin(swing), c.1 + 0.62 * ducks + 0.25 * swing.abs());
+    let hang = (c.0 + 1.5 * sin(swing), c.1 + 0.85 * ducks + 0.25 * swing.abs());
     if there {
         if let Some(ball) = you.ball {
             fx.pose(
@@ -2193,7 +2537,7 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
                 Pose {
                     off: (hang.0 - c.0, hang.1 - c.1),
                     roll: -swing * 40.0,
-                    squash: if both > 0.01 { -0.4 * both } else { -0.16 * ducks },
+                    squash: if both > 0.01 { -0.4 * both } else { -0.24 * ducks },
                     way: if both > 0.01 { 0.0 } else { PI / 2.0 },
                     ..Pose::REST
                 },
@@ -2244,38 +2588,39 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
     } else {
         None
     };
-    for i in 0..2usize {
+    // when the last one goes over, who has nobody left to strike
+    let alone = if felled.is_some_and(|f| f.1 < misses) { 2.0 } else { 3.5 };
+    // (he who strikes his colleague stands before him)
+    let order = if felled.is_some_and(|f| f.0 == 0) {
+        [0, 1]
+    } else {
+        [1, 0usize]
+    };
+    for i in order {
         let near = i == 0;
         let x = if near { -d } else { d };
         let from = lerp(DOORS, STANDS, eio(s.on(-2.0, -1.55)));
         if b < -2.05 {
             continue;
         }
-        // on the bell; and beside it
+        // on the bell; and past it, for which his mallet's stick runs out right through the gap
         let mut on: Vec<f64> = if near { vec![0.0] } else { vec![1.0] };
-        let mut lunge = 0.0;
+        let mut runs_out = 0.0;
         let mut hit = f64::MAX;
         match felled {
-            Some((who, t)) => {
-                if who == i {
-                    hit = t;
-                } else {
-                    // through the gap
-                    on.push(t);
-                    lunge = 3.55 * eio(s.on(t - 0.5, t)) * (1.0 - eio(s.on(t + 0.5, t + 1.0)));
-                }
+            Some((who, t)) if who == i => hit = t,
+            Some((_, t)) => {
+                on.push(t);
+                runs_out = ei(s.on(t - 0.25, t)) * (1.0 - eio(s.on(t + 0.35, t + 0.8)));
             }
             None => {
                 on.push(3.0);
                 if near {
                     on.push(misses);
-                    lunge = 2.15 * eio(s.on(1.55, misses)) * (1.0 - eio(s.on(2.3, 2.6)));
+                    runs_out = ei(s.on(misses - 0.25, misses)) * (1.0 - eio(s.on(2.3, 2.6)));
                 } else {
                     hit = misses;
-                    // he was just coming for his own next one
-                    lunge = 1.45 * eio(s.on(1.55, 1.9)) * (1.0 - eio(s.on(2.45, 2.75)));
                 }
-                lunge += 0.15 * s.on(2.8, 3.0);
             }
         }
         let since = s.since(hit);
@@ -2289,11 +2634,12 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
             || felled.is_some_and(|f| f.0 != i && b > f.1 - 0.5 && b < f.1 + 0.9);
         if miss {
             // over its head, and at his colleague's
-            arm = lerp(arm, 0.16, swung);
+            arm = lerp(arm, 0.1, swung);
         }
+        // and he who is left falls over by himself
         let falls = match felled {
             Some((who, t)) if who == i => s.on(t + 0.08, t + 0.6),
-            Some(_) => 0.0,
+            Some(_) => s.on(alone - 0.45, alone),
             None => s.on(3.12, 3.5),
         };
         let fell = PI / 2.0 * (ei(falls) - 0.09 * bump(seg(b, 3.5, 3.72)) * f64::from(felled.is_none()));
@@ -2304,21 +2650,24 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
                 lerp(-0.5, 1.0, turns.max(s.on(2.75, 2.9))),
                 if b < 2.3 { 0.1 } else { 1.0 - 0.45 * turns },
             )
-        } else if near && felled.is_none() && (2.1..2.9).contains(&b) {
+        } else if near && felled.is_none() && (2.1..2.9).contains(&b)
+            || felled.is_some_and(|f| f.0 != i && b > f.1 + 0.3)
+        {
             (0.0, 1.25)
         } else if falls > 0.0 {
             (0.0, 1.2)
         } else {
             (0.8, 1.0)
         };
-        let at = (c.0 + x * (from - lunge), y - 0.02);
+        // (his feet slide forward as he goes over)
+        let at = (c.0 + x * (from - 0.6 * ei(falls)), y - 0.02);
         // (he stands behind a ball that is in his way)
         let others = s.foes.iter().chain(&s.mates).filter(|o| Some(o.ball) != you.ball);
         let blocked = others.into_iter().any(|o| dist(o.at, (at.0, at.1 - 1.4)) < 2.4);
         let man = Man {
             at: up(
                 at,
-                if blocked && lunge < 0.1 {
+                if blocked && runs_out < 0.1 {
                     LOW
                 } else {
                     MID + if near { 0.55 } else { 0.4 }
@@ -2328,6 +2677,7 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
             turned: s.on(-2.05, -1.65),
             fallen: fell,
             arm,
+            reach: lerp(ARM, 2.0 * STANDS - 1.25, runs_out),
             nod: 0.5 * struck + 0.05 * ring(since - 0.2, 5.0, 0.5),
             look,
             open,
@@ -2336,70 +2686,124 @@ fn town_hall(fx: &mut Fx, s: &Strike) {
         man.draw(fx);
         if falls >= 1.0 {
             let lies = (at.0 + x * 1.8, at.1 - 0.2);
-            let t = if felled.is_some() { hit + 0.6 } else { 3.5 };
+            let t = match felled {
+                Some((who, t)) => {
+                    if who == i {
+                        t + 0.6
+                    } else {
+                        alone
+                    }
+                }
+                None => 3.5,
+            };
             fx.dust(lies, 2.2, seg(s.since(t), 0.0, 0.4), s.seed + i as u64);
         }
-        if since >= 0.0 {
-            let nose = (at.0 - x * 0.6, at.1 - 2.4);
-            fx.star(up(nose, MID + 0.9), 1.3, GOLD_HI, since, s.seed + 21);
-        }
     }
+    // his nose
+    let (x, t) = match felled {
+        Some((0, t)) => (-d, t),
+        Some((_, t)) => (d, t),
+        None => (d, misses),
+    };
+    let nose = (c.0 + x * (STANDS - 0.7), y - 2.4);
+    fx.star(up(nose, MID + 0.9), 1.3, GOLD_HI, s.since(t), s.seed + 21);
 }
 
-/// What it leaves: the twelve strokes of a clock's face, worn into the page round the place.
-fn dial(fx: &mut Fx, s: &Strike) {
+/// What it leaves: flakes of the two men's paint, where they have come down.
+fn flakes(fx: &mut Fx, s: &Strike) {
     let c = you(s).c;
-    if s.b < 3.0 || !fx.seen(c, 4.0) {
+    if s.b < 3.5 || !fx.seen(c, 8.0) {
         return;
     }
-    let a = 0.75 * s.on(3.0, 3.6);
     let mut pen = fx.paper();
-    for i in 0..12 {
-        let an = f64::from(i) * TAU / 12.0;
-        let long = if i % 3 == 0 { 0.6 } else { 0.32 };
-        pen.line(polar(c, an, 2.75), polar(c, an, 2.75 + long), 0.2, hex(0x4a2c1c), a);
+    for i in 0..10u64 {
+        let r = |k: u64| rnd(s.seed + 95, 5 * i + k);
+        let (x, col) = if i % 2 == 0 { (-s.dir(), CYAN) } else { (s.dir(), RED) };
+        let p = (c.0 + x * (STANDS + 0.4 + 2.6 * r(0)), c.1 + RAIL - 0.5 + 1.1 * r(1));
+        let turn = TAU * r(2);
+        let flake = |k: f64| {
+            [
+                polar(p, turn, k),
+                polar(p, turn + 1.9, 0.8 * k),
+                polar(p, turn + 3.6, 0.9 * k),
+            ]
+        };
+        let k = 0.16 + 0.12 * r(3);
+        pen.poly(&flake(k + 0.07), INK, 0.9)
+            .poly(&flake(k), if i % 5 == 0 { GOLD } else { col }, 1.0);
     }
 }
 
 // ---- HAIRLINE: the crack that hunts
 
-/// The crack's way over the page: its points, how far along it each is, and how far it has got at which beat.
+/// The circle it cuts round the first one's mat: how big, how far under the ball's middle its own one is (a mat has its
+/// gauge at its foot), and how many corners it has.
+const CUT: f64 = 2.3;
+const UNDER: f64 = 0.16;
+const CORNERS: usize = 26;
+/// How many beats the disc in it takes to drop out.
+const FALLS_FOR: f64 = 0.36;
+
+/// The crack's way over the page: its points, how far along it each is, whether it breaks new paper on its way there or
+/// runs along itself, and how far it has got at which beat.
 struct Hunt {
     pts: Vec<P>,
     long: Vec<f64>,
+    new: Vec<bool>,
     keys: Vec<(f64, f64)>,
+    way: f64,
+    seed: u64,
     /// Where it stops in front of the first one, which looks there for it.
     front: P,
-    /// The ball whose mat it goes under at the end, and the piece of the page it breaks off.
-    first: Option<(usize, P)>,
-    /// Which of its points lie under that mat.
-    under: (usize, usize),
-    piece: Vec<P>,
-    /// Its other side, which cracks by itself as it goes, and where it lies on the page's edge.
-    side: Vec<P>,
-    bay: (f64, f64),
-    way: f64,
+    /// Whom it gets: the beat, and the place at the glass.
+    bites: Vec<(f64, P)>,
+    /// The circle: its middle and its line; and the beat on which the disc in it drops out of the page.
+    c: P,
+    rim: Vec<P>,
+    drops: f64,
 }
 
-/// The beats it is at the mat again, and at the page's edge.
-const UNDER: (f64, f64) = (1.75, 2.2);
-const SNAP: f64 = 3.0;
-
 impl Hunt {
-    /// It goes on to `p`, straight, and is there at the beat `b`.
-    fn to(&mut self, p: P, b: f64) {
-        let (q, l) = (
-            self.pts.last().copied().unwrap_or(p),
-            self.long.last().copied().unwrap_or(0.0),
-        );
-        let far = dist(q, p);
-        let n = (far / 0.55).ceil().max(1.0);
-        for i in 1..=n as u32 {
-            let u = f64::from(i) / n;
-            self.pts.push(along(q, p, u));
-            self.long.push(l + far * u);
+    /// It goes on to `p`, straight there; through `new` paper, or along itself.
+    fn add(&mut self, p: P, new: bool) {
+        let far = self.pts.last().map_or(0.0, |&q| dist(q, p));
+        self.long.push(self.long.last().copied().unwrap_or(0.0) + far);
+        self.pts.push(p);
+        self.new.push(new);
+    }
+
+    /// It is where it has got to at the beat `b`.
+    fn by(&mut self, b: f64) {
+        self.keys.push((b, self.long.last().copied().unwrap_or(0.0)));
+    }
+
+    /// It tears the page open as far as `p`, and is there at the beat `b`: now a long piece, now a short one, now this
+    /// way, now that.
+    fn tears(&mut self, p: P, b: f64) {
+        let q = self.pts.last().copied().unwrap_or(p);
+        let (far, a) = (dist(q, p), angle(q, p));
+        let mut on = 0.0;
+        loop {
+            let i = self.pts.len() as u64;
+            on += 0.45 + 0.6 * rnd(self.seed, 2 * i);
+            if on > far - 0.4 {
+                break;
+            }
+            let side = if i % 3 == 0 { -1.0 } else { 1.0 } * if i % 2 == 0 { 1.0 } else { -1.0 };
+            self.add(off(q, a, on, side * (0.06 + 0.2 * rnd(self.seed, 2 * i + 1))), true);
         }
-        self.keys.push((b, l + far));
+        self.add(p, true);
+        self.by(b);
+    }
+
+    /// It runs round the circle from the corner `from` to the corner `to`; `cut` is how far that is open already.
+    fn round(&mut self, from: usize, to: usize, cut: &mut usize) {
+        let mut k = from;
+        while k != to {
+            k = if to > k { k + 1 } else { k - 1 };
+            self.add(self.rim[k % CORNERS], k > *cut);
+            *cut = (*cut).max(k);
+        }
     }
 
     /// How far it has got at the beat `b`: it dashes and it stops.
@@ -2413,34 +2817,18 @@ impl Hunt {
         }
     }
 
-    /// The jagged line of it from its start to `far` along.
-    fn line(&self, far: f64, seed: u64) -> Vec<P> {
-        let mut out = Vec::new();
-        for i in 0..self.pts.len() {
-            if self.long[i] > far {
-                break;
-            }
-            let (p, q) = (self.pts[i.saturating_sub(1)], self.pts[(i + 1).min(self.pts.len() - 1)]);
-            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let by = side * (0.13 + 0.17 * rnd(seed, i as u64)) * f64::from(i > 0);
-            out.push(off(self.pts[i], angle(p, q), 0.12 * rnd2(seed + 1, i as u64), by));
-        }
-        if let Some(head) = self.head(far) {
-            out.push(head.0);
-        }
-        out
+    /// The point `far` along its way.
+    fn at(&self, far: f64) -> P {
+        let i = self.long.partition_point(|&l| l <= far).clamp(1, self.pts.len() - 1);
+        let (la, lb) = (self.long[i - 1], self.long[i]);
+        along(self.pts[i - 1], self.pts[i], seg(far, la, lb.max(la + 1e-9)))
     }
 
-    /// The point `far` along its way, and which way it goes there.
-    fn head(&self, far: f64) -> Option<(P, f64)> {
-        let i = self.long.partition_point(|&l| l <= far);
-        let (a, b) = (self.pts.get(i.checked_sub(1)?)?, self.pts.get(i));
-        let Some(b) = b else {
-            let before = self.pts.get(i.checked_sub(2)?)?;
-            return Some((*a, angle(*before, *a)));
-        };
-        let (la, lb) = (self.long[i - 1], self.long[i]);
-        Some((along(*a, *b, (far - la) / (lb - la).max(1e-9)), angle(*a, *b)))
+    /// Which way it runs there, but for its corners.
+    fn runs(&self, far: f64) -> f64 {
+        let end = self.long.last().copied().unwrap_or(0.0);
+        let to = (far + 0.5).min(end);
+        angle(self.at((to - 1.3).max(0.0)), self.at(to))
     }
 }
 
@@ -2455,320 +2843,442 @@ fn prey(s: &Strike) -> Vec<&Blow> {
     out
 }
 
-/// Its whole way: from the mallet's tap to the first one's mat, round it and at its back; to the next, and the next;
-/// back under the first one's mat, and along the page's lower edge, a piece of which comes off.
+/// The beat on which the ball that `q` strikes is gone, if it is in this turn.
+fn ends(s: &Strike, q: &Blow) -> Option<f64> {
+    let last = s.blows.iter().find(|o| o.ball == q.ball && o.popped);
+    last.map(|o| 0.5 * o.slot as f64)
+}
+
+/// Its whole way: from the mallet's tap to the first one, half round it and at its back; to the next, and the next;
+/// home the same way, and round the other half. Then the circle is shut. Where the first one is gone at once it shuts
+/// it at once.
 fn hunt(s: &Strike) -> Hunt {
     let all = prey(s);
     let c1 = all.first().map_or(s.to, |b| b.at);
+    let gone = all.first().is_none_or(|b| ends(s, b).is_some_and(|t| t < 1.25));
     let way = angle(s.me, c1);
     let p0 = polar(s.me, way, 2.2);
+    let c = (c1.0, c1.1 + UNDER);
+    // round it on the side with more of the page
+    let turns = if c1.1 > 0.5 * s.page.1 { 1.0 } else { -1.0 } * if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let rim: Vec<P> = (0..CORNERS)
+        .map(|k| {
+            let r = CUT + 0.13 * rnd2(s.seed + 3, k as u64) * f64::from(k > 0);
+            polar(c, way + PI + turns * TAU * k as f64 / CORNERS as f64, r)
+        })
+        .collect();
+    let front = polar(c, way, -CUT - 0.6);
     let mut h = Hunt {
         pts: vec![p0],
         long: vec![0.0],
+        new: vec![true],
         keys: Vec::new(),
-        front: polar(c1, way, -2.25),
-        first: all.first().filter(|b| !b.popped).map(|b| (b.ball, b.at)),
-        under: (0, 0),
-        piece: Vec::new(),
-        side: Vec::new(),
-        bay: (0.0, 0.0),
         way,
+        seed: s.seed,
+        front,
+        bites: vec![(0.0, polar(c1, way, 1.1))],
+        c,
+        rim,
+        drops: if gone { 1.25 } else { 2.5 },
     };
-    let room = dist(p0, h.front);
-    h.to(polar(p0, way, (0.22 * room).min(1.3)), -3.97);
-    h.keys.push((-3.05, (0.22 * room).min(1.3)));
-    h.to(polar(p0, way, (0.42 * room).min(2.5)), -2.75);
-    h.keys.push((-2.0, (0.42 * room).min(2.5)));
-    let front = h.front;
-    h.to(front, -1.45);
-    h.keys.push((-1.2, h.long[h.long.len() - 1]));
-    // round the mat, on the side with more of the page
-    let turns = if c1.1 > 0.5 * s.page.1 { 1.0 } else { -1.0 } * if cos(way) >= 0.0 { 1.0 } else { -1.0 };
-    for i in 1..=6 {
-        let u = f64::from(i) / 6.0;
-        h.to(polar(c1, way + PI + turns * PI * u, 2.25), lerp(-1.2, -0.45, u));
+    let room = dist(p0, front);
+    h.tears(polar(p0, way, (0.22 * room).min(1.4)), -3.9);
+    h.by(-3.05);
+    h.tears(polar(p0, way, (0.42 * room).min(2.6)), -2.75);
+    h.by(-2.0);
+    h.tears(front, -1.45);
+    h.by(-1.2);
+    let half = CORNERS / 2;
+    let mut cut = 0;
+    h.add(h.rim[0], true);
+    h.round(0, half, &mut cut);
+    h.by(-0.4);
+    h.by(0.1);
+    let mut k = half;
+    if gone {
+        h.round(half, CORNERS, &mut cut);
+        h.by(0.32);
+        k = CORNERS;
     }
-    h.keys.push((-0.14, h.long[h.long.len() - 1]));
-    h.to(polar(c1, way, 1.0), 0.0);
-    let mut last = 0.0;
-    for b in all.iter().skip(1) {
-        let from = h.pts.last().copied().unwrap_or(c1);
-        let at = 0.5 * b.slot as f64;
-        h.keys.push((last + 0.08, h.long[h.long.len() - 1]));
-        h.to(polar(b.at, angle(b.at, from), 1.0), at);
-        last = at;
+    let mut last: f64 = 0.0;
+    if let Some(next) = all.get(1) {
+        // it leaves the circle where that is nearest to the next one
+        let far = |k: usize| dist(h.rim[k % CORNERS], next.at);
+        let most = if gone { CORNERS } else { CORNERS - 4 };
+        let out = (0..=most).fold(k, |best, k| if far(k) < far(best) - 1e-9 { k } else { best });
+        if gone && out < half {
+            k = 0;
+        }
+        h.round(k, out, &mut cut);
+        k = out;
+        let from = h.pts.len() - 1;
+        for q in &all[1..] {
+            let p = h.pts.last().copied().unwrap_or(c1);
+            let (a, beat) = (angle(q.at, p), 0.5 * q.slot as f64);
+            h.tears(polar(q.at, a, (0.6 * dist(q.at, p)).min(2.0)), beat - 0.06);
+            h.bites.push((beat, polar(q.at, a, 1.1)));
+            h.by(beat + 0.14);
+            last = beat;
+        }
+        // and home along itself
+        for i in (from..h.pts.len() - 1).rev() {
+            h.add(h.pts[i], false);
+        }
+        h.by(if gone { last + 0.5 } else { (last + 0.4).max(1.5) });
     }
-    // home by way of the first one, under whose mat it goes, from behind again
-    h.keys.push(((last + 0.4).min(1.3), h.long[h.long.len() - 1]));
-    let enters = polar(c1, way + 0.45 * turns, 2.1);
-    let from = h.pts.last().copied().unwrap_or(c1);
-    if last < 0.1 {
-        h.to(polar(c1, way + 0.2 * turns, 3.6), 1.15);
+    if gone {
+        h.round(k, if k < half { 0 } else { CORNERS }, &mut cut);
     } else {
-        let (mid, a) = (along(from, enters, 0.45), angle(from, enters));
-        let out = if dist(polar(mid, a + PI / 2.0, 1.0), c1) > dist(polar(mid, a - PI / 2.0, 1.0), c1) {
-            1.0
-        } else {
-            -1.0
-        };
-        h.to(
-            polar(mid, a + out * PI / 2.0, 1.3),
-            lerp(last + 0.4, UNDER.0, 0.5).max(1.45),
-        );
+        h.by(1.5);
+        h.round(k, CORNERS, &mut cut);
+        h.by((last + 0.75).max(1.97));
     }
-    h.to(enters, UNDER.0);
-    h.under.0 = h.pts.len();
-    h.to((c1.0 - 0.7 * cos(way).signum(), c1.1 + 1.85), UNDER.1);
-    h.under.1 = h.pts.len();
-    // the page's edge: where nobody stands
-    let foot = s.page.1;
-    let balls = || s.foes.iter().chain(&s.mates).map(|o| o.at);
-    let depth = |g: f64| -> f64 {
-        balls()
-            .filter(|p| (p.0 - c1.0) * g > -1.6 && (p.0 - c1.0) * g < 6.8)
-            .map(|p| p.1 + 1.85)
-            .fold(foot - 2.7, f64::max)
-    };
-    let to_foes = s.dir();
-    let g = if depth(-to_foes) + 0.3 < depth(to_foes) {
-        -to_foes
-    } else {
-        to_foes
-    };
-    let top = depth(g).min(foot - 0.9);
-    let turn_at = (c1.0 - 0.7 * cos(way).signum(), top);
-    h.to(turn_at, 2.5);
-    let cut = h.pts.len() - 1;
-    h.to((c1.0 + 5.2 * g, top + 0.25), 2.85);
-    h.to((c1.0 + 6.0 * g, foot + 0.2), SNAP);
-    let line = h.line(f64::MAX, s.seed);
-    h.bay = (c1.0 - 0.9 * g, c1.0 + 6.0 * g);
-    let start = line[cut];
-    for i in 0..=5 {
-        let p = along(start, (h.bay.0, foot + 0.2), f64::from(i) / 5.0);
-        let side = if i % 2 == 0 { 0.17 } else { -0.17 };
-        h.side.push((p.0 + side * f64::from(i > 0), p.1));
-    }
-    h.piece = line[cut..line.len() - 1].to_vec();
-    h.piece.extend([(h.bay.1, foot + 1.2), (h.bay.0, foot + 1.2)]);
-    h.piece.extend(h.side.iter().rev());
+    // out of the circle, and there it stops
+    h.add(front, false);
+    h.by(h.keys.last().map_or(0.5, |k| k.0) + 0.15);
     h
 }
 
-/// The crack itself, as far as `far`: black, with a white lip, thin where it is old. `sniffs` is how far it moves its
-/// two feelers as it stops and thinks (none below 0).
-struct Crack {
-    /// The one that opens by itself as the piece breaks off.
-    side: Vec<P>,
-    /// Where a mat lies on it.
-    under: (usize, usize),
-    line: Vec<P>,
-    twigs: Vec<[P; 2]>,
-}
-
-/// Half as wide as the crack is where it is old and at its head, and how far its white lip stands out.
-const WIDE: (f64, f64) = (0.08, 0.2);
-const LIP: f64 = 0.12;
-
-/// Half as wide as it is at its point `i` of `n`: it is thick where it is awake.
-fn wide(i: usize, n: usize) -> f64 {
-    lerp(WIDE.0, WIDE.1, 1.0 - seg((n - i) as f64, 5.0, 30.0))
-}
-
-impl Crack {
-    fn of(h: &Hunt, s: &Strike, far: f64, sniffs: f64) -> Crack {
-        let line = h.line(far, s.seed);
-        let mut twigs: Vec<[P; 2]> = Vec::new();
-        for (i, p) in line.iter().enumerate().skip(2) {
-            if i + 2 < line.len() && !(h.under.0..h.under.1).contains(&i) && rnd(s.seed + 2, i as u64) < 0.3 {
-                let a = angle(line[i - 1], *p) + if i % 2 == 0 { 0.9 } else { -0.9 };
-                twigs.push([*p, polar(*p, a, 0.45 + 0.4 * rnd(s.seed + 3, i as u64))]);
-            }
-        }
-        if let (Some((tip, way)), true) = (h.head(far), sniffs >= 0.0) {
-            for side in [-1.0, 1.0] {
-                let a = way + side * (0.55 + 0.35 * sin(s.t * 9.0 + side) * sniffs);
-                twigs.push([tip, polar(tip, a, 0.6)]);
-            }
-        }
-        Crack {
-            side: if far >= h.long[h.long.len() - 1] - 0.01 {
-                h.side.clone()
-            } else {
-                Vec::new()
-            },
-            under: h.under,
-            line,
-            twigs,
-        }
-    }
-
-    /// On the run: it is seen in every light, and it goes over a mat to get at a ball.
-    fn runs(&self, fx: &mut Fx, lip: f64, lies_on_it: bool) {
-        let n = self.line.len();
-        let line: Vec<(P, f64)> = (self.line.iter().enumerate()).map(|(i, &p)| (p, wide(i, n))).collect();
-        let (a, z) = if lies_on_it {
-            self.under
-        } else {
-            (line.len(), line.len())
-        };
-        let (a, z) = (a.min(line.len()), z.min(line.len()));
-        for (out, col) in [(lip, WHITE), (0.0, INK)] {
-            for part in [&line[..a], &line[z..]] {
-                let part: Vec<(P, f64)> = part.iter().map(|q| (q.0, q.1 + out)).collect();
-                fx.band(0.15, part, col, 0.0, false, 1.0);
-            }
-            let side: Vec<(P, f64)> = self.side.iter().map(|&p| (p, 0.12 + out)).collect();
-            fx.band(0.15, side, col, 0.0, false, 1.0);
-            for t in &self.twigs {
-                fx.band(
-                    0.15,
-                    vec![(t[0], 0.1 + out), (t[1], 0.04 + 0.7 * out)],
-                    col,
-                    0.0,
-                    false,
-                    1.0,
-                );
-            }
-        }
-    }
-
-    /// And as it lies in the paper to the end of the match.
-    fn lies(&self, fx: &mut Fx) {
-        let mut pen = fx.paper();
-        for (out, col) in [(LIP, WHITE), (0.0, INK)] {
-            for (i, q) in self.line.windows(2).enumerate() {
-                pen.line(q[0], q[1], 2.0 * (wide(i, self.line.len()) + out), col, 1.0);
-            }
-            pen.stroke(&self.side, 0.24 + 2.0 * out, 0.24 + 2.0 * out, col, 1.0);
-            for t in &self.twigs {
-                pen.stroke(t, 0.2 + 2.0 * out, 0.08 + 1.4 * out, col, 1.0);
-            }
-        }
-    }
-}
-
-/// The lines of a spider's web round `at`, `r` out, its middle moved by `by`: spokes, and two rounds.
-fn web(at: P, r: f64, by: P, seed: u64) -> Vec<Vec<P>> {
-    const N: u64 = 9;
-    let mid = (at.0 + by.0, at.1 + by.1);
-    let spoke = |i: u64| {
-        let a = (i as f64 + 0.5 * rnd2(seed, i % N)) * TAU / N as f64;
-        polar(at, a, r)
+/// The crack in the page, as far as `far` along its way: a thin dark gap, open wider where it has just been (`fresh`)
+/// and pointed at both ends, with the torn paper's pale edge on its lower side, and here and there a short one beside
+/// it.
+fn crack(fx: &mut Fx, h: &Hunt, far: f64, fresh: f64) {
+    const LIP: P = (0.05, 0.1);
+    let head = h.at(far);
+    let wide = |p: P, l: f64| {
+        let w = lerp(0.12, 0.22, fresh * (1.0 - seg(dist(p, head), 1.0, 4.5)));
+        w * (0.25 + 0.75 * seg(l, 0.0, 0.9)) * (0.3 + 0.7 * seg(far - l, 0.0, 0.5))
     };
-    let mut out: Vec<Vec<P>> = (0..N).map(|i| vec![mid, spoke(i)]).collect();
-    for k in [0.36, 0.7] {
-        out.push(
-            (0..=N)
-                .map(|i| along(mid, spoke(i), k + 0.08 * rnd2(seed + 1, i % N)))
-                .collect(),
+    let mut parts: Vec<(P, P, f64, f64)> = Vec::new();
+    for i in 1..h.pts.len() {
+        if !h.new[i] || h.long[i - 1] >= far {
+            continue;
+        }
+        let (p, l) = (h.pts[i - 1], h.long[i - 1]);
+        let (q, m) = if h.long[i] <= far {
+            (h.pts[i], h.long[i])
+        } else {
+            (head, far)
+        };
+        parts.push((p, q, wide(p, l), wide(q, m)));
+        // (a short one, away from the ball)
+        let runs = 0.7 * eo(seg(far - h.long[i], 0.0, 1.2));
+        if rnd(h.seed + 5, i as u64) < 0.2 && runs > 0.0 {
+            let a = angle(p, q);
+            let turn = if dist(polar(q, a + 0.8, 0.5), h.c) > dist(polar(q, a - 0.8, 0.5), h.c) {
+                0.8
+            } else {
+                -0.8
+            };
+            parts.push((q, polar(q, a + turn, runs), 0.1, 0.02));
+        }
+    }
+    let mut pen = fx.paper();
+    for (by, col) in [(LIP, WHITE), ((0.0, 0.0), INK)] {
+        for &(p, q, v, w) in &parts {
+            pen.stroke(&[(p.0 + by.0, p.1 + by.1), (q.0 + by.0, q.1 + by.1)], v, w, col, 1.0);
+        }
+    }
+}
+
+/// Its front end, the one who runs: the crack's tip with two eyes on it, at `at`, on its way to `way`. `look` is where
+/// it looks: ahead and to the left.
+fn tip(fx: &mut Fx, at: P3, way: f64, k: f64, look: P, open: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let place = Place::along(at, way).scaled(k, k);
+    let mut t = Tool::new(place);
+    t.slab(&[(-0.8, 0.0), (-0.2, 0.2), (1.15, 0.0), (-0.2, -0.2)], INK)
+        .flat();
+    fx.tool(t);
+    // (the eyes stand upright, whichever way it runs)
+    let look = polar(
+        (0.0, 0.0),
+        way + angle((0.0, 0.0), (look.0, -look.1)),
+        0.15 * dist(look, (0.0, 0.0)),
+    );
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(k, k));
+    for x in [-0.33, 0.33] {
+        t.oval((x, 0.12), 0.34, 0.38, WHITE).flat();
+        if open > 0.3 {
+            t.dot((x + look.0, 0.12 - look.1), 0.17, INK).flat();
+        } else {
+            t.taper(&[(x - 0.3, 0.12), (x + 0.3, 0.12)], 0.06, 0.06, INK).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// The cracks in the glass of a ball at `at`, `r` across the middle, where it was bitten, `way` from its middle: a few
+/// short ones, at its rim, `k` of their length.
+fn bitten(fx: &mut Fx, at: P, r: f64, way: f64, k: f64, a: f64) {
+    for (turn, long) in [(-0.5, 0.2), (-0.1, 0.42), (0.38, 0.27)] {
+        let from = polar(at, way + turn, 0.95 * r);
+        let mid = off(from, way + turn + PI, 0.5 * long * r * k, 0.07 * r);
+        let to = off(from, way + turn + PI, long * r * k, -0.02 * r);
+        fx.band(
+            MID + 0.15,
+            vec![(from, 0.055), (mid, 0.045), (to, 0.015)],
+            INK,
+            0.0,
+            false,
+            a,
         );
     }
-    out
+}
+
+/// How far the disc of page has dropped at the turn's beat: 0 in its place, 1 one ball deep, in the dark. It gives a
+/// little first; and at the end it comes up again, like a lift.
+fn dropped(h: &Hunt, s: &Strike) -> f64 {
+    let gives = 0.12 * eo(s.on(h.drops, h.drops + 0.07));
+    let falls = 0.88 * ei(s.on(h.drops + 0.07, h.drops + FALLS_FOR));
+    (gives + falls) * (1.0 - eio(s.on(3.62, 3.95)))
+}
+
+/// Where the middle of what stands on the disc is when that has dropped by `u`, seen from where it stood, and how big
+/// it is from there; and how dark.
+fn deep(u: f64) -> (P, f64, f64) {
+    ((0.0, 0.42 * u), 1.0 - 0.25 * u, ei(seg(u, 0.05, 0.95)))
+}
+
+/// The dark under the page.
+const DARK: Col = hex(0x120a0c);
+
+/// The disc the crack has cut out drops out of the page, `u` of its way, with the mat on it, if there is one: in the
+/// frame colour `mat`, or, where nobody stands on it, with a rest on it and `old` 0 pale to 1 dark.
+fn disc(fx: &mut Fx, h: &Hunt, u: f64, mat: Option<(Col, bool)>, old: f64) {
+    if u <= 0.0 {
+        return;
+    }
+    if u >= 0.99 {
+        fx.hole(&h.rim, h.seed);
+        return;
+    }
+    let (by, k, dark) = deep(u);
+    let grown = |g: f64| -> Vec<P> {
+        (h.rim.iter())
+            .map(|&p| polar(h.c, angle(h.c, p), (dist(h.c, p) + g).max(0.0)))
+            .collect()
+    };
+    let low: Vec<P> = h.rim.iter().map(|&p| along(h.c, p, 0.97 * k)).collect();
+    let mut pen = fx.paper();
+    let (edge, n) = (grown(0.13), h.rim.len());
+    for i in 0..n {
+        let j = (i + 1) % n;
+        pen.poly(&[h.rim[i], h.rim[j], edge[j], edge[i]], CREAM, 1.0).poly(
+            &[low[i], low[j], h.rim[j], h.rim[i]],
+            DARK,
+            1.0,
+        );
+    }
+    pen.poly(&low, DARK, dark);
+    fx.slide(&low, 0.0, by);
+    let Some((frame, there)) = mat else { return };
+    let col = |c: Col| mix(c, DARK, dark);
+    let (card, sign) = if there {
+        (CREAM, None)
+    } else {
+        (mix(CREAM_LO, hex(0x463c42), old), Some(mix(INK, hex(0x92847a), old)))
+    };
+    let mut t = Tool::new(Place::facing((h.c.0 + by.0, h.c.1 - UNDER + by.1, 0.25), 0.0).scaled(k, k));
+    let square = |r: f64, cut: f64| -> Vec<P> {
+        [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+            .into_iter()
+            .flat_map(|(x, y): P| {
+                let (a, b) = ((x * r, y * (r - cut)), (x * (r - cut), y * r));
+                if x * y > 0.0 { [a, b] } else { [b, a] }
+            })
+            .collect()
+    };
+    t.bar(-1.25, -1.72, 1.25, -1.2, col(INK))
+        .slab(&square(1.34, 0.2), col(if there { frame } else { card }))
+        .slab(&square(1.13, 0.12), col(card))
+        .flat();
+    if let Some(sign) = sign {
+        let rest = [
+            (-0.2, 0.85),
+            (0.2, 0.43),
+            (-0.1, 0.1),
+            (0.22, -0.2),
+            (-0.18, -0.5),
+            (0.1, -0.82),
+        ];
+        t.taper(&rest, 0.12, 0.12, col(sign)).flat();
+    }
+    fx.tool(t);
+}
+
+/// Out of the hole somebody looks over its edge, on the side `side` of its middle: the top of a ball in the colour
+/// `glass`, `u` of the way up, its eyes on the paper's edge.
+fn looks_out(fx: &mut Fx, h: &Hunt, side: f64, u: f64, glass: Col, eyes: Eyes) {
+    if u <= 0.0 {
+        return;
+    }
+    let c = polar(h.c, side, CUT + 1.0 - 1.5 * u);
+    let within: Vec<P> = (0..40)
+        .map(|i| polar(c, TAU * f64::from(i) / 40.0, 1.0))
+        .map(|p| polar(h.c, angle(h.c, p), dist(h.c, p).min(CUT - 0.08)))
+        .collect();
+    let mut t = Tool::new(Place::page(MID + 0.3));
+    t.slab(&within, glass);
+    if u > 0.6 {
+        t.oval((c.0 - 0.45, c.1 - 0.68), 0.2, 0.11, WHITE).flat();
+    }
+    fx.tool(t);
+    let lip = polar(h.c, side, CUT);
+    if u > 0.6 {
+        eyes.draw(fx, up((c.0, lip.1 - 0.42 * u), MID + 0.5), 1.05, 0.0);
+    }
 }
 
 /// HAIRLINE: ting, a crack as long as a finger; and it has got a taste for it.
 fn hairline(fx: &mut Fx, s: &Strike) {
-    let (b, d) = (s.b, s.dir());
+    let b = s.b;
     fx.no_launch();
     let h = hunt(s);
     let far = h.got(b);
-    let head = h.head(far).map_or(s.to, |q| q.0);
-    let thinks = (bump(s.on(-3.0, -2.0)) + bump(s.on(-1.45, -1.2)) + bump(s.on(-0.5, -0.12))).min(1.0);
-    let sniffs = if b < SNAP { 0.25 + thinks } else { -1.0 };
-    if b >= SNAP {
-        breaks_off(fx, &h, s);
+    crack(fx, &h, far, 1.0 - s.on(3.0, 3.6));
+    // (it leaps at the glass, and back)
+    let (head, way) = (h.at(far), h.runs(far));
+    let leap = |t: f64| ei(seg(b, t - 0.12, t)) * (1.0 - eo(seg(b, t + 0.05, t + 0.14)));
+    let bite = h.bites.iter().map(|&(t, p)| (leap(t), p)).find(|l| l.0 > 0.0);
+    let nose = bite.map_or(head, |(u, p)| along(head, p, u));
+    if bite.is_some() {
+        fx.band(0.15, vec![(head, 0.11), (nose, 0.06)], INK, 0.0, false, 1.0);
     }
-    Crack::of(&h, s, far, sniffs).runs(fx, LIP * (1.0 - s.on(3.8, 4.4)), b > UNDER.1 + 0.2 && h.first.is_some());
-    // every ball looks where it is; but the first one, who looks where it was
+    // the disc drops out, with whoever is on it
     let struck = prey(s);
-    let shy = 1.0 - s.on(3.6, 3.9);
-    let first = struck.first().map(|q| q.ball);
-    for o in s.foes.iter().chain(&s.mates) {
-        let hit = struck.iter().find(|q| q.ball == o.ball).copied();
-        if hit.is_some_and(|q| q.popped && q.landed())
-            || s.blows.iter().any(|q| q.ball == o.ball && q.popped && q.landed())
-        {
+    let first = struck.first();
+    let u = dropped(&h, s);
+    let gone = first.is_none_or(|q| ends(s, q).is_some_and(|t| b >= t));
+    let mat = first.filter(|q| !s.blows.iter().any(|o| o.ball == q.ball && o.knocked));
+    if let Some(q) = mat.filter(|_| u > 0.0) {
+        fx.no_mat(q.ball);
+    }
+    disc(fx, &h, u, mat.map(|q| (q.glass, !gone)), s.on(2.5, 3.6));
+    let lies = seg(s.since(h.drops + FALLS_FOR - 0.04), 0.0, 0.3);
+    if lies > 0.0 && lies < 1.0 {
+        fx.dust(h.c, 2.4, lies, s.seed + 8);
+    }
+    // (where it will look out: beside the middle, for there the page says who is next, and on the side with more room)
+    let room = |a: f64| {
+        let p = polar(h.c, a, CUT + 0.4);
+        let near = (s.foes.iter().chain(&s.mates)).filter(|o| first.is_none_or(|q| o.ball != q.ball));
+        near.map(|o| dist(o.at, p)).fold(3.2, f64::min)
+    };
+    let (near, beyond) = (PI / 2.0 + 0.8 * s.dir(), PI / 2.0 - 0.8 * s.dir());
+    let side = if room(near) > room(beyond) + 0.3 { near } else { beyond };
+    let within = polar((0.0, UNDER), side, CUT - 0.5);
+    // the two whose story it is: the first one, who looks where it was; and the next one, who sees it come
+    let shy = 1.0 - s.on(3.5, 3.6);
+    for (i, q) in struck.iter().enumerate() {
+        if s.blows.iter().any(|o| o.ball == q.ball && o.popped && o.landed()) {
             continue;
         }
-        let mine = first == Some(o.ball);
-        if o.ball == s.who && b < -3.5 {
-            continue;
-        }
-        let to = if mine && (-1.2..0.0).contains(&b) {
-            h.front
-        } else {
-            head
-        };
-        let a = angle(o.at, to);
-        let bends = 0.28 * pop(s.on(-3.95, -3.6)) * (1.0 - s.on(-2.0, -1.6));
-        let since = hit.map_or(-1.0, |q| q.age);
-        // it lifts its mat for it
-        let lifts = if mine && !h.pts.is_empty() {
-            eio(s.on(UNDER.0 - 0.3, UNDER.0 - 0.05)) * (1.0 - eio(s.on(UNDER.1, UNDER.1 + 0.25)))
-        } else {
-            0.0
-        };
-        let mut by = polar((0.0, 0.0), a, bends);
-        by.1 -= 0.75 * lifts;
-        if by != (0.0, 0.0) {
+        let u = if i == 0 { u } else { 0.0 };
+        let (by, k, dark) = deep(u);
+        let at = (q.at.0 + by.0, q.at.1 + by.1);
+        if u > 0.0 {
+            let (off, size) = if u < 0.99 { (by, k) } else { (within, 0.0) };
             fx.pose(
-                o.ball,
+                q.ball,
                 Pose {
-                    off: by,
-                    lift: 0.7 * lifts,
+                    off,
+                    size,
                     ..Pose::REST
                 },
             );
         }
-        if lifts > 0.02 {
-            fx.no_mat(o.ball);
-            let glass = hit.map_or(s.col, |q| q.glass);
-            card(fx, up((o.at.0 + by.0, o.at.1 + by.1), 0.3 + 0.9 * lifts), 0.0, glass);
-        }
-        let open = pop(s.on(-3.85, -3.6)) * shy * (1.0 - fade(since - 0.05, 0.45)).max(0.0);
-        let near = 1.0 - seg(dist(o.at, head), 1.5, 5.0);
-        let glass = if s.foes.iter().any(|f| f.ball == o.ball) {
-            hit.map_or(CREAM_LO, |q| q.glass)
-        } else {
-            s.col
-        };
-        let eyes = Eyes {
-            open,
-            wide: 0.95 + if mine && b < 0.0 { 0.0 } else { 0.3 * near },
-            ..Eyes::to((cos(a), -sin(a)), mix(glass, INK, 0.4))
-        };
-        let p = (o.at.0 + by.0, o.at.1 + by.1);
-        if hit.is_some() && since >= 0.0 {
-            // its glass is a spider's web
-            let from = off(
-                (0.0, 0.0),
-                angle(o.at, hit.map_or(o.at, |_| head_at(&h, hit))),
-                0.4,
-                0.0,
+        let since = q.age;
+        if since >= 0.0 && u < 0.99 {
+            let bite = h.bites.get(i).map_or(q.at, |l| l.1);
+            let runs = eo(seg(since, 0.0, 0.2));
+            bitten(
+                fx,
+                at,
+                0.97 * k,
+                angle(q.at, bite),
+                runs,
+                if i == 0 { 1.0 } else { shy },
             );
-            for line in web(p, 0.97, from, s.seed + o.ball as u64) {
-                let pts: Vec<(P, f64)> = line.into_iter().map(|q| (q, 0.055)).collect();
-                fx.band(
-                    MID + 0.12,
-                    pts.iter().map(|q| (q.0, 0.1)).collect::<Vec<_>>(),
-                    WHITE,
-                    0.0,
-                    false,
-                    0.9 * shy,
-                );
-                fx.band(MID + 0.15, pts, INK, 0.0, false, shy);
+        }
+        if i > 1 {
+            continue;
+        }
+        let a = angle(
+            q.at,
+            if i == 0 && (-1.2..0.0).contains(&b) {
+                h.front
+            } else {
+                nose
+            },
+        );
+        // (one who sees it come, wide awake; one who has it, with a start)
+        let near = 1.0 - seg(dist(q.at, head), 1.5, 5.0);
+        let blink = bump(s.on(-3.0, -2.85)) + bump(s.on(1.2, 1.35)) + bump(s.on(2.2, 2.3));
+        let (look, wide) = if i > 0 || b < 1.97 {
+            (
+                (cos(a), -sin(a)),
+                if i == 0 && b < 0.0 { 0.95 } else { 0.95 + 0.35 * near },
+            )
+        } else if b < 2.25 {
+            ((0.0, -1.0), 1.1)
+        } else if b < h.drops {
+            ((0.0, 0.0), 1.2)
+        } else {
+            ((0.0, 1.0), 1.3)
+        };
+        let from = if i == 0 { -3.6 } else { -1.6 };
+        let eyes = Eyes {
+            open: pop(s.on(from, from + 0.25)) * shy * (1.0 - fade(since - 0.05, 0.45)).max(0.0) * (1.0 - blink),
+            wide,
+            ..Eyes::to(look, mix(q.glass, INK, 0.4))
+        };
+        if u < 0.99 {
+            eyes.draw(fx, up(at, MID + 0.3), 0.95 * k, 0.0);
+            if dark > 0.0 {
+                let mid = (at.0 + 0.01, at.1);
+                fx.band(MID + 0.9, vec![(at, 1.06 * k), (mid, 1.06 * k)], DARK, 0.0, false, dark);
             }
         }
-        if b > -3.8 {
-            eyes.draw(fx, up(p, MID + 0.3), 0.9, 0.0);
-        }
     }
-    for q in &struck {
+    // and up it comes, as far as its eyes
+    if let Some(q) = first.filter(|_| !gone && u >= 0.99) {
+        let a = angle(polar(h.c, side, CUT - 0.5), h.front);
+        let look = if b < 3.2 {
+            (0.0, 0.3)
+        } else if b < 3.45 {
+            (cos(a), -sin(a))
+        } else {
+            (0.0, 0.0)
+        };
+        let blinks = bump(s.on(3.38, 3.47));
+        let eyes = Eyes {
+            open: 1.0 - blinks,
+            wide: 1.15,
+            ..Eyes::to(look, mix(q.glass, INK, 0.4))
+        };
+        let out = pop(s.on(2.95, 3.12)) * (1.0 - ei(s.on(3.55, 3.65)));
+        looks_out(fx, &h, side, out, q.glass, eyes);
+    }
+    for (q, &(_, p)) in struck.iter().zip(&h.bites) {
         if q.landed() {
-            ting(fx, head_at(&h, Some(q)), angle(q.at, head_at(&h, Some(q))), q.now);
+            ting(fx, p, angle(q.at, p), q.now);
         }
     }
+    // the one who runs: it is born blinking; it thinks; it stops, and looks; and at the end it looks into the hole
+    let k = pop(s.on(-3.95, -3.65)) * (1.0 - ei(s.on(3.65, 3.9)));
+    let blinks = bump(s.on(-3.35, -3.2)) + bump(s.on(-2.35, -2.2)) + bump(s.on(0.2, 0.3)) + bump(s.on(2.7, 2.8));
+    let ends = h.keys.last().map_or(0.0, |k| k.0);
+    let back = eo(s.on(ends - 0.05, ends + 0.12));
+    let look = if (-3.05..-2.0).contains(&b) {
+        (0.2, 0.9 * sin(TAU * s.on(-2.9, -2.1)))
+    } else {
+        (0.8, 0.0)
+    };
+    let faces = turn(way, angle(h.front, h.c), back) + 0.12 * sin(b * TAU);
+    tip(fx, up(nose, 0.6), faces, 0.95 * k, look, 1.0 - blinks);
     // the mallet beside its own ball: one tap on the page. It has nothing to do with this; and at the end it leaves on
     // tiptoe
     let p0 = h.pts[0];
@@ -2784,106 +3294,13 @@ fn hairline(fx: &mut Fx, s: &Strike) {
     m.lean += 0.35 * lean * bends;
     m.bend = 0.5 * lean * bends;
     m = goes(s, m, 3.3, home(s));
-    ting(fx, p0, -PI / 2.0 - 0.6 * d, s.since(-4.0));
+    ting(fx, p0, -PI / 2.0 - 0.6 * s.dir(), s.since(-4.0));
     m.draw(fx);
 }
 
-/// The dark under the page, and the page's paper as it is lit when a match is nearly over.
-const DESK: Col = hex(0x1c0f12);
-const PAGE: Col = hex(0xc4552c);
-
-/// The piece of the page comes off, staves and all, and slides away over the desk; where it was the page has a bay.
-fn breaks_off(fx: &mut Fx, h: &Hunt, s: &Strike) {
-    let (from, to) = h.bay;
-    let foot = s.page.1;
-    let g = (to - from).signum();
-    // the bay goes through the page's own edge
-    let shuts = 1.0 - ei(s.on(4.0, 4.45));
-    let bay = |x: f64| lerp(0.5 * (from + to), x, shuts);
-    let mut t = Tool::new(Place::page(0.05));
-    t.slab(
-        &[
-            (bay(from), foot - 0.3),
-            (bay(to), foot - 0.3),
-            (bay(to + 0.1 * g), foot + 0.42),
-            (bay(from - 0.1 * g), foot + 0.42),
-        ],
-        DESK,
-    )
-    .flat();
-    fx.tool(t);
-    let u = s.on(SNAP, SNAP + 0.9);
-    if u >= 1.0 {
-        return;
-    }
-    let mid = (0.5 * (from + to), foot - 0.9);
-    let (a, by) = (0.32 * g * eo(u) * u, (0.9 * g * u, 0.3 * eo(5.0 * u) + 5.5 * ei(u)));
-    let k = 1.0 - 0.15 * u;
-    let put = |p: P| {
-        let (x, y) = ((p.0 - mid.0) * k, (p.1.min(foot + 0.25) - mid.1) * k);
-        (
-            mid.0 + by.0 + x * cos(a) - y * sin(a),
-            mid.1 + by.1 + x * sin(a) + y * cos(a),
-        )
-    };
-    let edge: Vec<P> = h.piece.iter().map(|&p| put(p)).collect();
-    let mut t = Tool::new(Place::page(0.2));
-    t.slab(&edge, PAGE).flat();
-    // its staves, and its torn white edges
-    for i in 0..4 {
-        let y = foot - 0.45 - 0.33 * f64::from(i);
-        t.taper(
-            &[put((from + 0.6 * g, y)), put((to - 0.7 * g, y))],
-            0.04,
-            0.04,
-            mix(PAGE, INK, 0.55),
-        )
-        .flat();
-    }
-    let top = h.piece.len() - h.side.len() - 2;
-    t.taper(&edge[..top], 0.1, 0.1, CREAM).flat();
-    t.taper(&edge[top + 2..], 0.1, 0.1, CREAM).flat();
-    t.taper(&[put((from, foot + 0.1)), put((to, foot + 0.1))], 0.13, 0.13, CREAM)
-        .flat();
-    fx.tool(t);
-    fx.dust((mid.0, foot - 1.2), 2.6, seg(s.since(SNAP), 0.0, 0.4), s.seed + 8);
-    fx.scraps(
-        up((mid.0, foot - 1.5), 0.5),
-        s.since(SNAP),
-        0.7,
-        8,
-        4.0,
-        mix(PAGE, CREAM, 0.5),
-        s.seed + 9,
-    );
-}
-
-/// The place on the rim of the ball that `hit` strikes where the crack gets it.
-fn head_at(h: &Hunt, hit: Option<&Blow>) -> P {
-    let Some(q) = hit else { return h.front };
-    h.head(h.got(0.5 * q.slot as f64)).map_or(q.at, |p| p.0)
-}
-
-/// What it leaves: the crack from end to end, the piece of the page that is gone, and the web of glass dust where a
-/// ball was.
+/// What it leaves: the crack from end to end, and the circle.
 fn crack_stays(fx: &mut Fx, s: &Strike) {
-    let h = hunt(s);
-    if s.b >= SNAP && fx.seen(h.piece[0], 9.0) {
-        fx.paper().poly(&h.piece, DESK, 1.0);
-    }
     if s.b >= 3.7 {
-        Crack::of(&h, s, f64::MAX, -1.0).lies(fx);
-    }
-    for q in prey(s).into_iter().filter(|q| q.popped && q.landed()) {
-        for line in web(
-            q.at,
-            2.5 * eo(seg(q.age, 0.0, 0.25)),
-            (0.0, 0.0),
-            s.seed + q.ball as u64,
-        ) {
-            fx.paper()
-                .stroke(&line, 0.2, 0.2, INK, 0.45)
-                .stroke(&line, 0.12, 0.12, WHITE, 1.0);
-        }
+        crack(fx, &hunt(s), f64::MAX, 0.0);
     }
 }

@@ -2,25 +2,28 @@
 //! in to the sound of trombones, and that is who comes here: a hooded figure of marble on a low plinth, calm, polite and
 //! very heavy. Nobody ever sees him move: whenever the ball looks away or shuts its eyes he stands somewhere else.
 //!
-//! - Don't look now. (steps, plain hit): three endings, each about who is looking. **Behind you**: the plinth is empty; you
-//!   look left, you look right, and he stands behind you. He bows: BONK; and he stands on his plinth again and admires the
-//!   lamp, plinth and all one ball nearer. **Do not blink**: eye to eye. Yours go red, and water; you blink: BONK. **Caught**:
-//!   you turn round too early. There he is, on one corner of his plinth; a pigeon sits down on him, and he falls on you like
-//!   a tree, still in his pose.
-//! - LV2 CONDOLENCES. (trap): the bell tolls and a stone wreath drops round you. Three small mourners file past, each lays
-//!   down a lily. You hop: you are still here! They bow the deeper. Then the slab comes, with your instrument on it.
-//! - LV3 PIGEONS. (fan): five of them have been sitting on him. Now they sit on you; and one lays an egg. Nobody sits on him
-//!   any more, till one comes home.
+//! - Don't look now. (steps, plain hit): three endings, each about who is looking. **Behind you**: grandmother's footsteps. As
+//!   long as your eyes are open he is stone; whenever you blink he is somewhere else. The plinth is empty; you look, and look;
+//!   you blink: BONK. You blink: he is back on it, and admires the lamp; you blink: he is nearer, on one corner; you blink: he
+//!   is beside you, on his head, his plinth on top. You do not dare to blink any more. **Do not blink**: eye to eye. Yours go
+//!   red, and water; you blink: BONK. You stare again; and this time a lid of stone grinds down. **Caught**: you turn round too
+//!   early. There he is, on one corner of his plinth; a pigeon sits down on him, and he falls on you like a tree, still in his
+//!   pose. The pigeon walks up him, and on to your head.
+//! - LV2 CONDOLENCES. (trap): the bell tolls and a stone wreath drops round you. Three small mourners come, each lays down a
+//!   lily. You hop: you are still here! They bow the deeper. Then the slab comes, with your instrument on it.
+//! - LV3 PIGEONS. (fan): they have been sitting on him. Now they sit on you, whump, flat; and one lays an egg. Out of it looks
+//!   a chick; and sits down on you too.
 //! - LOW SO SORRY. (wave): a marble giant rises behind you, sees you, and is well brought up: he bows. His forehead comes down
 //!   on all of you. He is appalled, and apologises: with a bow. He comes up without his nose; you have it.
 
 use bf_barfight::kit::Level;
+use bf_core::dmath::{acos, atan2};
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Stand, Strike, Tool, WHITE,
-    Wants, Wear, Worn, blob, hex, jolt, mix, up,
+    Act, Blow, Col, DUST, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Stand, Strike, Tool,
+    WHITE, Wants, Wear, Worn, hex, jolt, mix, up,
 };
 
 use super::parts::Eyes;
@@ -93,9 +96,11 @@ struct Guest {
     /// Where he looks, -1 to 1 ahead and up, and how far the slits in his hood are open: 1 as always.
     look: P,
     open: f64,
-    /// Whether he stands on his plinth, and whether he sits on it.
+    /// How far the slits are two round eyes that stare, 0 to 1; and how far the lid of stone over the near one is down.
+    stares: f64,
+    winks: f64,
+    /// Whether he stands on his plinth, or only on the slab he is hewn with.
     plinth: bool,
-    sits: bool,
 }
 
 /// Where he bends, and over how long a stretch; the middle of his hood.
@@ -120,8 +125,19 @@ impl Guest {
             bow: 0.0,
             look: (0.0, 0.0),
             open: 1.0,
+            stares: 0.0,
+            winks: 0.0,
             plinth: true,
-            sits: false,
+        }
+    }
+
+    /// Upside down on his hood, which stands on the page at `at`, his plinth on top; `k` big.
+    fn head_over(at: P, face: f64, k: f64) -> Guest {
+        let tall = k * (HOOD + 1.05 + 2.0 * PLINTH.0);
+        Guest {
+            k,
+            lean: PI,
+            ..Guest::at((at.0, at.1 - tall), face)
         }
     }
 
@@ -176,13 +192,11 @@ impl Guest {
         }
         let mut t = Tool::new(self.place());
         if self.plinth {
-            plinth(&mut t, if self.sits { 0.5 } else { 0.0 });
-        }
-        if self.sits {
-            self.seated(&mut t);
+            plinth(&mut t);
         } else {
-            self.cloak(&mut t);
+            t.bar(-1.52, -0.34, 1.52, 0.06, mix(MARBLE, SHADE, 0.35));
         }
+        self.cloak(&mut t);
         self.hood(&mut t);
         fx.tool(t);
     }
@@ -231,8 +245,7 @@ impl Guest {
     /// His hood: a horn's bell, its rolled lip toward us, and in it nothing but the dark and two slits of light.
     fn hood(&self, t: &mut Tool) {
         let k = self.k;
-        let mid = HOOD - f64::from(self.sits);
-        let to = |(x, y): P| self.bent((x, mid + y));
+        let to = |(x, y): P| self.bent((x, HOOD + y));
         let shape = |pts: &[P]| -> Vec<P> { pts.iter().map(|&p| to(p)).collect() };
         // (the back of it hangs in a fold on his shoulders)
         const BACK: [P; 14] = [
@@ -274,6 +287,10 @@ impl Guest {
         t.slab(&shape(&oval(c, rx + 0.02, ry + 0.02)), WHITE).flat();
         t.slab(&shape(&oval((c.0 + 0.02, c.1 - 0.02), rx - 0.14, ry - 0.13)), HOLLOW)
             .flat();
+        if self.stares > 0.0 {
+            self.stare(t, c, &to);
+            return;
+        }
         for x in [-0.21, 0.21] {
             let e = (c.0 + x + 0.17 * turn, c.1 + 0.04 + 0.2 * self.look.1);
             let long = 0.09 - 0.02 * turn.abs();
@@ -283,65 +300,42 @@ impl Guest {
         }
     }
 
-    /// The rest of him as he sits, his knees to us.
-    fn seated(&self, t: &mut Tool) {
+    /// Two round eyes of light in his hood, its opening's middle at `c`; they do not blink, being stone: but the near one has
+    /// a lid all the same, of marble, and heavy.
+    fn stare(&self, t: &mut Tool, c: P, to: &impl Fn(P) -> P) {
         let k = self.k;
-        t.slab(
-            &[
-                (-0.95, -0.1),
-                (-0.98, 0.7),
-                (-0.95, 1.05),
-                (-0.72, 1.42),
-                (0.72, 1.42),
-                (0.95, 1.05),
-                (0.98, 0.7),
-                (0.95, -0.1),
-            ],
-            MARBLE,
-        )
-        .slab(
-            &[
-                (-0.9, 0.0),
-                (-0.93, 0.7),
-                (-0.9, 1.05),
-                (-0.7, 1.35),
-                (-0.4, 1.35),
-                (-0.5, 0.0),
-            ],
-            SHADE,
-        )
-        .flat()
-        .slab(
-            &[
-                (-1.12, -1.2),
-                (-1.18, 0.1),
-                (-0.9, 0.42),
-                (0.9, 0.42),
-                (1.18, 0.1),
-                (1.12, -1.2),
-            ],
-            MARBLE,
-        )
-        .slab(&[(-1.06, -1.12), (-1.1, 0.1), (-0.8, 0.1), (-0.78, -1.12)], SHADE)
-        .flat();
-        t.taper(
-            &[(-1.1, 0.12), (-0.5, 0.04), (0.0, 0.14), (0.5, 0.04), (1.1, 0.12)],
-            0.05 * k,
-            0.05 * k,
-            DEEP,
-        )
-        .flat();
-        for x in [-0.42, 0.0, 0.42] {
-            t.taper(&[(x, -1.12), (0.92 * x, -0.1)], 0.075 * k, 0.03 * k, DEEP)
+        for x in [-0.27, 0.27] {
+            // (the near one is a good deal bigger: that is the one with the lid)
+            let near = if x > 0.0 { 1.42 } else { 1.0 };
+            let e = (c.0 + x * (0.9 + 0.1 * near) + 0.03 * self.look.0, c.1 + 0.02);
+            let (rx, ry) = (0.25 * near * self.stares, 0.34 * near * self.stares);
+            let shape = |pts: Vec<P>| -> Vec<P> { pts.into_iter().map(to).collect() };
+            let pupil = (e.0 + 0.09 * self.look.0, e.1 + 0.12 * self.look.1);
+            t.slab(&shape(oval(e, rx, ry)), SLIT)
+                .flat()
+                .dot(to(pupil), 0.115 * near * k, INK)
                 .flat();
+            if x > 0.0 && self.winks > 0.0 {
+                // (a crescent of the eye stays under it: so one sees that it is a lid)
+                let edge = e.1 + ry - 1.62 * ry * self.winks;
+                let lid = oval(e, 1.24 * rx, 1.2 * ry).into_iter().map(|p| (p.0, p.1.max(edge)));
+                t.slab(&shape(lid.collect()), mix(SHADE, DEEP, 0.12));
+                let half = 1.24 * rx;
+                t.taper(
+                    &shape(vec![(e.0 - half, edge), (e.0, edge - 0.07), (e.0 + half, edge)]),
+                    0.09 * k,
+                    0.09 * k,
+                    mix(MARBLE, SHADE, 0.4),
+                );
+            }
         }
     }
 }
 
-/// His plinth: two low steps of darker stone, its top at y 0; `more` higher for one who sits on it.
-fn plinth(t: &mut Tool, more: f64) {
+/// His plinth: two low steps of darker stone, its top at y 0.
+fn plinth(t: &mut Tool) {
     let (high, half) = PLINTH;
-    let low = -high - more;
+    let low = -high;
     t.bar(-half, low, half, low + 0.36, mix(MARBLE, SHADE, 0.5)).bar(
         -half + 0.2,
         low + 0.36,
@@ -351,10 +345,10 @@ fn plinth(t: &mut Tool, more: f64) {
     );
 }
 
-/// The plinth with nobody on it: a pale round where he stood, and dust.
-fn bare_plinth(fx: &mut Fx, foot: P, k: f64) {
-    let mut t = Tool::new(Place::facing(up(foot, MID - 0.2), 0.0).scaled(k, k));
-    plinth(&mut t, 0.0);
+/// The plinth with nobody on it, tipped by `roll`: a pale round where he stood.
+fn bare_plinth(fx: &mut Fx, foot: P, k: f64, roll: f64) {
+    let mut t = Tool::new(Place::facing(up(foot, MID - 0.2), roll).scaled(k, k));
+    plinth(&mut t);
     t.oval((0.0, 0.02), 1.3, 0.2, DEEP)
         .flat()
         .oval((0.0, 0.03), 1.18, 0.14, WHITE)
@@ -479,149 +473,158 @@ fn dont_look_now(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Where his plinth stands to begin with, and one ball nearer.
-const FAR: P = (4.5, 1.75);
-const NEAR: P = (3.05, 1.75);
+/// Where his plinth stands to begin with, where it is when he is caught on his way, and where he ends, on his hood; and how
+/// big he is there: he comes nearer.
+const FAR: (P, f64) = ((3.5, 1.5), 0.7);
+const MIDWAY: (P, f64) = ((3.3, 1.75), 0.82);
+const BESIDE: (P, f64) = ((2.05, 1.75), 0.8);
 
-/// The first time: the plinth is empty; he stands behind you.
+/// How much lower than elsewhere he has to keep at a ball in the page's upper row, 0 to 1: the bars lie over what is
+/// higher up.
+fn low_roof(c: P) -> f64 {
+    1.0 - seg(c.1, 4.6, 6.4)
+}
+
+/// The lids of the one he comes for: shut from the one beat to the other. In each of them he is somewhere else: behind it;
+/// back on his plinth; on his way; beside it.
+const BLINKED: [(f64, f64); 5] = [(-3.25, -3.02), (-0.25, 0.0), (0.0, 0.7), (1.23, 1.46), (1.98, 2.21)];
+
+/// The first time: grandmother's footsteps. As long as you look he is stone; you blink, and he is gone from his plinth. You
+/// look, and look; you blink: BONK. And three times more: he stands there; he is on his way; he is beside you, and has got it
+/// upside down. You had better not blink any more.
 fn behind_you(fx: &mut Fx, s: &Strike, v: &Victim) {
     let d = s.dir();
     let c = v.at;
     let by = |p: P| (c.0 - d * p.0, c.1 + p.1);
     let gone = v.pops == Some(0.0);
-    let up_by = v.rim - 1.0;
-    let stands = Guest::at(by(FAR), d);
+    let away = v.rim - 1.0;
+    let low = low_roof(c);
+    let far = by((FAR.0.0, FAR.0.1 + 0.6 * low));
+    let stands = Guest {
+        k: FAR.1,
+        ..Guest::at(far, d)
+    };
     let behind = Guest {
         plinth: false,
-        h: MID - 0.3,
-        look: (0.25, -0.75),
-        ..Guest::at((c.0 - 0.45 * d, c.1 + 0.2 - up_by), d)
+        h: MID + 0.5,
+        look: (0.5, -0.4),
+        ..Guest::at(by((2.7 + away, 1.35 + 0.3 * low - away)), d)
     };
     let bows = Guest {
-        bow: 2.2,
-        h: MID + 0.5,
+        bow: 1.5,
         look: (0.5, -0.2),
-        foot: (c.0 - 2.42 * d, c.1 - 0.42 - up_by),
         ..behind
+    };
+    // on his hood, his face at the page's lower edge: beside you, or where you were
+    let (on_head, k) = if gone {
+        ((0.0, 2.1 + 0.6 * low), 0.76)
+    } else {
+        (
+            (BESIDE.0.0 + 0.8 * away, BESIDE.0.1 + 1.35 * low),
+            BESIDE.1 - 0.12 * low,
+        )
+    };
+    let turned = Guest {
+        look: (0.0, 0.5),
+        ..Guest::head_over(by(on_head), d, k)
     };
     let mut poses = vec![
         (-4.0, Some(stands)),
-        (-3.0, None),
-        (-1.0, Some(behind)),
-        (0.0, Some(bows)),
+        (-3.12, None),
+        (-0.12, Some(behind)),
+        (-0.03, Some(bows)),
     ];
+    let mut set_down = vec![(-4.0, far)];
     if gone {
-        // nobody there: he looks for you on your mat; and then he sees us, and is stone
-        let peers = Guest {
-            foot: (c.0 - 2.1 * d, c.1 + 0.1),
-            bow: 1.75,
-            look: (0.9, -0.6),
-            ..bows
-        };
-        poses.extend([
-            (0.6, Some(peers)),
-            (
-                0.95,
-                Some(Guest {
-                    look: (-0.5, -0.9),
-                    ..peers
-                }),
-            ),
-            (
-                1.25,
-                Some(Guest {
-                    look: (-0.7, 0.4),
-                    open: 2.0,
-                    ..peers
-                }),
-            ),
-            (
-                1.6,
-                Some(Guest {
-                    look: (0.0, 0.0),
-                    ..behind
-                }),
-            ),
-        ]);
+        poses.push((0.95, Some(turned)));
+        set_down.push((0.95, by((0.0, on_head.1 - 0.1))));
     } else {
-        // admiring the lamp; and nearer, still admiring it
+        // (it is a fine lamp)
         let lamp = Guest {
             look: (0.6, 1.0),
-            bow: -0.45,
+            bow: -0.4,
             face: -d,
             ..stands
         };
-        poses.extend([(0.8, Some(lamp)), (2.5, Some(Guest { foot: by(NEAR), ..lamp }))]);
+        let steps = Guest {
+            k: MIDWAY.1,
+            lean: 0.4,
+            corner: PLINTH.1,
+            look: (0.4, 0.0),
+            open: 1.7,
+            ..Guest::at(by((MIDWAY.0.0 + 0.5 * away, MIDWAY.0.1 + 0.6 * low)), d)
+        };
+        poses.extend([(0.62, Some(lamp)), (1.37, Some(steps)), (2.12, Some(turned))]);
+        set_down.extend([
+            (0.62, far),
+            (1.37, (steps.foot.0 + 1.0 * d, steps.foot.1)),
+            (2.12, by((on_head.0, on_head.1 - 0.1))),
+        ]);
     }
     let here = cut(s.b, &poses).flatten();
     if here.is_none_or(|g| !g.plinth) {
-        bare_plinth(fx, by(FAR), TALL);
-    }
-    let base = |p: P| (by(p).0, by(p).1 + 0.5);
-    if !gone && s.b >= 2.5 {
-        // somebody has pushed it over the page
-        let a = 0.75 * (1.0 - s.on(3.9, 4.4));
-        for x in [-0.9, 0.9] {
-            let (p, q) = (base(FAR), base(NEAR));
-            fx.paper()
-                .line((p.0 + x, p.1 + 0.16), (q.0 + x, q.1 + 0.16), 0.13, hex(0x5a3a2a), a);
-        }
+        bare_plinth(fx, far, FAR.1, 0.0);
     }
     if let Some(g) = here {
         g.draw(fx);
     }
-    for (b, p) in [(-4.0, FAR), (2.5, NEAR)] {
-        if b < 0.0 || !gone {
-            dusty(fx, base(p), 1.6, s.since(b), s.seed + 1);
-        }
+    for (b, p) in set_down {
+        dusty(fx, (p.0, p.1 + 0.4), 1.3, s.since(b), s.seed + 1);
     }
-    if !gone {
-        // (he whistles to himself)
-        for (b, p) in [(1.3, FAR), (3.15, NEAR)] {
-            let u = s.on(b, b + 0.9);
-            if u > 0.0 && u < 1.0 {
-                let at = (by(p).0 - d * (0.7 + 0.9 * u), by(p).1 - 3.3 - 1.0 * eo(u));
-                fx.note(
-                    up(at, MID + 1.0),
-                    0.95 * pop(seg(u, 0.0, 0.25)) * (1.0 - ei(seg(u, 0.7, 1.0))),
-                    WHITE,
-                    0.25 * sin(6.0 * u),
-                );
-            }
-        }
+    // something heavy has come down beside you; and nobody is there
+    dusty(fx, by((2.3 + away, 1.2)), 1.1, s.since(-1.0), s.seed + 5);
+    let lands = if gone { 1.4 } else { 3.0 };
+    if s.b >= lands - 0.5 && s.b >= if gone { 0.95 } else { 2.12 } {
+        // it does not mind which end of him is up
+        let on = turned.point((0.0, -PLINTH.0));
+        let u = s.on(lands - 0.5, lands);
+        let from = (on.0 - 5.0 * d, on.1 + 0.6);
+        let line = curve(from, (on.0 - 1.8 * d, on.1 - 1.7), on, 12);
+        let mut p = Pigeon::at(up(along_path(&line, eo(u)).0, MID + 0.9), d);
+        p.k = 0.8;
+        p.wings = (u < 1.0).then_some(sin(38.0 * s.t));
+        p.flat = 0.5 * fade(s.since(lands), 0.3) * f64::from(u >= 1.0);
+        p.sits = s.on(lands + 0.1, lands + 0.3);
+        p.draw(fx);
     }
-    let eyes = v.eyes(
-        s,
-        &[
-            Gaze(-4.0, (1.0, 0.1), 1.0, 1.0),
-            Gaze(-3.4, (-1.0, 0.3), 1.0, 1.0),
-            Gaze(-2.6, (1.0, -0.1), 1.0, 1.25),
-            Gaze(-2.0, (-1.0, 0.0), 1.0, 1.25),
-            Gaze(-1.5, (1.0, 0.0), 1.0, 1.2),
-            Gaze(-1.05, (0.0, 0.0), 0.62, 1.0),
-            Gaze(0.0, (0.0, 0.0), 0.0, 1.0),
-            Gaze(0.84, (0.0, 1.0), 1.0, 1.3),
-            Gaze(1.1, (1.0, 0.25), 1.0, 1.2),
-            Gaze(2.0, (0.0, 0.0), 0.6, 1.0),
-            Gaze(2.95, (1.0, 0.25), 1.0, 1.35),
-        ],
-    );
-    // his forehead lies on it till he is gone; round it goes, to look; and later it starts
-    let whirl = eio(s.on(0.8, 1.1));
-    let under = s.on(0.0, 0.05) * (1.0 - eo(s.on(0.78, 0.95)));
-    let start = bump(s.on(3.0, 3.25));
-    v.plays(
-        fx,
-        s,
-        Pose {
-            off: (0.3 * d * start, 0.16 * under - 0.25 * bump(whirl) - 0.15 * start),
-            squash: -0.16 * under,
-            way: PI / 2.0,
-            roll: -360.0 * d * whirl,
-            ..Pose::REST
-        },
-        Some(eyes),
-    );
+    // its eyes are on him, or on where he was; and he is never there but after its lids were shut
+    let looks = [
+        Gaze(-4.0, (1.0, -0.1), 1.0, 1.0),
+        Gaze(-3.0, (1.0, -0.2), 1.0, 1.4),
+        Gaze(-2.0, (-1.0, 0.0), 1.0, 1.3),
+        Gaze(-1.5, (1.0, 0.3), 1.0, 1.3),
+        Gaze(-0.95, (1.0, -0.2), 1.0, 1.5),
+        Gaze(0.7, (1.0, 0.0), 1.0, 1.5),
+        Gaze(1.46, (1.0, 0.25), 1.0, 1.6),
+        Gaze(2.21, (1.0, -0.4), 1.0, 1.7),
+        Gaze(3.0, (0.9, 0.8), 1.0, 1.6),
+        Gaze(3.3, (1.0, -0.2), 1.0, 1.95),
+    ];
+    let mut eyes = v.eyes(s, &looks);
+    if BLINKED.iter().any(|&(shut, open)| (shut..open).contains(&s.b)) {
+        (eyes.open, eyes.wide) = (0.0, 1.35);
+    }
+    // his forehead lies on it till he is gone; and it starts whenever it finds him, away from him
+    let under = s.on(0.0, 0.05) * (1.0 - eo(s.on(0.62, 0.75)));
+    let starts: f64 = [(-0.95, 0.5), (0.75, 0.7), (1.5, 0.85), (2.25, 1.0)]
+        .iter()
+        .map(|&(b, by)| by * bump(s.on(b, b + 0.3)))
+        .sum();
+    let dares = s.on(3.3, 3.5);
+    let pose = Pose {
+        off: (
+            d * (0.3 * starts + 0.12 * under) + 0.045 * dares * sin(70.0 * s.t),
+            0.16 * under - 0.3 * starts,
+        ),
+        squash: -0.16 * under,
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    v.plays(fx, s, pose, Some(eyes));
+    if v.stands(s.b) && dares > 0.0 {
+        let at = up((c.0 + pose.off.0, c.1 + pose.off.1), MID + 0.35);
+        sore(fx, at, eyes.wide, 0.0, 1.5 * pop(s.on(3.3, 3.5)), s.seed);
+    }
 }
 
 /// What staring does to the eyes of a ball at `at`, `wide` as they are: they go `red` (0 to 1), and `wet`.
@@ -632,7 +635,8 @@ fn sore(fx: &mut Fx, at: P3, wide: f64, red: f64, wet: f64, seed: u64) {
     let mut t = Tool::new(Place::facing(at, 0.0));
     for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
         let c = (side * 0.36 * wide.max(1.0), 0.12);
-        for (j, an) in [0.7, 2.4, 4.1, 5.6].into_iter().enumerate() {
+        let veins: &[f64] = if red > 0.0 { &[0.7, 2.4, 4.1, 5.6] } else { &[] };
+        for (j, an) in veins.iter().enumerate() {
             let a = an + 0.3 * rnd2(seed, (10 * i + j) as u64);
             let rim = |a: f64, r: f64| (c.0 + 0.27 * wide * r * cos(a), c.1 + 0.31 * wide * r * sin(a));
             t.taper(
@@ -663,7 +667,12 @@ fn sore(fx: &mut Fx, at: P3, wide: f64, red: f64, wet: f64, seed: u64) {
     fx.tool(t);
 }
 
-/// The second time: eye to eye. It is marble, and it need not blink.
+/// When it is he who blinks, whether anybody is left to see it or not; and when his lid begins to come down: it is heavy,
+/// and sticks on its way.
+const BLINKS: f64 = 3.0;
+const GRINDS: f64 = 2.42;
+
+/// The second time: eye to eye. You blink, and that was that; so you stare again; and this time it is he.
 fn do_not_blink(fx: &mut Fx, s: &Strike, v: &Victim) {
     let d = s.dir();
     let c = v.at;
@@ -673,44 +682,58 @@ fn do_not_blink(fx: &mut Fx, s: &Strike, v: &Victim) {
         bow: 0.62,
         look: (1.0, -0.1),
         h: MID + 0.4,
+        stares: 1.0,
+        winks: 0.34 * eo(s.on(GRINDS, GRINDS + 0.1))
+            + 0.22 * eo(s.on(2.7, 2.78))
+            + 0.44 * ei(s.on(BLINKS - 0.1, BLINKS)),
         ..Guest::at(foot, d)
     };
-    let mut poses = vec![(-9.0, stares), (0.0, Guest { bow: 1.5, ..stares })];
-    if v.pops.is_some() {
-        poses.push((0.5, stares));
-    } else {
-        // he stands where he stood; and at the next blink he has only sat down beside it
-        let sits = Guest {
-            sits: true,
-            look: (0.0, 0.1),
-            bow: 0.0,
-            foot: (c.0 - 2.85 * d, c.1 + 0.8),
-            ..stares
-        };
-        poses.extend([(0.7, stares), (3.25, sits)]);
-    }
-    if let Some(g) = cut(s.b, &poses) {
+    let bonks = Guest {
+        bow: 1.5,
+        stares: 0.0,
+        ..stares
+    };
+    let back = if v.pops.is_some() { 0.5 } else { 0.7 };
+    if let Some(g) = cut(s.b, &[(-9.0, stares), (0.0, bonks), (back, stares)]) {
         g.draw(fx);
-        let base = (g.foot.0, g.foot.1 + 0.55);
-        dusty(fx, base, 1.6, s.since(-4.0), s.seed + 1);
-        if v.pops.is_none() {
-            dusty(fx, base, 1.4, s.since(3.25), s.seed + 2);
+        dusty(fx, (foot.0, foot.1 + 0.55), 1.6, s.since(-4.0), s.seed + 1);
+        if s.b >= BLINKS {
+            // a lid of stone, and it has not been used for some time
+            let eye = g.point((0.6, HOOD - 0.1));
+            let age = s.since(BLINKS);
+            fx.chips(
+                up((eye.0, eye.1 + 0.4), MID + 0.9),
+                Some(PI / 2.0),
+                age,
+                0.6,
+                5,
+                4.0,
+                MARBLE,
+                s.seed + 3,
+            );
+            for (i, x) in [-0.45, 0.05, 0.5].into_iter().enumerate() {
+                let u = seg(age, 0.03 * i as f64, 0.75);
+                if u > 0.0 && u < 1.0 {
+                    let at = (eye.0 + 1.5 * x * eo(u), eye.1 + 0.35 + (0.9 - x.abs()) * u);
+                    fx.puff(up(at, MID + 0.9), 0.42, hex(0xf2ead8), u, s.seed + 4 + i as u64);
+                }
+            }
         }
     }
     // the eyes of one that burst hang there, and go on staring
-    let hang = v.pops.map(|p| s.b - p).filter(|b| (0.12..1.72).contains(b));
-    if let Some(b) = hang {
-        let k = 1.0 - ei(seg(b, 1.6, 1.72));
+    let hang = v.pops.map(|p| (s.b - p, f64::max(1.6, p + 0.75) - p));
+    if let Some((b, shuts)) = hang.filter(|&(b, shuts)| (0.12..shuts + 0.27).contains(&b)) {
+        let k = 1.0 - ei(seg(b, shuts + 0.15, shuts + 0.27));
         let eyes = Eyes {
             look: (-d, 0.0),
-            open: 1.0 - f64::from(b > 1.45),
-            wide: 1.35 * k,
+            open: 1.0 - f64::from(b > shuts),
+            wide: 1.45 * k,
             lid: v.lid,
         };
-        let at = up((c.0, c.1 + 0.04 * sin(5.0 * s.t)), MID + 0.6);
+        let at = up((c.0 - 0.25 * d, c.1 + 0.15 + 0.04 * sin(5.0 * s.t)), MID + 0.6);
         eyes.draw(fx, at, 1.0, 0.0);
-        if b < 1.45 {
-            sore(fx, at, 1.35, 1.0, 0.0, s.seed);
+        if b < shuts {
+            sore(fx, at, 1.45, 1.0, 0.0, s.seed);
         }
     }
     let list = [
@@ -720,19 +743,21 @@ fn do_not_blink(fx: &mut Fx, s: &Strike, v: &Victim) {
         Gaze(-1.0, (1.0, 0.0), 1.0, 1.8),
         Gaze(-0.5, (0.0, 0.0), 0.0, 1.0),
         Gaze(0.9, (1.0, 0.9), 0.55, 1.0),
+        Gaze(1.5, (1.0, 0.5), 0.35, 1.0),
         Gaze(2.0, (1.0, 0.0), 1.0, 1.6),
         Gaze(2.5, (1.0, 0.0), 1.0, 1.85),
-        Gaze(3.0, (1.0, 0.0), 0.0, 1.0),
-        Gaze(3.45, (1.0, 0.1), 0.62, 1.0),
+        // (did you see that?)
+        Gaze(3.4, (0.0, 0.0), 0.62, 1.15),
     ];
     let eyes = v.eyes(s, &list);
-    // it leans in, and trembles; is flat; and comes up from the page for another go
+    // it leans in, and trembles; is flat; comes up from the page for another go; and hops
     let strains = [(-1.0, -0.5), (2.45, 3.0)].iter().any(|&(a, b)| (a..b).contains(&s.b));
-    let lean = eo(s.on(-4.0, -3.7)) * (1.0 - s.on(-0.5, -0.4)) + eo(s.on(2.0, 2.2)) * (1.0 - s.on(3.0, 3.1));
+    let lean = eo(s.on(-4.0, -3.7)) * (1.0 - s.on(-0.5, -0.4)) + eo(s.on(2.0, 2.2)) * (1.0 - s.on(3.2, 3.4));
     let flat = eo(s.on(0.0, 0.1)) * (1.0 - pop(s.on(1.95, 2.2)));
     let shake = if strains { 0.045 * sin(70.0 * s.t) } else { 0.0 };
+    let hop = bump(s.on(3.4, 3.62)) + 0.6 * bump(s.on(3.62, 3.8));
     let pose = Pose {
-        off: (d * (0.35 * flat - 0.12 * lean) + shake, 0.3 * flat),
+        off: (d * (0.35 * flat - 0.12 * lean) + shake, 0.3 * flat - 0.35 * hop),
         squash: -0.2 * flat,
         way: PI / 2.0,
         roll: d * 14.0 * flat,
@@ -740,70 +765,80 @@ fn do_not_blink(fx: &mut Fx, s: &Strike, v: &Victim) {
     };
     v.plays(fx, s, pose, Some(eyes));
     if v.stands(s.b) && eyes.open > 0.9 {
-        let red = s.on(-2.0, -1.8).min(1.0 - s.on(-0.5, -0.45)).max(s.on(2.0, 2.15));
+        let red = (s.on(-2.0, -1.8).min(1.0 - s.on(-0.5, -0.45))).max(s.on(2.0, 2.15) * (1.0 - s.on(3.3, 3.4)));
         let wet = if s.b < 0.0 {
             pop(s.on(-1.0, -0.75))
         } else {
-            pop(s.on(2.45, 2.65))
+            pop(s.on(2.45, 2.65)) * (1.0 - s.on(3.3, 3.4))
         };
         let at = up((c.0 + pose.off.0, c.1 + pose.off.1), MID + 0.35);
         sore(fx, at, eyes.wide, red, wet, s.seed);
     }
-    if v.ball.is_some() {
+    if v.ball.is_some() && v.stands(-0.5) {
         // what the blink squeezes out
-        for b in [-0.5, 3.0] {
-            if v.stands(b) {
-                fx.splash(
-                    up((c.0, c.1 + 0.4), MID + 0.5),
-                    None,
-                    s.since(b),
-                    0.5,
-                    6,
-                    5.0,
-                    hex(0x7cc4ff),
-                    s.seed + 7,
-                );
-            }
-        }
+        fx.splash(
+            up((c.0, c.1 + 0.4), MID + 0.5),
+            None,
+            s.since(-0.5),
+            0.5,
+            6,
+            5.0,
+            hex(0x7cc4ff),
+            s.seed + 7,
+        );
     }
 }
 
-/// How far he is tipped as he is caught on one corner of his plinth, as he lies over a ball, and on the bare page.
-const TIPS: [f64; 3] = [0.32, 1.24, 1.52];
+/// How far he is tipped as he is caught on one corner of his plinth, and as he lies on the bare page.
+const TIPPED: f64 = 0.32;
+const LYING: f64 = 1.52;
 
 /// The third time you turn round too early. There he is, on one corner of his plinth; and he holds.
 fn caught(fx: &mut Fx, s: &Strike, v: &Victim) {
     let d = s.dir();
     let c = v.at;
+    // the corner he tips over, and how far, for his head to come down on yours
+    let below = 0.75 + 0.95 * low_roof(c);
+    let rest = (-0.5, -1.15 - 0.85 * (v.rim - 1.0));
+    let (arm, own) = {
+        let (x, y) = (PLINTH.1 * TALL, (HOOD + PLINTH.0) * TALL);
+        ((x * x + y * y).sqrt(), atan2(x, y))
+    };
+    let high = (below - rest.1) / arm;
+    let tips = own + acos(high);
+    let corner = rest.0 - arm * (1.0 - high * high).max(0.0).sqrt();
+    let flat = v.pops.map_or(0.0, |p| ei(s.on(p + 0.2, p + 0.45)));
     let at = |x: f64, lean: f64| Guest {
         lean,
         corner: PLINTH.1 * lean.signum(),
-        // (behind the others, till he falls)
-        h: if s.b < -0.3 { MID - 0.1 } else { MID + 0.5 },
-        ..Guest::at((c.0 - d * x, c.1 + 0.1 - 0.5 * (v.rim - 1.0)), d)
+        h: MID + 0.5,
+        ..Guest::at(
+            (
+                c.0 + d * (corner - PLINTH.1 * TALL - x),
+                c.1 + below - PLINTH.0 * TALL + 1.3 * low_roof(c) * flat,
+            ),
+            d,
+        )
     };
     let falls = ei(s.on(-0.45, 0.0));
-    let flat = v.pops.map_or(0.0, |p| ei(s.on(p + 0.2, p + 0.45)));
     let creak = s.on(-1.0, -0.9);
     let wobble = 0.035 * ring(s.since(-2.0), 4.0, 0.5) + 0.05 * ring(s.since(-1.0), 5.0, 0.6);
-    let tip = lerp(TIPS[0] + 0.09 * creak + wobble, TIPS[1], falls) + (TIPS[2] - TIPS[1]) * flat
+    let tip = lerp(TIPPED + 0.09 * creak + wobble, tips, falls) + (LYING - tips) * flat
         - 0.05 * bump(s.on(0.5, 0.7)) * (1.0 - flat);
     // as long as nobody looks he comes on: corner, corner
     let g = cut(
         s.b,
         &[
-            (-9.0, at(6.4, 0.0)),
-            (-3.6, at(5.6, 0.2)),
-            (-3.3, at(4.8, -0.2)),
-            (-3.02, at(3.96, tip)),
+            (-9.0, at(2.44, 0.0)),
+            (-3.6, at(1.64, 0.2)),
+            (-3.3, at(0.84, -0.2)),
+            (-3.02, at(0.0, tip)),
         ],
     )
-    .unwrap_or(at(3.96, tip));
+    .unwrap_or(at(0.0, tip));
     g.draw(fx);
-    // the pigeon: down on his hood; up as he falls; down on his foot; up him, and down
+    // the pigeon: down on his hood; off as he falls; down on his plinth, up him, and on to your head
     let hood = g.crown();
-    let far = (c.0 - 1.5 * d, c.1 - 6.5);
-    let high = (c.0 - 2.4 * d, c.1 - 3.6);
     let h = MID + 0.9;
     let mut p = Pigeon::at(up(hood, h), d);
     let flap = sin(38.0 * s.t);
@@ -811,7 +846,7 @@ fn caught(fx: &mut Fx, s: &Strike, v: &Victim) {
         // (nobody yet)
     } else if s.b < -2.0 {
         let u = s.on(-2.6, -2.0);
-        let line = curve(far, (hood.0 + 0.5 * d, hood.1 - 2.5), hood, 12);
+        let line = curve((c.0 - 1.5 * d, c.1 - 6.5), (hood.0 + 0.5 * d, hood.1 - 2.5), hood, 12);
         p.at = up(along_path(&line, u).0, h);
         p.face = -d;
         p.wings = Some(flap);
@@ -821,44 +856,47 @@ fn caught(fx: &mut Fx, s: &Strike, v: &Victim) {
         p.sits = 0.35 * bump(s.on(-2.0, -1.7));
         p.nod = (0.12 * ring(s.since(-1.0), 3.0, 0.6), 0.0);
         p.draw(fx);
-    } else {
-        // the back of him, from the plinth to the hood, as he lies; and the way down from there
-        let ridge = [
-            (-1.6, -0.3),
-            (-1.12, 0.55),
-            (-0.96, 1.4),
-            (-0.96, 2.2),
-            (-1.08, 2.95),
-            (-0.7, 3.85),
-        ];
+    } else if s.b < 0.3 || s.b >= 0.55 {
+        // the back of him, from the plinth to the hood, as he lies
+        let ridge = [(-1.6, -0.3), (-1.12, 0.55), (-0.96, 1.4), (-0.96, 2.2), (-1.08, 2.95)];
         let walk: Vec<P> = ridge.iter().map(|&q| g.point(q)).collect();
-        let start = walk[0];
-        let step = |u: f64| along_path(&walk, u);
-        if s.b < 1.5 {
-            // up it goes, and it comes down where he ends
-            let u = s.on(-0.35, 0.3);
-            let w = s.on(0.8, 1.5);
-            let up_there = along(hood, high, eo(u));
-            let q = along(up_there, start, eio(w));
-            p.at = up((q.0, q.1 - 0.5 * bump(w)), h + 1.5);
+        let far = (c.0 - 6.5 * d, c.1 - 2.6);
+        if s.b < 0.3 {
+            let up_there = (hood.0 - 3.0 * d, hood.1 - 4.5);
+            p.at = up(along(hood, up_there, eo(s.on(-0.35, 0.3))), h + 1.5);
+            p.wings = Some(flap);
+        } else if s.b < 1.0 {
+            let u = s.on(0.55, 1.0);
+            let line = curve(far, (walk[0].0 - 0.6 * d, walk[0].1 - 1.8), walk[0], 12);
+            p.at = up(along_path(&line, eo(u)).0, h);
             p.wings = Some(flap);
         } else if v.pops.is_some() {
             // nobody under him: it sits down on him, in the middle
-            let u = s.on(1.5, 1.9);
-            let (q, _) = step(0.45 * u);
-            p.at = up(q, h);
-            p.sits = s.on(1.9, 2.1);
-            p.fluff = 0.8 * pop(s.on(2.1, 2.4));
+            let u = s.on(1.0, 1.4);
+            p.at = up(along_path(&walk, 0.5 * u).0, h);
+            p.nod = (0.14 * sin(3.0 * TAU * u), 0.0);
+            p.sits = s.on(1.45, 1.6);
+            p.fluff = 0.8 * pop(s.on(1.6, 1.8));
         } else {
-            let (q, _) = step(s.on(2.0, 3.0));
-            let off_ = s.on(3.0, 3.4);
-            let down = (c.0 + 1.75 * d, c.1 + 1.35);
-            let q = along(q, down, off_);
-            p.at = up((q.0, q.1 - 1.0 * bump(off_)), h);
-            let steps = (8.0 * PI * s.on(2.0, 3.0)).min(8.0 * PI);
+            // (two steps and a stop on every half beat; and the last step is a hop)
+            let u: f64 = [1.0, 1.5, 2.0, 2.5]
+                .iter()
+                .map(|&b| 0.25 * eio(s.on(b, b + 0.35)))
+                .sum();
+            let hop = s.on(2.8, 3.0);
+            let on = (c.0 + 0.82 * d, c.1 - 0.42 - 0.85 * (v.rim - 1.0));
+            let q = along(along_path(&walk, u).0, on, hop);
+            p.at = up((q.0, q.1 - 0.5 * bump(hop)), h);
+            let steps = 8.0 * TAU * u;
             p.nod = (0.14 * sin(steps), 0.0);
             p.roll = 0.06 * sin(0.5 * steps);
-            p.wings = (off_ > 0.0 && off_ < 1.0).then_some(flap);
+            p.wings = (hop > 0.0 && hop < 1.0).then_some(flap);
+            // (and round it turns, to look him in the face)
+            p.face = d * cos(PI * eio(s.on(3.15, 3.35)));
+            p.k = lerp(1.0, 0.88, hop);
+            p.sits = s.on(3.4, 3.55);
+            p.fluff = 0.4 * pop(s.on(3.45, 3.6));
+            p.flat = 0.4 * fade(s.since(3.0), 0.3) * f64::from(hop >= 1.0);
         }
         p.draw(fx);
     }
@@ -870,28 +908,29 @@ fn caught(fx: &mut Fx, s: &Strike, v: &Victim) {
             Gaze(-1.95, (0.9, 0.8), 1.0, 1.1),
             Gaze(-1.0, (0.9, 0.7), 1.0, 1.45),
             Gaze(0.0, (0.0, 0.0), 0.0, 1.0),
-            Gaze(1.0, (0.5, 1.0), 0.75, 1.0),
-            Gaze(1.95, (1.0, 0.8), 0.75, 1.0),
-            Gaze(2.5, (0.2, 1.0), 0.75, 1.0),
-            Gaze(3.1, (-0.9, 0.2), 0.75, 1.0),
-            Gaze(3.4, (-1.0, -0.7), 0.6, 1.0),
+            Gaze(0.7, (0.4, 1.0), 0.8, 1.0),
+            Gaze(1.05, (1.0, 0.7), 0.8, 1.0),
+            Gaze(2.0, (0.8, 1.0), 0.7, 1.0),
+            Gaze(3.0, (-0.5, 1.0), 0.85, 1.1),
+            Gaze(3.5, (0.0, 0.0), 0.5, 1.0),
         ],
     );
     let under = s.on(0.0, 0.05);
     let whirl = eio(s.on(-3.15, -2.95));
+    let perched = 0.08 * fade(s.since(3.0), 0.4);
     v.plays(
         fx,
         s,
         Pose {
-            off: (0.0, 0.2 * under),
-            squash: -0.16 * under,
+            off: (0.0, 0.2 * under + perched),
+            squash: -0.16 * under - perched,
             way: PI / 2.0,
             roll: -20.0 * d * bump(whirl),
             ..Pose::REST
         },
         Some(eyes),
     );
-    let base = (c.0 - 3.6 * d, c.1 + 0.8);
+    let base = (c.0 + d * (corner - 0.8), c.1 + below + 0.1);
     dusty(fx, base, 1.5, s.since(0.0), s.seed + 1);
 }
 
@@ -1083,7 +1122,7 @@ const STEM: Col = hex(0x3f9a5a);
 const HEART: Col = hex(0xffc62e);
 
 /// How far the middle of the wreath lies from the ball's.
-const WREATH: f64 = 1.95;
+const WREATH: f64 = 1.9;
 
 /// How many leaves it has, in two rows, one turned out and one turned in, each leaf on the one before; and a leaf's edge.
 const LEAVES: i32 = 22;
@@ -1107,12 +1146,12 @@ fn leaf(i: i32, pts: &[P]) -> Vec<P> {
         .collect()
 }
 
-/// A funeral wreath of stone leaves round `c`, a dark ribbon on it, `k` big and turned by `roll`.
-fn wreath(fx: &mut Fx, c: P, h: f64, k: f64, roll: f64) {
+/// A funeral wreath of stone leaves round `c`, a dark ribbon on it on the side `d`, `k` big and turned by `roll`.
+fn wreath(fx: &mut Fx, c: P, h: f64, k: f64, roll: f64, d: f64) {
     if k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::facing(up(c, h), roll).scaled(k, k));
+    let mut t = Tool::new(Place::facing(up(c, h), roll - 1.0 * d).scaled(k, k));
     let round: Vec<P> = (0..=28)
         .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 28.0, WREATH))
         .collect();
@@ -1167,37 +1206,64 @@ fn lily(fx: &mut Fx, at: P3, way: f64, k: f64) {
     fx.tool(t);
 }
 
-/// How big a mourner is beside the Guest himself, and in which row they go past.
-const SMALL: f64 = 0.5;
-const ROW: f64 = 3.0;
+/// How big a mourner is beside the Guest himself.
+const SMALL: f64 = 0.48;
 
-/// A small mourner on his way: at `x` balls past the ball at `c`, `b` beats of his way behind him, bowed by `bow`, his
-/// flower with him or not.
-fn mourner(fx: &mut Fx, s: &Strike, c: P, x: f64, face: f64, bow: f64, goes: f64, flower: bool) {
+/// The places round the wreath where one of them may stand, the best ones first: x to the enemy's side.
+const ROUND: [P; 8] = [
+    (-1.0, 3.25),
+    (-2.8, 3.05),
+    (-3.62, 1.1),
+    (-3.5, -1.2),
+    (1.0, 3.25),
+    (2.9, 3.05),
+    (3.62, 1.0),
+    (3.5, -1.2),
+];
+
+/// Where the three of them stand in the end, the first one farthest on: where they hide no ball, and are all on the page.
+fn places(s: &Strike, c: P) -> [P; 3] {
     let d = s.dir();
+    let all = ROUND.map(|p| (c.0 + d * p.0, c.1 + p.1));
+    let clear = |p: &&P| {
+        let hides = |b: &Stand| (b.at.0 - p.0).abs() < 2.15 && (-1.7..3.4).contains(&(p.1 - b.at.1));
+        !(s.foes.iter().chain(&s.mates)).any(hides)
+            && (0.8..s.page.0 - 0.8).contains(&p.0)
+            && (2.4..s.page.1 - 0.4).contains(&p.1)
+    };
+    let mut free: Vec<P> = all.iter().filter(clear).copied().collect();
+    // (is there no room, they stand where they can)
+    free.extend(all);
+    [free[0], free[1], free[2]]
+}
+
+/// Where one of them lays his flower: before his feet.
+fn laid(d: f64, at: P) -> P {
+    (at.0 + 0.95 * d, at.1 - 0.35)
+}
+
+/// A small mourner at `foot`, `goes` of his way behind him, bowed by `bow`, his flower with him or not.
+fn mourner(fx: &mut Fx, foot: P, face: f64, bow: f64, goes: f64, flower: bool) {
     let g = Guest {
         k: SMALL,
-        h: LOW + 0.3,
+        h: MID + 0.4,
         plinth: false,
         bow,
         look: (0.6, -0.2),
         open: 1.5,
         lean: 0.14 * sin(PI * goes),
-        ..Guest::at((c.0 + d * x, c.1 + ROW - 0.22 * bump(goes.fract())), d * face)
+        ..Guest::at((foot.0, foot.1 - 0.22 * bump(goes.fract())), face)
     };
     g.draw(fx);
     if flower {
         let at = g.point((0.95, 1.35));
-        lily(fx, up(at, LOW + 0.4), -PI / 2.0 + 0.35 * d * face, 0.62);
+        lily(fx, up(at, MID + 0.5), -PI / 2.0 + 0.35 * face, 0.62);
     }
 }
 
-/// Where the flowers are laid, one a mourner.
-const FLOWERS: [f64; 3] = [-1.75, 0.0, 1.75];
-
-/// Which way they lie.
+/// Which way the flowers lie.
 fn lies(d: f64) -> f64 {
-    -PI / 2.0 + 0.55 * d
+    -PI / 2.0 + 0.4 * d
 }
 
 /// The bell tolls, the wreath comes down round you; three small mourners file past. You are still here; they bow.
@@ -1237,66 +1303,68 @@ fn condolences(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    // the wreath
-    let falls = s.on(-0.75, 0.0);
+    // the wreath: it comes out of the dark over the page, a good deal bigger, comes down, and bounces once
+    let falls = s.on(-1.0, 0.0);
     if falls > 0.0 {
-        let h = LOW - 0.1 + HIGH * (1.0 - ei(falls));
-        let rocks = 0.12 * ring(s.since(0.0), 4.0, 0.6);
-        wreath(fx, c, h, 1.0 + 0.05 * bump(s.on(0.0, 0.3)), 0.7 * (1.0 - falls) + rocks);
+        let hop = bump(s.on(0.25, 0.62));
+        let above = 1.0 - ei(falls);
+        let k = lerp(1.0, 1.3, above) + 0.14 * hop;
+        let h = LOW - 0.1 + 0.55 * HIGH * above + 1.2 * hop;
+        let rocks = 0.12 * ring(s.since(0.62), 4.0, 0.6);
+        wreath(fx, c, h, k, 0.7 * above - 0.1 * hop + rocks, d);
         fx.paper()
             .ring(c, WREATH, 0.5 * falls, INK, 0.35 * falls * (1.0 - s.on(-0.05, 0.0)));
+        // (dust from under it, all round)
+        let u = seg(s.since(0.62), 0.0, 0.45);
+        for i in 0..11u64 {
+            let a = (i as f64 + 0.6 * rnd2(s.seed, 40 + i)) * TAU / 11.0;
+            fx.puff(
+                up(polar(c, a, WREATH + 0.5 + 0.7 * eo(u)), LOW - 0.2),
+                0.36,
+                DUST,
+                u,
+                s.seed + i,
+            );
+        }
     }
     let burst = v.pops.is_some_and(|p| s.b >= p);
-    // the flowers that lie there already
-    for (i, x) in FLOWERS.into_iter().enumerate() {
-        if s.b >= 1.0 + i as f64 {
-            lily(fx, up((c.0 + d * x, c.1 + ROW - 0.75), LOW + 0.1), lies(d), 0.95);
+    // one a beat they come, each to his place, lay down a flower, and bow (a good deal quicker where nobody is left)
+    let mine = |i: usize| match v.pops {
+        Some(p) if p < 0.5 => 0.75 + 0.25 * i as f64,
+        _ => 1.0 + i as f64,
+    };
+    let at = places(s, c);
+    for (i, p) in at.iter().enumerate() {
+        if s.b >= mine(i) {
+            lily(fx, up(laid(d, *p), MID + 0.3), lies(d), 0.72);
         }
     }
-    for i in (0..3usize).rev() {
-        let mine = 1.0 + i as f64;
-        if s.b < mine - 4.0 {
+    for (i, p) in at.iter().enumerate() {
+        let mine = mine(i);
+        let u = s.on(mine - 0.9, mine - 0.1);
+        if u <= 0.0 {
             continue;
         }
-        // in the file, one place on each time one goes; to the flowers; and past
-        let file = |n: f64| -(3.9 + 1.3 * n);
-        let mut x = file(i as f64);
-        let mut goes = 0.0;
-        for j in 1..=i {
-            let u = s.on(j as f64 - 0.4, j as f64 - 0.05);
-            x += 1.3 * u;
-            goes += u;
-        }
-        let stands = FLOWERS[i] - 0.9;
-        let comes = s.on(mine - 0.45, mine - 0.05);
-        x = lerp(x, stands, comes);
-        goes += 2.0 * comes;
-        let leaves = if i < 2 { s.on(mine + 0.72, mine + 1.1) } else { 0.0 };
-        x = lerp(x, 3.6 + 1.3 * (1.0 - i as f64), leaves);
-        goes += 2.0 * leaves;
-        let past = leaves >= 1.0;
-        // he bows as he lays it down; and deeper, all of them, when you hop
-        let mut bow = 1.1 * bump(s.on(mine - 0.05, mine + 0.6));
-        let deep = |from: f64| 1.35 * eio(s.on(from, from + 0.15)) * (1.0 - eio(s.on(from + 0.6, from + 0.8)));
+        let from = 5.5 + 0.8 * i as f64;
+        let steps = 6.0;
+        let foot = (p.0 - d * from * (1.0 - u), p.1);
+        let deep = |b: f64| eio(s.on(b, b + 0.15)) * (1.0 - eio(s.on(b + 0.5, b + 0.7)));
+        let mut bow = 1.1 * deep(mine - 0.05);
         if !burst {
-            bow += deep(1.65) + deep(2.65);
+            // (you hop: and those who are there bow the deeper)
+            for b in [1.65, 2.65] {
+                if b > mine {
+                    bow = f64::max(bow, 1.4 * deep(b));
+                }
+            }
         }
-        if s.b < 3.0 && i == 2 || s.b < 2.0 && i > 0 {
-            // (whose turn it is not yet bows a little less)
-            bow *= 0.6;
-        }
-        // on the last beat: exactly on time
-        bow += deep(3.25);
-        mourner(
-            fx,
-            s,
-            c,
-            x,
-            if past { -1.0 } else { 1.0 },
-            bow.min(1.5),
-            goes,
-            s.b < mine,
+        // and all together: exactly on time
+        let all = if v.pops.is_some_and(|p| p < 0.5) { 1.5 } else { 3.25 };
+        bow = f64::max(
+            bow,
+            1.4 * eio(s.on(all, all + 0.15)) * (1.0 - eio(s.on(all + 0.6, all + 0.75))),
         );
+        mourner(fx, foot, d, bow, steps * u, s.b < mine);
     }
     // you: what is this? I am still here! I am still here!
     let hops = [1.4, 2.4].map(|b| (bump(s.on(b, b + 0.22)) + 0.8 * bump(s.on(b + 0.22, b + 0.42)), b));
@@ -1448,8 +1516,8 @@ fn flowers(fx: &mut Fx, s: &Strike) {
         let print: Vec<P> = leaf(i, &BLADE).iter().map(|p| (c.0 + p.0, c.1 - p.1)).collect();
         fx.press(&print, 0.55 * k);
     }
-    for x in FLOWERS {
-        let place = Place::along(up((c.0 + s.dir() * x, c.1 + ROW - 0.75), LOW), lies(s.dir())).scaled(0.95, 0.95);
+    for p in places(s, c) {
+        let place = Place::along(up(laid(s.dir(), p), LOW), lies(s.dir())).scaled(0.72, 0.72);
         let flat = |pts: &[P]| -> Vec<P> { pts.iter().map(|&p| place.point(p)).collect() };
         let mut pen = fx.paper();
         let stem = flat(&[(-1.25, -0.1), (-0.6, 0.05), (0.0, 0.0)]);
@@ -1464,7 +1532,7 @@ fn flowers(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// What a ball keeps of these two: one of the lilies, on the slab's account; and what a pigeon leaves behind.
+/// What a ball keeps of these two: one of the lilies, on the slab's account; and a pigeon's feather.
 fn souvenirs(fx: &mut Fx, w: &Kept) {
     if w.gone.is_some() {
         return;
@@ -1475,43 +1543,54 @@ fn souvenirs(fx: &mut Fx, w: &Kept) {
             .map(|h| h.1 - b * w.beat - more)
             .fold(f64::MIN, f64::max)
     };
+    // (each on the side away from the enemy, from where he comes; and clear of its eyes, which grow with fright)
+    let away = |a: f64| if w.side == 1 { a } else { PI - a };
     let k = pop(seg(from(Level::Lv2, 4.0, SUNK), 0.0, 0.25)) * w.size;
     if k > 0.0 {
-        let a = -0.95 + w.roll;
-        let at = (w.at.0 + 1.02 * w.size * cos(a), w.at.1 + 1.02 * w.size * sin(a));
-        lily(fx, up(at, MID + 0.5 + w.lift), a, 0.62 * k);
+        let a = away(-0.85) + w.roll;
+        let at = (w.at.0 + 1.55 * w.size * cos(a), w.at.1 + 1.55 * w.size * sin(a));
+        lily(fx, up(at, MID + 0.5 + w.lift), a, 0.58 * k);
     }
     let k = pop(seg(from(Level::Lv3, 4.3, 0.0), 0.0, 0.25)) * w.size;
     if k > 0.0 {
-        let mut t = Tool::new(Place::facing(up(w.at, MID + 0.35 + w.lift), w.roll).scaled(k, k));
-        let small = |p: &P| (0.8 * p.0 - 0.1, 0.8 * p.1 + 0.25);
-        let left: Vec<P> = LEFT_BEHIND.iter().map(small).collect();
-        t.slab(&left, WHITE).slab(&oval((-0.44, 0.9), 0.11, 0.08), BAR).flat();
-        fx.tool(t);
+        let a = 2.45 + w.roll;
+        let at = (w.at.0 + 1.25 * w.size * cos(a), w.at.1 + 1.25 * w.size * sin(a));
+        feather(fx, up(at, MID + 0.5 + w.lift), a - 1.35, 0.75 * k);
     }
 }
 
-/// White, and it has run down the glass a little.
-const LEFT_BEHIND: [P; 14] = [
-    (-0.95, 0.62),
-    (-0.75, 0.92),
-    (-0.35, 1.1),
-    (0.05, 1.0),
-    (0.2, 0.75),
-    (0.02, 0.56),
-    (-0.06, 0.3),
-    (-0.2, 0.32),
-    (-0.24, 0.52),
-    (-0.4, 0.5),
-    (-0.44, 0.0),
-    (-0.6, 0.0),
-    (-0.66, 0.46),
-    (-0.86, 0.42),
+/// A small feather of a pigeon's, from its middle, its tip toward the right: its two sides, a gap in one of them.
+const VANE: [P; 13] = [
+    (-0.5, 0.02),
+    (-0.42, 0.2),
+    (-0.1, 0.34),
+    (0.3, 0.32),
+    (0.68, 0.14),
+    (0.86, -0.14),
+    (0.6, -0.2),
+    (0.44, -0.16),
+    (0.36, -0.3),
+    (0.14, -0.2),
+    (0.06, -0.32),
+    (-0.22, -0.24),
+    (-0.42, -0.12),
 ];
+const SHAFT: [P; 4] = [(-0.95, -0.12), (-0.5, 0.02), (0.1, 0.08), (0.62, -0.02)];
+
+/// A pigeon's feather, its middle at `at`, its tip pointing at `way`.
+fn feather(fx: &mut Fx, at: P3, way: f64, k: f64) {
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    t.slab(&VANE, DOVE)
+        .slab(&[VANE[3], VANE[4], VANE[5], VANE[6], VANE[7], VANE[8]], NECK_LO)
+        .flat()
+        .taper(&SHAFT, 0.06 * k, 0.03 * k, BAR)
+        .flat();
+    fx.tool(t);
+}
 
 // ---- PIGEONS.
 
-/// Where the five sit on him: on his hood, on his shoulders, on his plinth; and which way each looks.
+/// Where they sit on him: on his hood, on his shoulders, and more of them on his plinth; and which way each looks.
 const PERCH: [(P, f64); 5] = [
     ((-0.05, HOOD + 0.98), 1.0),
     ((1.0, 2.1), 1.0),
@@ -1532,7 +1611,7 @@ const NOTES: [P; 9] = [
     (-0.6, 2.6),
 ];
 
-/// The first four of them that nobody else has.
+/// The first three of them that nobody else has.
 fn free(s: &Strike, c: P, d: f64) -> Vec<P> {
     let mut seats: Vec<P> = Vec::new();
     for q in NOTES.map(|q| (c.0 + d * q.0, c.1 + q.1)) {
@@ -1545,152 +1624,181 @@ fn free(s: &Strike, c: P, d: f64) -> Vec<P> {
     }
     // (on a full page it is the first ones again: they sit down between the balls)
     seats.extend(NOTES.map(|q| (c.0 + d * q.0, c.1 + q.1)));
-    seats.truncate(4);
+    seats.truncate(3);
     seats
 }
-/// When he is seen beside it all, and when one of them comes home to him.
-const COMES: f64 = 2.85;
-const HOME: (f64, f64) = (3.05, 3.5);
 
-/// How a pigeon on a ball's head is at the beat `b`, which came down at `land` on `seat` and whose ball bursts on the
-/// beat `pops`.
+/// How flat a ball is, so many beats after a pigeon has sat down on it: a pancake at first; then it gets its breath back.
+fn flat(after: f64) -> f64 {
+    if after < 0.0 {
+        0.0
+    } else {
+        0.44 - 0.32 * pop(seg(after, 0.75, 1.0))
+    }
+}
+
+/// When the egg comes, when it cracks, when somebody looks out of it, and when that one sits down too.
+const LAID: f64 = 2.0;
+const CRACKS: f64 = 2.5;
+const HATCHES: f64 = 2.95;
+const SITS: f64 = 3.5;
+
+/// How a pigeon on a ball's head is at the beat `b`, which came down at `land` and whose ball bursts on the beat `pops`.
 fn roosts(p: &mut Pigeon, s: &Strike, d: f64, land: f64, pops: Option<f64>) {
-    // it turns round on the beats, settles, and is fatter each time
-    let turned = |b: f64| if land < b - 0.3 { eio(s.on(b, b + 0.3)) } else { 0.0 };
-    let turns = turned(1.0) + turned(2.0);
-    p.face = d * cos(PI * turns);
+    // it turns round, settles, and is fatter than before
+    let after = f64::max(1.0, land + 0.5);
+    p.face = d * cos(PI * eio(s.on(after, after + 0.3)));
     p.sits = 1.0;
-    p.fluff = 0.55 * pop(s.on(1.3, 1.5)) + 0.65 * pop(s.on(2.3, 2.5));
+    p.fluff = 0.9 * pop(s.on(after + 0.3, after + 0.5));
     p.flat = 0.8 * fade(s.since(land), 0.35);
     if let Some(gone) = pops.filter(|g| s.b >= *g) {
         // there is nobody under it any more; and it takes it a while
         let b = s.b - gone;
-        p.nod = (0.0, -0.75 * eo(seg(b, 1.15, 1.3)));
-        let drop = ei(seg(b, 1.6, 1.85));
+        p.nod = (0.0, -0.75 * eo(seg(b, 1.05, 1.2)));
+        let drop = ei(seg(b, 1.5, 1.72));
         p.at.1 += 1.35 * drop;
         p.wings = (0.0 < drop && drop < 1.0).then_some(1.0);
-        if b >= 1.85 {
+        if b >= 1.72 {
             p.nod = (0.0, 0.0);
-            p.flat = 0.8 * fade(s.since(gone + 1.85), 0.35);
+            p.flat = 0.8 * fade(s.since(gone + 1.72), 0.35);
         }
     }
 }
 
-/// Five pigeons sit on him; and see five others who stand about as still as he does.
+/// Where one of them is going to sit down: when it leaves him and when it is there, and on which ball.
+struct Seat<'a> {
+    from: f64,
+    to: f64,
+    at: P,
+    on: Option<&'a Blow>,
+}
+
+/// One for each ball that is struck; and three at the least, the others on the page.
+fn seats<'a>(s: &'a Strike, c: P, d: f64) -> Vec<Seat<'a>> {
+    let mut all: Vec<Seat> = Vec::new();
+    for x in s.shots.iter().filter(|x| !x.from_hit).take(5) {
+        let end = x.at(1.0).0;
+        let near = |a: &&Blow, b: &&Blow| dist(a.rim, end).total_cmp(&dist(b.rim, end));
+        let Some(b) = (s.blows.iter()).filter(|b| b.kind == HitKind::Own).min_by(near) else {
+            break;
+        };
+        if all.iter().all(|a| a.on.is_none_or(|o| o.ball != b.ball)) {
+            all.push(Seat {
+                from: s.b - x.gone / s.beat,
+                to: s.b - x.age / s.beat,
+                at: (b.at.0, b.at.1 - if b.shielded { 1.7 } else { 0.86 }),
+                on: Some(b),
+            });
+        }
+    }
+    for (i, at) in free(s, c, d).into_iter().enumerate().skip(all.len().min(3)) {
+        let from = -2.0 + 0.2 * i as f64;
+        all.push(Seat {
+            from,
+            to: from + 1.35,
+            at,
+            on: None,
+        });
+    }
+    all
+}
+
+/// They sit on him; and see others who stand about as still as he does.
 fn pigeons(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let v = Victim::of(s);
     let d = s.dir();
     let c = v.at;
-    let home = Guest::at((s.me.0 + 3.3 * d, s.me.1 + 1.6), d);
-    // he looks after them; and is there, and looks at it all: nobody sits on him any more
-    let there = Guest {
-        foot: (c.0 - 3.7 * d, c.1 + 1.5),
-        look: (0.8, 0.0),
-        ..home
+    let home = Guest::at((s.me.0 + 3.3 * d, s.me.1 + 1.6 + 1.1 * low_roof(s.me)), d);
+    // he looks after them; and is gone as soon as nobody looks at him
+    if s.b < -0.3 {
+        let look = if s.b < -2.0 { (0.0, 0.0) } else { (0.8, 0.3) };
+        Guest { look, ..home }.draw(fx);
+    }
+    let seats = seats(s, c, d);
+    let pops = |b: &Blow| {
+        (s.blows.iter())
+            .find(|x| x.ball == b.ball && x.popped)
+            .map(|x| 0.5 * x.slot as f64)
     };
-    let g = cut(
-        s.b,
-        &[
-            (-9.0, home),
-            (
-                -2.0,
-                Guest {
-                    look: (0.8, 0.3),
-                    ..home
-                },
-            ),
-            (COMES, there),
-            (
-                HOME.1,
-                Guest {
-                    look: (0.0, 0.7),
-                    open: 0.55,
-                    ..there
-                },
-            ),
-        ],
-    )
-    .unwrap_or(home);
-    g.draw(fx);
-    let shots: Vec<_> = s.shots.iter().filter(|x| !x.from_hit).take(5).collect();
-    let seats = free(s, c, d);
-    for i in 0..5usize {
-        let (spot, face) = PERCH[i];
+    // whom the egg is for: the first of them who is still there
+    let heir = (seats.iter()).position(|x| x.to < 1.3 && x.on.is_some_and(|b| pops(b).is_none()));
+    // (is nobody there any more, it lies on the first one's mat)
+    let bare = heir.is_none();
+    let heir = heir
+        .or_else(|| (seats.iter()).position(|x| x.on.is_some_and(|b| pops(b).is_some_and(|p| p <= 0.5 && x.to <= p))));
+    let nestling = heir.and_then(|i| seats[i].on);
+    for (i, seat) in seats.into_iter().enumerate() {
+        let (spot, face) = PERCH[i.min(PERCH.len() - 1)];
         let perch = home.point(spot);
-        let (from, to, seat, on) = match shots.get(i) {
-            Some(x) => {
-                // the ball it comes down on
-                let end = x.at(1.0).0;
-                let near = |a: &&Blow, b: &&Blow| dist(a.rim, end).total_cmp(&dist(b.rim, end));
-                let ball = (s.blows.iter()).filter(|b| b.kind == HitKind::Own).min_by(near);
-                let seat = ball.map_or(end, |b| (b.at.0, b.at.1 - if b.shielded { 1.7 } else { 0.86 }));
-                (s.b - x.gone / s.beat, s.b - x.age / s.beat, seat, ball)
-            }
-            None => {
-                let n = i - shots.len();
-                let from = -2.0 + 0.12 * n as f64;
-                (from, from + 1.35, seats[n % 4], None)
-            }
-        };
         let mut p = Pigeon {
-            k: if on.is_some() { 0.95 } else { 0.85 },
+            k: if seat.on.is_some() { 0.95 } else { 0.85 },
             ..Pigeon::at(up(perch, MID + 0.6), d * face)
         };
-        if s.b < from {
+        if s.b < seat.from {
             // they sit; they all look over there; they get up; and off
             p.sits = 1.0 - eo(s.on(-2.5, -2.35));
             p.face = if s.b < -3.0 { d * face } else { d };
             p.nod = (0.1 * s.on(-3.0, -2.9), -0.12 * s.on(-3.0, -2.9));
             p.k *= 0.85;
-        } else if s.b < to {
-            let u = s.on(from, to);
-            let q = along(perch, seat, u);
-            // (those on their way to a ball farther down keep below the first one)
-            let rise = if seat.1 > c.1 + 1.0 {
+        } else if s.b < seat.to {
+            let u = s.on(seat.from, seat.to);
+            let q = along(perch, seat.at, u);
+            // (over nobody's face: those on their way to a ball farther down keep below the first one)
+            let first = if seat.at.1 > c.1 + 1.0 {
                 -1.6
             } else {
                 1.2 + 0.35 * i as f64
             };
+            let hides = |rise: f64| -> usize {
+                (2..=19)
+                    .map(|j| f64::from(j) / 20.0)
+                    .map(|u| (along(perch, seat.at, u), rise * bump(u)))
+                    .map(|(q, up_)| (q.0, q.1 - up_ - 0.9))
+                    .map(|p| s.foes.iter().filter(|f| dist(f.at, p) < 1.75).count())
+                    .sum()
+            };
+            let mut rise = first;
+            for other in [1.2, 0.5, -0.3, -1.0, 2.2, -1.8, 3.2, -2.6] {
+                if hides(other) < hides(rise) {
+                    rise = other;
+                }
+            }
             p.at = up((q.0, q.1 - rise * bump(u)), MID + 1.0 + bump(u));
             p.k *= lerp(0.85, 1.0, u);
             p.wings = beats(s.t + 0.1 * i as f64);
             p.face = d;
             p.sits = 0.6;
-        } else if let Some(b) = on {
-            p.at = up(seat, MID + 0.9);
-            let pops = s
-                .blows
-                .iter()
-                .find(|x| x.ball == b.ball && x.popped)
-                .map(|x| 0.5 * x.slot as f64);
-            roosts(&mut p, s, d, to, pops);
-            let sunk = 0.2 * eo(s.on(to, to + 0.05));
-            if pops.is_none_or(|g| s.b < g) {
-                p.at.1 += sunk;
+        } else if let Some(b) = seat.on {
+            p.at = up(seat.at, MID + 0.9);
+            let pops = pops(b);
+            roosts(&mut p, s, d, seat.to, pops);
+            if !b.shielded && pops.is_none_or(|g| s.b < g) {
+                p.at.1 += 2.0 * flat(s.b - seat.to);
             }
-            dusty(fx, (seat.0, seat.1 + 0.4), 1.0, s.since(to), s.seed + 30 + i as u64);
-            if i == 0 && pops.is_none() {
-                lays(fx, s, c, d, &mut p);
+            dusty(
+                fx,
+                (seat.at.0, seat.at.1 + 1.2),
+                1.5,
+                s.since(seat.to),
+                s.seed + 30 + i as u64,
+            );
+            if heir == Some(i) {
+                hatches(fx, s, b.at, -d, bare, &mut p);
             }
         } else {
-            p.at = up(seat, LOW + 0.2);
+            p.at = up(seat.at, LOW + 0.2);
             p.sits = 1.0;
             p.face = d * face;
-            p.flat = 0.8 * fade(s.since(to), 0.35);
-            if i == shots.len() && s.b >= HOME.0 {
-                // one is sorry for him
-                let u = s.on(HOME.0, HOME.1);
-                let hood = there.crown();
-                let line = curve(seat, (hood.0 + 1.2 * d, hood.1 - 1.4), hood, 12);
-                p.at = up(along_path(&line, eio(u)).0, MID + 1.0);
-                p.wings = (u < 1.0).then_some(sin(38.0 * s.t));
-                p.sits = f64::from(u >= 1.0);
-                p.flat = 0.6 * fade(s.since(HOME.1), 0.3);
-                p.face = d;
-            }
+            p.flat = 0.8 * fade(s.since(seat.to), 0.35);
+            // (it picks something up now and then)
+            let picks = bump(s.on(0.5 + i as f64 * 0.5, 0.8 + i as f64 * 0.5));
+            p.nod = (0.25 * picks, -0.6 * picks);
         }
         p.draw(fx);
+        if let Some(b) = nestling.filter(|_| heir == Some(i)) {
+            chick(fx, s, b.at, -d);
+        }
     }
     // it does not dare to move: only its eyes do
     let mut seen: Vec<usize> = Vec::new();
@@ -1701,17 +1809,20 @@ fn pigeons(fx: &mut Fx, s: &Strike) {
         seen.push(b.ball);
         let w = Victim::new(s, Some(b.ball), b.at);
         let land = 0.5 * b.slot as f64;
-        let mine = b.slot == 0;
-        let down = if mine { (-0.3, -1.0) } else { (0.0, 1.0) };
+        let mine = nestling.is_some_and(|n| n.ball == b.ball);
+        // (your eyes go along with the egg, and stay with who comes out of it; the others look at you)
+        let there = |x: f64, y: f64| if mine { (x, y) } else { (0.0, y.signum()) };
         let list = [
             Gaze(-4.0, (1.0, 0.2), 1.0, 1.0),
             Gaze(-1.5, (1.0, 0.7), 1.0, 1.15),
             Gaze(land, (0.0, 0.0), 0.0, 1.0),
-            Gaze(land + 0.45, (0.0, 1.0), 1.0, 1.35),
-            Gaze(1.55, (0.0, -0.1), 1.0, 1.25),
-            Gaze(2.05, (0.0, 1.0), 1.0, 1.35),
-            Gaze(2.55, down, 1.0, 1.25),
-            Gaze(3.1, (0.0, -0.1), 0.6, 1.0),
+            Gaze(land + 0.45, (0.0, 1.0), 1.0, 1.25),
+            Gaze(1.55, (0.0, -0.1), 0.6, 1.1),
+            Gaze(1.95, there(0.4, 1.0), 1.0, 1.25),
+            Gaze(2.3, there(1.0, -0.6), 1.0, 1.2),
+            Gaze(3.0, there(1.0, -0.5), 1.0, 1.4),
+            Gaze(3.4, there(0.5, 1.0), 1.0, 1.1),
+            Gaze(3.65, (0.0, 0.0), 0.55, 1.0),
         ];
         // (one that is hit late shuts its eyes late)
         let list: Vec<Gaze> = list
@@ -1722,13 +1833,13 @@ fn pigeons(fx: &mut Fx, s: &Strike) {
             })
             .collect();
         let eyes = w.eyes(s, &list);
-        let under = eo(s.on(land, land + 0.05));
+        let k = flat(s.b - land) * f64::from(!b.shielded) + 0.05 * f64::from(mine) * fade(s.since(SITS), 0.4);
         w.plays(
             fx,
             s,
             Pose {
-                off: (0.0, 0.2 * under),
-                squash: -0.14 * under,
+                off: (0.0, k),
+                squash: -k,
                 way: PI / 2.0,
                 ..Pose::REST
             },
@@ -1737,34 +1848,149 @@ fn pigeons(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// It lays an egg, and the egg rolls down the front of the ball at `c`.
-fn lays(fx: &mut Fx, s: &Strike, c: P, d: f64, p: &mut Pigeon) {
-    let strain = bump(s.on(2.32, 2.62));
-    p.at.1 -= 0.22 * strain;
+/// The shell of an egg, and what comes out of it: its down, its beak.
+const SHELL: Col = hex(0xfffaf0);
+const DOWN: Col = hex(0xffe27a);
+const DOWN_LO: Col = hex(0xf0b63c);
+const BILL: Col = hex(0xff8a2a);
+
+/// How big the egg is, and its broken edge from left to right.
+const EGG: P = (0.7, 0.88);
+const BROKEN: [P; 7] = [
+    (-0.98, 0.1),
+    (-0.62, -0.16),
+    (-0.3, 0.16),
+    (0.0, -0.14),
+    (0.3, 0.18),
+    (0.62, -0.14),
+    (0.98, 0.1),
+];
+
+/// One half of the shell, the upper one (`part` 1) or the lower one (-1), about the egg's middle.
+fn shell(part: f64) -> Vec<P> {
+    let round = (0..=12)
+        .map(|i| f64::from(i) * PI / 12.0)
+        .map(|a| (EGG.0 * cos(a), part * EGG.1 * sin(a)));
+    let edge = BROKEN.iter().map(|p| (0.97 * EGG.0 * p.0, EGG.1 * p.1));
+    round.chain(edge).collect()
+}
+
+/// Where the egg comes to lie, and what is left of it: beside the foot of the ball at `c`.
+fn nest(c: P, d: f64) -> P {
+    (c.0 + 1.15 * d, c.1 + 1.0)
+}
+
+/// It turns round once more, lays an egg toward the side `d`, and moves up a little for who is in it.
+fn hatches(fx: &mut Fx, s: &Strike, c: P, d: f64, bare: bool, p: &mut Pigeon) {
+    let strain = bump(s.on(LAID - 0.25, LAID + 0.1));
+    p.at.1 -= 0.25 * strain;
     p.shut = strain > 0.2;
-    let u = s.on(2.5, 3.0);
-    if u <= 0.0 {
+    let sees = eio(s.on(HATCHES - 0.1, HATCHES + 0.1));
+    if s.b >= 1.6 {
+        p.face = d * cos(PI * eio(s.on(1.6, 1.85)));
+    }
+    if sees >= 0.5 {
+        p.face = d;
+    }
+    p.nod.1 -= 0.35 * sees * (1.0 - s.on(SITS - 0.1, SITS));
+    let aside = s.on(SITS - 0.3, SITS - 0.1);
+    p.at.0 -= 0.55 * d * eio(aside);
+    p.at.1 -= 0.25 * bump(aside) - 0.12 * aside;
+    if s.b < LAID {
         return;
     }
-    let way = [(0.1, -0.7), (0.42, -0.25), (0.5, 0.35), (0.45, 0.9), (0.6, 1.42)].map(|q| (c.0 - d * q.0, c.1 + q.1));
+    let u = s.on(LAID, CRACKS - 0.05);
+    let end = nest(c, d);
+    let down = if bare { 1.35 } else { 0.0 };
+    let way = [
+        (c.0 + 0.45 * d, c.1 - 0.75 + down),
+        (c.0 + 0.95 * d, c.1 - 0.2 + 0.8 * down),
+        (c.0 + 1.15 * d, c.1 + 0.4 + 0.3 * down),
+        end,
+    ];
     let (at, _) = along_path(&way, u * (0.4 + 0.6 * u));
-    let rolls = -d * 6.0 * u + 0.25 * ring(s.since(3.0), 2.5, 0.6);
-    let mut t = Tool::new(Place::facing(up(at, MID + 1.1), rolls));
+    let shakes = 0.1 * sin(60.0 * s.t) * s.on(CRACKS, CRACKS + 0.05) * (1.0 - s.on(HATCHES - 0.05, HATCHES));
+    let roll = d * TAU * (u - 1.0) + shakes;
+    let mut t = Tool::new(Place::facing(up(at, MID + 1.1), roll));
     let k = pop(seg(u, 0.0, 0.2));
-    t.oval((0.0, 0.0), 0.36 * k, 0.46 * k, hex(0xfffaf0))
-        .oval((-0.1, 0.14), 0.1 * k, 0.14 * k, WHITE)
-        .flat();
+    if s.b < HATCHES {
+        let whole = oval((0.0, 0.0), EGG.0 * k, EGG.1 * k);
+        t.slab(&whole, SHELL);
+        let crack = s.on(CRACKS, CRACKS + 0.12);
+        if crack > 0.0 {
+            let long = 2 + (5.0 * crack) as usize;
+            let edge: Vec<P> = (BROKEN.iter().take(long)).map(|p| (EGG.0 * p.0, EGG.1 * p.1)).collect();
+            t.taper(&edge, 0.055, 0.055, INK).flat();
+        }
+    } else {
+        t.slab(&shell(-1.0), SHELL);
+    }
     fx.tool(t);
 }
 
-/// What is left of the pigeons: one has walked off over the paper; it did not forget to leave something; and the shell of
-/// the egg.
+/// Who was in it: a chick, a bit of shell on its head. It looks at you; and it knows what one sits on.
+fn chick(fx: &mut Fx, s: &Strike, c: P, d: f64) {
+    if s.b < HATCHES {
+        return;
+    }
+    let out = pop(s.on(HATCHES, HATCHES + 0.15));
+    let hop = s.on(SITS - 0.22, SITS);
+    let egg = nest(c, d);
+    let on = (c.0 + 1.12 * d, c.1 - 0.42);
+    let from = (egg.0, egg.1 + 0.45);
+    let q = along(from, on, eio(hop));
+    let settles = s.on(SITS + 0.05, SITS + 0.2);
+    let press = 0.3 * fade(s.since(SITS), 0.25) * f64::from(hop >= 1.0);
+    let mut t = Tool::new(
+        Place::facing(up((q.0, q.1 - 0.7 * bump(hop)), MID + 1.2), 0.0).scaled(-d * (1.0 + press), 1.0 - press),
+    );
+    let y = lerp(-0.7, 0.0, out) + 0.16 * (1.0 - settles);
+    if hop > 0.0 {
+        for x in [-0.14, 0.14] {
+            t.taper(&[(x, y + 0.1), (x, y - 0.12), (x + 0.16, y - 0.14)], 0.055, 0.05, BILL);
+        }
+    }
+    t.slab(
+        &[
+            (-0.5, y + 0.4),
+            (-0.68, y + 0.62),
+            (-0.4, y + 0.66),
+            (0.1, y + 0.7),
+            (0.46, y + 0.4),
+            (0.36, y + 0.1),
+            (0.0, y),
+            (-0.36, y + 0.08),
+        ],
+        DOWN,
+    )
+    .dot((0.1, y + 0.9), 0.42, DOWN)
+    .slab(&[(-0.3, y + 0.42), (0.1, y + 0.44), (-0.12, y + 0.2)], DOWN_LO)
+    .flat()
+    .slab(&[(0.44, y + 0.98), (0.8, y + 0.82), (0.42, y + 0.72)], BILL)
+    .dot((0.26, y + 0.94), 0.105, INK)
+    .flat()
+    .dot((0.29, y + 0.98), 0.04, WHITE)
+    .flat();
+    let cap: Vec<P> = shell(1.0)
+        .iter()
+        .map(|p| (0.05 + 0.68 * p.0 - 0.12 * p.1, y + 1.14 + 0.6 * p.1 + 0.1 * p.0))
+        .collect();
+    t.slab(&cap, SHELL);
+    if hop <= 0.0 {
+        // (it still stands in the other half)
+        let cup: Vec<P> = shell(-1.0).iter().map(|p| (p.0, p.1 + 0.45)).collect();
+        t.slab(&cup, SHELL);
+    }
+    fx.tool(t);
+}
+
+/// What is left of the pigeons: one has walked off over the paper; a feather; and the shell of the egg.
 fn strutted(fx: &mut Fx, s: &Strike) {
     let v = Victim::of(s);
-    let (c, d) = (v.at, s.dir());
+    let (c, d) = (v.at, -s.dir());
     let by = |p: P| (c.0 + d * p.0, c.1 + p.1);
-    let way = curve(by((-0.6, 2.2)), by((2.2, 4.4)), by((4.2, 0.2)), 20);
-    const STEPS: i32 = 9;
+    let way = curve(by((-1.6, 2.2)), by((1.6, 4.4)), by((4.0, 0.6)), 20);
+    const STEPS: i32 = 8;
     for i in 0..STEPS {
         let k = s.on(3.9 + 0.12 * f64::from(i), 4.1 + 0.12 * f64::from(i));
         if k <= 0.0 {
@@ -1772,48 +1998,40 @@ fn strutted(fx: &mut Fx, s: &Strike) {
         }
         let u = (f64::from(i) + 0.5) / f64::from(STEPS);
         let (p, a) = along_path(&way, u);
-        let side = if i % 2 == 0 { 0.26 } else { -0.26 };
+        let side = if i % 2 == 0 { 0.24 } else { -0.24 };
         let foot = (p.0 - side * sin(a), p.1 + side * cos(a));
         let mut pen = fx.paper();
-        for (toe, long) in [(-0.7, 0.5), (0.0, 0.6), (0.7, 0.5), (PI, 0.3)] {
-            pen.line(foot, polar(foot, a + toe, long), 0.14, BAR, 0.8 * k);
+        for (toe, long) in [(-0.7, 0.36), (0.0, 0.44), (0.7, 0.36), (PI, 0.2)] {
+            pen.line(foot, polar(foot, a + toe, long), 0.12, BAR, 0.75 * k);
         }
     }
-    let k = pop(s.on(4.1, 4.4));
+    let k = s.on(4.1, 4.4);
     if k > 0.0 {
-        let at = by((2.9, 3.3));
-        let mut pen = fx.paper();
-        for (more, col, a) in [(0.1, INK, 0.6), (0.0, WHITE, 1.0)] {
-            pen.poly(&blob(at, 0.6 * k + more, 1.8, s.seed + 5), col, a);
-            for (x, y, r) in [
-                (-0.85, 0.35, 0.16),
-                (0.8, 0.45, 0.24),
-                (0.55, -0.75, 0.15),
-                (1.25, 0.1, 0.11),
-            ] {
-                pen.disc((at.0 + d * x, at.1 + y), (r + more) * k, col, a);
-            }
-        }
-        pen.oval((at.0 - 0.14, at.1 - 0.1), 0.17 * k, 0.12 * k, 0.5, BAR, 1.0);
+        let place = Place::along(up(by((-2.3, 1.6)), LOW), -0.9 * d).scaled(1.25, 1.25);
+        let on = |pts: &[P]| -> Vec<P> { pts.iter().map(|&p| place.point(p)).collect() };
+        let (vane, mid) = (on(&VANE), place.point((0.1, 0.0)));
+        let edge: Vec<P> = vane.iter().map(|&p| along(mid, p, 1.2)).collect();
+        fx.paper()
+            .poly(&edge, INK, 0.7 * k)
+            .poly(&vane, DOVE, k)
+            .stroke(&on(&SHAFT), 0.13, 0.08, BAR, k);
     }
     let k = s.on(4.0, 4.4);
     if k > 0.0 && v.ball.is_some() && v.pops.is_none() {
-        let egg = by((-0.6, 1.95));
-        for side in [-1.0, 1.0] {
-            let half = |r: f64| -> Vec<P> {
-                let dome = (0..=8)
-                    .map(|i| PI + f64::from(i) * PI / 8.0)
-                    .map(|a| (r * 0.4 * cos(a), r * 0.42 * sin(a)));
-                let zigzag = [(0.2, 0.16), (0.0, -0.04), (-0.2, 0.16)];
-                let turned = |p: P| {
-                    let (c, s) = (cos(0.9 * side), sin(0.9 * side));
-                    (egg.0 + 0.5 * side + p.0 * c - p.1 * s, egg.1 + p.0 * s + p.1 * c)
-                };
-                dome.chain(zigzag).map(turned).collect()
+        let egg = nest(c, d);
+        for part in [-1.0, 1.0] {
+            let lies = 0.35 * part * d;
+            let at = (egg.0 + if part > 0.0 { 1.35 * d } else { 0.0 }, egg.1 - 0.25 * part);
+            let turned = |p: P| {
+                (
+                    at.0 + p.0 * cos(lies) - p.1 * sin(lies),
+                    at.1 - p.0 * sin(lies) - p.1 * cos(lies),
+                )
             };
-            fx.paper()
-                .poly(&half(1.25), INK, 0.8 * k)
-                .poly(&half(1.0), hex(0xfffaf0), k);
+            let half: Vec<P> = shell(part).into_iter().map(turned).collect();
+            let mid = turned((0.0, 0.4 * part));
+            let edge: Vec<P> = half.iter().map(|&p| along(mid, p, 1.16)).collect();
+            fx.paper().poly(&edge, INK, 0.8 * k).poly(&half, SHELL, k);
         }
     }
 }
@@ -1837,6 +2055,8 @@ struct Giant {
     open: f64,
     sorry: f64,
     nose: bool,
+    /// How far he squints at the place where it was.
+    cross: f64,
 }
 
 impl Giant {
@@ -1871,13 +2091,14 @@ impl Giant {
         place.point((0.0, 0.97 * HEAD.1 * cos(self.pitch)))
     }
 
-    fn draw(&self, fx: &mut Fx) {
+    /// Draws him, the mats of the balls at `mats` before him.
+    fn draw(&self, fx: &mut Fx, mats: &[P]) {
         let k = self.k;
         let place = Place::facing(up(self.at, self.h), 0.0).scaled(k, k);
         let (rx, ry) = HEAD;
         // (upright he has a jaw; bowed one sees the round of his skull)
         let low = 1.0 - seg(self.pitch, 0.1, 0.8);
-        self.bust(fx, place, low);
+        self.bust(fx, place, low, mats);
         let mut t = Tool::new(place);
         for x in [-1.0, 1.0] {
             let ear = self.on((x * rx * 0.985, -0.1)).0;
@@ -1926,21 +2147,21 @@ impl Giant {
         }
         let c = (0.0, -0.95);
         if self.seen(c) {
-            let shape = |s: f64, dy: f64| -> Vec<P> {
-                let pts: Vec<P> = NOSE.iter().map(|p| (s * p.0, c.1 + s * p.1 + dy)).collect();
-                self.worn(&pts)
-            };
             if self.nose {
                 let (mid, up_) = (self.on(c).0, self.on((0.0, c.1 + 1.0)).0);
                 nose(&mut t, mid, (1.0, (up_.1 - mid.1).max(0.1)), k);
             } else {
-                // where it broke off
-                t.slab(&shape(0.76, 0.0), DEEP)
+                // where it broke off: a flat stump, rough at its edge
+                let at = |k: f64, up_: f64| -> Vec<P> {
+                    let pts: Vec<P> = STUMP.iter().map(|p| (k * p.0, c.1 + k * p.1 + up_)).collect();
+                    self.worn(&pts)
+                };
+                t.slab(&at(1.22, 0.0), DEEP)
                     .flat()
-                    .slab(&shape(0.6, -0.03), WHITE)
+                    .slab(&at(0.95, 0.0), mix(SHADE, WHITE, 0.35))
                     .flat();
-                for x in [-0.2, 0.2] {
-                    t.slab(&self.worn(&oval((x, c.1 - 0.36), 0.12, 0.17)), HOLLOW).flat();
+                for (x, y, r) in [(-0.3, -0.3, 0.09), (0.28, -0.12, 0.07), (-0.02, 0.22, 0.06)] {
+                    t.slab(&self.worn(&oval((x, c.1 + y), r, r)), DEEP).flat();
                 }
             }
         }
@@ -1953,14 +2174,15 @@ impl Giant {
         let k = self.k;
         let c = (1.45 * x, 0.3);
         if self.seen(c) {
+            let look = (
+                lerp(0.3 * self.look.0, -0.52 * x, self.cross),
+                lerp(0.22 * self.look.1, -0.24, self.cross),
+            );
             t.slab(&self.worn(&oval(c, 0.98, 0.72)), DEEP)
                 .flat()
                 .slab(&self.worn(&oval(c, 0.86, 0.6)), WHITE)
                 .flat()
-                .slab(
-                    &self.worn(&oval((c.0 + 0.3 * self.look.0, c.1 + 0.22 * self.look.1), 0.28, 0.3)),
-                    DEEP,
-                )
+                .slab(&self.worn(&oval((c.0 + look.0, c.1 + look.1), 0.28, 0.3)), DEEP)
                 .flat();
             if self.open < 1.0 {
                 let y = c.1 + 0.62 - 1.24 * (1.0 - self.open);
@@ -1982,11 +2204,10 @@ impl Giant {
         }
     }
 
-    /// His shoulders in their folds and his hood, thrown back on them: a bust; and as he bows the round of his back, behind
-    /// his head.
-    fn bust(&self, fx: &mut Fx, mut place: Place, low: f64) {
+    /// His shoulders, cut off below in a round as a bust's are; and as he bows the round of his back, behind his head.
+    fn bust(&self, fx: &mut Fx, mut place: Place, low: f64, mats: &[P]) {
         let k = self.k;
-        place.at.2 -= 0.05;
+        place.at.2 = if low < 0.5 { place.at.2 - 0.05 } else { MID - 0.6 };
         let mut t = Tool::new(place);
         if low < 0.5 {
             let out = 1.0 - 2.0 * low;
@@ -2000,32 +2221,115 @@ impl Giant {
         // (they come out from behind it as he straightens)
         let in_ = 2.0 * (1.0 - low);
         let sh = |p: &P| (p.0 * (1.0 - 0.4 * in_), p.1 + 4.6 * in_);
-        const LEFT: [P; 5] = [(-3.0, -3.7), (-4.7, -4.6), (-5.2, -6.0), (-3.4, -6.9), (0.0, -7.3)];
-        let right = LEFT[..4].iter().rev().map(|p| (-p.0, p.1));
-        let all: Vec<P> = LEFT.iter().copied().chain(right).map(|p| sh(&p)).collect();
-        const DIM: [P; 6] = [
-            (-3.0, -3.8),
-            (-4.6, -4.65),
-            (-5.08, -5.98),
-            (-3.4, -6.75),
-            (-2.6, -6.9),
-            (-3.3, -5.4),
+        const HALF: [P; 10] = [
+            (1.6, -2.4),
+            (1.75, -3.1),
+            (2.7, -3.5),
+            (4.0, -3.75),
+            (4.95, -4.3),
+            (5.35, -5.3),
+            (5.2, -6.5),
+            (4.2, -7.5),
+            (2.4, -8.1),
+            (0.0, -8.3),
         ];
-        let dim: Vec<P> = DIM.iter().map(sh).collect();
-        t.slab(&all, MARBLE).slab(&dim, SHADE).flat();
+        let left = HALF.iter().rev().skip(1).map(|p| (-p.0, p.1));
+        let all: Vec<P> = HALF.iter().copied().chain(left).map(|p| sh(&p)).collect();
+        const DIM: [P; 8] = [
+            (-1.7, -3.2),
+            (-2.7, -3.6),
+            (-3.95, -3.85),
+            (-4.85, -4.36),
+            (-5.24, -5.3),
+            (-5.1, -6.45),
+            (-4.15, -7.4),
+            (-3.9, -5.4),
+        ];
+        // (the mats that lie before him stay as they are: he leaves room for them, and the room is dark, as if in their shadow)
+        let on = |pts: &[P]| -> Vec<P> { pts.iter().map(|&p| place.point(p)).collect() };
+        let all = on(&all);
+        fx.paper().poly(&all, mix(DEEP, INK, 0.7), 1.0);
+        let mut t = Tool::new(Place::facing(place.at, 0.0));
+        // (from the page to the tool, whose y goes up)
+        let own = |p: P| (p.0 - place.at.0, place.at.1 - p.1);
+        let flat = |t: &mut Tool, pts: &[P], col: Col| {
+            for piece in round_mats(pts, mats) {
+                let piece: Vec<P> = piece.into_iter().map(own).collect();
+                t.slab(&piece, col).flat();
+            }
+        };
+        let line = |t: &mut Tool, pts: &[P], w: (f64, f64), col: Col| {
+            for (i, e) in pts.windows(2).enumerate() {
+                let n = (dist(e[0], e[1]) / 0.12).ceil().max(1.0);
+                for j in 0..n as usize {
+                    let (a, b) = (along(e[0], e[1], j as f64 / n), along(e[0], e[1], (j as f64 + 1.0) / n));
+                    let u = (i as f64 + (j as f64 + 0.5) / n) / (pts.len() - 1) as f64;
+                    let r = lerp(w.0, w.1, u);
+                    if !mats.iter().any(|&m| covered(m, a) || covered(m, b)) {
+                        t.taper(&[own(a), own(b)], r, r, col).flat();
+                    }
+                }
+            }
+        };
+        let mut edge = all.clone();
+        edge.push(all[0]);
+        line(&mut t, &edge, (0.09, 0.09), INK);
+        flat(&mut t, &all, MARBLE);
+        flat(&mut t, &on(&DIM.iter().map(sh).collect::<Vec<P>>()), SHADE);
+        // the folds of what he wears over them
         for x in [-1.0, 1.0] {
-            t.taper(
-                &[sh(&(1.25 * x, -5.4)), sh(&(2.0 * x, -6.75))],
-                0.12 * k,
-                0.08 * k,
-                DEEP,
-            )
-            .flat();
+            for fold in [
+                [(2.75, -3.6), (3.6, -5.2), (3.7, -7.2)],
+                [(3.95, -3.85), (4.5, -5.0), (4.45, -6.6)],
+            ] {
+                let fold: Vec<P> = fold.iter().map(|p| sh(&(x * p.0, p.1))).collect();
+                line(&mut t, &on(&fold), (0.09 * k, 0.05 * k), DEEP);
+            }
         }
-        let collar = [(-2.9, -3.2), (-2.0, -4.2), (0.0, -4.7), (2.0, -4.2), (2.9, -3.2)];
-        t.taper(&collar.iter().map(sh).collect::<Vec<P>>(), 0.6 * k, 0.6 * k, MARBLE);
         fx.tool(t);
     }
+}
+
+/// The room that the mat of a ball needs, lying as crooked as it likes: to its sides and up from the ball's middle, and down
+/// with its gauge.
+const ROOM: (f64, f64) = (1.5, 1.95);
+
+/// Whether the page point `p` lies in the room of the mat whose ball is at `m`.
+fn covered(m: P, p: P) -> bool {
+    (p.0 - m.0).abs() < ROOM.0 && (-ROOM.0..ROOM.1).contains(&(p.1 - m.1))
+}
+
+/// What of the shape `pts` lies on the page round the mats of the balls at `mats`, in pieces.
+fn round_mats(pts: &[P], mats: &[P]) -> Vec<Vec<P>> {
+    // what of it lies where `side` is above 0
+    let cut = |pts: &[P], side: &dyn Fn(P) -> f64| -> Vec<P> {
+        let mut out = Vec::new();
+        for (i, &a) in pts.iter().enumerate() {
+            let b = pts[(i + 1) % pts.len()];
+            let (u, v) = (side(a), side(b));
+            if u >= 0.0 {
+                out.push(a);
+            }
+            if (u >= 0.0) != (v >= 0.0) {
+                out.push(along(a, b, u / (u - v)));
+            }
+        }
+        out
+    };
+    let mut pieces = vec![pts.to_vec()];
+    for &m in mats {
+        let mut next = Vec::new();
+        for piece in pieces {
+            let (left, right) = (m.0 - ROOM.0, m.0 + ROOM.0);
+            let between = cut(&cut(&piece, &|p| p.0 - left), &|p| right - p.0);
+            next.push(cut(&piece, &|p| left - p.0));
+            next.push(cut(&piece, &|p| p.0 - right));
+            next.push(cut(&between, &|p| m.1 - ROOM.0 - p.1));
+            next.push(cut(&between, &|p| p.1 - m.1 - ROOM.1));
+        }
+        pieces = next.into_iter().filter(|p| p.len() > 2).collect();
+    }
+    pieces
 }
 
 /// An ellipse's points.
@@ -2047,6 +2351,23 @@ const NOSE: [P; 9] = [
     (-0.62, -0.95),
     (-0.8, -0.5),
     (-0.42, -0.1),
+];
+
+/// What is left where it was.
+const STUMP: [P; 13] = [
+    (-0.3, 0.95),
+    (-0.05, 0.62),
+    (0.2, 0.98),
+    (0.34, 0.5),
+    (0.2, 0.15),
+    (0.62, 0.05),
+    (0.72, -0.5),
+    (0.36, -0.52),
+    (0.15, -0.92),
+    (-0.2, -0.6),
+    (-0.62, -0.8),
+    (-0.68, -0.15),
+    (-0.28, 0.2),
 ];
 
 /// A nose of marble at `c`, `size` wide and high; all of its tool is `k` big.
@@ -2073,7 +2394,7 @@ fn nose(t: &mut Tool, c: P, size: P, k: f64) {
 }
 
 /// How big he is upright, and as his head comes down; how far he bows.
-const UPRIGHT: f64 = 0.74;
+const UPRIGHT: f64 = 0.58;
 const BOWED: f64 = 1.05;
 const DEEPEST: f64 = 1.42;
 
@@ -2094,15 +2415,19 @@ fn so_sorry(fx: &mut Fx, s: &Strike) {
     let first = one.first().map_or(s.to, |b| b.1.at);
     let mean = one.iter().map(|b| b.1.at.0).sum::<f64>() / (one.len().max(1)) as f64;
     let cx = if one.is_empty() { first.0 } else { mean };
-    // (one that lies too near the page's upper edge has him beside it)
-    let near = 1.0 - seg(first.1, 5.6, 7.0);
-    let stands = (
-        cx - 4.4 * d * near,
-        lerp(first.1 - 3.45, f64::max(first.1 - 0.8, 3.6), near),
-    );
+    // where he stands upright: behind the ball at `at`, a little to his own side, where no number is (one that lies too
+    // near the page's upper edge has him beside it)
+    let stands = |at: P| -> P {
+        let near = 1.0 - seg(at.1, 5.6, 7.0);
+        (
+            lerp(at.0 - 1.1 * d, at.0 - 3.7 * d, near),
+            lerp(at.1 - 3.3, f64::max(at.1 - 0.8, 4.4), near),
+        )
+    };
     // how he bows: over whom, and when his forehead is on each
     let last = |of: &[(f64, &Blow)], or: f64| of.last().map_or(or, |b| b.0);
-    let (end1, end2) = (last(&one, 0.0), last(&two, 2.5));
+    let end1 = last(&one, 0.0);
+    let end2 = last(&two, end1 + 0.2);
     let edge = |of: &[(f64, &Blow)], from: f64, b: f64| -> P {
         // where the lower edge of his head is as it rolls from the first to the last
         let line: Vec<(f64, P)> = if of.is_empty() {
@@ -2121,32 +2446,39 @@ fn so_sorry(fx: &mut Fx, s: &Strike) {
     };
     let falls = |from: f64, hit: f64| 0.3 * eio(s.on(from, from + 0.5)) + 0.7 * ei(s.on(hit - 0.4, hit));
     let up1 = eio(s.on(end1 + 0.4, f64::max(1.5, end1 + 0.75)));
-    let up2 = eio(s.on(end2 + 0.35, f64::max(3.4, end2 + 0.6)));
+    let up2 = eio(s.on(end2 + 0.2, end2 + 0.65));
     let bow1 = falls(-1.05, 0.0) * (1.0 - up1);
-    let hit2 = two.first().map_or(2.5, |b| b.0);
-    // who has his nose in the end; if nobody is left to have it he stands back from where it lies
+    // (nobody left to bow to once more: his nose is off at the first)
+    let hit2 = two.first().map_or(end1 + 0.2, |b| b.0);
+    // who has his nose in the end; or whose mat it lies on, if nobody is left to have it
     let wears = two.iter().rev().find(|b| !b.1.popped).map(|b| b.1.ball);
-    let back = if wears.is_none() && s.b >= hit2 {
-        2.2 * (1.0 - near)
+    let last_popped = (s.blows.iter()).filter(|b| b.popped).max_by_key(|b| b.slot);
+    let lies = last_popped.map_or(first, |b| b.at);
+    // (he comes up again behind the one he has struck last; while he is bowed nobody sees where he stands)
+    let stand = stands(if s.b < end1 + 0.1 {
+        first
+    } else if s.b < hit2 {
+        one.last().map_or(first, |b| b.1.at)
     } else {
-        0.0
-    };
-    let again = s.on(hit2 - 0.6, hit2);
+        two.iter().rev().find(|b| !b.1.popped).map_or(lies, |b| b.1.at)
+    });
+    let again = if two.is_empty() { 0.0 } else { s.on(hit2 - 0.6, hit2) };
     let bow2 = again * again * (1.0 - up2);
-    let (bow, over) = if s.b < end1 + 1.0 && s.b < hit2 - 0.6 {
-        (bow1, edge(&one, 0.0, s.b))
+    let (bow, over, rising) = if two.is_empty() || s.b < end1 + 1.0 && s.b < hit2 - 0.6 {
+        (bow1, edge(&one, 0.0, s.b), up1 > 0.0)
     } else {
-        (bow2, edge(&two, 2.5, s.b))
+        (bow2, edge(&two, 2.5, s.b), up2 > 0.0)
     };
-    let k = lerp(UPRIGHT, BOWED, bow);
+    // (he is as big as that already as he comes down: so much white must not come at once)
+    let k = lerp(UPRIGHT, BOWED, if rising { bow } else { eo(bow) });
     // he comes up out of the depth of the page in two heaves
     let rises = 0.45 * pop(s.on(-4.0, -3.7)) + 0.55 * pop(s.on(-3.0, -2.65));
     let g = Giant {
         at: (
-            lerp(stands.0, over.0, bow),
-            lerp(stands.1 - back + 3.0 * (1.0 - rises), over.1 - HEAD.1 * BOWED, bow),
+            lerp(stand.0, over.0, bow),
+            lerp(stand.1 + 3.0 * (1.0 - rises), over.1 - HEAD.1 * BOWED, bow),
         ),
-        h: if bow > 0.35 { MID + 1.2 } else { MID - 0.4 },
+        h: if bow > 0.35 { MID + 1.2 } else { MID + 0.6 },
         k: k * rises,
         pitch: DEEPEST * bow,
         look: if s.b < -2.0 || (3.3..9.0).contains(&s.b) {
@@ -2167,9 +2499,11 @@ fn so_sorry(fx: &mut Fx, s: &Strike) {
         },
         sorry: if s.b > 0.0 { 1.0 } else { 0.0 },
         nose: s.b < hit2,
+        cross: eo(s.on(end2 + 0.65, end2 + 0.75)),
     };
     if g.k > 0.05 {
-        g.draw(fx);
+        let mats: Vec<P> = s.foes.iter().chain(&s.mates).map(|b| b.at).collect();
+        g.draw(fx, &mats);
         // the pigeon on his bald head goes along with it all
         let shaken = s.since(0.0).min(if s.b >= hit2 { s.since(hit2) } else { 9.0 });
         let hop = if s.b >= 0.0 { bump(seg(shaken, 0.0, 0.35)) } else { 0.0 };
@@ -2184,9 +2518,10 @@ fn so_sorry(fx: &mut Fx, s: &Strike) {
     }
     for (i, b) in [-4.0, -3.0].into_iter().enumerate() {
         let age = s.since(b);
-        dusty(fx, (stands.0, stands.1 + 3.4), 3.4, age, s.seed + 60 + i as u64);
+        let from = stands(first);
+        dusty(fx, (from.0, from.1 + 3.4), 3.4, age, s.seed + 60 + i as u64);
         if age > 0.0 && age < 0.6 {
-            fx.ripple(stands, 1.0 + 9.0 * age, 1.2, 2.0, 0.22 * (1.0 - age / 0.6));
+            fx.ripple(from, 1.0 + 9.0 * age, 1.2, 2.0, 0.22 * (1.0 - age / 0.6));
         }
     }
     // those it is meant for: up they look, every time
@@ -2226,28 +2561,41 @@ fn so_sorry(fx: &mut Fx, s: &Strike) {
             Some(eyes),
         );
         if mine && v.stands(s.b) {
-            // his nose is where he left it
+            // his nose is where he left it (and smells that somebody is missing)
+            let missing = s.blows.iter().any(|b| b.popped && s.b >= 0.5 * b.slot as f64);
+            let sniff = if missing { sniffs(s, hit2) } else { 0.0 };
             let mut t = Tool::new(Place::facing(
                 up((b.at.0, b.at.1 + 0.32 + 0.3 * under), MID + 0.7),
-                0.1 * ring(s.since(3.5), 4.0, 0.5),
+                0.1 * ring(s.since(3.35), 4.0, 0.5),
             ));
-            nose(&mut t, (0.0, 0.0), (0.62, 0.62), 1.0);
+            nose(
+                &mut t,
+                (0.0, 0.0),
+                (0.62 * (1.0 - 0.12 * sniff), 0.62 * (1.0 + 0.16 * sniff)),
+                1.0,
+            );
             fx.tool(t);
         }
     }
     // nobody left to have it: it lies on the mat alone, and sniffs
     if wears.is_none() && s.b >= hit2 {
-        let at = two.last().map_or(first, |b| b.1.at);
-        let sniffs = [3.0, 3.25]
-            .map(|b| bump(s.on(b, b + 0.2)))
-            .into_iter()
-            .fold(0.0, f64::max);
-        let place = Place::facing(up((at.0, at.1 + 0.3 - 0.12 * sniffs), MID), 0.35)
+        let sniffs = sniffs(s, hit2);
+        let place = Place::facing(up((lies.0, lies.1 + 0.3 - 0.12 * sniffs), MID), 0.35)
             .scaled(1.0 - 0.12 * sniffs, 1.0 + 0.16 * sniffs);
         let mut t = Tool::new(place);
-        nose(&mut t, (0.0, 0.0), (0.95, 0.95), 1.0);
+        let there = last_popped.is_some_and(|b| s.b < 0.5 * b.slot as f64);
+        let size = if there { 0.62 } else { 0.95 };
+        nose(&mut t, (0.0, 0.0), (size, size), 1.0);
         fx.tool(t);
     }
+}
+
+/// How much his nose sniffs, twice and twice again, once it is off at the beat `off`.
+fn sniffs(s: &Strike, off: f64) -> f64 {
+    [1.5, 1.75, 3.0, 3.25]
+        .map(|b| if b > off { bump(s.on(b, b + 0.2)) } else { 0.0 })
+        .into_iter()
+        .fold(0.0, f64::max)
 }
 
 /// What is left of his apology: his face, pressed into the paper where he bowed, and cracks round it.

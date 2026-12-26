@@ -1,31 +1,31 @@
 //! CONTRA-ALTO CLARINET's show ([`Show`]): its four attacks as Bar Fight's page draws them. It is a tube bent like a paperclip,
 //! and so that is what it has: a red paperclip, and an office to go with it.
 //!
-//! - Ordinary, See attached (bank): one red paperclip clips something on to the enemy. Three endings: a striped tie, which a
-//!   little black shredder has by its end; a big round target on its back, and four pencils, each nearer the middle; its own
-//!   mat, which comes along wherever it hops, and swats it.
-//! - LV2, IN A MEETING (freeze): a table, a stapler and a mug in ties, and a chart whose red line climbs, and climbs. Then it
-//!   falls off the chart, down the table, and has the enemy by the tie; and there it sits until its turn is over.
-//! - LV3, PINK SLIP (giant): a pink sheet of paper floats down like a feather, touches the enemy, and weighs a ton. A box for
-//!   its lamp and its plant; and on its mat already sits a small, shiny, new one.
+//! - Ordinary, See attached (bank): one red paperclip clips something on to the enemy, or the enemy on to something. Three
+//!   endings: a striped tie, which a little black shredder has by its end; a big round target on its back, and four pencils,
+//!   each nearer the middle; and a washing line, where it hangs between somebody's drawers and a sock.
+//! - LV2, IN A MEETING (freeze): a table, a stapler and a mug in ties, and a chart whose red arrow climbs, and climbs. Then it
+//!   comes down, off the chart, on the enemy's head; and there it sits until its turn is over.
+//! - LV3, PINK SLIP (giant): a pink sheet of paper floats down like a feather, lies down on the enemy, and weighs a ton. A box
+//!   with its lamp and its plant comes up round it, and off it shuffles; on its mat already sits a small, shiny, new one.
 //! - LOW, DESK TOY (chain): the toy with the clicking balls, its frame one giant silver paperclip. All enemies hang in it.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
-    seg, sin, turn,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, SMOKE, Show, Strike, Tool, WHITE, Wants,
-    Wear, Worn, colour, hex, jolt, land, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SMOKE, Show, Strike, Tool, WHITE, Wants, Wear,
+    Worn, colour, hex, jolt, land, mix, up,
 };
 
 use super::parts::{CREAM, CREAM_LO, Eyes, STEEL, STEEL_LO};
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(see_attached).hit(CLIPPED),
-    lv2: Act::new(in_a_meeting).marks(minutes).hit(HOOKED).keeps(on_the_rim),
-    lv3: Act::new(pink_slip).marks(on_file).hit(SOFTLY),
+    ordinary: Act::new(see_attached).hit(OWN_STAR),
+    lv2: Act::new(in_a_meeting).marks(minutes).hit(OWN_STAR),
+    lv3: Act::new(pink_slip).marks(on_file).hit(OWN_STAR),
     low: Act::new(desk_toy)
         .marks(rust)
         .hit(Hit::NONE)
@@ -33,18 +33,8 @@ pub const SHOW: Show = Show {
     wears: Some(still_in_there),
 };
 
-/// How the ordinary attack hits: each ending has a star of its own, where the thing really strikes, and moves the ball itself.
-const CLIPPED: Hit = Hit {
-    star: 0.0,
-    jolt: 0.0,
-    ..Hit::FULL
-};
-const HOOKED: Hit = Hit {
-    star: 0.0,
-    jolt: 0.0,
-    ..Hit::FULL
-};
-const SOFTLY: Hit = Hit {
+/// How all but the toy hit: each has a star of its own, where the thing really strikes, and moves the ball itself.
+const OWN_STAR: Hit = Hit {
     star: 0.0,
     jolt: 0.0,
     ..Hit::FULL
@@ -164,6 +154,18 @@ fn rail(t: &mut Tool, pts: &[P], r: f64, col: Col) {
 /// How thick a line of ink is drawn round what matters.
 const INKED: f64 = 0.07;
 
+/// How much of the other balls and their mats lies in the box round `mid` (from the ball's middle), `half` its width and its
+/// height, in square balls: where something big is put, so that it neither covers them nor is covered.
+fn elsewhere(s: &Strike, p: &Prey, mid: P, half: P) -> f64 {
+    const MAT: f64 = 1.45;
+    let mid = (p.c.0 + mid.0, p.c.1 + mid.1);
+    let over = |a: f64, b: f64, half: f64| (half + MAT - (a - b).abs()).max(0.0).min(2.0 * MAT);
+    (s.foes.iter().chain(&s.mates))
+        .filter(|f| Some(f.ball) != p.ball)
+        .map(|f| over(f.at.0, mid.0, half.0) * over(f.at.1, mid.1, half.1))
+        .sum()
+}
+
 // ---- the paperclip
 
 /// Its three bends, the outer one first: how far each is round. And its four straight pieces.
@@ -281,7 +283,7 @@ fn see_attached(fx: &mut Fx, s: &Strike) {
     match s.nth % 3 {
         0 => the_tie(fx, s, &p),
         1 => the_target(fx, s, &p),
-        _ => your_own_mat(fx, s, &p),
+        _ => the_washing(fx, s, &p),
     }
 }
 
@@ -419,72 +421,29 @@ fn shredder(fx: &mut Fx, s: &Strike, at: P, buzz: f64, long: f64, flat: f64, rol
     fx.tool(t);
 }
 
-/// Where the shredder's slot is, below the ball's middle, and where the tie is clipped on: under the chin.
+/// How far below the ball's middle the shredder's slot is; where the tie is clipped on: under the chin; and how far to the side
+/// the shredder may stand, the best place first.
 const SLOT: f64 = 2.05;
 const NECK: f64 = 0.8;
+const BESIDE: [f64; 6] = [1.9, -1.9, 2.4, -2.4, 1.3, -1.3];
 
 /// The first time: rather smart, until it goes by the shredder.
 fn the_tie(fx: &mut Fx, s: &Strike, p: &Prey) {
     let (b, d) = (s.b, s.dir());
     let neck = (p.c.0, p.c.1 + p.r - 1.0 + NECK);
     let cols = [BLUE, WHITE];
-    if b < ON {
-        // it comes with the tie behind it, like a kite with its tail
-        if b >= LEAVES {
-            let (at, way) = flown(s, neck, LEAVES, ON);
-            let tail: Vec<P> = (0..=8)
-                .map(|i| f64::from(i) / 8.0)
-                .map(|u| off(at, way, -1.2 - 2.9 * u, 0.35 * u * sin(15.0 * s.b - 5.0 * u)))
-                .collect();
-            tie(fx, MID + 1.8, &tail, 1.0, cols, 0.0);
-            clip(fx, up(at, MID + 2.0), way, 0.95, 3.0);
-        }
-        return;
-    }
-    fx.no_ring();
-    let alone = p.alone(b);
+    // the shredder stands below, beside the ball, where nobody covers it
+    let deep = p.r - 1.0 + SLOT;
+    let costs = |x: f64| elsewhere(s, p, (d * x, deep + 0.9), (1.8, 1.7));
+    let x = (BESIDE.into_iter()).fold(BESIDE[0], |a, x| if costs(x) < costs(a) - 0.2 { x } else { a });
+    let (beside, from) = (d * x, d * x.signum());
+    let slot = (p.c.0 + beside, p.c.1 + deep);
+    // (one that bursts when it is free already leaves its tie, and the shredder has gone)
+    let alone = p.alone(b).filter(|_| p.gone.is_none_or(|g| g < FREE));
     // how far the ball is off its place: down on the lid; up, and down again; up, a little less far; and free
     let (pull, pulls) = tugged(b);
-    let ping = s.on(FREE, FREE + 0.5);
-    let heels = bump(ping);
-    let strain = if b > 0.5 && b < FREE { 1.0 } else { 0.0 };
-    let shake = 0.05 * strain * sin(80.0 * s.t);
-    let body = Pose {
-        off: (shake + 0.5 * d * heels, pull - 1.5 * heels),
-        lift: 2.0 * heels,
-        size: 1.0 + 0.15 * heels,
-        roll: -360.0 * d * eio(ping) + if b < 0.0 { -5.0 * d * s.on(ON, ON + 0.3) } else { 0.0 },
-        squash: if b < FREE {
-            lerp(-0.16, 0.12, pulls) * s.on(-0.06, 0.0)
-        } else {
-            -0.15 * fade(s.since(FREE + 0.5), 0.3)
-        },
-        way: PI / 2.0,
-        ..Pose::REST
-    };
-    if p.plays(b) {
-        let e = if b < -0.12 {
-            // rather smart
-            p.eyes((0.0, -1.0), 0.72)
-        } else if b < 0.5 {
-            Eyes {
-                wide: 1.25,
-                ..p.eyes((0.0, -1.0), 1.0)
-            }
-        } else if b < FREE {
-            p.eyes((0.0, -0.7), 0.12 + 0.88 * f64::from(pulls < 0.3))
-        } else if b < FREE + 0.5 {
-            Eyes {
-                wide: 1.25,
-                ..p.eyes((0.0, 0.0), 1.0)
-            }
-        } else {
-            p.eyes((0.0, -1.0), 0.72)
-        };
-        p.act(fx, body, Some(e));
-    }
-    // the shredder: it rolls by, has the end of it, and keeps what it has
-    let slot = (p.c.0, p.c.1 + p.r - 1.0 + SLOT);
+    let aside = beside * if pull > 0.0 { 0.68 * pull / 0.36 } else { 0.14 * pull };
+    // the shredder: it rolls up and waits; rolls by, has the end of it, and keeps what it has
     let chews = alone.map_or(0.0, |v| {
         bump(seg(v, 0.55, 0.8)) + bump(seg(v, 0.85, 1.1)) + bump(seg(v, 1.1, 1.35))
     });
@@ -493,10 +452,13 @@ fn the_tie(fx: &mut Fx, s: &Strike, p: &Prey) {
         if alone.is_some() { 2.4 } else { FREE + 0.05 },
         if alone.is_some() { 3.3 } else { 3.75 },
     ));
-    let comes = 1.0 - eo(s.on(-0.95, -0.06));
-    let x = slot.0 + 7.0 * d * comes - 9.0 * d * off_;
-    struck(fx, s, p, (slot.0, slot.1 - 0.7), 1.7);
-    if b > -0.95 && off_ < 1.0 {
+    let rolls_up = 1.0 - eo(s.on(-1.9, -1.1));
+    let by = 1.0 - eio(s.on(-0.5, -0.08));
+    let x = slot.0 + from * (6.0 * rolls_up + 1.5 * by + 9.0 * off_);
+    if b >= 0.0 {
+        struck(fx, s, p, (slot.0, slot.1 - 0.7), 1.7);
+    }
+    if b > -1.9 && off_ < 1.0 {
         let buzz = if b < 0.0 || off_ > 0.0 {
             0.0
         } else if alone.is_some() {
@@ -512,42 +474,102 @@ fn the_tie(fx: &mut Fx, s: &Strike, p: &Prey) {
             buzz,
             long,
             0.1 * chews - 0.22 * burp + 0.1 * bump(s.on(0.0, 0.3)),
-            -0.12 * d * off_.min(0.3),
+            0.12 * from * off_.min(0.3) - 0.05 * from * bump(s.on(-1.2, -0.9)),
         );
-        if comes > 0.02 {
+        if rolls_up > 0.02 {
             fx.streaks(
-                up((x + 1.9 * d, slot.1 + 1.0), LOW),
-                if d > 0.0 { PI } else { 0.0 },
+                up((x + 1.9 * from, slot.1 + 1.0), LOW),
+                if from > 0.0 { PI } else { 0.0 },
                 2.4,
                 1.2,
                 WHITE,
-                0.8 * comes,
+                0.8 * rolls_up,
             );
         }
     }
+    if b < ON {
+        // the paperclip comes with the tie behind it, like a kite with its tail
+        if b >= LEAVES {
+            let (at, way) = flown(s, neck, LEAVES, ON);
+            let tail: Vec<P> = (0..=8)
+                .map(|i| f64::from(i) / 8.0)
+                .map(|u| off(at, way, -1.2 - 2.9 * u, 0.35 * u * sin(15.0 * s.b - 5.0 * u)))
+                .collect();
+            tie(fx, MID + 1.8, &tail, 1.0, cols, 0.0);
+            clip(fx, up(at, MID + 2.0), way, 0.95, 3.0);
+        }
+        return;
+    }
+    fx.no_ring();
+    let ping = s.on(FREE, FREE + 0.5);
+    let heels = bump(ping);
+    let strain = if b > 0.5 && b < FREE { 1.0 } else { 0.0 };
+    let shake = 0.05 * strain * sin(80.0 * s.t);
+    let body = Pose {
+        off: (shake + aside - 0.5 * from * heels, pull - 1.5 * heels),
+        lift: 2.0 * heels,
+        size: 1.0 + 0.15 * heels,
+        roll: 360.0 * from * eio(ping) + 9.0 * aside + if b < 0.0 { -5.0 * d * s.on(ON, ON + 0.3) } else { 0.0 },
+        squash: if b < FREE {
+            lerp(-0.16, 0.12, pulls) * s.on(-0.06, 0.0)
+        } else {
+            -0.15 * fade(s.since(FREE + 0.5), 0.3)
+        },
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    if p.plays(b) {
+        let e = if b < -0.5 {
+            // rather smart
+            p.eyes((0.0, -1.0), 0.72)
+        } else if b < 0.5 {
+            // (what is that?)
+            Eyes {
+                wide: 1.0 + 0.25 * s.on(-0.1, 0.0),
+                ..p.eyes((0.8 * beside.signum(), -0.9), 1.0)
+            }
+        } else if b < FREE {
+            p.eyes((0.0, -0.7), 0.12 + 0.88 * f64::from(pulls < 0.3))
+        } else if b < FREE + 0.5 {
+            Eyes {
+                wide: 1.25,
+                ..p.eyes((0.0, 0.0), 1.0)
+            }
+        } else {
+            p.eyes((0.0, -1.0), 0.72)
+        };
+        p.act(fx, body, Some(e));
+    }
     if let Some(v) = alone {
-        // the last of the tie goes in, the paperclip hops off its end; and then it all comes up again
+        // the tie hangs out of the slot over the lid's edge; it goes in, bite by bite, the paperclip hops off its end; and then
+        // it all comes up again
         let goes = eio(seg(v, 0.5, 1.35));
-        let top = (slot.0, slot.1 - 0.05 - 1.15 * (1.0 - goes));
-        if goes < 1.0 {
-            let sway = 0.25 * sin(6.0 * b);
-            tie(
-                fx,
-                MID + 0.5,
-                &[(top.0 + sway, top.1), (slot.0, slot.1)],
-                1.0,
-                cols,
-                0.0,
-            );
+        let lies = [
+            (slot.0 - 2.0 * from, slot.1 + 0.35),
+            (slot.0 - 1.75 * from, slot.1 - 0.75),
+            (slot.0 - 0.95 * from, slot.1 - 1.2),
+            (slot.0 - 0.2 * from, slot.1 - 0.75),
+            (slot.0, slot.1 - 0.05),
+        ];
+        let lies = smooth(&lies, 6);
+        let rest: Vec<P> = (0..=10)
+            .map(|i| lerp(goes, 1.0, f64::from(i) / 10.0))
+            .map(|u| along_path(&lies, u).0)
+            .collect();
+        let end = rest[0];
+        if goes < 0.97 {
+            tie(fx, MID + 0.9, &rest, 1.0, cols, 0.0);
+            let way = angle(rest[1], rest[0]);
+            knot(fx, up(end, MID + 1.0), way + PI / 2.0, 1.0, BLUE);
         }
         let hop = seg(v, 1.2, 1.9);
         if hop < 1.0 {
-            let at = along((top.0, top.1 + 0.1), (slot.0 + 2.6 * d, slot.1 + 1.6), hop);
+            let at = along(end, (slot.0 - 2.9 * from, slot.1 + 1.7), hop);
             clip(
                 fx,
-                up((at.0, at.1 - 2.2 * bump(hop)), MID + 1.0 + bump(hop)),
-                PI / 2.0 + 7.0 * d * hop,
-                0.62,
+                up((at.0, at.1 - 2.0 * bump(hop)), MID + 1.2 + bump(hop)),
+                PI / 2.0 - 7.0 * from * hop,
+                0.5,
                 3.0,
             );
         }
@@ -570,16 +592,16 @@ fn the_tie(fx: &mut Fx, s: &Strike, p: &Prey) {
     // the tie: hanging down; into the slot; and what is left of it
     let me = (p.c.0 + body.off.0, p.c.1 + body.off.1 + NECK);
     let a = body.roll.to_radians();
-    // (the paperclip askew beside the knot, so that it is no nose and no mouth)
+    // (the paperclip askew beside the knot, away from the shredder, so that it is no nose and no mouth)
     let clipped = |fx: &mut Fx, at: P, a: f64| {
-        let at = off(at, a, -0.45 * d, 0.5);
-        clip(fx, up(at, MID + 0.8), a - 0.5 * PI + 0.42 * d, 0.48, 3.0);
+        let at = off(at, a, -0.5 * from, 0.35);
+        clip(fx, up(at, MID + 0.8), a - 0.5 * PI + 0.5 * from, 0.45, 3.0);
     };
     let at = off((p.c.0 + body.off.0, p.c.1 + body.off.1), a + PI / 2.0, NECK, 0.0);
     if b < FREE {
         let takes = s.on(-0.1, 0.0);
         let sway = 0.22 * ring(s.since(ON), 2.2, 0.8) * (1.0 - takes);
-        let tip = (me.0 + sway + 0.35 * d * bump(s.on(-0.5, 0.0)), me.1 + 2.7);
+        let tip = (me.0 + sway + 0.6 * from * bump(s.on(-0.5, 0.0)), me.1 + 2.7);
         let end = along(tip, (slot.0, slot.1 + 0.05), takes);
         let line = [me, ((me.0 + end.0) / 2.0 + 0.4 * sway, (me.1 + end.1) / 2.0), end];
         tie(fx, MID + 0.5, &line, 1.0, cols, 0.0);
@@ -633,19 +655,18 @@ fn eaten(b: f64) -> f64 {
 fn target(fx: &mut Fx, place: Place) {
     let mut t = Tool::new(place);
     t.oval((0.0, 0.0), BOARD + 0.09, BOARD + 0.09, INK).flat();
-    for (r, col) in [(1.0, WHITE), (0.78, BULL), (0.55, WHITE), (0.31, BULL)] {
+    for (r, col) in [(1.0, WHITE), (0.8, BULL), (0.6, WHITE), (0.4, BULL)] {
         let r = r * BOARD;
         t.oval((0.0, 0.0), r + 0.03, r + 0.03, INK)
             .flat()
             .oval((0.0, 0.0), r, r, col)
             .flat();
     }
-    t.oval((-1.35, 1.4), 0.28, 0.16, WHITE).flat();
     fx.tool(t);
 }
 
 /// How big it is, and its red.
-const BOARD: f64 = 2.25;
+const BOARD: f64 = 2.65;
 const BULL: Col = hex(0xe03040);
 
 /// A yellow pencil, its point at `tip`, looking `way`.
@@ -669,8 +690,11 @@ fn pencil(fx: &mut Fx, tip: P3, way: f64, k: f64) {
     fx.tool(t);
 }
 
-/// The four pencils: when each lands, and how far from the middle.
-const PENCILS: [(f64, f64); 4] = [(0.0, 1.95), (1.0, 1.52), (2.0, 1.1), (3.0, 0.0)];
+/// The four pencils: when each lands; how far from the middle, on the rim, the middle ring, the inner ring and on the spot; and
+/// how far round from the way it comes, so that all four are seen next to each other.
+const PENCILS: [(f64, f64, f64); 4] = [(0.0, 2.4, 1.85), (1.0, 1.85, 0.95), (2.0, 1.36, -2.0), (3.0, 0.0, 0.0)];
+/// Where the target is clipped on, from straight above away from where the pencils come from.
+const CLIP: f64 = 0.95;
 
 /// The second time: it does not know what it has on its back.
 fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
@@ -699,10 +723,12 @@ fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
         0.0
     };
     let lands = |i: usize| match alone {
-        // (the last one comes at once when there is nobody left to look round)
-        Some(v) if i > 0 => (i == 3).then_some(b - v + 1.5),
+        // (once there is nobody left to look round the last one comes at once)
+        Some(v) if i > 0 && PENCILS[i].0 >= b - v => (i == 3).then_some(b - v + 1.5),
         _ => Some(PENCILS[i].0),
     };
+    // (the first one hits the middle, if that is the end of it)
+    let bull = p.gone == Some(0.0);
     let mut shiver = 0.3 * ring(s.since(ON), 3.0, 0.5);
     for i in 0..4 {
         if let Some(at) = lands(i) {
@@ -716,8 +742,14 @@ fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
             fx,
             Place::facing(up(c, LOW + 0.2), roll).scaled(1.0 - 0.7 * falls, 1.0 - 0.7 * falls),
         );
-        let hook = polar(c, roll - PI / 2.0, BOARD - 0.15);
-        clip(fx, up(hook, LOW + 0.3), roll - PI / 2.0, 0.8 * (1.0 - falls), 3.0);
+        let hook = polar(c, roll - PI / 2.0 + CLIP * d, BOARD - 0.1);
+        clip(
+            fx,
+            up(hook, LOW + 0.3),
+            roll - PI / 2.0 + CLIP * d,
+            0.7 * (1.0 - falls),
+            3.0,
+        );
     }
     // the ball: proud; a tap on the back, another; it looks round; and there comes the last one
     if p.plays(b) {
@@ -731,7 +763,8 @@ fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
             wide: 1.0 + 0.2 * sees + 0.15 * after,
             ..p.eyes(
                 look,
-                lerp(0.62, 1.0, sees.max(bump(s.on(0.0, 0.5)))) + 0.38 * taps.min(1.0) * (1.0 - sees),
+                (lerp(0.62, 1.0, sees.max(bump(s.on(0.0, 0.5)))) + 0.38 * taps.min(1.0) * (1.0 - sees))
+                    * (1.0 - bump(s.on(1.45, 1.65))),
             )
         };
         p.act(
@@ -750,14 +783,16 @@ fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
     }
     // the pencils, in a neat line
     let way = if d > 0.0 { 0.25 * PI } else { 0.75 * PI };
-    for (i, &(_, r)) in PENCILS.iter().enumerate() {
+    for (i, &(_, r, round)) in PENCILS.iter().enumerate() {
         let Some(at) = lands(i) else { continue };
-        let row = polar(c, way + d * PI / 2.0 + roll - 0.1 * d, r);
+        let row = polar(c, way + d * round + roll - 0.1 * d, r);
         // (the last one in the middle of its forehead)
-        let tip = if i == 3 {
-            (c.0 - 0.02 * d, c.1 - 0.4 * f64::from(alone.is_none()))
-        } else {
-            row
+        let tip = match i {
+            0 if bull => c,
+            // (and the last one, neatly, sticks beside it)
+            3 if bull => off(c, way, 0.1, -0.62 * d),
+            3 => (c.0 - 0.02 * d, c.1 - 0.4 * f64::from(alone.is_none())),
+            _ => row,
         };
         let u = s.on(at - 0.4, at);
         if u <= 0.0 || falls >= 1.0 {
@@ -786,303 +821,638 @@ fn the_target(fx: &mut Fx, s: &Strike, p: &Prey) {
             }
         }
     }
-    struck(fx, s, p, polar(p.c, way + d * PI / 2.0, 1.95), 1.2);
+    if bull {
+        struck(fx, s, p, p.c, 1.7);
+    } else {
+        struck(fx, s, p, polar(p.c, way + d * PENCILS[0].2, PENCILS[0].1), 1.2);
+    }
 }
 
-// ---- your own mat
+// ---- the washing line
 
-/// A ball's mat, as a card that can stand up and bend: it lies along `way` from its edge at `at`, in three stretches, each
-/// `lean` steep (0 flat ahead, a quarter turn upright, half a turn back over itself). Its foot is on the side `foot` (1 or -1).
-struct Mat {
+/// Its two posts, from the ball's middle; how high the line is tied to them; and how far below it a ball hangs that is pegged
+/// to it.
+const POST: f64 = 5.35;
+const TIED: f64 = -3.2;
+const HANGS: f64 = 2.2;
+/// What is on it, and where: the towel, the drawers, the sock. The paperclip is the peg in the middle.
+const TOWEL: f64 = -4.25;
+const DRAWERS: f64 = -2.4;
+const SOCK: f64 = 2.2;
+
+const LINEN: Col = hex(0xfffaf0);
+const DOTS: Col = hex(0xe8203c);
+const VIOLET: Col = hex(0x7b3fe0);
+const YELLOW: Col = hex(0xffd02e);
+const CHECK: Col = hex(0x7fc4f4);
+const CHECK_LO: Col = hex(0x2f7fd0);
+const POLE: Col = hex(0xb9783f);
+const WATER: Col = hex(0x8fd8ff);
+
+/// The line, from the ball's middle at `c`: slack it hangs in a bow, pulled down in the middle in a corner; and it whips, most
+/// of all in the middle. `m` is 1 if the drawers hang on the picture's left.
+#[derive(Clone, Copy)]
+struct Rope {
+    c: P,
+    m: f64,
+    slack: f64,
+    pulled: f64,
+    whips: f64,
+}
+
+impl Rope {
+    /// Its point `x` balls from the middle.
+    fn at(&self, x: f64) -> P {
+        let u = x / POST;
+        let near = 1.0 - u.abs();
+        let y = TIED + self.slack * (1.0 - u * u) + self.pulled * near + self.whips * near * near * near;
+        (self.c.0 + self.m * x, self.c.1 + y)
+    }
+
+    fn line(&self) -> Vec<P> {
+        (-16..=16).map(|i| self.at(POST * f64::from(i) / 16.0)).collect()
+    }
+}
+
+/// A piece of washing: where it is pegged, and how far the wind has it.
+#[derive(Clone, Copy)]
+struct Hung {
     at: P,
-    way: f64,
-    foot: f64,
-    lean: [f64; 3],
-    h: f64,
-    col: Col,
+    m: f64,
+    swing: f64,
 }
 
-/// Half a mat's side.
-const HALF: f64 = 1.38;
+impl Hung {
+    /// The point of the page that is `x` across it and `y` below the line: the further down, the further out.
+    fn point(&self, x: f64, y: f64) -> P {
+        let a = self.m * self.swing * (0.6 + 0.16 * y);
+        let b = 0.16 * y * self.m * self.swing;
+        let x = x * self.m;
+        (self.at.0 + x * cos(b) + y * sin(a), self.at.1 - x * sin(b) + y * cos(a))
+    }
 
-impl Mat {
-    /// Its cross-lines from its first edge to its last: how far on, how high.
-    fn line(&self) -> [P; 4] {
-        let mut out = [(0.0, 0.0); 4];
-        for i in 0..3 {
-            let l = 2.0 * HALF / 3.0;
-            out[i + 1] = (out[i].0 + l * cos(self.lean[i]), out[i].1 + l * sin(self.lean[i]));
+    fn all(&self, pts: &[P]) -> Vec<P> {
+        pts.iter().map(|p| self.point(p.0, p.1)).collect()
+    }
+}
+
+/// A wooden peg on the line at `at`.
+fn peg(t: &mut Tool, h: &Hung, x: f64) {
+    rail(t, &h.all(&[(x, -0.18), (x, 0.3)]), 0.075, hex(0xf0c080));
+}
+
+/// A tea towel, white and blue checks.
+fn towel(fx: &mut Fx, h: &Hung) {
+    let mut t = Tool::new(Place::page(MID + 0.5));
+    let (w, l) = (0.85, 2.1);
+    let part = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        let ym = 0.5 * (y0 + y1);
+        h.all(&[(x0, y0), (x1, y0), (x1, ym), (x1, y1), (x0, y1), (x0, ym)])
+    };
+    plate(&mut t, &part(-w, 0.0, w, l), LINEN);
+    let across = [-0.62, 0.0, 0.62];
+    let down = [0.4, 1.05, 1.7];
+    for x in across {
+        t.slab(&part(x - 0.15, 0.0, x + 0.15, l), CHECK).flat();
+    }
+    for y in down {
+        t.slab(&part(-w, y - 0.15, w, y + 0.15), CHECK).flat();
+    }
+    for x in across {
+        for y in down {
+            t.slab(&part(x - 0.15, y - 0.15, x + 0.15, y + 0.15), CHECK_LO).flat();
         }
-        out
+    }
+    peg(&mut t, h, -0.7);
+    peg(&mut t, h, 0.7);
+    fx.tool(t);
+}
+
+/// The sock as it falls off the line on to somebody's head and lies across it, `u` of the way: the points of the page for its
+/// own. It turns over once by a quarter, and hangs down on both sides.
+fn falling_sock(line: P, head: P, m: f64, u: f64) -> impl Fn(P) -> P {
+    // (that much of its leg lies on the near side)
+    const HALF: f64 = 0.95;
+    let on = along((line.0, line.1 + HALF), (head.0 - 0.15 * m, head.1 - 1.12), u);
+    let on = (on.0, on.1 - 0.5 * bump(u));
+    let a = 0.5 * PI * m * eio(u);
+    move |p: P| {
+        let q = off((0.0, 0.0), a, m * p.0, p.1 - HALF);
+        (on.0 + q.0, on.1 + q.1 + 0.2 * u * q.0 * q.0)
+    }
+}
+
+/// A long sock, violet and yellow, its toe away from the drawers: `q` says where its points are. On the line it has a peg.
+fn sock(fx: &mut Fx, q: &dyn Fn(P) -> P, pegged: Option<&Hung>) {
+    let all = |pts: &[P]| -> Vec<P> { pts.iter().map(|&p| q(p)).collect() };
+    let mut t = Tool::new(Place::page(MID + 0.5));
+    let around = [
+        (-0.45, 0.0),
+        (0.45, 0.0),
+        (0.45, 0.8),
+        (0.45, 1.55),
+        (0.95, 1.75),
+        (1.35, 1.95),
+        (1.5, 2.25),
+        (1.35, 2.55),
+        (0.9, 2.62),
+        (0.1, 2.6),
+        (-0.35, 2.4),
+        (-0.5, 1.95),
+        (-0.45, 1.3),
+        (-0.45, 0.7),
+    ];
+    plate(&mut t, &all(&around), YELLOW);
+    for i in 0..3 {
+        let y = 0.36 + 0.52 * f64::from(i);
+        t.slab(
+            &all(&[(-0.45, y), (0.45, y), (0.45, y + 0.26), (-0.45, y + 0.26)]),
+            VIOLET,
+        )
+        .flat();
+    }
+    // its heel and its toe
+    t.slab(
+        &all(&[(-0.47, 1.75), (0.0, 2.05), (0.0, 2.58), (-0.35, 2.4), (-0.5, 1.98)]),
+        VIOLET,
+    )
+    .flat()
+    .slab(
+        &all(&[(0.85, 1.72), (1.35, 1.95), (1.5, 2.25), (1.35, 2.55), (0.85, 2.62)]),
+        VIOLET,
+    )
+    .flat();
+    if let Some(h) = pegged {
+        peg(&mut t, h, 0.0);
+    }
+    fx.tool(t);
+}
+
+/// Long white drawers with red dots, wherever they are: on the line, over somebody's face, on somebody's head.
+#[derive(Clone, Copy)]
+struct Drawers {
+    /// The two ends of the waistband, where the legs part, and each leg from the hip down to its frill.
+    waist: [P; 2],
+    crotch: P,
+    legs: [[P; 3]; 2],
+}
+
+impl Drawers {
+    fn hung(h: &Hung) -> Drawers {
+        let leg = |x: f64| [(0.52 * x, 0.95), (0.58 * x, 1.9), (0.62 * x, 2.75)].map(|p| h.point(p.0, p.1));
+        Drawers {
+            waist: [h.point(-0.88, 0.05), h.point(0.88, 0.05)],
+            crotch: h.point(0.0, 1.45),
+            legs: [leg(-1.0), leg(1.0)],
+        }
     }
 
-    /// The point `u` of the way from its first edge to its last, `side` (-1 to 1) across it.
-    fn point(&self, u: f64, side: f64) -> P {
-        let line = self.line();
-        let i = ((3.0 * u) as usize).min(2);
-        let p = along(line[i], line[i + 1], 3.0 * u - i as f64);
-        off(self.at, self.way, p.0, self.foot * side * HALF * (1.0 + 0.09 * p.1))
+    /// On the head of a ball at `at`: the waistband on its brow, and the legs stand up like a rabbit's ears, the one straight,
+    /// the other bent over.
+    fn hood(at: P, m: f64, flap: f64) -> Drawers {
+        let q = |x: f64, y: f64| (at.0 + m * x, at.1 + y);
+        Drawers {
+            waist: [q(-0.95, -0.62), q(0.95, -0.62)],
+            crotch: q(0.0, -1.0),
+            legs: [
+                [
+                    q(-0.52, -1.0),
+                    q(-1.1 - 0.1 * flap, -2.45 + 0.2 * flap),
+                    q(-2.15 - 0.15 * flap, -1.75 + 0.6 * flap),
+                ],
+                [
+                    q(0.52, -1.0),
+                    q(0.66 + 0.1 * flap, -1.95),
+                    q(0.72 + 0.6 * flap, -2.95 + 0.35 * flap),
+                ],
+            ],
+        }
     }
 
-    fn draw(&self, fx: &mut Fx) {
-        let mut t = Tool::new(Place::page(self.h));
-        // the stretches that lie lowest first
-        let line = self.line();
-        let mut order = [0, 1, 2];
-        order.sort_by(|&i, &j| (line[i].1 + line[i + 1].1).total_cmp(&(line[j].1 + line[j + 1].1)));
-        let q = |u: f64, side: f64| self.point(u, side);
-        // one stretch of it, `m` in from its edges, its outer corners cut off
-        let part = |i: usize, m: f64| {
-            let (u0, u1) = (i as f64 / 3.0, (i as f64 + 1.0) / 3.0);
-            let (k, e, cut) = (1.0 - m, 0.5 * m, 0.16 * (1.0 - 1.5 * m));
-            let mut pts = Vec::new();
-            if i == 0 {
-                pts.extend([q(e, cut - k), q(e + 0.5 * cut, -k)]);
-            } else {
-                pts.push(q(u0, -k));
-            }
-            if i == 2 {
-                pts.extend([
-                    q(1.0 - e - 0.5 * cut, -k),
-                    q(1.0 - e, cut - k),
-                    q(1.0 - e, k - cut),
-                    q(1.0 - e - 0.5 * cut, k),
-                ]);
-            } else {
-                pts.extend([q(u1, -k), q(u1, k)]);
-            }
-            if i == 0 {
-                pts.extend([q(e + 0.5 * cut, k), q(e, k - cut)]);
-            } else {
-                pts.push(q(u0, k));
-            }
-            pts
+    /// In a heap on an empty mat at `at`.
+    fn heap(at: P, m: f64) -> Drawers {
+        let q = |x: f64, y: f64| (at.0 + m * x, at.1 + y);
+        Drawers {
+            waist: [q(-0.9, 0.55), q(0.9, 0.7)],
+            crotch: q(0.0, -0.3),
+            legs: [
+                [q(-0.52, 0.0), q(-1.1, -0.75), q(-1.7, 0.2)],
+                [q(0.52, 0.0), q(1.15, -0.7), q(1.6, 0.35)],
+            ],
+        }
+    }
+
+    fn towards(&self, to: &Drawers, u: f64) -> Drawers {
+        let k = |i: usize| [0, 1, 2].map(|j| along(self.legs[i][j], to.legs[i][j], u));
+        Drawers {
+            waist: [0, 1].map(|i| along(self.waist[i], to.waist[i], u)),
+            crotch: along(self.crotch, to.crotch, u),
+            legs: [k(0), k(1)],
+        }
+    }
+
+    fn draw(&self, fx: &mut Fx, h: f64) {
+        let mut t = Tool::new(Place::page(h));
+        let (w, hem) = (0.44, 0.52);
+        let legs = self.legs.map(|[a, b, c]| curve_through(a, b, c));
+        // the seat, from the waistband to where the legs part
+        let side = |i: usize| {
+            let (hip, other) = (self.legs[i][0], self.legs[1 - i][0]);
+            polar(hip, angle(other, hip), w)
         };
-        // the gauge on its foot
-        let foot = |u0: f64, u1: f64, a: f64, b: f64| [q(u0, a), q(u1, a), q(u1, b), q(u0, b)];
-        for i in order {
-            let (u0, u1) = ((i as f64 / 3.0).max(0.03), ((i as f64 + 1.0) / 3.0).min(0.97));
-            plate(&mut t, &foot(u0, u1, 1.0, 1.24), INK);
+        let seat = [self.waist[0], self.waist[1], side(1), self.crotch, side(0)];
+        let around: Vec<P> = seat.iter().chain(&seat[..1]).copied().collect();
+        for leg in &legs {
+            t.taper(leg, w + INKED, hem + INKED, INK).flat();
         }
-        for i in order {
-            plate(&mut t, &part(i, 0.0), self.col);
+        t.taper(&around, INKED, INKED, INK).flat();
+        for leg in &legs {
+            t.taper(leg, w, hem, LINEN).flat();
         }
-        for i in order {
-            let (u0, u1) = ((i as f64 / 3.0).max(0.05), ((i as f64 + 1.0) / 3.0).min(0.7));
-            if u1 > u0 {
-                t.slab(&foot(u0, u1, 1.06, 1.22), self.col).flat();
+        t.slab(&seat, LINEN).flat();
+        // the fold between the legs
+        let mid = along(self.waist[0], self.waist[1], 0.5);
+        t.taper(&[self.crotch, along(self.crotch, mid, 0.35)], 0.05, 0.03, INK)
+            .flat();
+        // dots: along the legs, by turns left and right, and on the seat
+        for leg in &legs {
+            for (u, x) in [(0.3, -0.18), (0.55, 0.2), (0.8, -0.2)] {
+                let (p, a) = along_path(leg, u);
+                t.dot(off(p, a, 0.0, x), 0.13, DOTS).flat();
             }
-            let steep = sin(self.lean[i]);
-            let back = cos(self.lean[i]) < 0.0;
-            let card = mix(CREAM, hex(0xb09a70), if back { 0.75 } else { 0.8 * steep.abs() });
-            t.slab(&part(i, if back { 0.0 } else { 0.17 }), card).flat();
         }
+        for (u, v) in [(0.28, 0.45), (0.72, 0.45), (0.5, 0.75)] {
+            let on = along(self.waist[0], self.waist[1], u);
+            t.dot(along(on, self.crotch, v), 0.13, DOTS).flat();
+        }
+        // a frill at the end of each leg
+        for leg in &legs {
+            let (p, a) = along_path(leg, 1.0);
+            for (r, col) in [(0.19 + INKED, INK), (0.19, LINEN)] {
+                for i in 0..4 {
+                    t.dot(off(p, a, 0.12, 0.34 * (f64::from(i) - 1.5)), r, col).flat();
+                }
+            }
+            t.taper(&[off(p, a, -0.14, -0.46), off(p, a, -0.14, 0.46)], 0.07, 0.07, DOTS)
+                .flat();
+        }
+        // and the waistband
+        rail(&mut t, &self.waist, 0.17, LINEN);
+        t.taper(&self.waist, 0.05, 0.05, DOTS).flat();
         fx.tool(t);
     }
 }
 
-/// When it lies there again as if nothing had been.
-const DOWN: f64 = 3.95;
+/// A bent line from `a` over `b` to `c`.
+fn curve_through(a: P, b: P, c: P) -> Vec<P> {
+    let mid = along(a, c, 0.5);
+    let over = (2.0 * b.0 - mid.0, 2.0 * b.1 - mid.1);
+    (0..=8)
+        .map(|i| f64::from(i) / 8.0)
+        .map(|u| along(along(a, over, u), along(over, c, u), u))
+        .collect()
+}
 
-/// The third time: it is clipped to its own mat, and that comes along.
-fn your_own_mat(fx: &mut Fx, s: &Strike, p: &Prey) {
+/// When the paperclip lets go of it; when it is down on its mat; when it has the drawers on its head; and when the sock is there
+/// too, with the rule's second blow.
+const LETS_GO: f64 = 2.25;
+const DOWN: f64 = 2.42;
+const HOODED: f64 = 2.5;
+const SOCKED: f64 = 3.0;
+
+/// The third time: it is pegged on the line, with the washing.
+fn the_washing(fx: &mut Fx, s: &Strike, p: &Prey) {
     let (b, d) = (s.b, s.dir());
-    let from = if d > 0.0 { PI } else { 0.0 };
-    let edge = polar(p.c, from, 1.05);
-    if b < ON {
-        if b >= LEAVES {
-            let corner = (p.c.0 - 0.64 * HALF * d, p.c.1 + 0.8 * HALF);
-            let (at, way) = flown(s, corner, LEAVES, ON);
-            clip(fx, up(at, MID + 2.0), way, lerp(1.0, 0.6, s.on(-1.3, ON)), 3.0);
-        }
+    if b < RISES {
         return;
     }
-    let alone = p.alone(b);
-    // (one that goes to another place takes its mat with it: that lies down at once)
-    let taken = p.hit.is_some_and(|q| q.knocked);
-    let mine = p.ball.is_some() && !p.domed && !(taken && alone.is_some());
-    // where the ball is: a hop, and another, and then round and round, faster and faster, and it sits down
-    let hop = if p.gone == Some(0.0) { 0.45 } else { 1.5 };
-    let turns = 0.5 * TAU * eio(s.on(0.5, 0.95)) + 2.5 * TAU * ei(s.on(1.35, 2.95)).sqrt() * s.on(1.35, 2.95).sqrt();
-    let sits = eio(s.on(2.75, 3.05));
-    let go = eo(s.on(-0.5, -0.12));
-    let a = turns * d + if d > 0.0 { 0.0 } else { PI };
-    let r = hop * go * (1.0 - sits);
-    let at = polar(p.c, a, r);
-    let jumps = bump(s.on(-0.5, -0.12)) + bump(s.on(0.5, 0.95));
-    // the mat is behind it, and swats
-    let swat = |at: f64| ei(s.on(at - 0.22, at)) * (1.0 - eo(s.on(at + 0.12, at + 0.42)));
-    let slap = swat(0.0).max(swat(1.0));
-    let whirls = s.on(1.35, 1.7) * (1.0 - s.on(2.75, 2.95));
-    if let Some(v) = alone.filter(|_| mine) {
-        // nobody there: it whirls round to swat, and swats itself
-        if v < 2.6 {
-            fx.no_mat(p.ball.unwrap_or(0));
-            let rears = eo(seg(v, 0.35, 0.8)) * (1.0 - ei(seg(v, 1.38, 1.5)));
-            let hits = ei(seg(v, 1.38, 1.5)) * (1.0 - eio(seg(v, 2.0, 2.4)));
-            let spin = TAU * d * eio(seg(v, 0.5, 1.35));
-            let lean = [
-                1.1 * rears + 0.1 * hits,
-                0.5 * rears + 1.5 * hits,
-                -0.7 * rears + 3.0 * hits,
-            ];
-            let way = a + PI + spin;
-            Mat {
-                at: polar(p.c, way, -HALF + 0.4 * rears),
-                way,
-                foot: d,
-                lean,
-                h: MID + 0.2,
-                col: p.glass,
-            }
-            .draw(fx);
-            let age = (v - 1.5) * s.beat;
-            fx.star(up(p.c, MID + 1.0), 1.3, s.col, age, s.seed + 4);
-            fx.dust(p.c, 2.0, seg(age, 0.0, 0.6), s.seed + 6);
-        }
-        struck(fx, s, p, p.c, 1.4);
-        return;
-    }
-    if mine && b < DOWN {
-        fx.no_mat(p.ball.unwrap_or(0));
-    }
-    if p.plays(b) {
-        let dizzy = s.on(2.95, 3.1);
-        let hurt = fade(s.since(0.0), 0.4).max(fade(s.since(1.0), 0.4)) * f64::from(b >= 0.0);
-        let look = if b < 0.0 {
-            (d, 0.2)
-        } else if b < 1.3 {
-            (-0.8 * cos(a), 0.6 * sin(a))
-        } else if dizzy > 0.0 {
-            (0.9 * cos(9.0 * s.t), 0.9 * sin(9.0 * s.t))
-        } else {
-            looks(p.c, polar(p.c, a - 1.2 * d, 1.0))
-        };
-        let e = Eyes {
-            wide: 1.0 + 0.25 * hurt,
-            ..p.eyes(look, lerp(1.0, 0.75, dizzy))
-        };
-        p.act(
-            fx,
-            Pose {
-                off: (at.0 - p.c.0, at.1 - p.c.1 - 0.5 * jumps),
-                lift: 1.2 * jumps,
-                size: 1.0 + 0.08 * jumps,
-                squash: -0.2 * fade(s.since(1.0), 0.25) + 0.1 * whirls,
-                way: a + PI / 2.0,
-                roll: 14.0 * d * whirls + 10.0 * dizzy * sin(7.0 * s.t) * (1.0 - s.on(3.4, 3.8)),
-                ..Pose::REST
-            },
-            Some(e),
-        );
-    }
-    if !mine {
-        // (of a dome it slides off)
-        let u = s.on(0.0, 0.7);
-        if u < 1.0 {
-            clip(
-                fx,
-                up((edge.0 - 1.5 * d * u, edge.1 - 1.5 * bump(u)), MID + 1.0),
-                from + 5.0 * u,
-                0.9,
-                3.0,
-            );
-        }
-        struck(fx, s, p, polar(p.c, from, 1.0), 1.4);
-        return;
-    }
-    let folds = eio(s.on(3.0, 3.4)) * (1.0 - eio(s.on(3.7, DOWN)));
-    if sits < 1.0 {
-        // it reaches for it from behind: reared up, and down on its back
-        let trail = a - d * lerp(0.0, 1.9, whirls) + PI;
-        let rear = lerp(s.on(-0.5, -0.25), s.on(0.45, 0.75), s.on(0.4, 0.5));
-        let flat = [0.0, 0.0, 0.0];
-        let cocked = [0.45, 0.85, 1.25];
-        let down = [0.95, 0.25, -0.75];
-        let runs = [0.5, 0.1, -0.5];
-        let mut lean = [0.0; 3];
-        for i in 0..3 {
-            let v = lerp(flat[i], cocked[i], eo(rear));
-            let v = lerp(v, down[i], slap);
-            let v = lerp(v, runs[i], whirls);
-            lean[i] = lerp(v, 0.0, sits);
-        }
-        // (it draws back before it does, and lunges)
-        let back = 0.9 * rear * (1.0 - slap) * (1.0 - whirls) + 0.35 * whirls;
-        let hold = lerp(0.0, 2.95 + back, go * (1.0 - sits));
-        let mid = polar(p.c, trail, HALF);
-        let from = polar(at, trail, hold);
-        let start = along(mid, from, go * (1.0 - sits));
-        let mat = Mat {
-            at: start,
-            way: trail + PI,
-            foot: d,
-            lean,
-            // (under it as long as it stands on it)
-            h: if go * (1.0 - sits) < 0.6 { LOW } else { MID + 0.25 },
-            col: p.glass,
-        };
-        mat.draw(fx);
-        // (the paperclip on its hind corner, out of the way of whoever it is after)
-        clip(fx, up(mat.point(0.18, 0.8), MID + 0.9), mat.way, 0.6, 3.0);
-        if whirls > 0.0 {
-            fx.blade(up(p.c, LOW), 2.3, a - d * 3.6, a - d * 2.4, 0.5, WHITE, 0.7 * whirls);
-            fx.dust(p.c, 2.6, (3.0 * s.on(1.6, 2.8)).fract(), s.seed + 8);
-        }
+    fx.no_ring();
+    // the drawers hang on the side where they cover the least
+    let m = if elsewhere(s, p, (d * DRAWERS, -1.9), (1.2, 1.6)) + elsewhere(s, p, (d * SOCK, -2.0), (1.4, 1.4))
+        <= elsewhere(s, p, (-d * DRAWERS, -1.9), (1.2, 1.6)) + elsewhere(s, p, (-d * SOCK, -2.0), (1.4, 1.4)) + 0.4
+    {
+        d
     } else {
-        // and it folds up over it: one half behind it, one over its knees
-        if b < DOWN {
-            let flat = Mat {
-                at: polar(p.c, a + PI, HALF),
-                way: a,
-                foot: d,
-                lean: [0.0; 3],
-                h: LOW,
-                col: p.glass,
-            };
-            flat.draw(fx);
+        -d
+    };
+    let alone = p.alone(b);
+    let pegged = p.plays(b) && b >= ON && b < LETS_GO;
+    // the line: slack; pulled down to its scruff; and up it snaps
+    let twang = s.since(0.0) / s.beat;
+    let snaps = ei(s.on(-0.07, 0.0));
+    let holds = p.ball.is_some() && !p.domed;
+    let down = if holds {
+        0.9 * eo(s.on(ON - 0.05, ON + 0.12)) * (1.0 - snaps)
+    } else {
+        0.0
+    };
+    let weight = f64::from(pegged && b >= 0.0) * 0.28;
+    let free = s.since(LETS_GO) / s.beat;
+    // (what it breaks it goes right through, up and down and up again)
+    let breaks = p.gone == Some(0.0);
+    let whips = |v: f64| {
+        if !breaks || b < -0.07 {
+            0.0
+        } else if v <= 0.0 {
+            THROUGH * snaps
+        } else {
+            THROUGH * cos(TAU * 2.6 * v) * fade(v, 1.1)
         }
-        if folds > 0.02 {
-            let foot = p.c.1 + HALF;
-            let top = lerp(foot, p.c.1 + 0.4, folds);
-            let w = HALF * (1.0 + 0.1 * bump(folds));
-            let mut t = Tool::new(Place::page(MID + 0.6));
+    };
+    let rope = Rope {
+        c: p.c,
+        m,
+        slack: lerp(0.5, 0.12, snaps) + 0.2 * s.on(LETS_GO, HOODED),
+        pulled: down + weight
+            - 0.4 * ring(twang, 3.0, 0.9) * f64::from(b >= 0.0 && !breaks)
+            - 0.35 * ring(free, 2.5, 0.8)
+            + 1.1 * alone.map_or(0.0, |v| ei(seg(v, 1.25, 1.5)) * (1.0 - eo(seg(v, 1.55, 1.9)))),
+        whips: whips(twang),
+    };
+    // the wind: from the one side, and from the other
+    let gusts = |v: f64| {
+        let left = eio(seg(v, 0.6, 0.95)) * (1.0 - eio(seg(v, 1.18, 1.42)));
+        let right = eio(seg(v, 1.2, 1.5)) * (1.0 - eio(seg(v, LETS_GO, 2.6)));
+        (left, right)
+    };
+    let (left, right) = if alone.is_some() { (0.0, 0.0) } else { gusts(b) };
+    let idle = 0.06 * sin(2.4 * s.t) + 0.25 * ring(twang, 1.5, 1.0) * f64::from(b >= 0.0);
+    // (with nobody there the drawers swing over to look for it)
+    let looks_for = alone.map_or(0.0, |v| bump(seg(v, 0.6, 1.4)));
+    let blow = idle - 0.65 * left;
+    let grown = pop(s.on(RISES + 0.35, RISES + 0.8));
+    let hung = |x: f64, swing: f64| Hung {
+        at: rope.at(x),
+        m,
+        swing,
+    };
+    // the ball: where it hangs
+    let hook = rope.at(0.0);
+    let a = m * (0.9 * idle - 0.5 * left + 0.12 * right);
+    let hangs = (hook.0 + HANGS * sin(a), hook.1 + HANGS * cos(a));
+    let at = if b < 0.0 || !holds {
+        p.c
+    } else {
+        along(hangs, p.c, ei(s.on(LETS_GO, DOWN)))
+    };
+    // whether it takes the drawers along as it falls
+    let dressed = holds && p.gone.is_none_or(|g| g > LETS_GO);
+    let in_leg = eio(s.on(1.32, 1.5)) * right * f64::from(p.plays(b)) * (1.0 - s.on(LETS_GO, LETS_GO + 0.1));
+    if p.plays(b) {
+        let lands = fade(s.since(DOWN), 0.3) + 1.2 * fade(s.since(SOCKED), 0.4);
+        let (look, open, wide) = if b < ON {
+            ((-0.5 * m, 1.0), 1.0, 1.0)
+        } else if b < 0.0 {
+            ((0.0, 1.0), 1.0, 1.15)
+        } else if b < 0.7 {
+            ((0.0, 0.0), 1.0, 1.4)
+        } else if b < 1.2 {
+            ((-0.9 * m, 0.0), 1.0, 1.25)
+        } else if b < LETS_GO {
+            ((-0.9 * m, 0.5), 1.0, 1.35)
+        } else if b < HOODED {
+            ((0.0, -0.2), 1.0, 1.3)
+        } else if b < SOCKED - 0.27 {
+            ((0.0, 0.0), 1.0 - 0.4 * s.on(HOODED + 0.05, HOODED + 0.15), 1.1)
+        } else if b < SOCKED {
+            ((0.6 * m, 0.9), 1.0, 1.25)
+        } else {
+            ((0.0, 0.0), 0.08 + 0.5 * eo(s.on(SOCKED + 0.25, SOCKED + 0.4)), 1.05)
+        };
+        let eyes = Eyes {
+            wide,
+            ..p.eyes(look, open)
+        };
+        let pose = Pose {
+            off: (at.0 - p.c.0, at.1 - p.c.1),
+            lift: 0.5 * f64::from(pegged && b >= 0.0),
+            roll: if pegged { -0.7 * a.to_degrees() } else { 0.0 },
+            squash: if b >= 0.0 && pegged {
+                0.08 + 0.12 * fade(s.since(0.0), 0.3)
+            } else {
+                -0.24 * lands
+            },
+            way: PI / 2.0,
+            ..Pose::REST
+        };
+        p.act(fx, pose, Some(eyes).filter(|_| in_leg < 0.5 && b > RISES + 0.6));
+        if pegged {
+            // a corner of its skin in the paperclip
+            let tip = along(hook, at, 0.5);
+            let mut t = Tool::new(Place::page(LOW + 0.9));
+            let r = |x: f64| off(at, angle(at, hook), 0.75, x);
             plate(
                 &mut t,
                 &[
-                    (p.c.0 - w, top),
-                    (p.c.0 + w, top),
-                    (p.c.0 + HALF, foot),
-                    (p.c.0 - HALF, foot),
+                    r(-0.5),
+                    off(tip, angle(at, hook), 0.0, -0.13),
+                    off(tip, angle(at, hook), 0.0, 0.13),
+                    r(0.5),
                 ],
                 p.glass,
             );
-            let m = 0.18;
-            t.slab(
-                &[
-                    (p.c.0 - w + m, top + m),
-                    (p.c.0 + w - m, top + m),
-                    (p.c.0 + HALF - m, foot),
-                    (p.c.0 - HALF + m, foot),
-                ],
-                CREAM_LO,
-            );
             fx.tool(t);
         }
+    }
+    if breaks {
+        struck(fx, s, p, p.c, 1.8);
+    } else if p.hit.is_some() {
+        struck(fx, s, p, (hook.0, hook.1 + 0.6), 1.7);
+    }
+    // the posts, the line
+    let mut t = Tool::new(Place::page(MID + 0.35));
+    let up_ = eo(s.on(RISES, RISES + 0.45));
+    for x in [-1.0, 1.0] {
+        let foot = p.c.1 + 1.7;
+        let top = lerp(foot, p.c.1 + TIED - 0.3, up_);
+        let x = p.c.0 + x * (POST + 0.1);
+        rail(&mut t, &[(x, foot), (x, top)], 0.17, POLE);
+        t.dot((x, top), 0.3 + INKED, INK)
+            .flat()
+            .dot((x, top), 0.3, hex(0xd99a58));
+    }
+    if up_ >= 1.0 {
+        // (so fast that one sees it twice)
+        if breaks && twang >= 0.0 && twang < 0.9 {
+            for (ago, a) in [(0.14, 0.3), (0.07, 0.55)] {
+                let was = Rope {
+                    whips: whips(twang - ago) * if twang < ago { 1.0 - 4.0 * (ago - twang) } else { 1.0 },
+                    ..rope
+                };
+                let pts: Vec<(P, f64)> = was.line().into_iter().map(|q| (q, 0.07)).collect();
+                fx.band(MID + 0.34, pts, WHITE, 0.0, false, a);
+            }
+        }
+        rail(
+            &mut t,
+            &rope.line(),
+            if breaks && b >= 0.0 { 0.08 } else { 0.05 },
+            WHITE,
+        );
+    }
+    fx.tool(t);
+    if grown < 0.05 {
+        return;
+    }
+    towel(fx, &hung(TOWEL, blow + 0.35 * right));
+    // the drawers: on the line, over its face, and on its head
+    let on_line = Drawers::hung(&hung(DRAWERS, blow + 0.95 * right + 0.8 * looks_for));
+    let loose = Drawers::hung(&hung(DRAWERS, 0.4 + 0.12 * sin(9.0 * b)));
+    let mut wears = on_line;
+    wears.legs[1][2] = along(on_line.legs[1][2], at, in_leg);
+    // (the other leg only flutters)
+    wears.legs[0] = [0, 1, 2].map(|i| along(on_line.legs[0][i], loose.legs[0][i], in_leg));
+    let drops = if dressed { ei(s.on(LETS_GO, HOODED)) } else { 0.0 };
+    if drops > 0.0 {
+        let flap = 0.8 * ring(s.since(HOODED) / s.beat, 2.0, 0.5)
+            + 1.3 * ring(s.since(SOCKED) / s.beat, 1.6, 0.7)
+            + 0.08 * sin(3.0 * s.t);
+        wears = wears.towards(&Drawers::hood(p.c, m, flap), drops);
+        wears = wears.towards(&Drawers::heap(p.c, m), alone.map_or(0.0, |v| ei(seg(v, 0.0, 0.3))));
+    }
+    let falls = if dressed { ei(s.on(SOCKED - 0.27, SOCKED)) } else { 0.0 };
+    if falls <= 0.0 {
+        let h = hung(SOCK, blow + 0.55 * right);
+        sock(fx, &|q| h.point(q.0, q.1), Some(&h));
+    }
+    wears.draw(fx, MID + 0.55);
+    if falls > 0.0 {
+        // (with nobody under it it goes on down to the drawers on the mat)
+        let sinks = alone.map_or(0.0, |v| 1.1 * ei(seg(v, 0.0, 0.3)));
+        sock(fx, &falling_sock(rope.at(SOCK), (p.c.0, p.c.1 + sinks), m, falls), None);
+    }
+    if in_leg > 0.5 {
+        let seat = along(along(wears.waist[0], wears.waist[1], 0.6), wears.crotch, 0.55);
+        face_in(fx, s, p, (seat, on_line.legs[1][0]), at, m);
+    }
+    // the paperclip, one of the pegs
+    let opens = alone.map_or(s.on(LETS_GO - 0.1, LETS_GO), |v| {
+        eo(seg(v, 1.1, 1.35)) * (1.0 - ei(seg(v, 1.42, 1.5)))
+    });
+    if b >= ON {
+        // (the line that whips throws it right over)
+        let a = if breaks && b >= 0.0 {
+            m * PI * (1.0 - eio(s.on(0.2, 0.7)))
+        } else if holds {
+            a
+        } else {
+            0.0
+        };
+        let far = if breaks && b >= 0.0 {
+            lerp(1.9, 0.62, eio(s.on(0.2, 0.7)))
+        } else {
+            0.62
+        };
+        let mid = (hook.0 + far * sin(a), hook.1 + far * cos(a));
+        if dressed && b >= LETS_GO {
+            // ping: it springs off the line, head over heels, and away
+            let u = s.on(LETS_GO, LETS_GO + 0.75);
+            let at = (mid.0 + 7.0 * m * u, mid.1 - 3.4 * bump(0.62 * u));
+            clip(
+                fx,
+                up(at, MID + 0.9 + 3.0 * u),
+                -PI / 2.0 + 9.0 * m * u,
+                0.55 * (1.0 - s.on(LETS_GO + 0.6, LETS_GO + 0.75)),
+                2.1,
+            );
+        } else {
+            clip(fx, up(mid, MID + 0.9), -PI / 2.0 - a, 0.55, 3.0 - 0.9 * opens);
+        }
+    } else if b >= LEAVES {
+        let (at, way) = flown(s, (p.c.0, p.c.1 - 1.5), LEAVES, ON);
         clip(
             fx,
-            up((p.c.0 - 1.05 * d, p.c.1 + lerp(1.1, 0.45, folds)), MID + 0.9),
-            PI / 2.0,
-            0.55,
+            up(at, MID + 2.0),
+            turn(way, -PI / 2.0, s.on(-1.4, ON)),
+            lerp(1.0, 0.55, s.on(-1.6, ON)),
             3.0,
         );
     }
+    // (wet: a drop, and another; and one from the toe of the sock)
+    if p.plays(b) {
+        let toe = (p.c.0 - 1.3 * m, p.c.1 - 0.6);
+        for (from, at) in [(0.95, at), (1.75, at), (3.35, toe)] {
+            let u = s.on(from, from + 0.45);
+            if u > 0.0 && u < 1.0 {
+                let at = (at.0 - 0.15 * m, lerp(at.1 + 1.0, p.c.1 + 1.3, ei(u)));
+                let mut t = Tool::new(Place::page(MID + 0.2));
+                for (more, col) in [(INKED, INK), (0.0, WATER)] {
+                    t.taper(&[(at.0, at.1 - 0.3), at], 0.03 + more, 0.15 + more, col).flat();
+                }
+                fx.tool(t);
+            }
+        }
+        // wet linen slaps
+        fx.splash(
+            up((p.c.0, p.c.1 - 0.9), MID + 0.7),
+            None,
+            s.since(SOCKED),
+            0.45,
+            9,
+            5.5,
+            WATER,
+            s.seed + 5,
+        );
+    }
     if b >= 0.0 {
-        struck(fx, s, p, polar(at, a + PI, 0.5), 2.1);
-        if b >= 1.0 {
-            fx.star(up(polar(at, a + PI, 0.5), LOW), 1.8, s.col, s.since(1.0), s.seed + 2);
+        fx.splash(
+            up((p.c.0, p.c.1 - 1.2), LOW + 0.6),
+            None,
+            s.age,
+            0.6,
+            12,
+            6.5,
+            WATER,
+            s.seed + 3,
+        );
+    }
+}
+
+/// How far down the line whips through the place of one that it breaks.
+const THROUGH: f64 = 3.25;
+
+/// When the posts of the line come up.
+const RISES: f64 = -2.9;
+
+/// One leg pulled over a ball at `at`, all the way from its hip at `hip`: and its eyes in the opening.
+fn face_in(fx: &mut Fx, s: &Strike, p: &Prey, (seat, hip): (P, P), at: P, m: f64) {
+    let c = (at.0 + 0.1 * m, at.1 + 0.2);
+    let way = angle(hip, at);
+    let mut t = Tool::new(Place::page(MID + 0.6));
+    let over = [polar(hip, way, 0.2), along(hip, at, 0.55), at];
+    let k = |i: usize| [0.46, 0.8, 1.16][i];
+    for (more, col) in [(INKED, INK), (0.0, LINEN)] {
+        // the frill at its end, and the leg
+        for i in 0..7 {
+            let a = way + 0.34 * (f64::from(i) - 3.0);
+            t.dot(polar(at, a, 1.16), 0.2 + more, col).flat();
+        }
+        for i in 0..2 {
+            t.taper(&[over[i], over[i + 1]], k(i) + more, k(i + 1) + more, col)
+                .flat();
         }
     }
+    let round = |rx: f64, ry: f64| -> Vec<P> {
+        (0..24)
+            .map(|i| TAU * f64::from(i) / 24.0)
+            .map(|a| (c.0 + rx * cos(a), c.1 + ry * sin(a)))
+            .collect()
+    };
+    // dots on it, the red ribbon, a narrow frill, and in it the ball
+    for (u, x) in [(0.12, 0.1), (0.4, -0.3), (0.45, 0.32), (0.72, 0.68), (0.72, -0.7)] {
+        t.dot(off(along(hip, at, u), way, 0.0, x), 0.13, DOTS).flat();
+    }
+    t.slab(&round(0.98, 0.84), DOTS).flat();
+    t.slab(&round(0.9, 0.76), LINEN).flat();
+    t.slab(&round(0.8, 0.66), INK).flat();
+    t.slab(&round(0.74, 0.6), mix(p.glass, INK, 0.2)).flat();
+    fx.tool(t);
+    // (it goes on into the seat without a seam)
+    let sewn = [(seat, 0.3), (polar(hip, way, -0.1), 0.4), (polar(hip, way, 0.45), 0.4)];
+    fx.band(MID + 0.65, sewn.to_vec(), LINEN, 0.0, false, 1.0);
+    let blink = 1.0 - bump(s.on(1.75, 1.95));
+    p.eyes((0.7 * m * s.on(1.88, 1.93), 0.0), blink)
+        .draw(fx, up((c.0, c.1 + 0.1), MID + 0.7), 0.95, 0.0);
 }
 
 // ---- IN A MEETING
@@ -1094,15 +1464,18 @@ const STAPLER: Col = hex(0x2f5fe0);
 const TIE: Col = hex(0xc01f30);
 const TIE_HI: Col = hex(0xff8a80);
 
-/// Where the red line goes on the chart, from the ball's middle: up, step by step; then off it, down the table, to the tie.
-const CHART: P = (-4.35, -1.75);
-const CLIMB: [P; 5] = [
-    (-5.65, -0.95),
-    (-5.1, -1.55),
-    (-4.5, -1.85),
-    (-3.9, -2.45),
-    (-3.2, -3.2),
-];
+const CHAIR: Col = hex(0x8a6fc0);
+
+/// The chart, from the ball's middle, and half its size; where the red line goes on it, up, step by step; and where it kinks on
+/// its way down.
+const CHART: P = (-2.75, -2.55);
+const SHEET: P = (1.65, 1.25);
+const CLIMB: [P; 5] = [(-3.95, -1.8), (-3.4, -2.3), (-2.85, -2.45), (-2.3, -3.0), (-1.75, -3.4)];
+const KINK: [P; 2] = [(-1.5, -2.45), (-1.2, -2.6)];
+/// Where the arrow has the ball: on its brow, towards the chart.
+const BROW: f64 = -2.1;
+/// The seats at the table, from the ball's: the mug's, the empty one next to it, the stapler's.
+const SEATS: [f64; 3] = [-2.1, -3.75, 2.9];
 
 /// The meeting, as it is at one moment. All its places go from the middle of the ball at `c`.
 struct Meeting {
@@ -1115,12 +1488,13 @@ struct Meeting {
     /// How far the red line has climbed (0 to 4 steps) and how far it has come down (0 to 1).
     climbs: f64,
     falls: f64,
-    /// Where the hook at its end is.
-    hook: P,
+    /// What its arrow comes down on.
+    brow: P,
     /// The stapler's jaw (1 open, 0 shut) and its eyes; where the mug sits and looks.
     jaw: f64,
     awake: f64,
     mug: P,
+    mug_rolls: f64,
     mug_looks: P,
     stapler_looks: P,
 }
@@ -1135,40 +1509,62 @@ impl Meeting {
             let k = pop(seg(self.table, 0.3, 1.0)) * self.easel;
             let mut t = Tool::new(Place::facing(up(q(CHART), LOW + 0.1), 0.0).scaled(k, k));
             for x in [-1.0, 1.0] {
-                rail(&mut t, &[(0.55 * x, 1.3), (1.5 * x, -2.9)], 0.11, hex(0xa8683a));
+                rail(&mut t, &[(0.55 * x, 1.2), (1.35 * x, -3.2)], 0.11, hex(0xa8683a));
+            }
+            let (w, h) = SHEET;
+            plate(&mut t, &[(-w, h), (w, h), (w, -h), (-w, -h)], CREAM);
+            t.taper(
+                &[(0.3 - w, h - 0.3), (0.3 - w, 0.26 - h), (w - 0.3, 0.26 - h)],
+                0.05,
+                0.05,
+                INK,
+            )
+            .flat();
+            rail(&mut t, &[(-0.7, h + 0.07), (0.7, h + 0.07)], 0.12, STEEL);
+            fx.tool(t);
+        }
+        // the chairs, one of them empty
+        for x in SEATS {
+            let mut t = Tool::new(Place::facing(up(q((x, rises)), LOW + 0.3), 0.0));
+            for k in [-1.0, 1.0] {
+                rail(&mut t, &[(0.5 * k, 0.1), (0.5 * k, -0.9)], 0.09, STEEL_LO);
             }
             plate(
                 &mut t,
-                &[(-1.75, 1.45), (1.75, 1.45), (1.75, -1.25), (-1.75, -1.25)],
-                CREAM,
+                &[
+                    (-0.62, 0.78),
+                    (0.62, 0.78),
+                    (0.8, 0.6),
+                    (0.74, -0.2),
+                    (-0.74, -0.2),
+                    (-0.8, 0.6),
+                ],
+                CHAIR,
             );
-            rail(&mut t, &[(-0.7, 1.52), (0.7, 1.52)], 0.12, STEEL);
+            t.bar(-0.5, 0.42, 0.5, 0.56, hex(0xc9b4f0)).flat();
             fx.tool(t);
         }
         // the table, seen a little from above
         let mut t = Tool::new(Place::facing(up(q((0.0, rises)), LOW + 0.5), 0.0));
         for x in [-1.0, 1.0] {
-            rail(&mut t, &[(3.7 * x, -2.7), (3.7 * x, -3.45)], 0.16, STEEL_LO);
+            rail(&mut t, &[(3.9 * x, -2.7), (3.9 * x, -3.45)], 0.16, STEEL_LO);
         }
+        plate(&mut t, &[(-4.3, -0.62), (4.1, -0.62), (4.6, -2.5), (-4.8, -2.5)], TABLE);
         plate(
             &mut t,
-            &[(-3.9, -0.62), (3.9, -0.62), (4.45, -2.5), (-4.45, -2.5)],
-            TABLE,
-        );
-        plate(
-            &mut t,
-            &[(-4.45, -2.5), (4.45, -2.5), (4.45, -2.9), (-4.45, -2.9)],
+            &[(-4.8, -2.5), (4.6, -2.5), (4.6, -2.9), (-4.8, -2.9)],
             TABLE_HI,
         );
         fx.tool(t);
         self.mug(fx, q((self.mug.0, self.mug.1 + rises)));
-        self.stapler(fx, q((3.0, 1.75 + rises)));
+        self.stapler(fx, q((SEATS[2], 1.75 + rises)));
         self.line(fx, &q);
     }
 
     /// The mug, in a tie.
     fn mug(&self, fx: &mut Fx, at: P) {
-        let mut t = Tool::new(Place::facing(up(at, MID + 0.4), 0.0));
+        let place = Place::facing(up(at, MID + 0.4), self.mug_rolls);
+        let mut t = Tool::new(place);
         let handle: Vec<P> = (0..=8)
             .map(|i| polar((-0.68, 0.0), PI / 2.0 + PI * f64::from(i) / 8.0, 0.42))
             .collect();
@@ -1183,8 +1579,8 @@ impl Meeting {
             .oval((0.0, 0.8), 0.68, 0.18, hex(0x7a4426))
             .flat();
         fx.tool(t);
-        Eyes::to(self.mug_looks, CREAM_LO).draw(fx, up((at.0, at.1 - 0.02), MID + 0.5), 0.95, 0.0);
-        small_tie(fx, up((at.0, at.1 + 0.42), MID + 0.6), 0.0, 0.62);
+        Eyes::to(self.mug_looks, CREAM_LO).draw(fx, up(place.point((0.0, 0.02)), MID + 0.5), 0.95, self.mug_rolls);
+        small_tie(fx, up(place.point((0.0, -0.42)), MID + 0.6), self.mug_rolls, 0.62);
     }
 
     /// The stapler, which looks towards the middle: its jaw is its head.
@@ -1230,13 +1626,12 @@ impl Meeting {
         small_tie(fx, up(neck, MID + 0.62), 0.5 * a, 0.62);
     }
 
-    /// The red line, which is the paperclip, bent straight: its last bend is still in it at the foot of the chart.
+    /// The red line with its arrow head: it climbs; and it comes down, off the chart, on somebody's brow.
     fn line(&self, fx: &mut Fx, q: &impl Fn(P) -> P) {
         if self.climbs <= 0.0 || self.easel < 0.98 {
             return;
         }
-        let mut pts: Vec<P> = vec![(-4.65, -0.62), (-5.4, -0.62)];
-        pts.extend((0..=6).map(|i| polar((-5.4, -0.84), PI / 2.0 + PI * f64::from(i) / 6.0, 0.22)));
+        let mut pts: Vec<P> = vec![CLIMB[0]];
         for i in 0..4 {
             let u = seg(self.climbs, i as f64, i as f64 + 1.0);
             if u > 0.0 {
@@ -1244,33 +1639,31 @@ impl Meeting {
             }
         }
         if self.falls > 0.0 {
-            // off the chart, down in front of the table, along it, and round the tie
-            let h = self.hook;
-            let down = [
-                CLIMB[4],
-                (-1.95, -1.6),
-                (-1.55, 1.5),
-                (-1.1, h.1 + 0.42),
-                (h.0 - 0.1, h.1 + 0.42),
-            ];
-            for i in 1..=24 {
-                let u = f64::from(i) / 24.0;
-                if u <= self.falls {
-                    pts.push(along_path(&down, u).0);
+            let down = [CLIMB[4], KINK[0], KINK[1], self.brow];
+            let far = [0.0, 0.4, 0.5, 1.0];
+            for i in 0..3 {
+                let u = seg(self.falls, far[i], far[i + 1]);
+                if u > 0.0 {
+                    pts.push(along(down[i], down[i + 1], u));
                 }
             }
-            if self.falls >= 1.0 {
-                pts.extend(
-                    (1..=8).map(|i| polar((h.0 - 0.1, h.1 + 0.1), PI / 2.0 - 1.15 * PI * f64::from(i) / 8.0, 0.36)),
-                );
-            }
         }
+        let tip = pts.pop().unwrap_or(CLIMB[0]);
+        let last = pts.last().copied().unwrap_or(CLIMB[0]);
+        let way = angle(last, tip);
+        // (the head is as long as this; the line ends in it)
+        const HEAD: f64 = 0.78;
+        pts.push(polar(tip, way, -(HEAD - 0.1).min(dist(last, tip))));
         let pts: Vec<P> = pts.into_iter().map(q).collect();
+        let head = [off(tip, way, -HEAD, -0.46), tip, off(tip, way, -HEAD, 0.46)].map(q);
         let mut t = Tool::new(Place::page(MID + 0.9));
-        rail(&mut t, &pts, 0.16, RED);
-        let shine: Vec<P> = pts.iter().skip(9).map(|p| (p.0, p.1 - 0.05)).collect();
-        if shine.len() > 1 {
-            t.taper(&shine, 0.045, 0.045, hex(0xffb0a8)).flat();
+        for (more, col) in [(INKED, INK), (0.0, RED)] {
+            t.taper(&pts, 0.16 + more, 0.16 + more, col)
+                .flat()
+                .slab(&head, col)
+                .flat()
+                .taper(&[head[0], head[1], head[2], head[0]], 0.03 + more, 0.03 + more, col)
+                .flat();
         }
         fx.tool(t);
     }
@@ -1299,18 +1692,23 @@ fn kept(s: &Strike, p: &Prey) -> bool {
     s.given.iter().any(|g| g.what == Wear::Frozen && Some(g.ball) == p.ball)
 }
 
-/// How the ball sits there: off its place, its roll, its eyes; `b` beats from the one.
+/// How the ball sits there: off its place, its roll, how hard it is poked, its eyes; `b` beats from the one.
 struct Sits {
     off: P,
     roll: f64,
+    poked: f64,
     look: P,
     open: f64,
     wide: f64,
 }
 
-/// `b` beats after the hook has it: nose on the table; up again; and then the lids sink, and up it jerks, and they sink.
+/// Its second poke, for good measure.
+const AGAIN: f64 = 1.0;
+
+/// `b` beats after the arrow has come down on it: poked, and poked again; and then the lids sink, and up it jerks, and they sink.
 fn sits(b: f64) -> Sits {
-    let yank = eo(seg(b, -0.03, 0.0)) * (1.0 - eio(seg(b, 0.7, 1.1)));
+    let poke = |at: f64| eo(seg(b, at - 0.03, at)) * (1.0 - eio(seg(b, at + 0.3, at + 0.6)));
+    let poked = poke(0.0).max(0.7 * poke(AGAIN));
     let n = seg(b, 3.6, 99.0) * 95.4;
     let v = (n / 4.0).fract();
     let nods = if b > 3.6 {
@@ -1318,26 +1716,24 @@ fn sits(b: f64) -> Sits {
     } else {
         0.0
     };
-    let look = if b < 0.9 {
-        (-0.5, -1.0)
-    } else if b < 1.9 {
-        (-0.6, 0.6)
-    } else if b < 2.9 {
-        (0.95, -0.2)
-    } else {
+    // (up at the arrow; at us; after the mug that moves away; and nowhere)
+    let look = if b < 1.6 {
+        (-0.55, 1.0)
+    } else if b < 2.4 {
         (0.0, 0.0)
+    } else if b < 3.5 {
+        (-0.95, -0.3)
+    } else {
+        (0.0, -0.1)
     };
+    let blink = 1.0 - bump(seg(b, 1.5, 1.7));
     Sits {
-        off: (-0.22 * yank, 0.36 * yank + 0.22 * nods),
-        roll: -10.0 * yank + 7.0 * nods,
+        off: (0.2 * poked, 0.32 * poked + 0.22 * nods),
+        roll: 7.0 * poked + 7.0 * nods,
+        poked,
         look,
-        open: lerp(1.0, 0.1, nods)
-            * if b < 0.7 {
-                1.0
-            } else {
-                lerp(0.85, 0.7, seg(b, 2.0, 4.0))
-            },
-        wide: 1.0 + 0.3 * yank,
+        open: lerp(1.0, 0.1, nods) * lerp(1.0, 0.68, seg(b, 1.6, 2.0)) * blink,
+        wide: 1.0 + 0.3 * poked,
     }
 }
 
@@ -1352,40 +1748,47 @@ fn meeting(c: P, b: f64, body: &Sits) -> Meeting {
         CLIMB[0]
     };
     let rises = seg(b, -2.5, -2.3);
-    let falls = ei(seg(b, -0.35, 0.0));
+    // it draws back a little before it pokes again
+    let back = 0.22 * eio(seg(b, 0.5, 0.85)) * (1.0 - ei(seg(b, AGAIN - 0.12, AGAIN)));
+    let falls = ei(seg(b, -0.35, 0.0)) - back;
     let at_ball = seg(b, -0.2, 0.0);
-    let mug = (-2.75, 0.75);
+    // the mug: it sees the empty seat next to it; hop, and it sits there, and has seen nothing
+    let hops = eio(seg(b, 2.7, 3.0));
+    let mug = (lerp(SEATS[0], SEATS[1], hops), 0.75 - 0.55 * bump(seg(b, 2.7, 3.0)));
     let see = |from: P| {
         let up_ = looks(from, top);
         let up_ = along((0.6, 0.0), up_, rises);
-        along(up_, looks(from, (0.0, 0.6)), at_ball)
+        along(up_, looks(from, (0.0, 0.4)), at_ball)
     };
     let nods = ei(seg(b, 1.55, 2.0));
-    let glance = |v: P| {
-        if b < 3.0 {
-            v
-        } else {
-            along((1.0, 0.15), (-1.0, 0.5), seg(b, 3.4, 3.5))
-        }
-    };
-    let mug_looks = if b > 1.2 {
-        along(see(mug), (0.0, -0.1), seg(b, 1.2, 1.3))
-    } else {
+    let mug_looks = if b < 1.6 {
         see(mug)
+    } else if b < 2.05 {
+        (0.0, 0.0)
+    } else if b < 2.4 {
+        (-0.95, 0.2)
+    } else if b < 2.65 {
+        (0.95, 0.1)
+    } else if b < 3.3 {
+        (-0.7, 0.0)
+    } else {
+        // (now and then it looks whether you are still there)
+        (if (b / 4.0).fract() < 0.6 { -0.5 } else { 0.95 }, 0.1)
     };
     Meeting {
         c,
         table: eo(seg(b, -4.0, -3.45)),
         away: 0.0,
-        // (when all that is over the wire lets go and the easel is folded up; the meeting goes on)
+        // (when all that is over the line goes back and the easel is folded up; the meeting goes on)
         easel: 1.0 - eio(seg(b, 4.0, 4.35)),
         climbs,
         falls: falls * (1.0 - eio(seg(b, 3.7, 4.0))),
-        hook: (body.off.0, body.off.1 + 1.5),
+        brow: polar(body.off, BROW, 0.92),
         jaw: 1.0 - nods,
         awake: 1.0 - 0.92 * eio(seg(b, 1.2, 1.7)),
         mug,
-        mug_looks: glance(mug_looks),
+        mug_rolls: 0.22 * bump(seg(b, 2.7, 3.0)),
+        mug_looks,
         stapler_looks: along(see((2.0, 0.6)), (-0.5, -0.4), seg(b, 1.0, 1.2)),
     }
 }
@@ -1411,46 +1814,78 @@ fn in_a_meeting(fx: &mut Fx, s: &Strike) {
     }
     let body = sits(b);
     let mut m = meeting(p.c, b, &body);
-    if let Some(v) = p.alone(b) {
-        // nobody there but the tie; the mug moves up one seat
-        m.mug = along(m.mug, (0.0, 0.62), eio(seg(v, 1.4, 1.9)));
-        m.mug.1 -= 0.5 * bump(seg(v, 1.4, 1.9));
+    let alone = p.alone(b);
+    if let Some(v) = alone {
+        // nobody there but the tie, and it sits up straight; the mug leans over and looks in at its collar
+        let leans = eio(seg(v, 0.75, 1.15)) * (1.0 - eo(seg(v, TIE_FALLS, TIE_FALLS + 0.15)));
+        m.mug = (lerp(SEATS[0], -1.3, leans), lerp(0.75, 0.3, leans));
+        m.mug_rolls = 0.42 * leans;
         m.mug_looks = if v < 0.7 {
-            (0.9, -0.2)
-        } else if v < 1.35 {
-            (0.9, 0.6)
+            (0.95, 0.0)
+        } else if v < 1.3 {
+            (0.8, -0.7)
+        } else if v < 1.5 {
+            (0.0, 0.0)
+        } else if v < TIE_FALLS {
+            (0.8, -0.8)
         } else {
-            along((1.0, 0.0), (0.0, 0.7), seg(v, 1.9, 2.1))
+            (0.2, 0.0)
         };
+        m.falls = 1.0 - eio(seg(v, 0.3, 0.7));
         m.away = 14.0 * ei(s.on(3.1, 3.9));
-        m.hook = (0.0, 1.5);
-    }
-    if b < -2.0 || p.alone(b).is_none() {
+    } else if s.on(-3.0, -2.95) > 0.0 && p.plays(b) {
         // the ball: it watches the line climb as well
-        let top = along(
-            CLIMB[(m.climbs as usize).min(3)],
-            CLIMB[(m.climbs as usize).min(3) + 1],
-            m.climbs.fract(),
-        );
+        let i = (m.climbs as usize).min(3);
+        let top = along(CLIMB[i], CLIMB[i + 1], m.climbs - i as f64);
         let look = if b < 0.0 {
             along((-0.2, 0.0), looks((0.0, 0.0), top), s.on(-2.5, -2.3))
         } else {
             body.look
         };
-        if s.on(-3.0, -2.95) > 0.0 && p.plays(b) {
-            sits_there(fx, &p, &Sits { look, ..body }, s.on(-3.0, -2.8));
-        }
+        sits_there(fx, &p, &Sits { look, ..body }, s.on(-3.0, -2.8));
     }
     m.draw(fx);
-    if b >= -3.0 && (p.plays(b) || p.alone(b).is_some()) {
+    if let Some(v) = alone.filter(|_| p.ball.is_some() && !p.domed) {
+        let falls = ei(seg(v, TIE_FALLS, TIE_FALLS + 0.3));
+        empty_tie(fx, (p.c.0 + m.away, p.c.1 + 0.9 + 0.5 * falls), falls);
+    } else if b >= -3.0 && p.plays(b) {
         let k = pop(s.on(-3.0, -2.75));
-        let at = if p.plays(b) {
-            (p.c.0 + body.off.0, p.c.1 + body.off.1 + 0.98)
-        } else {
-            (p.c.0 + m.away, p.c.1 + 1.2)
-        };
+        let at = (p.c.0 + body.off.0, p.c.1 + body.off.1 + 0.98);
         small_tie(fx, up(at, MID + 0.7), 0.0, 0.95 * k);
     }
+}
+
+/// When a tie with nobody in it finds out.
+const TIE_FALLS: f64 = 1.95;
+
+/// A tie with its collar and nobody in it: it stands there, until it `falls`.
+fn empty_tie(fx: &mut Fx, at: P, falls: f64) {
+    let place = Place::facing(up(at, MID + 0.55), 0.0).scaled(1.0 + 0.25 * falls, 1.0 - 0.55 * falls);
+    let mut t = Tool::new(place);
+    // the back of the collar, the hole, and its two points
+    plate(
+        &mut t,
+        &[(-0.66, 0.1), (-0.6, 0.62), (0.6, 0.62), (0.66, 0.1), (0.0, -0.25)],
+        CREAM_LO,
+    );
+    t.oval((0.0, 0.3), 0.5, 0.2, INK).flat();
+    plate(
+        &mut t,
+        &[(-0.7, 0.42), (0.0, -0.02), (-0.28, -0.55), (-0.85, -0.18)],
+        WHITE,
+    );
+    plate(
+        &mut t,
+        &[(0.7, 0.42), (0.0, -0.02), (0.28, -0.55), (0.85, -0.18)],
+        WHITE,
+    );
+    fx.tool(t);
+    small_tie(
+        fx,
+        up((at.0, at.1 + 0.3), MID + 0.7),
+        0.35 * falls,
+        0.95 * (1.0 - 0.15 * falls),
+    );
 }
 
 /// The ball in its tie, its eyes; `on` is how far it has got used to it.
@@ -1464,8 +1899,8 @@ fn sits_there(fx: &mut Fx, p: &Prey, body: &Sits, on: f64) {
         Pose {
             off: body.off,
             roll: body.roll,
-            squash: 0.12 * bump(on),
-            way: PI / 2.0,
+            squash: 0.12 * bump(on) - 0.2 * body.poked,
+            way: if body.poked > 0.0 { BROW } else { PI / 2.0 },
             ..Pose::REST
         },
         Some(e),
@@ -1499,6 +1934,8 @@ fn still_in_there(fx: &mut Fx, w: &Worn) {
             Pose {
                 off: (at.0 - w.at.0, at.1 - w.at.1),
                 roll: body.roll,
+                squash: -0.2 * body.poked,
+                way: BROW,
                 ..Pose::REST
             },
         );
@@ -1519,59 +1956,76 @@ fn minutes(fx: &mut Fx, s: &Strike) {
     };
     let c = s.blows.first().map_or(m.at, |b| b.at);
     let q = |p: P| (c.0 + 0.8 * p.0 + 0.2, c.1 + 0.8 * p.1);
-    let mut line: Vec<P> = CLIMB.into_iter().map(q).collect();
-    line.extend([(-2.5, -1.3), (-2.0, 0.6), (-1.75, 1.7)].map(q));
-    fx.stain().stroke(&line, 0.2, 0.2, hex(0xd01828), 0.7 * s.on(4.0, 4.6));
-}
-
-/// What a ball keeps of it: a small red paperclip on its rim.
-fn on_the_rim(fx: &mut Fx, w: &Kept) {
-    if w.gone.is_some() || w.size < 0.3 || w.had.first().is_none_or(|h| h.1 < 4.0 * w.beat) {
-        return;
-    }
-    let d = if w.side == 0 { 1.0 } else { -1.0 };
-    let a = w.roll - 0.5 * PI - 0.8 * d;
-    let at = polar(w.at, a, 1.22 * w.size);
-    clip(fx, up(at, MID + 0.45 + w.lift), a + PI, 0.47 * w.size, 3.0);
+    let tip = polar((0.0, 0.0), BROW, 0.92);
+    let line: Vec<P> = CLIMB.into_iter().chain(KINK).chain([tip]).map(q).collect();
+    let way = angle(KINK[1], tip);
+    let head = [off(tip, way, -0.7, -0.5), tip, off(tip, way, -0.7, 0.5)].map(q);
+    let (red, a) = (hex(0xd01828), 0.7 * s.on(4.0, 4.6));
+    fx.stain().stroke(&line, 0.2, 0.2, red, a).poly(&head, red, a);
 }
 
 // ---- PINK SLIP
 
-/// The sheet: hot pink, with a white edge.
-const PINK: Col = hex(0xff3d9a);
-const PINK_LO: Col = hex(0xc91f70);
+/// The sheet: a dull pink, the back of it, and the grey of what somebody has written on it.
+const PINK: Col = hex(0xf88cb6);
+const PINK_HI: Col = hex(0xffd3e2);
+const PENCILLED: Col = hex(0x75697f);
 const CARDBOARD: Col = hex(0xe0a860);
 const CARDBOARD_LO: Col = hex(0xa8713a);
 const LEAF: Col = hex(0x35b04a);
 
-/// The sheet at `at`, `roll`ed, 4 wide and 5 high, drawn `sy` as high as it lies away from us; it bends by `bend` along its
-/// height.
-fn sheet(fx: &mut Fx, at: P3, roll: f64, k: f64, sy: f64, bend: f64) {
+/// Half its width and half its height, and how much of its lower right corner is folded over.
+const SLIP: P = (1.75, 2.2);
+const FOLD: f64 = 0.8;
+
+/// The points of the sheet: its edge, without the corner that is folded; the corner; and what is written on it: six wavy lines,
+/// the last one shorter. y goes down.
+fn slip() -> (Vec<P>, [P; 3], Vec<Vec<P>>) {
+    let (w, h) = SLIP;
+    let side = |p: P, q: P| (0..8).map(move |i| along(p, q, f64::from(i) / 8.0));
+    let (from, to) = ((w, h - FOLD), (w - FOLD, h));
+    let edge = side((-w, -h), (w, -h))
+        .chain(side((w, -h), from))
+        .chain(side(from, to))
+        .chain(side(to, (-w, h)))
+        .chain(side((-w, h), (-w, -h)))
+        .collect();
+    let lines = (0..6)
+        .map(|i| {
+            let y = -1.6 + 0.58 * f64::from(i);
+            let long = if i == 5 { 12 } else { 26 };
+            (0..=long)
+                .map(|j| f64::from(j) / 26.0)
+                .map(|u| (lerp(-1.32, 1.32, u), y + 0.13 * sin(TAU * 5.5 * u + 1.3 * f64::from(i))))
+                .collect()
+        })
+        .collect();
+    (edge, [from, to, (w - FOLD - 0.05, h - FOLD - 0.05)], lines)
+}
+
+/// The sheet at `at`, `roll`ed, `k` of its size: thin, and a little wavy; it bends by `bend` along its height.
+fn sheet(fx: &mut Fx, at: P3, roll: f64, k: f64, bend: f64) {
     if k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k * sy));
-    const N: i32 = 8;
-    let edge = |x: f64, y0: f64, y1: f64| -> Vec<P> {
-        (0..=N)
-            .map(|i| lerp(y0, y1, f64::from(i) / f64::from(N)))
-            .map(|y| (x + bend * (1.0 - y * y / 6.25), y))
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    let waved = |pts: &[P]| -> Vec<P> {
+        (pts.iter())
+            .map(|&(x, y)| {
+                let v = y / SLIP.1;
+                (
+                    x + bend * (1.0 - v * v) + 0.07 * sin(2.1 * y),
+                    -y + 0.09 * sin(1.9 * x + 0.6) + 0.12 * bend * x,
+                )
+            })
             .collect()
     };
-    let around = |x: f64, y: f64| {
-        let mut pts = edge(-x, -y, y);
-        pts.extend(edge(x, y, -y));
-        pts
-    };
-    plate(&mut t, &around(2.0, 2.5), WHITE);
-    t.slab(&around(1.78, 2.28), PINK).flat();
-    // where it is bent it lies in its own shade
-    let mut fold = edge(1.78, -2.28, 2.28);
-    fold.extend(edge(1.78 - 0.5 - 0.5 * bend.abs(), 2.28, -2.28));
-    t.slab(&fold, PINK_LO).flat();
-    let mut gloss = edge(-1.35, -1.9, 1.9);
-    gloss.extend(edge(-1.1, 1.9, -1.9));
-    t.slab(&gloss, hex(0xff9cce)).flat();
+    let (edge, corner, lines) = slip();
+    plate(&mut t, &waved(&edge), PINK);
+    for line in lines {
+        t.taper(&waved(&line), 0.045, 0.045, PENCILLED).flat();
+    }
+    plate(&mut t, &waved(&corner), PINK_HI);
     fx.tool(t);
 }
 
@@ -1659,17 +2113,14 @@ fn box_front(fx: &mut Fx, at: P, k: f64) {
     fx.tool(t);
 }
 
-/// The new ball: small, shiny, wide awake.
-fn new_one(fx: &mut Fx, s: &Strike, p: &Prey, at: P, h: f64, r: f64, look: P) {
+/// The new ball: small, shiny, and at home at once: it leans back.
+fn new_one(fx: &mut Fx, s: &Strike, p: &Prey, at: P, h: f64, r: f64, look: P, open: f64) {
     if r < 0.06 {
         return;
     }
     fx.ghost(1 - s.side, up(at, h), r, 1.0);
-    Eyes {
-        wide: 1.25,
-        ..p.eyes(look, 1.0)
-    }
-    .draw(fx, up(at, MID + 0.85), r, 0.0);
+    p.eyes(look, open)
+        .draw(fx, up(at, MID + 0.85), 1.1 * r, -0.16 * s.dir());
 }
 
 /// A twinkle on something new.
@@ -1691,14 +2142,32 @@ fn twinkle(fx: &mut Fx, at: P3, k: f64) {
     fx.tool(t);
 }
 
-/// How the sheet lies on the page in the end, from the middle of the ball: where, how far turned, how big.
-const LIES: (P, f64, f64) = ((3.1, 1.5), 0.42, 0.52);
-/// When it has slid down there.
-const SLID: f64 = 1.25;
+/// How big the sheet is; how it lies on the ball, with its upper edge under its eyes; and on the page in the end: where, how far
+/// turned, how big.
+const PAPER: f64 = 0.62;
+const ON_YOU: P = (0.0, 1.78);
+const LIES: (P, f64, f64) = ((-1.6, 3.7), 0.3, 0.5);
+/// When it has slid down there; when the box stands round the ball; and when the ball hops home out of it.
+const SLID: f64 = 1.3;
+const BOXED: f64 = 1.5;
+const HOME: f64 = 3.7;
+
+/// How far the box has got: it shuffles off, a step on every half beat.
+fn shuffled(b: f64) -> (f64, f64) {
+    let steps = [(1.8, 1.6), (2.28, 1.5), (2.85, 0.4)];
+    let mut out = (0.0, 0.0);
+    for (from, far) in steps {
+        let u = seg(b, from, from + 0.24);
+        out.0 += far * eio(u);
+        out.1 += bump(u);
+    }
+    out
+}
 
 /// LV3.
 fn pink_slip(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    fx.no_ring();
     let (b, d) = (s.b, s.dir());
     let p = Prey::of(s);
     let c = p.c;
@@ -1712,53 +2181,54 @@ fn pink_slip(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    let weight = eo(s.on(-0.03, 0.0));
     if b >= 0.0 && p.hit.is_some() {
         // under a sheet of paper the page breaks
         let life = 1.0 - s.on(3.0, 3.9);
         fx.cracks(c, 4.2, 11, eo(seg(s.now, 0.0, 0.1)), life, s.seed);
         fx.dust((c.0, c.1 + 0.4), 2.9, seg(s.now, 0.0, 0.8), s.seed + 1);
     }
-    falling_sheet(fx, s, c);
-    // where the box is: it slides in under it, off it goes with all that is in it, and back it comes
-    let floor = 1.0;
+    let sheet_at = falling_sheet(fx, s, c);
     if p.plays(b) {
         // (it is not worth the box if it bursts so soon)
         let packs = p.gone.is_none_or(|g| g > 1.6);
-        let up_ = if packs { eio(s.on(0.85, 1.1)) } else { 0.0 };
-        let flat = weight * (1.0 - up_);
-        let comes = eo(s.on(0.72, 1.05));
-        let walks = eio(s.on(1.75, 2.35)) * (1.0 - eio(s.on(3.0, 3.35)));
-        let steps = bump((4.0 * s.on(1.75, 2.35)).fract()) + bump((3.0 * s.on(3.0, 3.35)).fract());
-        let x = c.0 - 3.7 * d * walks - 7.0 * d * (1.0 - comes);
-        let y = c.1 + floor + 0.4 * walks - 0.22 * steps;
-        let hop = bump(s.on(0.8, 1.15)) * f64::from(packs);
-        let tremble = 0.04 * flat * sin(70.0 * s.t);
+        let flat = eo(s.on(-0.05, 0.0)) * (1.0 - pop(s.on(SLID - 0.2, SLID)));
+        let boxed = packs && b > BOXED - 0.3;
+        let (gone, step) = shuffled(b);
+        let home = eio(s.on(HOME, 3.98));
+        let rises = eo(s.on(BOXED - 0.3, BOXED));
+        let floor = (c.0 + d * gone, c.1 + 1.25 + 5.0 * (1.0 - rises) - 0.25 * step);
         let mut body = Pose {
-            squash: -0.5 * flat,
-            off: (tremble, 0.45 * flat - 1.2 * hop),
-            size: 1.0 + 0.14 * flat,
-            lift: hop,
+            squash: -0.42 * flat,
+            off: (0.04 * flat * sin(70.0 * s.t), 0.22 * flat),
+            size: 1.0 + 0.16 * flat,
             way: PI / 2.0,
             ..Pose::REST
         };
-        if packs && b > 0.7 {
-            if b > 1.15 {
-                body.off = (x - c.0, y - c.1 - floor - 0.5);
-            }
-            box_back(fx, (x, y), 1.0);
-            its_things(fx, (x, y), 1.0, d, 0.08 * sin(5.0 * s.t) + 0.25 * d * steps);
+        if boxed {
+            let in_it = (d * gone, -0.2 * rises - 0.25 * step);
+            body.off = along(in_it, (0.0, 0.0), home);
+            body.off.1 -= 1.8 * bump(home) + 0.35 * bump(s.on(BOXED - 0.15, BOXED + 0.2));
+            body.lift = 1.5 * bump(home);
+            box_back(fx, floor, BOX);
+            its_things(fx, floor, BOX, d, 0.06 * sin(5.0 * s.t) - 0.22 * d * step);
         }
-        let (look, open, wide) = if b < 0.8 {
-            ((0.0, 0.9), 1.0, 1.3)
-        } else if b < 1.7 {
-            ((0.0, 0.4), 0.8, 1.0)
-        } else if b < 2.45 {
-            ((-0.9 * d, -0.6), 0.55, 1.0)
-        } else if b < 3.4 {
-            ((d, 0.0), 1.0, 1.15)
+        let blink = 1.0 - bump(s.on(0.6, 0.75));
+        let (look, open, wide) = if b < -0.4 {
+            (looks(c, sheet_at), 1.0, 1.05)
+        } else if b < 0.5 {
+            ((0.0, 0.0), 1.0, 1.3)
+        } else if b < SLID {
+            ((0.0, -0.9), blink, 1.2)
+        } else if b < BOXED {
+            ((-0.3 * d, -0.8), 0.9, 1.0)
+        } else if b < 1.8 {
+            ((0.0, 0.0), 0.65, 1.0)
+        } else if b < 2.5 {
+            ((0.6 * d, 0.1), 0.6, 1.0)
+        } else if b < 3.3 {
+            ((-0.95 * d, 0.0), 1.0, 1.2)
         } else {
-            ((0.0, 0.0), 0.7, 1.0)
+            ((0.0, -0.1), 0.6, 1.0)
         };
         p.act(
             fx,
@@ -1767,93 +2237,106 @@ fn pink_slip(fx: &mut Fx, s: &Strike) {
                 wide,
                 ..p.eyes(look, open)
             })
-            .filter(|_| b >= -0.03),
+            .filter(|_| b > -3.0),
         );
-        if packs && b > 0.7 {
-            box_front(fx, (x, y), 1.0);
+        if boxed {
+            box_front(fx, floor, BOX);
         }
-        // the new one on its mat; and out it goes
-        if packs && b > 2.4 && b < 3.95 {
-            let shoved = s.on(3.22, 3.8);
-            let r = 0.72 * pop(s.on(2.4, 2.6)) * (1.0 - ei(s.on(3.6, 3.9)));
-            let at = (c.0 + 4.6 * d * eo(shoved), c.1 + 0.2 - 1.2 * bump(shoved));
-            new_one(fx, s, &p, at, MID + 0.4, r, (-0.9 * d, 0.1));
+        // the new one on its mat, until it comes home
+        if packs && b > NEW - 0.1 && b < 3.98 {
+            let r = 0.74 * pop(s.on(NEW - 0.1, NEW + 0.1)) * (1.0 - ei(s.on(HOME + 0.08, 3.95)));
+            let at = (c.0, c.1 + 0.15 - 0.12 * bump(s.on(3.0, 3.2)));
+            let (look, open) = if b < 3.35 {
+                ((0.0, 0.0), 0.75)
+            } else {
+                ((0.95 * d, 0.0), 0.9)
+            };
+            new_one(fx, s, &p, at, MID + 0.4, r, look, open);
             twinkle(
                 fx,
-                up((at.0 + 0.45, at.1 - 0.5), MID + 0.6),
-                0.9 * bump(s.on(2.55, 3.0)),
+                up((at.0 - 0.5, at.1 - 0.55), MID + 1.0),
+                bump(s.on(NEW, NEW + 0.45)) + 0.8 * bump(s.on(3.0, 3.3)),
             );
         }
     } else if let Some(v) = p.alone(b).filter(|_| p.hit.is_some() && !p.domed) {
-        // the new one sits there already. It sees the box, and what is in it: and hides behind the plant
-        let comes = eo(seg(v, 0.85, 1.2));
-        let floor_ = (c.0 - 3.3 * d - 6.0 * d * (1.0 - comes), c.1 + 1.2);
-        let hides = eio(seg(v, 1.45, 1.75));
-        let behind = (floor_.0 + 1.3 * d, floor_.1 - 1.75);
-        let at = along((c.0, c.1 + 0.2), behind, hides);
-        let at = (at.0, at.1 - 1.3 * bump(hides));
-        let r = 0.72 * pop(seg(v, 0.4, 0.6)) * (1.0 - ei(s.on(3.9, 4.1)));
-        let look = if v < 0.85 {
-            (0.0, 0.2)
-        } else if v < 1.75 {
-            (-0.9 * d, -0.1)
+        // the new one sits there already; and has the plant (one that bursts late leaves less time for that)
+        let v = if p.gone.is_some_and(|g| g > 0.6) { 1.35 * v } else { v };
+        let r = 0.74 * pop(seg(v, 0.62, 0.8)) * (1.0 - ei(s.on(3.7, 4.0)));
+        let at = (c.0, c.1 + 0.15 - 0.2 * bump(seg(v, 1.48, 1.7)));
+        let comes = seg(v, 1.1, 1.5);
+        let foot = along((c.0 - 5.0 * d, c.1 + 2.4), (c.0 - 1.95 * d, c.1 + 1.2), comes);
+        let foot = (foot.0, foot.1 - 1.6 * bump(comes));
+        let look = if v < 1.1 {
+            (0.0, 0.0)
+        } else if v < 1.9 {
+            (-0.95 * d, 0.1)
         } else {
-            (0.9 * d * sin(PI * (v - 1.75)).clamp(-1.0, 1.0), 0.0)
+            (0.0, 0.0)
         };
-        if v > 0.85 {
-            box_back(fx, floor_, 1.0);
-        }
-        new_one(fx, s, &p, at, if hides > 0.6 { LOW + 0.4 } else { MID + 0.8 }, r, look);
+        let open = if v < 1.1 {
+            0.75
+        } else if v < 1.9 {
+            1.0
+        } else {
+            0.6
+        };
+        new_one(fx, s, &p, at, MID + 0.8, r, look, open);
         twinkle(
             fx,
-            up((at.0 + 0.45, at.1 - 0.5), MID + 0.9),
-            0.9 * bump(seg(v, 0.6, 1.0)),
+            up((at.0 + 0.5 * d, at.1 - 0.55), MID + 1.0),
+            bump(seg(v, 0.75, 1.15)),
         );
-        if v > 0.85 {
-            its_things(fx, floor_, 1.0, d, 0.09 * sin(40.0 * s.t) * seg(hides, 0.8, 1.0));
-            box_front(fx, floor_, 1.0);
+        if comes > 0.0 && b < 4.0 {
+            let k = 1.0 - ei(s.on(3.7, 4.0));
+            plant(
+                fx,
+                up(foot, MID + 0.9),
+                0.95 * k,
+                0.5 * d * (1.0 - comes) + 0.25 * d * ring((v - 1.5) * s.beat, 3.0, 0.7) * f64::from(v > 1.5),
+            );
         }
     }
 }
 
-/// The sheet: left, right, left, right, slower than anything ever fell; it lies on the ball a moment; and slides off it.
-fn falling_sheet(fx: &mut Fx, s: &Strike, c: P) {
+/// How big the box is, and when the new one sits on the mat.
+const BOX: f64 = 0.88;
+const NEW: f64 = 2.5;
+
+/// The sheet: left, right, left, right, slower than anything ever fell; over the ball it lies down on it, up to its eyes; and
+/// slides off it. Says where it is.
+fn falling_sheet(fx: &mut Fx, s: &Strike, c: P) -> P {
     let (b, d) = (s.b, s.dir());
-    let rest = (c.0 - 0.3 * d, c.1 - 1.75);
-    if b >= SLID {
-        return;
-    }
+    let rest = (c.0 + d * ON_YOU.0, c.1 + ON_YOU.1);
     if b < 0.0 {
-        let u = s.on(-4.0, 0.0);
+        let u = s.on(-4.0, -0.25);
         // (at each beat it is at the end of a swing, and highest there)
         let swing = -cos(PI * b);
-        let wide = 2.5 * (1.0 - ei(u));
-        let dips = 0.75 * bump((b + 4.0).fract()) * (1.0 - ei(u));
+        let wide = lerp(2.4, 1.0, u);
         let at = (
-            lerp(c.0, rest.0, u) + d * wide * swing,
-            rest.1 - 3.2 * (1.0 - eio(u)) + dips - 0.35,
+            c.0 + d * wide * swing,
+            lerp(c.1 - 4.7, c.1 - 2.55, u) + 0.6 * bump((b + 4.0).fract()),
         );
-        let at = along(at, rest, s.on(-0.5, 0.0));
-        let tilt = 0.34 * d * sin(PI * (b + 4.0)) * (1.0 - ei(u));
-        let bend = 0.42 * swing * d * (1.0 - ei(u)) + 0.08 * sin(3.0 * s.t);
+        let lands = ei(s.on(-0.35, 0.0));
+        let at = along(at, rest, lands);
+        let tilt = 0.4 * d * cos(PI * b) * (1.0 - lands);
+        let bend = (0.45 * swing * d + 0.08 * sin(3.0 * s.t)) * (1.0 - lands);
         let h = MID + 0.8 + 3.0 * (1.0 - u);
-        sheet(fx, up(at, h), tilt - 0.1 * d * u, 0.86, 0.8, bend);
-        return;
+        sheet(fx, up(at, h), tilt, PAPER, bend);
+        return at;
     }
-    let sinks = eo(s.on(0.25, 0.5));
-    let u = eio(s.on(0.7, SLID));
+    let u = eio(s.on(0.85, SLID));
     let to = (c.0 + d * LIES.0.0, c.1 + LIES.0.1);
-    let at = along((rest.0, rest.1 + 0.25 * sinks), to, u);
-    let at = (at.0, at.1 - 1.1 * bump(u));
-    let bend = 0.12 * sin(3.0 * s.t) * (1.0 - u) + 0.4 * d * bump(u);
-    sheet(
-        fx,
-        up(at, lerp(MID + 0.8, 0.1, ei(u))),
-        d * lerp(-0.1, LIES.1, u),
-        lerp(0.86, LIES.2, u),
-        lerp(0.8, 1.0, u),
-        bend,
-    );
+    let at = along(rest, to, u);
+    if b < SLID {
+        sheet(
+            fx,
+            up(at, lerp(MID + 0.8, 0.1, ei(u))),
+            -d * LIES.1 * u,
+            lerp(PAPER, LIES.2, u),
+            0.4 * d * bump(u) + 0.05 * sin(3.0 * s.t) * (1.0 - u),
+        );
+    }
+    at
 }
 
 /// What stays of it: the sheet, trodden into the page, and the crack it made.
@@ -1866,22 +2349,24 @@ fn on_file(fx: &mut Fx, s: &Strike) {
     let c = if p.hit.is_some() { p.c } else { m.at };
     let d = s.dir();
     let mid = (c.0 + d * LIES.0.0, c.1 + LIES.0.1);
-    let corners =
-        |x: f64, y: f64| [(-x, -y), (x, -y), (x, y), (-x, y)].map(|q| off(mid, d * LIES.1, q.0 * LIES.2, q.1 * LIES.2));
-    fx.paper()
-        .poly(&corners(2.13, 2.63), INK, 1.0)
-        .poly(&corners(2.0, 2.5), WHITE, 1.0)
-        .poly(&corners(1.78, 2.28), PINK, 1.0)
-        .poly(
-            &[
-                corners(1.78, 2.28)[1],
-                corners(1.78, 2.28)[2],
-                corners(1.2, 2.28)[2],
-                corners(1.2, 2.28)[1],
-            ],
-            PINK_LO,
-            1.0,
-        );
+    let on = |pts: &[P], k: f64| -> Vec<P> {
+        (pts.iter())
+            .map(|q| off(mid, -d * LIES.1, k * LIES.2 * q.0, k * LIES.2 * q.1))
+            .collect()
+    };
+    let (edge, corner, lines) = slip();
+    let mut paper = fx.paper();
+    paper.poly(&on(&edge, 1.07), INK, 1.0).poly(&on(&edge, 1.0), PINK, 1.0);
+    for line in &lines {
+        paper.stroke(&on(line, 1.0), 0.07, 0.07, PENCILLED, 1.0);
+    }
+    paper.poly(&on(&corner, 1.0), PINK_HI, 1.0).stroke(
+        &on(&[corner[0], corner[2], corner[1], corner[0]], 1.0),
+        0.06,
+        0.06,
+        INK,
+        1.0,
+    );
     fx.cracks(c, 2.4, 6, 1.0, 0.45 * s.on(3.0, 3.9), s.seed);
 }
 
@@ -1903,8 +2388,12 @@ struct Toy {
     from: P,
 }
 
-const STEP: f64 = 1.9;
-const STRING: f64 = 3.7;
+/// How big those are that hang in it, how far they are from each other, and how long their strings are.
+const BEAD: f64 = 0.69;
+const STEP: f64 = 1.35;
+const STRING: f64 = 2.4;
+/// How far from its mat a ball hangs that is alone in it, so that the whole toy hangs round the mat.
+const ASIDE: f64 = 1.2;
 
 impl Toy {
     fn of(s: &Strike) -> Toy {
@@ -1930,13 +2419,21 @@ impl Toy {
             ball: None,
             struck: None,
         };
+        // (at least four hang in it)
         let mut row = vec![steel];
         let n = order.len();
         if n < 2 {
-            row.extend([steel, steel]);
+            row.push(steel);
+        }
+        // one that is alone in it hangs at the end, and flies; but one that is struck again soon, or is not to leave its place,
+        // has one more behind it, that flies, and comes back
+        let stays = |b: &Blow| b.shielded || (b.slot == 0 && b.popped) || (1..8).contains(&b.slot);
+        let stays = n == 1 && s.blows.iter().any(|b| b.ball == order[0].0 && stays(b));
+        if n < 2 && !stays {
+            row.push(steel);
         }
         for (i, &(ball, at, struck)) in order.iter().enumerate() {
-            if i > 0 && n < 4 {
+            if i > 0 && n < 3 {
                 row.push(steel);
             }
             let hit = s.blows.iter().find(|b| b.ball == ball).copied();
@@ -1956,14 +2453,20 @@ impl Toy {
                 struck,
             });
         }
+        if n == 0 || stays {
+            row.push(steel);
+        }
         // it hangs where the first one that bursts is at home, or round the middle of them all
         let wide = STEP * (row.len() - 1) as f64;
         let burst = (row.iter().enumerate())
             .filter_map(|(i, h)| Some((i, h.ball?)))
-            .filter(|(_, p)| p.gone.is_some() || n < 2)
+            .filter(|(_, p)| p.gone.is_some() || n == 1)
             .min_by(|a, b| a.1.gone.unwrap_or(99.0).total_cmp(&b.1.gone.unwrap_or(99.0)));
         let from = match burst {
-            Some((i, p)) => (p.c.0 - d * STEP * i as f64, p.c.1),
+            Some((i, p)) => {
+                let aside = if n == 1 && !stays { ASIDE } else { 0.0 };
+                (p.c.0 + d * (aside - STEP * i as f64), p.c.1)
+            }
             None => {
                 let k = 1.0 / n.max(1) as f64;
                 let c = (order.iter()).fold((0.0, 0.0), |c, o| (c.0 + k * o.1.0, c.1 + k * o.1.1));
@@ -1984,12 +2487,17 @@ impl Toy {
         (p.0, p.1 - STRING)
     }
 
+    /// The last one of steel.
+    fn last_steel(&self) -> Option<usize> {
+        (0..self.row.len()).rev().find(|&i| self.row[i].ball.is_none())
+    }
+
     /// The frame: one paperclip lying on its side, its two loops nearly as big as each other. `u` of its wire is there.
     fn frame(&self, fx: &mut Fx, u: f64) {
-        let (x0, x1) = (-1.55, STEP * (self.row.len() - 1) as f64 + 2.0);
-        let (top, foot) = (-STRING, 1.75);
-        let g = 0.72;
-        let r = 2.0;
+        let (x0, x1) = (-1.05, STEP * (self.row.len() - 1) as f64 + 1.5);
+        let (top, foot) = (-STRING, 1.15);
+        let g = 0.58;
+        let r = 1.5;
         let mut pts: Vec<P> = Vec::new();
         let arc = |c: P, a0: f64, r: f64| (0..=6).map(move |i| polar(c, a0 + 0.5 * PI * f64::from(i) / 6.0, r));
         pts.push((lerp(x0, x1, 0.52), top - g));
@@ -2008,9 +2516,9 @@ impl Toy {
             .map(|p| (self.from.0 + self.d * p.0, self.from.1 + p.1))
             .collect();
         let mut t = Tool::new(Place::page(LOW));
-        t.taper(&pts, 0.32, 0.32, INK)
+        t.taper(&pts, 0.25, 0.25, INK)
             .flat()
-            .taper(&pts, 0.23, 0.23, STEEL)
+            .taper(&pts, 0.17, 0.17, STEEL)
             .metal();
         fx.tool(t);
     }
@@ -2023,12 +2531,12 @@ fn lifted(s: &Strike) -> Col {
 
 /// A steel ball.
 fn steel(fx: &mut Fx, at: P3) {
-    let mut t = Tool::new(Place::facing(at, 0.0));
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(BEAD, BEAD));
     t.dot((0.0, 0.0), 1.0, INK)
         .flat()
-        .dot((0.0, 0.0), 0.92, hex(0x6a7490))
+        .dot((0.0, 0.0), 0.9, hex(0x6a7490))
         .flat()
-        .dot((-0.06, 0.08), 0.82, STEEL)
+        .dot((-0.06, 0.08), 0.8, STEEL)
         .flat()
         .oval((-0.05, -0.12), 0.66, 0.52, hex(0xa4aec6))
         .flat()
@@ -2039,8 +2547,8 @@ fn steel(fx: &mut Fx, at: P3) {
 
 /// The two strings from the frame at `hook` to what hangs at `at`.
 fn strings(fx: &mut Fx, hook: P, at: P) {
-    for x in [-0.42, 0.42] {
-        fx.pipe(LOW + 0.3, &[((hook.0 + x, hook.1), 0.06), (at, 0.06)], WHITE, 0.0);
+    for x in [-0.32, 0.32] {
+        fx.pipe(LOW + 0.3, &[((hook.0 + x, hook.1), 0.05), (at, 0.05)], WHITE, 0.0);
     }
 }
 
@@ -2073,8 +2581,9 @@ impl Swings {
             (s.blows.iter())
                 .filter(|q| Some(q.ball) == p.ball)
                 .map(|q| 0.5 * q.slot as f64)
-                .find(|&at| at > hit && at < 3.0)
+                .find(|&at| at > hit && at < 3.9)
         };
+        let alone = toy.row.iter().find_map(|h| h.ball);
         let fate = match toy.row[last].ball {
             Some(p) if p.gone.is_some_and(|g| g <= hit) => Fate::Bursts,
             Some(p) => match again(&p) {
@@ -2082,7 +2591,8 @@ impl Swings {
                 Some(z) => Fate::Back(z),
                 None => Fate::Back(BACK),
             },
-            None => Fate::Back(BACK),
+            // (the one behind a ball that is struck again is what strikes it)
+            None => Fate::Back(alone.as_ref().and_then(again).unwrap_or(BACK)),
         };
         let alive = |h: &&Hangs| h.ball.is_some_and(|p| p.gone.is_none());
         let empty = if toy.row.iter().any(|h| h.ball.is_some()) && !toy.row.iter().any(|h| alive(&h)) {
@@ -2104,8 +2614,8 @@ impl Swings {
             a += 0.62 * chaos * sin(12.0 * b + 2.3 * i as f64);
         }
         if i == 0 {
-            // drawn back, out of the picture; held; and let go
-            a -= 1.15 * eio(on(-2.45, -1.95)) * (1.0 - ei(on(-0.42, 0.0)));
+            // drawn back, as far as the picture goes; held, and a little further; and let go
+            a -= (DRAWN + 0.05 * eio(on(-1.2, -0.95))) * eio(on(-2.45, -1.95)) * (1.0 - ei(on(-0.42, 0.0)));
             // where the first one has burst it swings on, through the gap, to the next
             if n > 3 && toy.row[1].ball.is_some_and(|p| p.gone == Some(0.0)) {
                 a += 0.54 * bump(on(0.0, 1.0));
@@ -2139,10 +2649,13 @@ impl Swings {
         a + 0.04 * ring((b - struck) * 0.5, 9.0, 0.35) + 0.012 * sin(2.0 * t + i as f64)
     }
 
-    /// From which beat on the last steel ball flies into the gap, and winds itself round the frame.
-    fn winds(&self) -> Option<f64> {
+    /// From which beat on the last steel ball flies into the gap, and winds itself round the frame; one at the end of the row
+    /// does it at once, from the knock.
+    fn winds(&self, toy: &Toy) -> Option<f64> {
         self.empty.map(|g| {
-            if matches!(self.fate, Fate::Back(_)) {
+            if toy.last_steel() == Some(toy.row.len() - 1) && g <= self.hit {
+                g
+            } else if matches!(self.fate, Fate::Back(_)) {
                 g + 0.5
             } else {
                 g + 0.2
@@ -2151,6 +2664,9 @@ impl Swings {
     }
 }
 
+/// How far the first ball is drawn back.
+const DRAWN: f64 = 0.6;
+
 /// When the last one is back, if nothing else calls it.
 const BACK: f64 = 2.5;
 
@@ -2158,7 +2674,8 @@ const BACK: f64 = 2.5;
 /// how often its strings go round.
 fn winding(toy: &Toy, i: usize, u: f64) -> (P, P, f64) {
     let hook = toy.hook(i);
-    let bar = (hook.0 + toy.d * 2.3, hook.1 - 0.1);
+    let aside = if i + 1 == toy.row.len() { 0.0 } else { 1.7 };
+    let bar = (hook.0 + toy.d * aside, hook.1 - 0.1);
     let from = toy.rest(i);
     let (a0, r0) = (angle(bar, from), dist(bar, from));
     let v = u * (0.55 + 0.45 * u);
@@ -2200,7 +2717,7 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
             let way = if d > 0.0 { 0.0 } else { PI };
             let here = Blow {
                 at,
-                rim: polar(at, way, -1.0),
+                rim: polar(at, way, -BEAD),
                 way,
                 ..*q
             };
@@ -2218,8 +2735,8 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
                 continue;
             }
             // (the one next to the gap)
-            let next = (0..n).rev().find(|&j| toy.row[j].ball.is_none()) == Some(i);
-            if let Some(from) = swings.winds().filter(|&w| next && b >= w) {
+            let next = toy.last_steel() == Some(i);
+            if let Some(from) = swings.winds(&toy).filter(|&w| next && b >= w) {
                 let w = s.on(from, from + 1.35);
                 let (at, bar, round) = winding(&toy, i, w);
                 let dizzy = 0.25 * ring(s.since(from + 1.35), 1.6, 1.2);
@@ -2228,9 +2745,9 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
                 strings(fx, bar, at);
                 let mut t = Tool::new(Place::facing(up(bar, LOW + 0.35), 0.0));
                 for j in 0..4 {
-                    let x = 0.17 * (f64::from(j) - 1.5);
+                    let x = 0.15 * (f64::from(j) - 1.5);
                     if round > 0.5 * f64::from(j) + 0.2 {
-                        t.taper(&[(x - 0.05, -0.34), (x + 0.05, 0.34)], 0.07, 0.07, WHITE);
+                        t.taper(&[(x - 0.05, -0.27), (x + 0.05, 0.27)], 0.06, 0.06, WHITE);
                     }
                 }
                 fx.tool(t);
@@ -2246,9 +2763,13 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
             // its two strings hang there empty
             if b < 4.2 {
                 let v = b - p.gone.unwrap_or(0.0);
-                let l = 1.5 + 0.2 * ring(v * s.beat, 3.0, 0.8);
-                let end = polar(hook, 0.5 * PI - 0.5 * d * ring(v * s.beat, 1.4, 1.5), l);
-                strings(fx, hook, end);
+                let l = 1.1 + 0.15 * ring(v * s.beat, 3.0, 0.8);
+                let a = 0.5 * PI - 0.5 * d * ring(v * s.beat, 1.4, 1.5);
+                for (x, more) in [(-0.32, 0.0), (0.32, 0.15)] {
+                    let from = (hook.0 + x, hook.1);
+                    let end = polar(from, a + 0.25 * x, l + more);
+                    fx.pipe(LOW + 0.3, &[(from, 0.05), (end, 0.05)], WHITE, 0.0);
+                }
             }
             continue;
         }
@@ -2256,6 +2777,7 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
         let mut off_ = (at.0 - p.c.0, at.1 - p.c.1);
         let mut tied = true;
         let u = s.on(-3.4, -3.0);
+        let mut size = lerp(1.0, BEAD, u);
         if u < 1.0 {
             off_ = along((0.0, 0.0), off_, eio(u));
             off_.1 -= 1.6 * bump(u);
@@ -2268,7 +2790,9 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
         if home > 0.0 {
             off_ = along(off_, (0.0, 0.0), if b < 4.0 { ei(home) } else { eio(home) });
             off_.1 -= 0.8 * bump(home);
-            tied = false;
+            size = lerp(BEAD, 1.0, eio(home));
+            // (its strings stretch that far, until the toy itself goes)
+            tied = b < 4.0;
         }
         let at = (p.c.0 + off_.0, p.c.1 + off_.1);
         if tied {
@@ -2285,6 +2809,7 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
             fx,
             Pose {
                 off: off_,
+                size,
                 lift: 0.5 * f64::from(tied),
                 roll: -d * a.to_degrees(),
                 ..Pose::REST
@@ -2314,7 +2839,7 @@ fn rust(fx: &mut Fx, s: &Strike) {
 
 /// How the clicking balls hit, there where they hang.
 const CLACKS: Hit = Hit {
-    star: 0.9,
+    star: 0.75,
     jolt: 0.0,
     ..Hit::FULL
 };

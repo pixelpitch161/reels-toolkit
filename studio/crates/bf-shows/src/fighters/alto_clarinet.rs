@@ -3,34 +3,41 @@
 //! back rest, and it runs, scrapes and sits like a dog.
 //!
 //! - Ordinary, Take a seat (homing): a seat in green leather with cream piping gallops up and turns its seat to the enemy.
-//!   Three endings: the folding chair is so polite that it takes one step back, and in the end it sits down on the enemy;
-//!   the office chair screws the enemy up, turn by turn, till it falls over; the sofa swallows the enemy, and what comes
-//!   out first is somebody who has been in there for years.
-//! - LV2, FLAT PACK (trap): a long parcel lands on the enemy, who builds a chair out of it, beautifully, and sits down,
-//!   proud. One screw is left over. Then it all falls apart.
-//! - LV3, MUSICAL CHAIRS (big ring): they all trot round the ring of chairs. The enemy sits down first, in triumph; but the
-//!   music has not stopped. Then it does, and they all sit down: on the enemy. At last there are chairs enough, and the
-//!   alto clarinet tiptoes up to one; a potted plant sits there.
+//!   Three endings: the folding chair offers itself, is gone from under the enemy, laughs, and in the end sits down on it;
+//!   the office chair screws the enemy up, turn by turn, till its seat comes off the top of the screw; the sofa swallows the
+//!   enemy, and what comes out first is somebody who has been in there for years.
+//! - LV2, FLAT PACK (trap): a long cardboard parcel lands on the enemy, who builds a chair out of it, beautifully, and sits
+//!   down, proud. A leg gives way: still proud. One screw is left over. Then it all falls apart.
+//! - LV3, MUSICAL CHAIRS (big ring): four chairs, and four who trot round them: three printed notes and the enemy. The music
+//!   stops, there is a chair for everybody, and all three sit down on the enemy. One after another they notice. Then its own
+//!   chair is free at last; a potted plant sits down there.
 //! - LOW, WRONG ROW (every ball): the enemies sit in the cinema. It comes late, with popcorn, and squeezes past their knees
 //!   to the end of the row. No seat. And all the way back.
 
 use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
+    Act, Col, Fx, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wants, Wear, Worn,
+    hex, land, mix, up,
 };
 
 use super::parts::{CREAM, CREAM_LO, Eyes, STEEL, STEEL_LO};
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(take_a_seat),
+    ordinary: Act::new(take_a_seat).hit(Hit { dust: 0.0, ..Hit::FULL }), /*CAM*/
     lv2: Act::new(flat_pack).marks(assembly).cold(),
-    lv3: Act::new(musical_chairs).marks(footprints).cold(),
-    low: Act::new(wrong_row).marks(spilt).keeps(souvenir).cold(),
+    lv3: Act::new(musical_chairs)
+        .marks(footprints)
+        .cold()
+        .camera(Wants::Foes(2.5), -3.5, -0.5),
+    low: Act::new(wrong_row)
+        .marks(spilt)
+        .keeps(souvenir)
+        .cold()
+        .hit(Hit { star: 0.0, ..Hit::FULL }),
     wears: Some(falls_apart),
     ..Show::STUB
 };
@@ -143,12 +150,18 @@ impl You {
         }
     }
 
-    /// Its eyes, on it as it stands by `pose`.
+    /// Its eyes, on it as it stands by `pose`; upright, however it is rolled.
     fn eyes(&self, fx: &mut Fx, b: f64, pose: &Pose, eyes: Eyes) {
-        if self.here(b) && pose.size > 0.3 {
+        self.eyes_at(fx, b, pose, eyes, 0.0);
+    }
+
+    /// The same, leaning over by `roll` (radians, clockwise).
+    fn eyes_at(&self, fx: &mut Fx, b: f64, pose: &Pose, eyes: Eyes, roll: f64) {
+        // (not on a glass that is bursting)
+        if self.here(b) && (b < self.gone - 0.02 || self.pops()) && pose.size > 0.3 {
             let at = (self.c.0 + pose.off.0, self.c.1 + pose.off.1);
             let k = pose.size * (1.0 + 0.075 * pose.lift.max(0.0));
-            eyes.draw(fx, up(at, MID + 0.3), k, 0.0);
+            eyes.draw(fx, up(at, MID + 0.3), k, roll);
         }
     }
 }
@@ -182,9 +195,10 @@ fn claps(fx: &mut Fx, s: &Strike, beats: &[f64]) {
 
 // ---- TAKE A SEAT
 
-/// It leaves the shooter, it is there, it turns its seat to you.
+/// It leaves the shooter, and it is there; the polite one earlier, for you are to sit a while.
 const LEAVES: f64 = -2.5;
 const COMES: f64 = -1.2;
+const COMES_SOON: f64 = -1.6;
 
 /// A seat runs up on its own legs and offers itself.
 fn take_a_seat(fx: &mut Fx, s: &Strike) {
@@ -198,10 +212,11 @@ fn take_a_seat(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Where a seat is on its way at the beat `b`: from beside the shooter to `to`, and how far (0 to 1).
-fn runs(s: &Strike, to: P, b: f64) -> (P, f64) {
+/// Where a seat that is there at the beat `there` is on its way at the beat `b`: from beside the shooter to `to`, and how
+/// far (0 to 1).
+fn runs(s: &Strike, to: P, there: f64, b: f64) -> (P, f64) {
     let from = (s.me.0 + 2.7 * s.dir(), s.me.1 + 0.2);
-    let u = seg(b, LEAVES, COMES);
+    let u = seg(b, LEAVES, there);
     let Some(shot) = s.shots.first() else {
         return (along(from, to, eio(u)), u);
     };
@@ -237,6 +252,8 @@ struct Folding {
     sits: f64,
 }
 
+/// You sit on it.
+const SITS: f64 = -1.0;
 /// How far its feet are below its seat.
 const LEGS: f64 = 1.75;
 /// Where its feet are as it stands.
@@ -324,16 +341,17 @@ fn scrapes(s: &Strike) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// THE POLITE CHAIR: you sit down, it takes one step back. You stay on the floor, on purpose; so it sits down on you.
+/// THE POLITE CHAIR: you sit down, it is gone from under you, and laughs. You stay on the floor, on purpose; so it sits
+/// down on you.
 fn polite(fx: &mut Fx, s: &Strike, you: &You) {
     let (d, b, c) = (s.dir(), s.b, you.c);
     // where its seat is as it stands on the ground beside the ball, `x` toward the enemy from the ball's middle
     let stand = |x: f64| (c.0 + d * x, c.1 + 1.0 - LEGS);
-    let side_step = -2.35;
+    let aside = -2.95;
     let mut chair = Folding::at(stand(-2.9), d);
-    if b < -1.0 {
+    if b < COMES_SOON {
         // it stands there, scrapes, and is off, its head first
-        let (p, u) = runs(s, stand(-2.9), b);
+        let (p, u) = runs(s, stand(-2.9), COMES_SOON, b);
         chair.at = p;
         chair.faces = -d;
         if u <= 0.0 {
@@ -354,8 +372,8 @@ fn polite(fx: &mut Fx, s: &Strike, you: &You) {
             chair.roll = -d * rock;
             (chair.neck, chair.nod) = (-0.35 - 0.25 * rock, 0.3 + 0.8 * rock);
             for i in 0..4 {
-                let b0 = lerp(LEAVES, COMES, f64::from(i) / 4.0);
-                let (p, _) = runs(s, stand(-2.9), b0);
+                let b0 = lerp(LEAVES, COMES_SOON, f64::from(i) / 4.0);
+                let (p, _) = runs(s, stand(-2.9), COMES_SOON, b0);
                 fx.puff(
                     up((p.0, p.1 + 1.7), LOW),
                     0.55,
@@ -372,40 +390,56 @@ fn polite(fx: &mut Fx, s: &Strike, you: &You) {
     if b < 0.0 {
         fx.no_ring();
         // round it turns, and in under you
-        let turned = eio(s.on(-1.0, -0.8));
+        let turned = eio(s.on(COMES_SOON, -1.4));
         chair.faces = -d * cos(PI * turned);
-        let x = lerp(-2.9, 0.0, eio(s.on(-0.95, -0.72)));
-        let x = lerp(x, side_step, eo(s.on(-0.24, -0.05)));
+        let x = lerp(-2.9, 0.0, eio(s.on(-1.5, -1.26)));
+        let pulls = s.on(-0.25, -0.03);
+        let x = lerp(x, aside, eo(pulls));
         if you.domed || you.ball.is_none() {
             // (nobody comes out of a dome: it runs into it)
             chair.at = stand(lerp(-3.4, -2.9, ei(s.on(-0.4, 0.0))));
         } else {
             chair.at = stand(x);
-            chair.nod = 0.35 * bump(s.on(-0.75, -0.4));
-            let hop = seg(b, -1.0, -0.74);
-            let sat = (0.0, -LEGS - 0.42);
+            // (it nods: please)
+            chair.nod = 0.35 * bump(s.on(-0.85, -0.5));
+            chair.roll = -0.22 * d * bump(pulls);
+            let hop = s.on(-1.32, SITS);
+            let high = -LEGS - 0.42;
             let falls = ei(s.on(-0.13, 0.0));
+            let age = s.since(SITS);
             let mut pose = Pose {
-                off: (0.0, sat.1 * eo(hop) * (1.0 - falls) - 0.9 * bump(hop)),
-                squash: -0.2 * fade(s.since(-0.74), 0.16) + 0.16 * s.on(-0.13, 0.0),
+                off: (0.0, high * eo(hop) * (1.0 - falls) - 0.8 * bump(hop)),
+                squash: -0.2 * fade(age, 0.16) + 0.16 * s.on(-0.13, 0.0),
                 way: PI / 2.0,
+                // (it settles down on it, left and right)
+                roll: 9.0 * sin(TAU * 1.5 * (b - SITS)) * s.on(SITS, SITS + 0.1) * (1.0 - s.on(-0.45, -0.3)),
                 ..Pose::REST
             };
-            pose.off.1 += 0.18 * fade(s.since(-0.74), 0.16);
+            pose.off.1 += 0.18 * fade(age, 0.16);
             you.pose(fx, b, pose);
-            // (it hangs in the air a moment, as one does)
-            if b > -0.3 {
-                let eyes = Eyes {
+            // a chair, for it! And then it hangs in the air a moment, as one does
+            let blink = 1.0 - bump(s.on(-0.8, -0.68));
+            let eyes = if b > -0.24 {
+                Eyes {
                     wide: 1.3,
                     ..Eyes::to((0.0, -1.0), you.lid)
-                };
+                }
+            } else if b > SITS {
+                Eyes {
+                    open: blink,
+                    wide: 1.1,
+                    ..Eyes::to((0.0, 0.15), you.lid)
+                }
+            } else {
+                Eyes::to((-d, -0.4), you.lid)
+            };
+            if b > COMES_SOON + 0.1 {
                 you.eyes(fx, b, &pose, eyes);
-            } else if b > -0.7 {
-                let eyes = Eyes {
-                    open: 0.0,
-                    ..Eyes::to((0.0, 0.0), you.lid)
-                };
-                you.eyes(fx, b, &pose, eyes);
+            }
+            if pulls > 0.0 {
+                let from = stand(aside + 1.6);
+                let way = if d > 0.0 { PI } else { 0.0 };
+                fx.streaks(up((from.0, from.1 + 0.4), LOW), way, 2.6, 1.6, WHITE, 0.9);
             }
         }
         chair.draw(fx);
@@ -422,18 +456,27 @@ fn polite(fx: &mut Fx, s: &Strike, you: &You) {
         }
     } else if !offered {
         // nobody there: its seat stays out for a while, then it sits down there itself
-        chair.at = stand(side_step);
+        chair.at = stand(aside);
         let look = eio(s.on(0.4, 0.8)) * (1.0 - s.on(1.0, 1.1));
         (chair.neck, chair.nod) = (0.35 * look, 0.7 * look);
         chair.nod += 0.12 * sin(TAU * 2.0 * b) * look;
     } else {
-        chair.at = stand(side_step - 0.45 * eo(s.on(0.5, 0.75)));
-        // who, me? it looks at the sky, one foot drawing rings on the floor
-        let away = eio(s.on(0.75, 1.0)) * (1.0 - eio(s.on(1.75, 2.0)));
-        (chair.neck, chair.nod) = (-0.42 * away, -0.7 * away);
-        chair.roll = 0.05 * away * d * sin(TAU * b);
-        chair.feet[0].0 += 0.35 * away * (0.6 + 0.4 * sin(TAU * b));
-        chair.feet[0].1 += 0.12 * away * (1.0 + cos(TAU * b));
+        chair.at = stand(aside);
+        // it cannot help it: it holds its sides, and its back rest rattles
+        let laughs = s.on(0.45, 0.55) * (1.0 - s.on(1.45, 1.7));
+        let ha = sin(TAU * 3.0 * b + 1.1);
+        chair.at.1 -= 0.16 * laughs * ha.abs();
+        chair.roll = 0.07 * laughs * ha * d;
+        (chair.neck, chair.nod) = (0.12 * laughs, laughs * (0.45 * ha - 0.1));
+        if laughs > 0.3 {
+            let head = (chair.at.0 - 0.85 * d, chair.at.1 - 1.75);
+            for (far, a) in [(1.0, -0.75 * PI), (1.0, -0.2 * PI)] {
+                let r = far + 0.12 * ha;
+                fx.arc3(up(head, MID + 0.6), r, a - 0.35, a + 0.35, 0.09, WHITE, 1.0);
+            }
+        }
+        chair.feet[1].1 += 0.3 * laughs * ha.max(0.0);
+        chair.feet[0].1 += 0.3 * laughs * (-ha).max(0.0);
         // and then down at you
         let down = eio(s.on(1.8, 2.05)) * (1.0 - s.on(2.5, 2.6));
         (chair.neck, chair.nod) = (chair.neck + 0.45 * down, chair.nod + 0.75 * down);
@@ -518,14 +561,15 @@ struct Office {
     lean: f64,
 }
 
-/// How long the whole screw is.
-const SCREW: f64 = 2.9;
+/// How long the whole screw is, and how much bigger the seat is up there, near us.
+const SCREW: f64 = 4.0;
+const NEARER: f64 = 0.6;
 
 impl Office {
     /// Where its seat is, and how big there.
     fn top(&self) -> (P, f64) {
         let (x, y) = (self.out * sin(self.lean), self.out * cos(self.lean));
-        ((self.foot.0 + x, self.foot.1 - y), 1.0 + 0.3 * self.out / SCREW)
+        ((self.foot.0 + x, self.foot.1 - y), 1.0 + NEARER * self.out / SCREW)
     }
 
     /// The star on its castors, and the screw standing up out of it to `top`.
@@ -546,16 +590,24 @@ impl Office {
         }
         // its thread runs up as it turns
         let mut t = Tool::new(Place::along(up(self.foot, LOW), angle(self.foot, top)));
-        t.rod((0.0, 0.0), (long, 0.0), 0.32, STEEL).metal();
+        t.rod((0.0, 0.0), (long, 0.0), 0.4, STEEL).metal();
         let n = (long / 0.42) as i32;
         let turned = (self.seat / TAU).rem_euclid(1.0);
         for i in 0..=n {
             let x = 0.42 * (f64::from(i) + turned);
             if x < long - 0.1 {
-                t.rod((x - 0.1, -0.27), (x + 0.1, 0.27), 0.07, RUBBER).flat();
+                t.rod((x - 0.1, -0.35), (x + 0.1, 0.35), 0.075, RUBBER).flat();
             }
         }
         fx.tool(t);
+    }
+
+    /// The shadow of its seat on the page: the higher that is, the farther off it lies, and the paler.
+    fn shadow(&self, fx: &mut Fx, d: f64) {
+        let u = (self.out / SCREW).clamp(0.0, 1.0);
+        let at = (self.foot.0 + d * 3.0 * u, self.foot.1 + 0.35 * u);
+        fx.paper()
+            .oval(at, 1.5 + 0.5 * u, 1.45 + 0.1 * u, 0.0, INK, lerp(0.6, 0.22, u));
     }
 
     /// Its seat, round `at`, `k` big, at the height `h`: the cushion, two arms and the back rest bent round it.
@@ -563,12 +615,7 @@ impl Office {
         let on = Place::facing(up(at, h), self.seat).scaled(k, k);
         let mut t = Tool::new(on);
         for x in [-1.0, 1.0] {
-            t.rod((1.25 * x, 0.2), (1.66 * x, 0.2), 0.14, STEEL).taper(
-                &[(1.66 * x, 0.7), (1.66 * x, -0.8)],
-                0.25,
-                0.25,
-                RUBBER,
-            );
+            t.taper(&[(1.5 * x, 0.7), (1.5 * x, -0.8)], 0.22, 0.22, RUBBER);
         }
         fx.tool(t);
         let mut t = Tool::new(on);
@@ -612,7 +659,7 @@ fn office(fx: &mut Fx, s: &Strike, you: &You) {
     let rides = !you.domed && you.ball.is_some();
     let stays = rides && !you.pops();
     if b < 0.0 {
-        let (p, u) = runs(s, gate, b);
+        let (p, u) = runs(s, gate, COMES, b);
         // it scrapes with its castors, whirls over, and turns to you; a run-up, and
         let k = scrapes(s);
         chair.foot = (p.0 - 0.4 * d * k, p.1);
@@ -636,7 +683,7 @@ fn office(fx: &mut Fx, s: &Strike, you: &You) {
         }
         for i in 0..4 {
             let b0 = lerp(LEAVES, COMES, f64::from(i) / 4.0);
-            let (p, _) = runs(s, gate, b0);
+            let (p, _) = runs(s, gate, COMES, b0);
             fx.puff(
                 up((p.0, p.1 + 1.2), LOW - 0.2),
                 0.55,
@@ -668,74 +715,102 @@ fn office(fx: &mut Fx, s: &Strike, you: &You) {
     chair.seat = behind + d * turns * TAU * (0.35 * u + 0.65 * eio(u));
     chair.star = 1.6 * PI;
     // (its foot goes a little down the page, so that there is room above it)
-    chair.foot = (c.0 + 0.42 * d * (1.0 - eo(s.on(0.1, 0.5))), c.1 + 0.8 * u);
+    chair.foot = (c.0 + 0.42 * d * (1.0 - eo(s.on(0.1, 0.5))), c.1 + 2.45 * u);
     chair.out = SCREW * eio(u);
     if !stays {
-        // nobody on it: it goes up all the same, looks round, and comes down again, pfff
-        let sinks = ei(s.on(1.22, 1.5));
+        // nobody on it: round it goes and up all the same, a wobble, and off the top of its screw comes the seat, and flops
+        // down beside it; the screw has noticed nothing and turns on
+        let off_ = s.on(1.26, 1.5);
         let age = s.since(1.5);
-        chair.out = SCREW * (1.0 - sinks) * eio(u) + 0.25 * ring(age, 3.0, 0.4).max(0.0);
-        chair.lean = 0.1 * bump(s.on(0.95, 1.3)) * d;
-        let (at, k) = chair.top();
-        chair.foot(fx, at);
-        chair.seat(fx, at, k * (1.0 - 0.08 * fade(age, 0.3)), LOW + 0.2);
-        fx.dust(c, 2.6, seg(age, 0.0, 0.5), s.seed + 21);
+        chair.foot.1 = c.1 + 1.6 * u;
+        chair.out = 0.8 * SCREW * eio(u);
+        chair.lean = 0.1 * d * sin(TAU * 2.0 * (b - 1.0)) * bump(s.on(1.0, 1.3)) + 0.06 * ring(s.since(1.26), 2.5, 0.8);
+        let (top, big) = chair.top();
+        let mut screw = chair;
+        screw.seat += d * TAU * 1.5 * eo(s.on(1.26, 2.4));
+        if off_ <= 0.0 {
+            chair.shadow(fx, d);
+        }
+        screw.foot(fx, top);
+        // (it lies there leaning on the foot, on the side it came from)
+        let lies = (c.0 - 2.3 * d, c.1 + 0.9);
+        let mut at = along(top, lies, 0.45 * off_ + 0.55 * off_ * off_);
+        at.1 -= 0.9 * bump(off_) + 0.3 * bump(seg(age, 0.0, 0.2));
+        chair.seat += -d * (0.9 * eo(off_) + 0.12 * ring(age, 3.0, 0.5));
+        chair.seat(fx, at, lerp(big, 0.95, ei(off_)), LOW + 0.2);
+        if age > 0.0 {
+            fx.dust((lies.0, lies.1 + 0.8), 2.2, seg(age, 0.0, 0.5), s.seed + 21);
+        }
         return;
     }
     // a wobble; and over: the foot shoots out from under it, and where it stood you come down
     let sways = s.on(2.45, 2.75);
     chair.lean = 0.12 * sin(TAU * 2.2 * (b - 2.45)) * sways * (1.0 - s.on(2.78, 2.8));
-    let tips = ei(s.on(2.72, falls));
+    // off the top of the screw comes the seat, with you: the foot shoots away one way, and for a moment you hang there
+    let slides = eo(s.on(2.58, 2.76));
+    let tips = ei(s.on(2.78, falls));
     let after = s.since(falls);
     let (mut at, mut k) = chair.top();
-    if tips <= 0.0 {
+    if slides <= 0.0 {
+        chair.shadow(fx, d);
         chair.foot(fx, at);
         chair.seat(fx, at, k, LOW + 0.2);
     } else {
-        chair.lean = lerp(chair.lean, d * 0.62 * PI, tips);
         let rolls = eio(s.on(3.05, 3.9));
-        chair.foot = (c.0 - d * (2.7 * tips + 1.5 * rolls), c.1 + lerp(0.8, 0.55, tips));
-        chair.star = 1.6 * PI - d * (1.2 * tips + 2.4 * rolls);
-        // (the seat has come off its screw: it hops once and lies there on its back)
-        let hops = seg(after, 0.0, 0.32);
-        chair.out = SCREW * lerp(1.0, 0.45, tips);
+        chair.lean = lerp(lerp(chair.lean, 0.12 * d, slides), 0.62 * PI * d, tips);
+        chair.foot = (
+            c.0 - d * (lerp(2.35 * slides, 2.7, tips) + 1.5 * rolls),
+            c.1 + lerp(lerp(2.45, 2.2, slides), 0.55, tips),
+        );
+        chair.star = 1.6 * PI - d * (0.6 * slides + 0.6 * tips + 2.4 * rolls);
+        chair.out = SCREW * lerp(lerp(1.0, 0.95, slides), 0.45, tips);
         let screw = chair.top().0;
+        // (what is up in the air has its shadow on the page)
+        let under = (c.0 + d * lerp(2.6, 0.4, tips), c.1 + 0.8);
+        fx.paper()
+            .oval(under, 1.9, 1.5, 0.0, INK, 0.3 * slides * (1.0 - s.on(2.95, falls)));
         chair.foot(
             fx,
             along(screw, (chair.foot.0, chair.foot.1 - 1.35), eo(s.on(3.0, 3.3))),
         );
-        at = along(at, (c.0 + 0.4 * d, c.1 - 0.2), tips);
+        // the seat hangs, falls, hops once and lies there on its back
+        let hops = seg(after, 0.0, 0.32);
+        let hangs = (c.0 + 1.1 * d, c.1 - 1.3 + 0.12 * s.on(2.7, 2.78));
+        at = along(along(at, hangs, slides), (c.0 + 0.4 * d, c.1 - 0.2), tips);
         at = (at.0 + 2.5 * d * eo(hops), at.1 + 0.9 * eo(hops) - 1.1 * bump(hops));
-        k = lerp(k, 0.92, tips);
+        k = lerp(lerp(k, 1.42, slides), 0.92, tips);
         let mut seat = chair;
-        seat.seat = chair.seat + d * (1.0 * tips + 1.3 * eo(hops));
-        seat.seat(fx, at, k, LOW);
+        seat.seat = chair.seat + d * (1.35 * slides - 0.3 * tips + 1.3 * eo(hops));
+        seat.seat(fx, at, k, LOW + 0.2);
     }
     if !you.here(b) {
         return;
     }
-    let (top, big) = chair_ride(&chair, c, k, tips, at);
+    // on its seat, and as that falls down to your own place
+    let top = along(at, c, tips);
     let mut pose = Pose {
         off: (top.0 - c.0, top.1 - c.1),
-        size: big,
+        size: lerp(k, 1.0, tips),
         roll: (chair.seat - behind).to_degrees(),
         ..Pose::REST
     };
-    if tips > 0.0 {
-        pose.roll = 200.0 * d * tips * (1.0 - s.on(falls, falls + 0.1));
+    if slides > 0.0 {
+        pose.roll = d * (30.0 * slides + 170.0 * tips) * (1.0 - s.on(falls, falls + 0.1));
         if b >= falls {
             pose = flat(0.4 * (1.0 - eo(seg(after, 0.1, 0.4))) + 0.12 * ring(after, 3.0, 0.6));
         }
     }
     you.pose(fx, b, pose);
-    if b > 2.35 && b < 2.95 {
-        // eye to eye with whoever is watching
-        let look = (0.5 * sin(TAU * 1.1 * (b - 2.45)) * sways, 0.0);
-        let eyes = Eyes {
-            wide: 1.2,
-            ..Eyes::to(look, you.lid)
-        };
-        you.eyes(fx, b, &pose, eyes);
+    let on = up((c.0 + pose.off.0, c.1 + pose.off.1), MID + 0.3);
+    if b > 0.95 && b < (falls + 0.25).min(you.gone - 0.02) {
+        // it goes round in its eyes too
+        dizzy(
+            fx,
+            on,
+            pose.size,
+            d * 2.2 * TAU * b.min(falls),
+            pose.roll.to_radians() * f64::from(b < 2.4),
+        );
     } else if b >= falls + 0.25 {
         // it looks after the foot, which goes home by itself
         you.eyes(
@@ -748,17 +823,25 @@ fn office(fx: &mut Fx, s: &Strike, you: &You) {
             },
         );
     }
-    fx.dust((c.0, c.1 + 0.6), 2.2, seg(after, 0.0, 0.5), s.seed + 22);
+    if after > 0.0 {
+        fx.dust((c.0, c.1 + 0.6), 2.2, seg(after, 0.0, 0.5), s.seed + 22);
+    }
 }
 
-/// Where who sits on the chair is, and how big: on its seat, and as it tips (`tips`) down to its own place.
-fn chair_ride(chair: &Office, c: P, k: f64, tips: f64, at: P) -> (P, f64) {
-    if tips <= 0.0 {
-        let (top, _) = chair.top();
-        (top, k)
-    } else {
-        (along(at, c, tips), lerp(1.3, 1.0, tips))
+/// The eyes of a ball that has been turned too often, on the ball `r` in radius round `at`: two spirals, turned by `turned`
+/// (radians); the ball is rolled by `roll`.
+fn dizzy(fx: &mut Fx, at: P3, r: f64, turned: f64, roll: f64) {
+    let mut t = Tool::new(Place::facing(at, roll).scaled(r, r));
+    for x in [-0.42, 0.42] {
+        let c = (x, 0.12);
+        t.dot(c, 0.4, WHITE).flat();
+        let coil: Vec<P> = (0..=18)
+            .map(|i| f64::from(i) / 18.0)
+            .map(|u| polar(c, turned + 1.7 * TAU * u, 0.04 + 0.27 * u))
+            .collect();
+        t.taper(&coil, 0.05, 0.06, INK).flat();
     }
+    fx.tool(t);
 }
 
 /// The sofa, seen from the front. On its own page the middle of its two seat cushions is a little below 0, its feet 1.85
@@ -863,45 +946,108 @@ impl Sofa {
 const FLUFF: Col = hex(0xcfcadb);
 const FLUFF_LO: Col = hex(0x9a94ab);
 
-/// Tufts of fluff round a ball at `at`, `r` in radius: all round it and, `over` it, some on its brow.
-fn fluff(fx: &mut Fx, at: P3, r: f64, turned: f64, over: bool) {
-    let mut t = Tool::new(Place::facing(at, turned).scaled(r, r));
-    let n = if over { 5 } else { 12 };
-    for i in 0..n {
-        let i_ = i as f64;
-        let (a, far) = if over {
-            (PI * (0.22 + 0.14 * i_), 0.92)
-        } else {
-            (TAU * i_ / 12.0, 1.0)
-        };
-        let size = [0.34, 0.24, 0.3, 0.22][i % 4];
-        t.dot(
-            polar((0.0, 0.0), a, far),
-            size,
-            if i % 2 == 0 { FLUFF } else { FLUFF_LO },
+/// A tuft of lint that hangs on at `foot` and grows toward `a`, `r` long: a few lumps, no two of a size, that bend over to
+/// one side, and loose threads out of them. `odd` picks which side.
+fn tuft(t: &mut Tool, foot: P, a: f64, r: f64, odd: usize, col: Col) {
+    let bend: f64 = if odd.is_multiple_of(2) { 0.55 } else { -0.6 };
+    for (at, far, long) in [(-0.7, 0.5, 0.95), (0.35, 0.75, 1.25)] {
+        let at = a + at * bend.signum();
+        t.taper(
+            &[
+                polar(foot, at, 0.3 * r),
+                polar(foot, at + 0.1 * bend, far * r),
+                polar(foot, at + 0.75 * bend, long * r),
+            ],
+            0.1,
+            0.035,
+            col,
         );
+    }
+    for (at, far, big) in [(-1.3, 0.42, 0.3), (0.0, 0.2, 0.5), (0.45, 0.6, 0.38), (1.3, 0.85, 0.24)] {
+        t.dot(polar(foot, a + at * bend, far * r), big * r, col);
+    }
+}
+
+/// Lint on a ball at `at`, `r` in radius: at its sides and its foot, or, `over` it, on its brow.
+fn fluff(fx: &mut Fx, at: P3, r: f64, over: bool) {
+    // the angle it grows at, how far out its foot is, how long it is
+    const ROUND: [(f64, f64, f64); 4] = [(3.4, 0.75, 0.95), (4.3, 0.85, 0.6), (5.6, 0.8, 0.8), (0.1, 0.8, 0.6)];
+    const BROW: [(f64, f64, f64); 2] = [(2.1, 0.75, 0.85), (0.95, 0.85, 0.55)];
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(r, r));
+    for (i, &(a, far, long)) in if over { &BROW[..] } else { &ROUND[..] }.iter().enumerate() {
+        let col = if i % 2 == 0 { FLUFF } else { FLUFF_LO };
+        tuft(&mut t, polar((0.0, 0.0), a, far), a, long, i, col);
     }
     fx.tool(t);
 }
 
-/// The stranger: a ball nobody knows any more, grey all over, that has been in the sofa for years.
+/// The glass of the stranger, where it is clean; and the dust on the rest of it.
+const GLASS: Col = hex(0xffc814);
+const DUST: Col = hex(0xa7a2b5);
+
+/// The stranger: a ball nobody knows any more that has been in the sofa for years. A third of its glass has been rubbed
+/// clean between the cushions; on the rest is grey dust with a torn edge, and lint hangs on that side only.
 fn stranger(fx: &mut Fx, at: P3, eyes: Eyes) {
-    fluff(fx, at, 1.0, 0.0, false);
     let mut t = Tool::new(Place::facing(at, 0.0));
-    t.dot((0.0, 0.0), 1.0, hex(0xa7a2b5));
-    for (x, y, r) in [
-        (-0.6, -0.45, 0.26),
-        (0.55, -0.5, 0.32),
-        (0.05, -0.72, 0.24),
-        (0.7, 0.35, 0.2),
-    ] {
+    for (i, (a, far, long)) in [(3.0, 0.7, 0.75), (3.75, 0.72, 1.1), (4.75, 0.85, 0.6)]
+        .into_iter()
+        .enumerate()
+    {
+        let col = if i % 2 == 0 { FLUFF_LO } else { FLUFF };
+        tuft(&mut t, polar((0.0, 0.0), a, far), a, long, i, col);
+    }
+    t.dot((0.0, 0.0), 1.0, GLASS);
+    // the dust: round its left and its foot, and across the glass its torn edge
+    let rim = (0..=14).map(|i| polar((0.0, 0.0), 1.75 + 3.4 * f64::from(i) / 14.0, 0.99));
+    let torn = [
+        (0.5, -0.62),
+        (0.12, -0.6),
+        (0.2, -0.32),
+        (-0.08, -0.2),
+        (0.06, 0.1),
+        (-0.1, 0.34),
+        (0.08, 0.56),
+        (-0.16, 0.7),
+    ];
+    t.slab(&rim.chain(torn).collect::<Vec<_>>(), DUST).flat();
+    for (x, y, r) in [(-0.66, -0.36, 0.22), (-0.12, -0.74, 0.18)] {
         t.dot((x, y), r, FLUFF).flat();
     }
-    // a cobweb of one thread, and a tuft that stands up
-    t.taper(&[(-0.1, 0.95), (0.05, 1.4), (0.4, 1.55)], 0.12, 0.08, FLUFF)
-        .taper(&[(-0.15, 0.95), (-0.4, 1.35)], 0.12, 0.07, FLUFF_LO);
+    t.taper(&[(0.42, 0.78), (0.64, 0.6), (0.78, 0.36)], 0.07, 0.05, WHITE)
+        .flat();
+    // (and a lump of it lies askew on its head)
+    tuft(&mut t, (-0.4, 0.72), 1.9, 0.72, 0, FLUFF);
     fx.tool(t);
     eyes.draw(fx, at, 1.0, 0.0);
+}
+
+/// A coin with nothing on it but a shine, `k` big, seen from its edge as it `spins` (1 to -1).
+fn coin(fx: &mut Fx, at: P3, k: f64, spins: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(k * spins.abs().max(0.2), k));
+    // its edge, which is notched; its rim, and the ring on its face
+    t.dot((0.09, -0.08), 0.62, hex(0x9a5c08)).flat();
+    for i in 0..5 {
+        let a = -1.35 + 0.42 * f64::from(i);
+        t.rod(
+            polar((0.0, 0.0), a, 0.56),
+            polar((0.09, -0.08), a, 0.58),
+            0.035,
+            hex(0xffd84a),
+        )
+        .flat();
+    }
+    t.dot((0.0, 0.0), 0.6, hex(0xffc62e))
+        .flat()
+        .dot((0.0, 0.0), 0.46, hex(0xb87410))
+        .flat()
+        .dot((0.0, 0.0), 0.39, hex(0xffd95c))
+        .flat()
+        .taper(&[(-0.24, 0.0), (-0.14, 0.18), (0.04, 0.25)], 0.07, 0.05, WHITE)
+        .flat();
+    fx.tool(t);
 }
 
 /// THE SOFA: it swallows you between its cushions. A lump left, a lump right; and out comes a ball, but it is not you.
@@ -912,7 +1058,7 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
     let gate = (c.0 - 4.4 * d, c.1 - 0.4);
     let mut it = Sofa::at(home);
     if b < 0.0 {
-        let (p, u) = runs(s, gate, b);
+        let (p, u) = runs(s, gate, COMES, b);
         it.at = p;
         it.k = lerp(0.62, 1.0, eio(u));
         let k = scrapes(s);
@@ -931,7 +1077,7 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
         }
         for i in 0..5 {
             let b0 = lerp(LEAVES, COMES, f64::from(i) / 5.0);
-            let (p, _) = runs(s, gate, b0);
+            let (p, _) = runs(s, gate, COMES, b0);
             for x in [-1.6, 1.6] {
                 fx.puff(
                     up((p.0 + x, p.1 + 1.5), LOW - 0.2),
@@ -979,7 +1125,7 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
     it.fat = 0.2 * fade(s.age, 0.35) + 0.12 * fade(s.since(0.5), 0.3);
     let stays = !you.pops() && you.ball.is_some();
     // when the stranger comes out, and when it is gone again
-    let (out, back) = if stays { (2.0, 2.55) } else { (1.0, 1.75) };
+    let (out, back) = if stays { (2.0, 2.55) } else { (0.9, 1.3) };
     if stays {
         let lump = |b0: f64| bump(s.on(b0 - 0.12, b0 + 0.5));
         it.lump = if b < 1.42 { (-1.0, lump(1.0)) } else { (1.0, lump(1.5)) };
@@ -989,6 +1135,12 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
     if rises > 0.0 {
         it.gapes = 0.35 * rises.min(1.0);
         it.fat += 0.1 * fade(s.since(out), 0.3) + 0.1 * fade(s.since(back + 0.2), 0.3);
+    }
+    // nobody else in there: a hiccup, and up comes a coin
+    let burps = s.on(1.5, 2.0);
+    if !stays && b > 1.4 {
+        it.gapes = 0.3 * bump(s.on(1.4, 1.75));
+        it.fat += 0.16 * bump(s.on(1.38, 1.62)) + 0.06 * fade(s.since(2.0), 0.25);
     }
     // it heaves, and coughs you up; it is thrown back itself
     let heaves = s.on(2.72, 2.9);
@@ -1009,19 +1161,27 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
         let look = if stays {
             (-d * (1.0 - sees), 0.0)
         } else {
-            (if b < out + 0.45 { -1.0 } else { 1.0 } * (1.0 - sees), 0.0)
+            (-1.0 + sees, 0.0)
         };
         let eyes = Eyes {
             open: lerp(0.45 * blink, 1.0, sees),
             wide: 1.0 + 0.35 * sees,
             ..Eyes::to(look, FLUFF_LO)
         };
-        stranger(fx, up((it.at.0, it.at.1 + 0.9 - 1.75 * rises), LOW + 0.2), eyes);
+        stranger(fx, up((it.at.0, it.at.1 + 0.9 - 2.05 * rises), LOW + 0.2), eyes);
     }
     if coughed {
         it.front(fx, LOW + 0.3);
     } else {
         it.front(fx, MID + 0.4);
+    }
+    if !stays && burps > 0.0 {
+        let rest = (it.at.0 - 1.3, it.at.1 - 0.02);
+        let mut p = along((it.at.0, it.at.1 + 0.3), rest, burps);
+        p.1 -= 2.3 * bump(burps);
+        let spins = if burps < 1.0 { cos(TAU * 1.5 * burps) } else { 1.0 };
+        let k = 1.0 - ei(s.on(3.95, 4.35));
+        coin(fx, up(p, MID + 0.9), k, spins);
     }
     if !you.here(b) {
         return;
@@ -1036,7 +1196,9 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
         you.pose(
             fx,
             b,
+            // (behind its front board, where nothing of you is seen)
             Pose {
+                off: (0.0, 1.45),
                 size: 0.0,
                 ..Pose::REST
             },
@@ -1051,8 +1213,8 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
         }
         you.pose(fx, b, pose);
         let at = (c.0 + pose.off.0, c.1 + pose.off.1);
-        fluff(fx, up(at, LOW + 0.5), 1.0, 0.3, false);
-        fluff(fx, up(at, MID + 0.35), 1.0, 0.0, true);
+        fluff(fx, up(at, LOW + 0.5), 1.0, false);
+        fluff(fx, up(at, MID + 0.35), 1.0, true);
         let dazed = (0.8 * cos(TAU * 1.5 * b), 0.8 * sin(TAU * 1.5 * b));
         you.eyes(
             fx,
@@ -1082,67 +1244,52 @@ fn sofa(fx: &mut Fx, s: &Strike, you: &You) {
 
 // ---- FLAT PACK
 
-/// Pale birch and its cut edges, the white box and its shade, the blue tape.
+/// Pale birch and its cut edges; the cardboard, its shade and its inside; the blue tape.
 const BIRCH: Col = hex(0xffe9b4);
 const BIRCH_LO: Col = hex(0xc8965a);
-const BOX: Col = hex(0xfdfdff);
-const BOX_LO: Col = hex(0xb4bcd4);
+const BOX: Col = hex(0xd09a5c);
+const BOX_LO: Col = hex(0x94602f);
+const BOX_IN: Col = hex(0xb07a40);
+const PRINT: Col = hex(0x3a2418);
 const TAPE: Col = hex(0x2a5fe8);
-/// The legs of its chair go in on these beats, its back, you sit down on it, and you see the screw.
+/// The legs of its chair go in, its back; you sit down on it; its crooked leg slides away under you; and you see the screw.
 const BACK: f64 = 2.0;
 const SEATED: f64 = 2.5;
-const SEES: f64 = 3.0;
+const SLIPS: f64 = 3.0;
+const SEES: f64 = 3.35;
+/// How far the chair leans over then (radians), and how far its seat sinks.
+const TIPSY: (f64, f64) = (0.2, 0.22);
+/// By when the screw lies there, and how big it is.
+const LIES: f64 = 2.5;
+const THICK: f64 = 1.33;
 /// How high the seat of the wooden chair is, over the ground.
 const TALL: f64 = 1.75;
 
-/// A long flat parcel whose middle is at `at`, `k` big, turned by `roll`, its two halves bent down by `bent` where it
-/// lies on something round; `tapes` strips of tape are round it (0 to 3).
-fn parcel(fx: &mut Fx, at: P3, k: f64, roll: f64, bent: f64, tapes: f64) {
-    let on = Place::facing(at, roll).scaled(k, k);
-    let halves = [-1.0, 1.0].map(|x: f64| (x, joint(on, (0.0, 0.0), -x * bent)));
-    let mut t = Tool::new(on);
-    // (a part at a time, both halves: one box, not two)
-    for &(x, half) in &halves {
-        let p = |q: P| own(on, half.point(q));
-        t.slab(
-            &[p((0.0, -0.75)), p((2.7 * x, -0.75)), p((2.7 * x, -0.3)), p((0.0, -0.3))],
-            BOX_LO,
-        );
-    }
-    for &(x, half) in &halves {
-        let p = |q: P| own(on, half.point(q));
-        t.slab(
-            &[p((0.0, -0.35)), p((2.7 * x, -0.35)), p((2.7 * x, 0.75)), p((0.0, 0.75))],
-            BOX,
-        );
-    }
-    for (i, x) in [-1.7, 0.0, 1.7].into_iter().enumerate() {
+/// A long flat parcel whose middle is at `at`, `k` big, turned by `roll`: stiff cardboard with a chair printed on it;
+/// `tapes` strips of tape are round it (0 to 3).
+fn parcel(fx: &mut Fx, at: P3, k: f64, roll: f64, tapes: f64) {
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.bar(-2.8, -0.95, 2.8, -0.5, BOX_LO).bar(-2.8, -0.6, 2.8, 0.95, BOX);
+    // what is in it: its back, its seat, four legs
+    let mut line = |p: P, q: P, w: f64| {
+        t.rod(p, q, w, PRINT).flat();
+    };
+    let c = (0.92, 0.12);
+    let mut part = |x0: f64, y0: f64, x1: f64, y1: f64, w: f64| line((c.0 + x0, c.1 + y0), (c.0 + x1, c.1 + y1), w);
+    part(-0.3, 0.0, -0.3, 0.62, 0.055);
+    part(0.22, 0.0, 0.22, 0.62, 0.055);
+    part(-0.3, 0.58, 0.22, 0.58, 0.085);
+    part(-0.3, 0.32, 0.22, 0.32, 0.05);
+    part(-0.4, -0.08, 0.3, -0.08, 0.1);
+    part(-0.4, -0.08, -0.42, -0.56, 0.055);
+    part(0.3, -0.08, 0.34, -0.56, 0.055);
+    for (i, x) in [-1.95, 0.0, 1.95].into_iter().enumerate() {
         let far = seg(tapes, i as f64, i as f64 + 1.0);
         if far > 0.05 {
-            let half = if x < 0.0 { halves[0].1 } else { halves[1].1 };
-            let p = |q: P| own(on, half.point(q));
-            let y = lerp(0.75, -0.75, far);
-            t.slab(
-                &[
-                    p((x - 0.24, y)),
-                    p((x + 0.24, y)),
-                    p((x + 0.24, 0.75)),
-                    p((x - 0.24, 0.75)),
-                ],
-                TAPE,
-            )
-            .flat();
+            t.bar(x - 0.24, lerp(0.95, -0.95, far), x + 0.24, 0.95, TAPE).flat();
         }
     }
     fx.tool(t);
-}
-
-/// The point of its own page at which `on` has the page point `p` (its two sides are square to each other).
-fn own(on: Place, p: P) -> P {
-    let g = 1.0 + 0.075 * (on.at.2 - MID).max(0.0);
-    let (x, y) = ((p.0 - on.at.0) / g, (p.1 - on.at.1) / g);
-    let along = |a: P| (x * a.0 + y * a.1) / (a.0 * a.0 + a.1 * a.1).max(1e-9);
-    (along(on.x), along(on.y))
 }
 
 /// The box lying open and flat on the page, its flaps out, `k` of it: what was in it is out.
@@ -1159,7 +1306,7 @@ fn emptied(fx: &mut Fx, at: P, k: f64, roll: f64) {
         );
     }
     t.bar(-2.0, -0.72, 2.0, 0.72, BOX)
-        .bar(-1.75, -0.48, 1.75, 0.48, hex(0xd4daea))
+        .bar(-1.75, -0.48, 1.75, 0.48, BOX_IN)
         .flat();
     // its tape, torn
     t.bar(1.1, 0.75, 1.5, 1.6, TAPE)
@@ -1218,14 +1365,17 @@ struct Built {
     legs: [f64; 2],
     back: f64,
     lean: f64,
+    /// How far its crooked leg has slid away (0 to 1).
+    slips: f64,
 }
 
 /// Where the seat's middle is and how it leans.
 fn seat_of(it: &Built, d: f64) -> (P, f64) {
     let high = |leg: f64| 0.2 + (TALL - 0.2) * leg;
     let (l, r) = (high(it.legs[0]), high(it.legs[1]));
-    let mid = 0.5 * (l + r) * it.seat;
-    ((it.foot.0, it.foot.1 - mid), d * slope((l - r) / 2.4) + it.lean)
+    let mid = 0.5 * (l + r) * it.seat - TIPSY.1 * it.slips;
+    let lean = d * (slope((l - r) / 2.4) + TIPSY.0 * it.slips) + it.lean;
+    ((it.foot.0, it.foot.1 - mid), lean)
 }
 
 /// The angle whose slope is `v`.
@@ -1250,7 +1400,8 @@ fn wooden(fx: &mut Fx, it: &Built, d: f64) {
             let hip = joint(on, (x, -0.2), lean * d + 0.6 * (1.0 - k) * x);
             // the hind one, shorter, and the front one
             plank(fx, joint(hip, (-0.4 * x, -0.7 * k), 0.0), 0.15, 0.62 * k);
-            let front = joint(hip, (0.27 * x, 0.0), if i == 1 { 0.3 } else { 0.0 });
+            let crooked = if i == 1 { 0.3 + 0.42 * it.slips } else { 0.0 };
+            let front = joint(hip, (0.27 * x, 0.0), crooked);
             plank(fx, joint(front, (0.0, -long * k), 0.0), 0.22, long * k);
         }
     }
@@ -1260,8 +1411,9 @@ fn wooden(fx: &mut Fx, it: &Built, d: f64) {
     fx.tool(t);
 }
 
-/// What it all looks like, fallen apart, `u` of the way (0 to 1): a star of boards round `foot`.
-fn boards(fx: &mut Fx, foot: P, d: f64, u: f64, k: f64) {
+/// What it all looks like, fallen apart, `u` of the way (0 to 1): a star of boards round `foot`. It leant over by `tips`
+/// before (radians).
+fn boards(fx: &mut Fx, foot: P, d: f64, u: f64, k: f64, tips: f64) {
     let v = eo(u);
     let up_ = 1.3 * bump(u);
     // each: where from, where to, how it lies, how big
@@ -1270,7 +1422,7 @@ fn boards(fx: &mut Fx, foot: P, d: f64, u: f64, k: f64) {
     let turn = [1.25, -1.9, 0.3, 0.8];
     let at = |p: P| (foot.0 + d * p.0, foot.1 + p.1);
     let back = at((-1.0 * v, lerp(-TALL, -0.9, v) - up_));
-    let on = Place::facing(up(back, LOW - 0.1), -1.0 * d * v).scaled(k, k);
+    let on = Place::facing(up(back, LOW - 0.1), d * lerp(tips, -1.0, v)).scaled(k, k);
     ladder(fx, on);
     let seat = at((lerp(0.0, -0.3, v), lerp(-TALL, 0.35, ei(u))));
     for i in 0..4 {
@@ -1279,7 +1431,7 @@ fn boards(fx: &mut Fx, foot: P, d: f64, u: f64, k: f64) {
         let on = Place::facing(up(p, LOW), d * turn[i] * v * (1.0 + 0.6 * u)).scaled(k, k);
         plank(fx, on, 0.2, 0.75);
     }
-    let on = Place::facing(up(seat, LOW), 0.1 * d * v).scaled(k, k);
+    let on = Place::facing(up(seat, LOW), d * lerp(tips, 0.1, v)).scaled(k, k);
     let mut t = Tool::new(on);
     t.slab(&[(-1.45, -0.2), (1.45, -0.2), (1.15, 0.28), (-1.15, 0.28)], BIRCH)
         .bar(-1.45, -0.42, 1.45, -0.16, BIRCH_LO);
@@ -1312,21 +1464,15 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
         // (under it nobody may be left: it drops flat on the mat)
         let drops = if you.here(0.4) { 0.0 } else { ei(s.on(0.02, 0.2)) };
         let at = along((c.0, c.1 + lerp(lands_on(&you), -0.2, drops)), lies, slides);
-        let soft = if you.ball.is_none() || you.domed {
+        // (stiff as a board: it rocks on its edge, and tips)
+        let rocks = if you.ball.is_none() {
             0.0
         } else {
-            1.0 - drops
+            (1.0 - drops) * 0.09 * ring(s.age, 2.5, 0.5)
         };
-        let bent = soft * (0.2 + 0.1 * ring(s.now, 5.0, 0.5)) * (1.0 - slides);
         let h = if slides > 0.3 { LOW } else { MID + 0.6 };
-        parcel(
-            fx,
-            up((at.0, at.1 - 0.8 * bump(slides)), h),
-            1.0,
-            0.12 * d * slides,
-            bent,
-            3.0,
-        );
+        let roll = d * (0.12 * slides - 0.45 * bump(slides)) + rocks;
+        parcel(fx, up((at.0, at.1 - 0.8 * bump(slides)), h), 1.0, roll, 3.0);
     } else {
         let opens = pop(s.on(0.72, 0.95));
         emptied(fx, lies, 0.6 + 0.4 * opens, 0.06 * d);
@@ -1339,19 +1485,23 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
             legs: [f64::from(alone > 1.1), f64::from(alone > 1.6)],
             back: 0.0,
             lean: 0.0,
+            slips: 0.0,
         };
         nobody_builds(fx, s, &done, alone.max(0.5), c);
         if b > alone {
             return;
         }
     }
-    // a leg, a leg, the back: each hops into its place and is screwed tight, on the beat
+    // a leg, a leg, the back: each hops into its place and is screwed tight, on the beat. The crooked one holds, for a
+    // while
+    let slips = ei(s.on(SLIPS - 0.16, SLIPS)) + 0.35 * ring(s.since(SLIPS), 3.0, 0.4);
     let it = Built {
         foot,
         seat: pop(s.on(0.55, 0.8)),
         legs: [eo(s.on(0.8, 1.0)), eo(s.on(1.3, 1.5))],
         back: ei(s.on(1.72, BACK)),
         lean: 0.03 * ring(s.since(SEATED), 2.5, 0.6),
+        slips,
     };
     if b > 0.55 && b < 4.0 {
         wooden(fx, &it, d);
@@ -1389,10 +1539,14 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
         pose.off.1 += 0.16 * fade(age, 0.25);
         pose.way = PI / 2.0;
     }
+    // it tips with the seat, and slides a little to where that is lowest
+    let tipped = (0.55 * d * slips, TIPSY.1 * slips + 0.08 * slips);
+    pose.off = (pose.off.0 + tipped.0, pose.off.1 + tipped.1);
+    pose.roll += 16.0 * d * slips;
     if b >= 4.0 {
         let falls = ei(s.on(4.0, 4.14));
         pose = Pose {
-            off: (0.0, seat.1 * (1.0 - falls)),
+            off: (tipped.0 * (1.0 - falls), (seat.1 + tipped.1) * (1.0 - falls)),
             ..flat(0.4 * s.on(4.1, 4.15) * (1.0 - s.on(4.3, 4.5)))
         };
     }
@@ -1417,7 +1571,8 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
     }
     if b > 0.6 {
         let to = angle((c.0 + pose.off.0, c.1 + pose.off.1), place);
-        let sees = eio(s.on(SEES - 0.02, SEES + 0.15));
+        // (and it stays as proud as it was; only its eyes go to the screw)
+        let sees = eio(s.on(SEES, SEES + 0.15));
         let proud = s.on(SEATED, SEATED + 0.1);
         let look = if b < SEATED - 0.3 {
             (-d, 0.2 - 0.4 * works)
@@ -1426,29 +1581,16 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
         };
         let look = (lerp(look.0, 0.9 * cos(to), sees), lerp(look.1, -1.2 * sin(to), sees));
         let mut eyes = Eyes::to(look, you.lid);
-        eyes.open = lerp(1.0, 0.3, proud) + 0.7 * sees * proud;
-        eyes.wide = 1.0 + 0.25 * s.on(SEES + 0.15, SEES + 0.3);
-        you.eyes(fx, b, &pose, eyes);
+        eyes.open = lerp(1.0, 0.3, proud) + 0.32 * sees * proud;
+        you.eyes_at(fx, b, &pose, eyes, 0.28 * d * slips);
     }
     if b < 4.0 {
-        // the screw: in it rolls, ting, and lies in a light of its own
-        let u = s.on(SEES - 0.35, SEES);
+        // the screw: in it rolls and lies there
+        let u = s.on(LIES - 0.35, LIES);
         if u > 0.0 {
             let from = (place.0 + 2.6 * d, place.1 - 1.2);
             let at = along(from, place, eo(u));
-            if u >= 1.0 {
-                fx.light()
-                    .disc(place, 1.15, WHITE, 0.35)
-                    .ring(place, 1.15, 0.1, WHITE, 0.8);
-            }
-            lying(fx, (at.0, at.1 - 0.5 * bump(u)), d, 5.0 * (1.0 - u), 1.0);
-            fx.star(
-                up((place.0 - 0.3 * d, place.1 - 0.4), MID + 0.6),
-                0.6,
-                WHITE,
-                s.since(SEES),
-                s.seed + 9,
-            );
+            lying(fx, (at.0, at.1 - 0.5 * bump(u)), d, 5.0 * (1.0 - u), THICK);
         }
     }
 }
@@ -1456,7 +1598,7 @@ fn flat_pack(fx: &mut Fx, s: &Strike) {
 /// The screw lying on the page, its middle at `at`, rolled by `turned`.
 fn lying(fx: &mut Fx, at: P, d: f64, turned: f64, k: f64) {
     let roll = -1.15 * d;
-    let foot = (at.0 - 0.65 * sin(roll), at.1 + 0.65 * cos(roll));
+    let foot = (at.0 - 0.65 * k * sin(roll), at.1 + 0.65 * k * cos(roll));
     screw(fx, Place::facing(up(foot, LOW + 0.2), roll).scaled(k, k), turned);
 }
 
@@ -1515,13 +1657,13 @@ fn packs(fx: &mut Fx, s: &Strike, you: &You) {
     let flies = s.on(-0.8, 0.0);
     if b < -3.95 {
         let k = pop(s.on(-4.4, -4.0));
-        parcel(fx, up(from, LOW), k, 0.0, 0.0, 0.0);
+        parcel(fx, up(from, LOW), k, 0.0, 0.0);
         return;
     }
     if flies <= 0.0 {
         let lift = eio(heaves);
         let at = (from.0 - 0.6 * d * lift, from.1 - 1.4 * lift + 0.1 * jolt);
-        parcel(fx, up(at, LOW), 1.0 + 0.04 * jolt, -0.25 * d * lift, 0.05 * jolt, tapes);
+        parcel(fx, up(at, LOW), 1.0 + 0.04 * jolt, -0.25 * d * lift, tapes);
         return;
     }
     let start = (from.0 - 0.6 * d, from.1 - 1.4);
@@ -1543,7 +1685,6 @@ fn packs(fx: &mut Fx, s: &Strike, you: &You) {
         up((p.0, p.1 - 2.6 * bump(u)), MID + 2.5 * bump(u) + 0.6),
         1.0,
         roll,
-        0.0,
         3.0,
     );
 }
@@ -1559,7 +1700,7 @@ fn nobody_builds(fx: &mut Fx, s: &Strike, was: &Built, left: f64, c: P) {
     if was.legs[0] > 0.0 && b < done {
         return wooden(fx, was, d);
     }
-    boards(fx, was.foot, d, seg(b, done - 0.2, done + 0.4), 1.0);
+    boards(fx, was.foot, d, seg(b, done - 0.2, done + 0.4), 1.0, 0.0);
     // round it rolls, slower and slower, and there it lies: the one that is always left over
     let rolls = done + 0.35;
     let ends = (rolls + 0.6).max(1.5);
@@ -1568,14 +1709,7 @@ fn nobody_builds(fx: &mut Fx, s: &Strike, was: &Built, left: f64, c: P) {
         let a = -0.4 + 1.15 * TAU * eo(u);
         let r = 1.0 + 1.2 * u;
         let at = (c.0 - d * r * cos(a), c.1 + 0.8 + 0.6 * r * sin(a));
-        lying(fx, at, d, 9.0 * eo(u), 1.0);
-        fx.star(
-            up((at.0, at.1 - 0.4), MID + 0.6),
-            0.6,
-            WHITE,
-            s.since(ends + 0.3),
-            s.seed + 9,
-        );
+        lying(fx, at, d, 9.0 * eo(u), THICK);
     }
 }
 
@@ -1591,7 +1725,7 @@ fn falls_apart(fx: &mut Fx, w: &Worn) {
     }
     let c = w.at;
     let u = seg(age, 0.0, 0.42);
-    boards(fx, (c.0, c.1 + 1.0), d, u, k);
+    boards(fx, (c.0, c.1 + 1.0), d, u, k, TIPSY.0);
     fx.dust((c.0, c.1 + 0.6), 3.0, seg(age, 0.05, 0.6), w.seed + 3);
     let place = screw_at(c, d);
     let stands = pop(seg(age, 0.05, 0.3));
@@ -1599,13 +1733,13 @@ fn falls_apart(fx: &mut Fx, w: &Worn) {
     let roll = d * (-1.15 * (1.0 - stands) + 1.3 * over + 0.12 * sin(20.0 * age) * stands);
     screw(
         fx,
-        Place::facing(up((place.0, place.1 + 0.5), LOW + 0.2), roll).scaled(k, k),
+        Place::facing(up((place.0, place.1 + 0.5), LOW + 0.2), roll).scaled(THICK * k, THICK * k),
         26.0 * age,
     );
 }
 
-/// What stays of FLAT PACK: the sheet of paper that was in the box, with the chair on it in blue, all its parts apart,
-/// and one screw.
+/// What stays of FLAT PACK: the sheet of paper that was in the box, with the chair on it in blue, and where the screw
+/// goes.
 fn assembly(fx: &mut Fx, s: &Strike) {
     let k = eo(s.on(4.0, 4.4));
     let c = s.marks.first().map_or(s.to, |m| m.at);
@@ -1629,98 +1763,177 @@ fn assembly(fx: &mut Fx, s: &Strike) {
     let mut line = |q: P, r: P, w: f64| {
         pen.line(p(q.0, q.1), p(r.0, r.1), w, TAPE, 1.0);
     };
-    // the back, the seat and the legs, and the dotted ways they go together
-    for x in [-0.45, 0.45] {
-        line((x, 0.55), (x, 1.35), 0.12);
-        line((x, -0.75), (x, -1.3), 0.12);
-        line((x, 0.2), (x, 0.32), 0.08);
-        line((x, -0.42), (x, -0.54), 0.08);
+    // the chair, seen from its corner: its back, the legs, the seat over them
+    for (x, y0, y1) in [
+        (-0.5, 0.2, 1.3),
+        (0.4, 0.2, 1.3),
+        (0.34, 0.1, -0.7),
+        (-0.44, -0.2, -0.7),
+    ] {
+        line((x, y0), (x, y1), 0.12);
     }
-    line((-0.55, 1.3), (0.55, 1.3), 0.2);
-    line((-0.45, 0.9), (0.45, 0.9), 0.1);
-    line((-0.7, -0.1), (0.7, -0.1), 0.24);
-    line((0.95, -1.35), (0.95, -0.95), 0.12);
-    line((0.8, -0.95), (1.1, -0.95), 0.14);
+    line((-0.5, 1.22), (0.4, 1.22), 0.24);
+    line((-0.5, 0.74), (0.4, 0.74), 0.13);
+    let seat = |g: f64| {
+        [
+            p(-0.96 - g, -0.3 - g),
+            p(0.1 + g, -0.3 - g),
+            p(0.52 + g, 0.2 + g),
+            p(-0.54 - g, 0.2 + g),
+        ]
+    };
+    pen.poly(&seat(0.06), TAPE, 1.0).poly(&seat(-0.05), hex(0xa9c4ff), 1.0);
+    for x in [-0.92, 0.06] {
+        pen.line(p(x, -0.32), p(x, -1.2), 0.13 * k, TAPE, 1.0);
+    }
+    // the head of a screw, and the dotted way it goes
+    let head = p(0.82, -1.12);
+    pen.disc(head, 0.34 * k, TAPE, 1.0)
+        .disc(head, 0.25 * k, hex(0xdfe8ff), 1.0);
+    pen.line(p(0.66, -1.12), p(0.98, -1.12), 0.09, TAPE, 1.0)
+        .line(p(0.82, -1.28), p(0.82, -0.96), 0.09, TAPE, 1.0);
+    for u in [0.0, 0.36, 0.72] {
+        let at = |u: f64| p(lerp(0.66, 0.3, u), lerp(-0.7, 0.0, u));
+        pen.line(at(u), at(u + 0.2), 0.1, TAPE, 1.0);
+    }
 }
 
 // ---- MUSICAL CHAIRS
 
-/// How many chairs stand in the ring, how far out, and how far out they trot round it. There is one walker more.
-const CHAIRS: usize = 6;
-const RING: f64 = 2.75;
-const TRACK: f64 = 4.55;
-/// How big a chair of the ring is, and how small a ball makes itself that trots along.
-const SMALL: f64 = 0.86;
-const WALKER: f64 = 0.8;
-/// You sit; the music stops; they are off their feet; the chairs clap in; and out again.
-const SAT: f64 = -1.5;
-const STOPS: f64 = -0.9;
-const CLAPS: f64 = 0.5;
-const FREE: f64 = 1.75;
+/// The four chairs of the ring, from the struck ball's place: its own one right behind it, and the others round the clock.
+const CHAIRS: [P; 4] = [(0.0, -1.0), (3.3, 0.55), (0.0, 3.3), (-3.3, 0.55)];
+/// How big they are; the middle of the round they all trot from the struck ball's place, and how wide and high it is.
+const SMALL: f64 = 0.8;
+const ROUND: P = (0.0, 0.95);
+const TRACK: P = (4.75, 3.6);
+/// How small a ball makes itself that trots along.
+const WALKER: f64 = 0.82;
+/// The music stops; and from when on they are in the air.
+const STOPS: f64 = -0.5;
+const JUMPS: f64 = -0.32;
+/// When the notes see that there are other chairs, the one of the right-hand chair first: each hops over on its beat.
+const LEAVES_YOU: [f64; 3] = [1.5, 2.0, 1.0];
+/// Your chair is free, you have seen it; and somebody sits down there.
+const TAKEN: f64 = 2.5;
+/// The shoes of the three notes.
+const SHOES: [Col; 3] = [hex(0xf0392f), hex(0xffc21f), hex(0x3f8cff)];
 
-/// A chair seen from above, its back rest turned out along `out` from the ring's middle, `k` big.
-fn ring_chair(fx: &mut Fx, at: P, out: f64, k: f64, h: f64) {
+/// A chair of the ring from the front, the middle of its seat at `at`, `k` big, sat flat by `sunk`.
+fn ring_chair(fx: &mut Fx, at: P3, k: f64, roll: f64, sunk: f64) {
     if k < 0.05 {
         return;
     }
-    // (on its own page its back is up)
-    let on = Place::facing(up(at, h), out + PI / 2.0).scaled(k, k);
+    let on = Place::facing(at, roll).scaled(k * (1.0 + 0.4 * sunk), k * (1.0 - sunk));
     let mut t = Tool::new(on);
     for x in [-1.0, 1.0] {
-        for y in [-1.0, 1.0] {
-            t.dot((0.88 * x, 0.88 * y), 0.24, STEEL);
-        }
+        t.rod((0.7 * x, -0.1), (0.76 * x, -1.0), 0.11, STEEL_LO)
+            .rod((0.78 * x, 0.1), (0.74 * x, 1.2), 0.13, STEEL);
     }
     fx.tool(t);
     let mut t = Tool::new(on);
-    cushion(&mut t, (0.0, 0.0), 1.02, 1.0, 0.35);
+    cushion(&mut t, (0.0, 1.3), 1.05, 0.48, 0.36);
     fx.tool(t);
-    let y = 1.18;
     let mut t = Tool::new(on);
-    for x in [-0.8, 0.8] {
-        t.rod((x, 0.8), (x, y), 0.13, STEEL);
+    for x in [-1.0, 1.0] {
+        t.rod((0.9 * x, -0.2), (1.0 * x, -1.4), 0.14, STEEL)
+            .dot((1.0 * x, -1.42), 0.2, RUBBER);
     }
-    let bow = |g: f64| -> Vec<P> {
-        let edge = |y0: f64, x: f64| (x * (1.25 - g), y0 - 0.22 * x * x);
-        let xs = || (0..=8).map(|i| -1.0 + f64::from(i) / 4.0);
-        (xs().map(|x| edge(y + 0.5 - g, x)))
-            .chain(xs().map(|x| edge(y - 0.06 + g, -x)))
-            .collect()
+    let seat = |g: f64| {
+        [
+            (-1.15 + g, -0.36 + g),
+            (1.15 - g, -0.36 + g),
+            (0.92 - 0.8 * g, 0.36 - g),
+            (-0.92 + 0.8 * g, 0.36 - g),
+        ]
     };
-    t.slab(&bow(0.0), CREAM).slab(&bow(PIPING), LEATHER).flat();
-    t.taper(
-        &[(-0.7, y + 0.18), (0.0, y + 0.3), (0.7, y + 0.18)],
-        0.05,
-        0.05,
-        LEATHER_HI,
-    )
-    .flat();
+    t.slab(&seat(0.0), CREAM)
+        .slab(&seat(PIPING), LEATHER)
+        .flat()
+        .bar(-0.96, -0.22, 0.96, -0.12, LEATHER_LO)
+        .flat()
+        .bar(-0.72, 0.08, 0.72, 0.18, LEATHER_HI)
+        .flat();
     fx.tool(t);
 }
 
-/// A printed note that has got up from its staff, seen from the side: `k` high, leaning by `roll`, its feet together at
-/// `at`. A pale line round it, for the page may be dark. With `eyes` it looks: to the right at 1, left at -1.
-fn walker(fx: &mut Fx, at: P3, k: f64, roll: f64, faces: f64, eyes: Option<f64>) {
-    let on = Place::facing(at, roll).scaled(k * faces, k);
-    let body = |t: &mut Tool, g: f64, col: Col| {
-        t.taper(&[(0.42, -0.1), (0.42, 1.6)], 0.11 + g, 0.11 + g, col).flat();
-        t.taper(&[(0.42, 1.6), (0.95, 1.2), (1.0, 0.65)], 0.17 + g, 0.08 + g, col)
-            .flat();
-        t.oval((0.0, -0.15), 0.62 + g, 0.47 + g, col).flat();
-    };
-    let mut t = Tool::new(on);
-    body(&mut t, 0.13, CREAM);
-    body(&mut t, 0.0, INK);
-    t.oval((-0.2, 0.05), 0.16, 0.09, hex(0x6a6484)).flat();
-    if let Some(look) = eyes {
-        for x in [-0.22, 0.2] {
-            t.dot((x, -0.05), 0.19, WHITE)
-                .flat()
-                .dot((x + 0.08 * look * faces, -0.05), 0.1, INK)
-                .flat();
+/// A printed note that has got up from its staff to play along: a head with two big eyes, and two legs in coloured shoes.
+#[derive(Clone, Copy)]
+struct Player {
+    /// The middle of its head, and how big it is.
+    at: P,
+    h: f64,
+    k: f64,
+    /// How it leans, and which way it goes: its stem is on its right at 1, on its left at -1.
+    roll: f64,
+    faces: f64,
+    /// Where it looks, on the screen, -1 to 1 to the right and up; how big its eyes are; and how blissful: they are shut
+    /// then, two happy arcs.
+    look: P,
+    wide: f64,
+    bliss: bool,
+    /// The knee and the foot of each leg, on its own page.
+    legs: [[P; 2]; 2],
+    shoes: Col,
+}
+
+/// Its legs as it stands; as it runs, one far out, one drawn up; and crossed, as one sits who has a chair.
+const STAND: [[P; 2]; 2] = [[(-0.3, -0.85), (-0.34, -1.2)], [(0.3, -0.85), (0.34, -1.2)]];
+const RUN: [[P; 2]; 2] = [[(-0.62, -0.72), (-1.02, -0.62)], [(0.55, -0.72), (0.72, -1.15)]];
+const CROSS: [[P; 2]; 2] = [[(-0.28, -0.85), (-0.24, -1.55)], [(-0.3, -0.72), (-1.05, -1.0)]];
+
+impl Player {
+    fn draw(&self, fx: &mut Fx) {
+        if self.k < 0.05 {
+            return;
         }
+        let on = Place::facing(up(self.at, self.h), self.roll).scaled(self.k * self.faces, self.k);
+        let head = |g: f64| -> Vec<P> {
+            (0..20)
+                .map(|i| polar((0.0, 0.0), TAU * f64::from(i) / 20.0, 1.0))
+                .map(|p| ((0.86 + g) * p.0, (0.64 + g) * p.1))
+                .map(|p| (p.0 - 0.2 * p.1, p.1 + 0.22 * p.0))
+                .collect()
+        };
+        let mut t = Tool::new(on);
+        for (g, col) in [(0.13, CREAM), (0.0, INK)] {
+            for (i, [knee, foot]) in self.legs.into_iter().enumerate() {
+                let hip = (0.55 * i as f64 - 0.28, -0.4);
+                t.taper(&[hip, knee, foot], 0.1 + g, 0.09 + g, col).flat();
+            }
+            t.taper(&[(0.74, 0.2), (0.74, 2.05)], 0.11 + g, 0.11 + g, col).flat();
+            t.taper(&[(0.74, 2.05), (1.28, 1.6), (1.34, 0.98)], 0.17 + g, 0.08 + g, col)
+                .flat();
+            t.slab(&head(g), col).flat();
+        }
+        for [_, foot] in self.legs {
+            t.oval((foot.0 + 0.1, foot.1 - 0.06), 0.27, 0.17, self.shoes).flat();
+        }
+        for x in [-0.32, 0.3] {
+            let c = (x, 0.13);
+            if self.bliss {
+                t.taper(
+                    &[(x - 0.2, 0.05), (x - 0.1, 0.2), (x + 0.1, 0.2), (x + 0.2, 0.05)],
+                    0.065,
+                    0.065,
+                    CREAM,
+                )
+                .flat();
+                continue;
+            }
+            t.dot(c, 0.26 * self.wide, WHITE).flat();
+            let far = 0.13 * self.wide;
+            let to = (far * self.look.0 * self.faces, far * self.look.1);
+            t.dot((c.0 + to.0, c.1 + to.1), 0.15, INK).flat();
+        }
+        t.taper(
+            &[(-0.24, -0.27), (-0.1, -0.36), (0.1, -0.35), (0.24, -0.24)],
+            0.045,
+            0.045,
+            CREAM,
+        )
+        .flat();
+        fx.tool(t);
     }
-    fx.tool(t);
 }
 
 /// The potted plant, sitting: its foot at `at`, its three leaves swinging by `sways`.
@@ -1732,7 +1945,7 @@ fn plant(fx: &mut Fx, at: P3, k: f64, sways: f64) {
         return;
     }
     let on = Place::facing(at, 0.0).scaled(k, k);
-    for (a, long) in [(0.85_f64, 1.75), (-0.8, 1.7), (0.05, 2.1)] {
+    for (a, long) in [(0.95_f64, 1.75), (-0.9, 1.7), (0.05, 1.9)] {
         let stem = joint(on, (0.0, 0.55), -a - sways * (1.0 + a.abs()));
         let mut t = Tool::new(stem);
         let side = |x: f64| {
@@ -1753,349 +1966,409 @@ fn plant(fx: &mut Fx, at: P3, k: f64, sways: f64) {
     fx.tool(t);
 }
 
-/// The ring: its middle, and the angle at which your chair stands in it, which is where you stood.
-struct Round {
-    mid: P,
-    a0: f64,
-}
-
-impl Round {
-    /// It lies toward the middle of the page from the ball at `c`.
-    fn at(s: &Strike, c: P) -> Round {
-        let a = angle(c, (0.5 * s.page.0, 0.5 * s.page.1));
-        Round {
-            mid: polar(c, a, RING),
-            a0: a + PI,
+/// Where the middle of each chair's seat is round the ball at `c`: a chair keeps clear of the other balls.
+fn places(s: &Strike, c: P) -> [P; 4] {
+    let others = || s.foes.iter().filter(|f| dist(f.at, c) > 0.5);
+    let room = |p: P| {
+        let near = others().map(|f| dist(f.at, (p.0, p.1 + 0.4))).fold(9.0, f64::min);
+        let inside = p.0 > 1.0 && p.0 < s.page.0 - 1.0;
+        near.min(2.5) - if inside { 0.0 } else { 1.5 }
+    };
+    CHAIRS.map(|(x, y)| {
+        let home = (c.0 + x, c.1 + y);
+        if x == 0.0 && y < 0.0 {
+            return home;
         }
-    }
-
-    /// The angle of the chair `i`: 0 is yours.
-    fn angle(&self, i: usize) -> f64 {
-        self.a0 + TAU * i as f64 / CHAIRS as f64
-    }
-
-    /// Which way from you the chair `i` stands when they have clapped in on you, its back out.
-    fn near(&self, i: usize) -> f64 {
-        self.a0 + PI + TAU * (i as f64 - 3.0) / 6.4
-    }
-
-    /// Where it stands then: as close as it can, and when they have slid back (`wide` 1) with room for one to come up.
-    fn stands(&self, c: P, i: usize, wide: f64) -> P {
-        polar(c, self.near(i), lerp(2.15, 3.4, wide))
-    }
-
-    /// The angle at which the walker `j` is at the beat `b` (0 is you): round and round, a hop on each half beat, till
-    /// the music stops.
-    fn trot(&self, j: usize, b: f64, d: f64) -> f64 {
-        let u = b.min(STOPS);
-        // (they go from beat to beat as in a dance: a step, and a breath)
-        let half = (2.0 * u).floor() / 2.0;
-        let t = half + 0.5 * eio(seg(u - half, 0.08, 0.5));
-        self.a0 + d * (TAU * 0.4 * (t - SAT) + TAU * j as f64 / (CHAIRS + 1) as f64)
-    }
+        // (a little farther round, or farther out)
+        let tries = [
+            (0.0, 1.0),
+            (0.4, 1.05),
+            (-0.4, 1.05),
+            (0.7, 1.15),
+            (-0.7, 1.15),
+            (0.0, 1.4),
+        ];
+        let to = |(a, far): (f64, f64)| {
+            let p = polar(
+                (0.0, 0.0),
+                angle((0.0, 0.0), (x, y)) + a,
+                far * dist((0.0, 0.0), (x, y)),
+            );
+            (c.0 + p.0, c.1 + p.1)
+        };
+        tries
+            .map(to)
+            .into_iter()
+            .fold(home, |best, p| if room(p) > room(best) + 0.05 { p } else { best })
+    })
 }
 
-/// Where in the heap on your head the `j`th of them lies, from your middle, and how it lies there.
-const HEAP: [(f64, f64, f64); 6] = [
-    (-0.95, -1.25, -0.5),
-    (0.95, -1.3, 0.45),
-    (0.0, -1.6, 0.15),
-    (-0.85, -2.35, 0.7),
-    (0.75, -2.45, -0.35),
-    (0.0, -3.1, 0.1),
+/// Where the `j`th of those who trot is at the beat `b` (0 is you, who will be at your own chair as the music stops): once
+/// all round by then, a step on each half beat; and the angle.
+fn trot(c: P, j: usize, b: f64, d: f64) -> (P, f64) {
+    let u = b.min(STOPS);
+    let half = (2.0 * u).floor() / 2.0;
+    let t = half + 0.5 * eio(seg(u - half, 0.02, 0.46));
+    let a = -PI / 2.0 + d * (TAU * (t - STOPS) / 3.5 + PI / 2.0 * j as f64);
+    ((c.0 + ROUND.0 + TRACK.0 * cos(a), c.1 + ROUND.1 + TRACK.1 * sin(a)), a)
+}
+
+/// Where the three of them lie on you, from your middle, how they lean, and which way their stems are: a fan.
+const FAN: [(P, f64, f64); 3] = [
+    ((1.5, -0.85), 0.62, 1.0),
+    ((0.0, -1.35), 0.04, 1.0),
+    ((-1.5, -0.85), -0.62, -1.0),
 ];
 
-/// MUSICAL CHAIRS: you are the first to sit; but the music plays on. When it does stop, they all sit down on you.
+/// MUSICAL CHAIRS: four chairs, and four who trot round them: three notes and you. The music stops, and there is a chair for
+/// everybody. They all want yours.
 fn musical_chairs(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
+    claps(fx, s, &[-4.0, -3.0, -2.0, -1.5]);
     let (d, b) = (s.dir(), s.b);
     let you = You::of(s);
     let c = you.c;
-    let round = Round::at(s, c);
-    let stays = you.ball.is_some() && !you.domed && (b <= 0.0 || !you.pops());
     if b < 0.2 {
         fx.no_ring();
     }
-    let lone = !stays && b > 0.0;
-    chairs(fx, s, &round, c, lone || you.domed);
-    // you, trotting along as the first of them; and you sit
-    let sits = s.on(SAT - 0.3, SAT);
+    let there = you.ball.is_some() && !you.domed;
+    // from when on nobody is under them
+    let alone = there && you.pops() || you.ball.is_none();
+    let seats = places(s, c);
+    if alone && b > 0.0 {
+        return nobody_under(fx, s, c, &seats);
+    }
+    let goes = ei(s.on(3.95, 4.35));
+    // who is where: you, on your way round and into the heap
+    if there {
+        joins(fx, s, &you);
+    }
+    let mut drawn: Vec<(f64, usize)> = (0..4).map(|i| (seats[i].1 + 1.1, i)).collect();
+    let players: Vec<Player> = (1..4).map(|j| plays(s, c, seats[j], j, d, you.domed)).collect();
+    for (j, p) in players.iter().enumerate() {
+        // (one who sits on a chair is before it)
+        let on_it = if b > LEAVES_YOU[j] - 0.35 { 9.0 + j as f64 } else { 0.0 };
+        drawn.push((p.at.1 + 0.9 + on_it, 4 + j));
+    }
+    drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // the plant looks over the back of your chair, and is on it
+    let peeks = eo(s.on(TAKEN - 0.37, TAKEN - 0.22));
+    let over = s.on(TAKEN - 0.2, TAKEN);
+    let green = |fx: &mut Fx| {
+        let age = s.since(TAKEN);
+        let from = (seats[0].0, seats[0].1 - lerp(0.0, 1.1, peeks));
+        let mut p = along(from, (seats[0].0, seats[0].1 - 0.42), ei(over));
+        p.1 -= 0.7 * bump(over);
+        let sways = 0.2 * ring(age, 2.2, 0.8) + 0.1 * bump(peeks);
+        plant(fx, up(p, LOW), 0.62 * (1.0 - goes), sways);
+    };
+    for (_, i) in drawn {
+        if i < 4 {
+            let late = 0.06 * i as f64;
+            let k = SMALL * pop(s.on(-4.35 + late, -4.0 + late)) * (1.0 - goes);
+            let sat = match i {
+                0 => 0.16 * fade(s.age, 0.3) * f64::from(b >= 0.0) + 0.16 * fade(s.since(TAKEN), 0.3),
+                _ => 0.2 * fade(s.since(LEAVES_YOU[i - 1]), 0.3),
+            };
+            if i == 0 && peeks > 0.0 && over <= 0.0 {
+                green(fx);
+            }
+            ring_chair(fx, up(seats[i], LOW - 0.1), k, 0.0, sat);
+            if i == 0 && over > 0.0 {
+                green(fx);
+            }
+        } else {
+            players[i - 4].draw(fx);
+        }
+    }
+    for (j, &b0) in LEAVES_YOU.iter().enumerate() {
+        let (p, age) = (seats[j + 1], s.since(b0));
+        if age > 0.0 {
+            fx.dust((p.0, p.1 + 0.9), 1.4, seg(age, 0.0, 0.4), s.seed + 51 + j as u64);
+        }
+    }
+}
+
+/// You: round with them, one hop to your chair, and under them all. When they are off you again you see that it is free.
+fn joins(fx: &mut Fx, s: &Strike, you: &You) {
+    let (d, b, c) = (s.dir(), s.b, you.c);
     if b < 0.0 {
-        let u = eio(s.on(-4.0, -3.55));
-        let a = round.trot(0, b, d);
-        let hop = bump(2.0 * b - (2.0 * b).floor());
-        let on = polar(round.mid, a, TRACK);
-        let mut p = along(c, on, u);
-        p.1 -= 0.35 * hop * (1.0 - sits);
-        p = along(p, c, eio(sits));
-        p.1 -= 1.2 * bump(sits);
-        let age = s.since(SAT);
+        let out = eio(s.on(-4.0, -3.6));
+        let (on, _) = trot(c, 0, b, d);
+        let hop = bump(2.0 * b - (2.0 * b).floor()) * f64::from(b < STOPS);
+        let home = s.on(JUMPS, -0.08);
+        let mut p = along(c, on, out);
+        p.1 -= 0.4 * hop;
+        p = along(p, c, eio(home));
+        p.1 -= 0.9 * bump(home);
         let pose = Pose {
             off: (p.0 - c.0, p.1 - c.1),
-            size: lerp(lerp(1.0, WALKER, u), 1.0, sits),
-            roll: 10.0 * sin(PI * 2.0 * b) * (1.0 - sits),
-            squash: -0.25 * fade(age, 0.25),
+            size: lerp(lerp(1.0, WALKER, out), 1.0, home),
+            roll: 12.0 * sin(PI * 2.0 * b) * f64::from(b < STOPS),
+            squash: -0.2 * s.on(-0.08, 0.0),
             way: PI / 2.0,
             ..Pose::REST
         };
-        // so proud; but why are they all still walking?
-        if b > SAT {
-            let doubts = s.on(-1.2, -1.1);
-            let look = (0.9 * sin(TAU * 1.3 * (b + 1.1)) * doubts, 0.5 * (1.0 - doubts));
-            let mut eyes = Eyes::to(look, you.lid);
-            eyes.open = lerp(0.35, 1.0, doubts);
-            eyes.wide = 1.0 + 0.3 * s.on(-0.6, -0.5);
-            if b > -0.6 {
-                eyes.look = (0.0, 1.0);
-            }
-            you.pose(fx, b, pose);
-            you.eyes(fx, b, &pose, eyes);
-        } else {
-            you.pose(fx, b, pose);
-        }
-    } else if stays {
-        // at the bottom of the heap
-        let out = eo(s.on(3.3, 3.8));
-        let pose = flat(0.42 * (1.0 - out) + 0.06 * ring(s.since(CLAPS), 4.0, 0.5));
         you.pose(fx, b, pose);
-        if b > 0.45 {
-            let look = if b < 1.4 {
-                (0.0, 0.9)
-            } else {
-                (cos(angle(c, round.mid)), 0.2)
+        // (all the way round it has an eye on the chairs)
+        let to = angle(p, (c.0, c.1 + ROUND.1));
+        let mut eyes = Eyes::to((cos(to), -sin(to)), you.lid);
+        if b > STOPS {
+            eyes = Eyes {
+                wide: 1.3,
+                ..Eyes::to((0.0, -1.0), you.lid)
             };
-            let eyes = Eyes {
-                wide: 1.12,
-                ..Eyes::to(look, you.lid)
-            };
-            you.eyes(fx, b, &pose, eyes);
         }
-    }
-    walkers(fx, s, &round, &you, stays);
-    // the clap
-    let clap = s.since(CLAPS);
-    if stays {
-        fx.dust(c, 3.2, seg(clap, 0.0, 0.5), s.seed + 51);
-    }
-    if lone && !you.domed {
+        you.eyes(fx, b, &pose, eyes);
         return;
     }
-    creeps(fx, s, &round, c, you.domed);
+    // each one that leaves lets it up a little
+    let off_ = LEAVES_YOU.iter().map(|&b0| eo(s.on(b0 - 0.28, b0))).sum::<f64>() / 3.0;
+    let rings = LEAVES_YOU
+        .iter()
+        .map(|&b0| ring(s.since(b0 - 0.2), 3.0, 0.4))
+        .sum::<f64>();
+    let mut pose = flat(0.46 * (1.0 - off_) + 0.05 * rings);
+    // (it has come down before its chair, not on it)
+    pose.off.1 += 0.35 * off_;
+    you.pose(fx, b, pose);
+    if b < 0.25 {
+        return;
+    }
+    // it looks at us, and after each of them; then there is its own chair, free. And then it isn't, and it looks at us; up
+    // at the plant once more; and at us
+    let blink = 1.0 - bump(s.on(0.55, 0.7)).max(bump(s.on(3.2, 3.36)));
+    let look = match b {
+        _ if b < 0.8 => (0.0, 0.0),
+        _ if b < 1.3 => (-1.0, 0.1),
+        _ if b < 1.8 => (1.0, 0.1),
+        _ if b < 1.98 => (0.0, -1.0),
+        _ if b < TAKEN + 0.2 => (0.0, 1.0),
+        _ if b < 3.0 => (0.0, 0.0),
+        _ if b < 3.28 => (0.0, 1.0),
+        _ => (0.0, 0.0),
+    };
+    let hopes = s.on(1.98, 2.08) * (1.0 - s.on(TAKEN, TAKEN + 0.1));
+    let eyes = Eyes {
+        open: blink * lerp(1.0, 0.5, s.on(TAKEN + 0.18, TAKEN + 0.3)),
+        wide: 1.12 + 0.2 * hopes,
+        ..Eyes::to(look, you.lid)
+    };
+    you.eyes(fx, b, &pose, eyes);
 }
 
-/// The chairs of the ring: they pop up out of the page, they clap in on you, and slide back out, all free.
-fn chairs(fx: &mut Fx, s: &Strike, round: &Round, c: P, lone: bool) {
+/// The note `j` (1 to 3) of those who play, whose own chair's seat is at `seat`: it trots, it stands still, it sits on you, it
+/// notices, and sits on its own.
+fn plays(s: &Strike, c: P, seat: P, j: usize, d: f64, domed: bool) -> Player {
+    let b = s.b;
+    let k = 0.86 * pop(s.on(-4.2, -3.9)) * (1.0 - ei(s.on(3.95, 4.35)));
+    let (on, a) = trot(c, j, b, d);
+    let hop = bump(2.0 * b - (2.0 * b).floor()) * f64::from(b < STOPS);
+    let ahead = if -sin(a) * d >= 0.0 { 1.0 } else { -1.0 };
+    let to = angle(on, (c.0, c.1 + ROUND.1));
+    let mut it = Player {
+        at: (on.0, on.1 - 0.4 * hop),
+        h: LOW,
+        k,
+        roll: 0.16 * ahead + 0.1 * sin(PI * 2.0 * b),
+        faces: ahead,
+        look: (cos(to), -sin(to)),
+        wide: 1.0,
+        bliss: false,
+        legs: RUN,
+        shoes: SHOES[j - 1],
+    };
+    if ((2.0 * b).floor() as i64).rem_euclid(2) == 0 {
+        it.legs = RUN.map(|leg| leg.map(|p| (-p.0, p.1)));
+    }
+    if b >= STOPS {
+        // not a sound: every eye goes to the same chair
+        it.roll = 0.16 * ahead;
+        let to = angle(on, (c.0, c.1 - 1.0));
+        it.look = (cos(to), -sin(to));
+        it.wide = 1.25;
+    }
+    // which of the fan it is: the one of the right-hand chair on the right, mirrored with the side
+    let i = if d > 0.0 || j == 2 { j - 1 } else { 3 - j };
+    let (lies, roll, faces) = FAN[i];
+    let jump = s.on(JUMPS, 0.0);
+    if jump <= 0.0 {
+        return it;
+    }
+    let settles = 0.07 * ring(s.age, 3.0, 0.5);
+    let high = if domed { -0.85 } else { settles };
+    let heap = (c.0 + lies.0, c.1 + lies.1 + high);
+    it.h = MID + 0.6 + if j == 2 { 0.0 } else { 0.1 };
+    it.at = along(on, heap, eio(jump));
+    it.at.1 -= 1.5 * bump(jump);
+    if jump > 0.5 {
+        it.faces = faces;
+        it.legs = [[(-0.5, -0.55), (-0.9, -0.5)], [(0.6, -0.55), (1.0, -0.45)]];
+    }
+    it.roll = lerp(it.roll, roll, jump);
+    if b < 0.0 {
+        return it;
+    }
+    // on you: they swing on the beat, so pleased with themselves, each till it sees
+    let rocks = s.on(0.3, 0.5);
+    it.roll = roll + 0.07 * rocks * sin(TAU * b);
+    it.look = (0.0, 0.0);
+    it.wide = 1.12;
+    it.bliss = b > 0.3;
+    // it sees: there is a chair free; and hop
+    let hops_at = LEAVES_YOU[j - 1];
+    let sees = hops_at - 0.42;
+    if b >= sees {
+        let to = angle(heap, seat);
+        it.look = (cos(to), -sin(to));
+        it.wide = 1.2;
+        it.bliss = false;
+    }
+    let u = s.on(hops_at - 0.27, hops_at);
+    if u > 0.0 {
+        let sits = (seat.0, seat.1 - 0.62 * k + 0.05);
+        it.at = along(heap, sits, eio(u));
+        it.at.1 -= 1.0 * bump(u);
+        it.roll = lerp(roll, 0.0, u) + 0.3 * bump(u) * (seat.0 - heap.0).signum();
+        it.legs = if u < 1.0 { STAND } else { CROSS };
+        it.h = if u < 1.0 { MID + 0.8 } else { LOW };
+    }
+    if b >= hops_at {
+        // (its upper foot rocks)
+        let rock = 0.14 * sin(TAU * b);
+        it.legs[1][1].1 += rock;
+        it.at.1 += 0.1 * ring(s.since(hops_at), 3.0, 0.35);
+        it.look = (0.0, 0.0);
+        it.wide = 1.0;
+        it.bliss = b > hops_at + 0.25;
+        // the plant is there: that they have not seen coming either
+        if b > TAKEN + 0.1 && b < TAKEN + 1.15 {
+            let to = angle(sits_at(seat), (c.0, c.1 - 1.6));
+            it.look = (cos(to), -sin(to));
+            it.wide = 1.2;
+            it.bliss = false;
+        }
+    }
+    it
+}
+
+/// Where the head of a note is that sits on the seat at `seat`.
+fn sits_at(seat: P) -> P {
+    (seat.0, seat.1 - 0.5)
+}
+
+/// Nobody under them any more, and two chairs have been taken away, as the game goes: one of the notes has got the third;
+/// the other two look at each other across the last. Both jump: crash.
+fn nobody_under(fx: &mut Fx, s: &Strike, c: P, seats: &[P; 4]) {
     let b = s.b;
     let goes = ei(s.on(3.95, 4.35));
-    for i in (0..CHAIRS).rev() {
-        let a = round.angle(i);
-        let late = 0.05 * i as f64;
-        let k = pop(s.on(-4.3 + late, -4.0 + late)) * (1.0 - goes);
-        let home = polar(round.mid, a, RING);
-        // round you they stand as close as they can, their backs out: you and yours in the middle
-        let near = round.near(i);
-        let (mut at, mut out) = (home, a);
-        if i > 0 && !lone && b > 0.1 {
-            let u = ei(s.on(0.12, CLAPS));
-            let wide = eio(s.on(FREE - 0.25, FREE + 0.1));
-            at = along(home, round.stands(c, i, wide), u);
-            out = turn(a, near, u);
-        }
-        let jolt = if i == 0 { 0.1 * fade(s.age, 0.3) } else { 0.0 };
-        // (a hop on the beat they all sit down)
-        let hop = 0.12 * bump(seg(s.since(0.0), 0.0, 0.25));
-        ring_chair(fx, at, out, SMALL * k * (1.0 + hop - jolt), LOW - 0.2);
+    let k = 0.86 * (1.0 - goes);
+    let crash = 1.5;
+    let age = s.since(crash);
+    let away = ei(s.on(0.3, 0.6));
+    for i in [1, 3] {
+        ring_chair(fx, up(seats[i], LOW - 0.1), SMALL * (1.0 - away), 0.0, 0.0);
     }
-}
-
-/// The others: the balls that stand with you, and printed notes, as many as there are places for in the round. They trot
-/// on after you have sat down; they stop; and all of them sit down on you.
-fn walkers(fx: &mut Fx, s: &Strike, round: &Round, you: &You, stays: bool) {
-    let (d, b, c) = (s.dir(), s.b, you.c);
-    let others: Vec<_> = s
-        .foes
-        .iter()
-        .filter(|f| Some(f.ball) != you.ball)
-        .take(CHAIRS)
-        .collect();
-    let n = others.len();
-    let hop = bump(2.0 * b - (2.0 * b).floor()) * f64::from(b < STOPS);
-    let leaps = s.on(-0.42, 0.0);
-    for j in 1..=CHAIRS {
-        let a = round.trot(j, b, d);
-        let on = polar(round.mid, a, TRACK);
-        let (hx, hy, lies) = HEAP[j - 1];
-        // (where nobody is left under them they do not lie so high)
-        let low = if you.domed {
-            -1.2
-        } else if stays {
-            0.0
-        } else {
-            0.9
+    // yours comes forward, on to the bare mat
+    let mine = along(seats[0], (c.0, c.1 + 0.35), eio(s.on(0.35, 0.7)));
+    let jolt = 0.3 * fade(age, 0.35) * f64::from(b >= crash);
+    ring_chair(
+        fx,
+        up(mine, LOW - 0.1),
+        SMALL * (1.0 - goes),
+        0.12 * ring(age, 3.0, 0.7) * f64::from(b >= crash),
+        jolt,
+    );
+    ring_chair(
+        fx,
+        up(seats[2], LOW - 0.1),
+        SMALL * (1.0 - goes),
+        0.0,
+        0.2 * fade(s.since(0.75), 0.3),
+    );
+    for j in 1..4 {
+        let (lies, roll, faces) = FAN[j - 1];
+        let heap = (c.0 + lies.0, c.1 + lies.1);
+        let mut it = Player {
+            at: heap,
+            h: MID + 0.6,
+            k,
+            roll,
+            faces,
+            look: (0.0, 0.0),
+            wide: 1.2,
+            bliss: false,
+            legs: STAND,
+            shoes: SHOES[j - 1],
         };
-        let heap = (c.0 + d * hx, c.1 + hy + low);
-        let seated = s.since(0.0);
-        let shakes = 0.12 * ring(s.since(CLAPS), 4.0, 0.6) * (1.0 + hy.abs());
-        let mut p = along(on, heap, eio(leaps));
-        p.1 -= 0.4 * hop + 1.6 * bump(leaps);
-        if let Some(foe) = others.get(j - 1) {
-            // a ball: it is thrown off again, back on its own mat
-            let u = eio(s.on(-4.0, -3.55));
-            let back = s.on(0.18, CLAPS);
-            let hit = s.blows.iter().find(|o| o.ball == foe.ball && o.kind == HitKind::Ring);
-            if b >= CLAPS && (hit.is_some() || b >= 1.0) {
-                continue;
+        let u = s.on(0.35, 0.75);
+        if j == 2 {
+            let sits = (seats[2].0, seats[2].1 - 0.62 * k + 0.05);
+            it.at = along(heap, sits, eio(u));
+            it.at.1 -= 0.6 * bump(u);
+            it.roll = lerp(roll, 0.0, u);
+            if u >= 1.0 {
+                it.legs = CROSS;
+                it.legs[1][1].1 += 0.14 * sin(TAU * b);
+                it.h = LOW;
+                it.bliss = b < crash;
+                it.look = (0.0, 1.0);
             }
-            let p = along(along(foe.at, p, u), foe.at, eio(back));
-            fx.pose(
-                foe.ball,
-                Pose {
-                    off: (p.0 - foe.at.0, p.1 - foe.at.1 - 1.6 * bump(back)),
-                    size: lerp(lerp(1.0, WALKER, u), 1.0, back),
-                    roll: 10.0 * sin(PI * 2.0 * b + j as f64) * f64::from(b < STOPS) + 300.0 * d * back * (1.0 - back),
-                    squash: -0.25 * fade(seated, 0.2) * f64::from(b < 0.2),
-                    way: PI / 2.0,
-                    ..Pose::REST
-                },
-            );
+            it.draw(fx);
             continue;
         }
-        let k = 0.95 * pop(s.on(-4.2 + 0.05 * j as f64, -3.9 + 0.05 * j as f64)) * (1.0 - ei(s.on(3.9, 4.3)));
-        if k < 0.05 {
-            continue;
+        let side = lies.0.signum();
+        let stands = (c.0 + 2.55 * side, c.1 + 0.1);
+        it.at = along(heap, stands, eio(u));
+        it.at.1 -= 0.8 * bump(u);
+        it.roll = lerp(roll, 0.0, u);
+        // at the chair; at each other
+        it.look = if b < 0.98 { (-0.8 * side, -0.7) } else { (-side, 0.1) };
+        it.wide = if b < 0.98 { 1.0 } else { 1.2 };
+        let jump = s.on(crash - 0.26, crash);
+        let off_ = eo(s.on(crash, crash + 0.35));
+        let meet = (c.0 + 0.75 * side, c.1 - 0.75);
+        it.at = along(it.at, meet, ei(jump));
+        it.at.1 -= 0.8 * bump(jump);
+        it.at = along(it.at, (c.0 + 2.5 * side, c.1 + 0.95), off_);
+        it.at.1 -= 0.7 * bump(off_);
+        it.roll += -0.4 * side * bump(jump) + side * 1.5 * off_;
+        if jump > 0.0 {
+            it.legs = RUN;
         }
-        let ahead = if -sin(a) * d >= 0.0 { 1.0 } else { -1.0 };
-        let turns = lerp(0.18 * sin(PI * 2.0 * b + j as f64) * hop, d * lies, leaps);
-        if b < 0.0 || stays || you.domed {
-            let h = MID + 0.6 + 0.1 * j as f64;
-            // (when it is over they climb down)
-            let down = eio(s.on(3.4, 3.8)) * (1.0 - 0.3 * j as f64 / 6.0);
-            let p = (p.0 + shakes + 1.4 * hx.signum() * down, p.1 + 0.4 * hy.abs() * down);
-            walker(fx, up((p.0, p.1 + 0.25), h), k, turns + 0.3 * shakes, ahead, None);
-            continue;
+        if off_ > 0.0 {
+            let a = TAU * 1.6 * b;
+            it.look = (0.9 * cos(a), 0.9 * sin(a));
         }
-        // nobody under them any more: they get up and look for a chair; all find one but the last two
-        let spread = eio(s.on(0.3, 0.75));
-        let last = j + 2 > CHAIRS;
-        let to = if last {
-            let side = if j == CHAIRS { 1.0 } else { -1.0 };
-            (c.0 + 2.3 * side, c.1 + 0.2)
-        } else {
-            polar(round.mid, round.angle(j - n), RING)
-        };
-        let mut p = along(p, to, spread);
-        p.1 -= 1.1 * bump(spread);
-        let mut roll = turns * (1.0 - spread);
-        let mut eyes = None;
-        let mut faces = ahead;
-        if last && spread > 0.5 {
-            // one chair, and two of them: they look at each other. Both jump
-            let side = if j == CHAIRS { 1.0 } else { -1.0 };
-            faces = -side;
-            eyes = Some(-side * s.on(0.9, 1.0));
-            let jump = s.on(1.22, 1.5);
-            let off_ = eo(s.on(1.5, 1.9));
-            let meet = (c.0 + 0.6 * side, c.1 - 0.9);
-            p = along(p, meet, ei(jump));
-            p.1 -= 1.0 * bump(jump);
-            p = along(p, (c.0 + 2.1 * side, c.1 + 0.7), off_);
-            p.1 -= 0.8 * bump(off_);
-            roll = -0.4 * side * bump(jump) + side * 1.7 * off_;
-        }
-        walker(fx, up((p.0, p.1 + 0.25), MID + 0.5), k, roll, faces, eyes);
+        it.draw(fx);
     }
-    if !stays && !you.domed && b >= 0.0 {
-        let age = s.since(1.5);
-        fx.star(up((c.0, c.1 - 1.0), MID + 1.5), 1.5, WHITE, age, s.seed + 55);
-        fx.dust(c, 2.2, seg(age, 0.0, 0.5), s.seed + 56);
-    }
+    fx.star(up((c.0, c.1 - 0.9), MID + 1.5), 1.1, WHITE, age, s.seed + 55);
+    fx.dust(c, 2.2, seg(age, 0.0, 0.5), s.seed + 56);
 }
 
-/// Now there are chairs enough: the alto clarinet tiptoes up to one. A potted plant sits down there first.
-fn creeps(fx: &mut Fx, s: &Strike, round: &Round, c: P, domed: bool) {
-    let d = s.dir();
-    // the free chair that stands nearest its side, and clear of the heap
-    let side = (c.0 - 3.2 * d, c.1 + 1.0);
-    let seats = (1..CHAIRS).map(|i| {
-        if domed {
-            polar(round.mid, round.angle(i), RING)
-        } else {
-            round.stands(c, i, 1.0)
-        }
-    });
-    // (nor on somebody who sits there already)
-    let taken = |p: P| s.foes.iter().any(|f| f.at != c && dist(f.at, p) < 2.3);
-    let far = |p: P| dist(p, side) + if taken(p) { 6.0 } else { 0.0 };
-    let seat = seats.min_by(|&p, &q| far(p).total_cmp(&far(q))).unwrap_or(side);
-    let comes = s.on(2.0, 2.95);
-    let goes = s.on(3.7, 4.35);
-    if comes > 0.0 && goes < 1.0 {
-        let near = (seat.0 - 2.15 * d, seat.1 + 0.3);
-        // three steps on tiptoe, a stop after each
-        let step = (3.0 * comes).floor() / 3.0;
-        let u = (step + eio(seg(comes - step, 0.0, 0.24)) / 3.0).min(1.0);
-        let p = along(along(s.me, near, u), s.me, eio(goes));
-        let tall = bump(seg(comes - step, 0.0, 0.24)) * f64::from(comes < 1.0);
-        let drop = s.on(3.05, 3.2) * (1.0 - s.on(3.6, 3.7));
-        let pose = Pose {
-            off: (p.0 - s.me.0, p.1 - s.me.1 - 0.35 * tall - 0.8 * bump(goes)),
-            squash: 0.2 * tall - 0.16 * drop,
-            way: PI / 2.0,
-            ..Pose::REST
-        };
-        fx.pose(s.who, pose);
-        if goes <= 0.0 {
-            let sad = s.on(3.2, 3.35);
-            let eyes = Eyes {
-                open: lerp(1.0, 0.55, sad),
-                wide: 1.0 + 0.3 * drop * (1.0 - sad),
-                ..Eyes::to((0.9 * d, 0.1 - 0.5 * sad), mix(s.dark, INK, 0.2))
-            };
-            eyes.draw(fx, up((p.0, p.1 - 0.35 * tall), MID + 0.3), 1.0, 0.0);
-        }
-    }
-    let hops = s.on(2.66, 3.0);
-    if hops > 0.0 {
-        let from = (seat.0 + 1.6 * d, seat.1 + 2.0);
-        let p = along(from, (seat.0, seat.1 - 0.2), eio(hops));
-        let age = s.since(3.0);
-        let k = 0.95 * pop(seg(hops, 0.0, 0.5)) * (1.0 - ei(s.on(3.95, 4.35)));
-        let sways = 0.22 * ring(age, 2.2, 0.8) - 0.2 * bump(hops);
-        plant(fx, up((p.0, p.1 - 1.7 * bump(hops)), MID + 0.5), k, sways);
-        fx.dust(seat, 1.6, seg(age, 0.0, 0.45), s.seed + 57);
-    }
-}
-
-/// What stays of MUSICAL CHAIRS: where the chairs stood, four feet each pressed into the paper, a ring of them, and a
-/// little earth and a leaf where the plant sat.
+/// What stays of MUSICAL CHAIRS: the feet of the four chairs, pressed into the paper, and the steps all round them.
 fn footprints(fx: &mut Fx, s: &Strike) {
     let k = s.on(3.6, 4.2);
     if k <= 0.0 {
         return;
     }
     let c = You::of(s).c;
-    let round = Round::at(s, c);
-    for i in 0..CHAIRS {
-        let a = round.angle(i);
-        let at = polar(round.mid, a, RING);
-        let corner = |x: f64, y: f64| off(at, a, 0.8 * x, 0.8 * y);
-        let mut pen = fx.paper();
-        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            pen.disc(corner(x, y), 0.2, hex(0x3a2418), 0.75 * k).disc(
-                off(corner(x, y), PI / 4.0, 0.07, 0.0),
-                0.13,
-                hex(0x7a5a44),
-                0.8 * k,
-            );
+    let mut pen = fx.paper();
+    for seat in places(s, c) {
+        for (x, y) in [(-0.8, 1.1), (0.8, 1.1), (-0.6, 0.7), (0.6, 0.7)] {
+            let p = (seat.0 + x, seat.1 + y);
+            pen.disc(p, 0.2, hex(0x3a2418), 0.75 * k)
+                .disc((p.0 + 0.05, p.1 + 0.05), 0.13, hex(0x7a5a44), 0.8 * k);
         }
-        // (where its back was: a bar, scraped)
-        pen.line(
-            off(at, a, 1.1, -0.95),
-            off(at, a, 1.1, 0.95),
-            0.16,
-            hex(0x1f6a48),
-            0.6 * k,
-        );
+    }
+    let mid = (c.0 + ROUND.0, c.1 + ROUND.1);
+    for i in 0..22 {
+        let a = TAU * f64::from(i) / 22.0;
+        let far = if i % 2 == 0 { 0.93 } else { 1.04 };
+        let p = (mid.0 + far * TRACK.0 * cos(a), mid.1 + 0.6 + far * TRACK.1 * sin(a));
+        let way = angle((0.0, 0.0), (-TRACK.0 * sin(a), TRACK.1 * cos(a)));
+        pen.oval(p, 0.27, 0.13, way, hex(0x3a2418), 0.5 * k);
+        pen.disc(off(p, way, -0.36, 0.0), 0.1, hex(0x3a2418), 0.5 * k);
     }
 }
 
@@ -2154,6 +2427,23 @@ fn stall(fx: &mut Fx, at: P, k: f64, tips: f64, last: [bool; 2]) {
             fx.tool(t);
         }
     }
+}
+
+/// A printed note as one of the audience, seen from the side: `k` high, leaning by `roll`, its feet together at `at`. A pale
+/// line round it, for the page may be dark.
+fn seated(fx: &mut Fx, at: P3, k: f64, roll: f64, faces: f64) {
+    let on = Place::facing(at, roll).scaled(k * faces, k);
+    let body = |t: &mut Tool, g: f64, col: Col| {
+        t.taper(&[(0.42, -0.1), (0.42, 1.6)], 0.11 + g, 0.11 + g, col).flat();
+        t.taper(&[(0.42, 1.6), (0.95, 1.2), (1.0, 0.65)], 0.17 + g, 0.08 + g, col)
+            .flat();
+        t.oval((0.0, -0.15), 0.62 + g, 0.47 + g, col).flat();
+    };
+    let mut t = Tool::new(on);
+    body(&mut t, 0.13, CREAM);
+    body(&mut t, 0.0, INK);
+    t.oval((-0.2, 0.05), 0.16, 0.09, hex(0x6a6484)).flat();
+    fx.tool(t);
 }
 
 /// One flake of popcorn, `r` big: three lumps and a brown heart.
@@ -2331,7 +2621,7 @@ impl Cinema {
             }
             // on the beat its rim is on the rim of the one it passes, a moment later it is past
             way.push((p.b, (p.at.0 - 1.6 * p.way, p.at.1 + 0.35)));
-            way.push((p.b + 0.2, (p.at.0 + 1.7 * p.way, p.at.1 + 0.6)));
+            way.push((p.b + 0.2, (p.at.0 + 2.1 * p.way, p.at.1 + 0.6)));
             if let Some(q) = self.past.get(i + 1).filter(|q| q.b < p.b + 0.7) {
                 way.push((
                     0.5 * (p.b + 0.2 + q.b),
@@ -2427,14 +2717,7 @@ fn wrong_row(fx: &mut Fx, s: &Strike) {
             let sways = 0.05 * sin(PI * b + i as f64);
             if k > 0.05 && s.foes.len() + i > 0 {
                 let p = (seat.at.0 - 0.1 - 0.35 * push * near.signum(), seat.at.1 + 0.55);
-                walker(
-                    fx,
-                    up(p, LOW + 0.3),
-                    1.05 * k * (1.0 - 0.2 * push),
-                    lean + sways,
-                    d,
-                    None,
-                );
+                seated(fx, up(p, LOW + 0.3), 1.05 * k * (1.0 - 0.2 * push), lean + sways, d);
             }
             continue;
         };
@@ -2459,8 +2742,50 @@ fn wrong_row(fx: &mut Fx, s: &Strike) {
             }
         }
         fx.pose(ball, pose);
+        watches(fx, s, &cinema, ball, seat.at, me, &pose);
     }
     comes_by(fx, s, &cinema, &way, me, first);
+    // (a glass that bursts has a star of its own)
+    let star = Hit { star: 1.0, ..Hit::NONE };
+    for o in s.blows.iter().filter(|o| o.landed() && o.kind == HitKind::Own) {
+        if !o.bursts() && !o.friendly && !o.shielded {
+            land(fx, s, o, &star);
+        }
+    }
+}
+
+/// Whether the glass of the `ball` has burst, whatever burst it. (The picture stands still on the one: there it is whole a
+/// moment longer.)
+fn burst(s: &Strike, ball: usize) -> bool {
+    let pops = s.blows.iter().filter(|o| o.ball == ball && o.popped);
+    pops.map(|o| 0.5 * o.slot as f64).any(|b| s.b > 0.1 && s.b > b - 0.02)
+}
+
+/// The eyes of the `ball` that sits at `at`, as `pose` has it: it watches the film; it sees who comes there (`me`); squeezed,
+/// its eyes stand out of it on both sides; and then it has had enough.
+fn watches(fx: &mut Fx, s: &Strike, cinema: &Cinema, ball: usize, at: P, me: P, pose: &Pose) {
+    let b = s.b;
+    let own = || cinema.past.iter().filter(|p| p.ball == ball);
+    let Some(glass) = s.blows.iter().find(|o| o.ball == ball).map(|o| o.glass) else {
+        return;
+    };
+    if b < -3.8 || b > 4.1 || burst(s, ball) {
+        return;
+    }
+    let lid = mix(glass, INK, 0.45);
+    let press = (pose.squash / -0.5).clamp(0.0, 1.0);
+    let past = own().filter(|p| b > p.b + 0.2).count();
+    let near = own().any(|p| b > p.b - 0.9 && b < p.b + 0.2);
+    let to = angle(at, me);
+    let mut eyes = Eyes::to((0.0, 0.1), lid);
+    eyes.open = if past == 0 { 0.62 } else { 0.5 };
+    if near || (0.05..0.5).contains(&(b + 1.5)) {
+        eyes = Eyes::to((cos(to), -sin(to)), lid);
+    }
+    eyes.wide = 1.0 + 0.45 * press;
+    let blink = bump(s.on(3.45, 3.6));
+    eyes.open *= 1.0 - blink;
+    eyes.draw(fx, up((at.0 + pose.off.0, at.1 + pose.off.1), MID + 0.3), 1.0, 0.0);
 }
 
 /// The alto clarinet with its bucket, on its way; what falls out of it, and who gets it on the head.
@@ -2499,7 +2824,7 @@ fn comes_by(fx: &mut Fx, s: &Strike, cinema: &Cinema, way: &[(f64, P)], me: P, f
     bucket(fx, up((head.0 + 0.1 * d, head.1 - 0.72), MID + 1.0), tilt, k);
     // no seat: it looks at us; and seated, at last, it shuts its eyes
     let looks = s.on(first + 0.5, first + 0.62) * f64::from(first < 1.6) * (1.0 - s.on(2.25, 2.3));
-    let lid = mix(s.dark, INK, 0.2);
+    let lid = mix(s.col, INK, 0.35);
     if looks > 0.0 && !seated && (cinema.freed().is_none() || cinema.turns().1 > first) {
         let blink = 1.0 - bump(s.on(first + 0.85, first + 0.97));
         Eyes {
@@ -2508,10 +2833,13 @@ fn comes_by(fx: &mut Fx, s: &Strike, cinema: &Cinema, way: &[(f64, P)], me: P, f
         }
         .draw(fx, up(me, MID + 0.6), 1.0, 0.0);
     } else if seated && b < 3.9 {
-        let sleepy = 1.0 - s.on(cinema.sits() + 0.2, cinema.sits() + 0.45);
+        // (at last! One look at us; and one more, whether nobody minds)
+        let shuts = |b0: f64| s.on(b0, b0 + 0.2) * (1.0 - s.on(b0 + 0.65, b0 + 0.8));
+        let sat = cinema.sits();
+        let look = if b < sat + 0.9 { (0.0, 0.0) } else { (-d, 0.0) };
         Eyes {
-            open: sleepy,
-            ..Eyes::to((0.0, 0.0), lid)
+            open: 1.0 - shuts(sat + 0.35).max(s.on(sat + 1.7, sat + 1.9)),
+            ..Eyes::to(look, lid)
         }
         .draw(fx, up(me, MID + 0.6), 1.0, 0.0);
     }
@@ -2534,14 +2862,19 @@ fn comes_by(fx: &mut Fx, s: &Strike, cinema: &Cinema, way: &[(f64, P)], me: P, f
         }
         // what lies on the head of that one from now on
         let again = cinema.past.iter().any(|q| q.ball == p.ball && q.b < p.b);
-        let gone = cinema.past.iter().any(|q| q.ball == p.ball && q.popped && b >= q.b);
+        let gone = burst(s, p.ball);
         if since > 0.12 && !gone && !again {
             let bounce = 0.35 * bump(seg(since, 0.12, 0.32));
+            // (as it comes back it leaves the rest)
+            let more = cinema
+                .past
+                .iter()
+                .any(|q| q.ball == p.ball && b > q.b + 0.12 && q.b > p.b);
+            let n = if more { HEAPED.len() } else { 4 };
             crumbs(
                 fx,
                 up((p.at.0, p.at.1 - bounce), MID + 0.5),
-                1.0,
-                0.0,
+                &HEAPED[..n],
                 1.0 - goes_home(s),
             );
         }
@@ -2553,17 +2886,32 @@ fn goes_home(s: &Strike) -> f64 {
     s.on(4.3, 4.5)
 }
 
-/// Popcorn on somebody's head: three flakes on the rim of the ball round `at`.
-fn crumbs(fx: &mut Fx, at: P3, r: f64, roll: f64, k: f64) {
+/// Where popcorn lies on somebody who has been passed: the first four flakes on its head; and after the second time, all
+/// over it.
+const HEAPED: [P; 13] = [
+    (-0.36, 0.9),
+    (0.08, 0.98),
+    (0.5, 0.86),
+    (0.0, 1.32),
+    (-0.78, 0.68),
+    (0.88, 0.6),
+    (-0.4, 1.36),
+    (0.42, 1.34),
+    (0.04, 1.72),
+    (-0.98, -0.62),
+    (-0.52, -1.02),
+    (0.22, -1.1),
+    (0.96, -0.72),
+];
+
+/// Popcorn on the ball round `at`, its flakes where `lies` says, `k` big.
+fn crumbs(fx: &mut Fx, at: P3, lies: &[P], k: f64) {
     if k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::facing(at, roll).scaled(r, r));
-    for (i, (a, far)) in [(1.95, 0.95), (1.5, 0.92), (1.1, 1.0), (1.62, 1.25)]
-        .into_iter()
-        .enumerate()
-    {
-        flake(&mut t, polar((0.0, 0.0), a, far), 0.3 * k, 2.0 * i as f64);
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    for (i, &p) in lies.iter().enumerate() {
+        flake(&mut t, p, 0.32 * k, 2.0 * i as f64);
     }
     fx.tool(t);
 }

@@ -8,7 +8,7 @@ use super::ways::{AIR, CLICK, FALLS, GROWL, RISES, ROARS, SIGH, SLAP, SOFT, STAC
 use super::{N, Row, n, own, row};
 use crate::composer2::idiom::Way;
 
-/// It draws breath, and sneezes itself to pieces.
+/// It draws breath, as long as it can, and sneezes itself to pieces.
 const INHALES: &[Way] = &[Way::Tech(Technique::AirTone), Way::Slide(500.0), Way::Hairpin(0.1, 1.0)];
 const TCHOO: &[Way] = &[Way::Tech(Technique::Flutter), Way::Fall(-700.0)];
 /// Down it goes; it chews; it wonders.
@@ -19,6 +19,8 @@ const ASKS: &[Way] = &[Way::Slide(200.0), Way::Hairpin(0.4, 0.9)];
 const WHISTLES: &[Way] = &[Way::Slide(-900.0), Way::Hairpin(0.3, 1.0)];
 /// Old joints that turn; a great mouth that opens.
 const CREAKS: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(150.0), Way::Hairpin(0.3, 1.0)];
+/// Ha: from the belly, and it drops.
+const LAUGHS: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(-200.0), Way::Staccato];
 /// Bread crumbs in hot fat.
 const CRACKLES: &[Way] = &[Way::Tech(Technique::Flutter), Way::Stop];
 /// Something of steel that comes round and round.
@@ -81,15 +83,15 @@ pub(super) const ROWS: [Row; 1] = [row(
         )
         .act(&[n(2.25, 0.35, C(2)).by(ASKS)])
         .alone(&[
-            n(3.4, 0.1, T(0)).by(STOP).db(-3.0),
-            n(3.65, 0.1, T(1)).by(STOP).db(-4.0),
+            n(3.5, 0.1, T(0)).by(STOP).db(-3.0),
+            n(3.85, 0.1, T(1)).by(STOP).db(-4.0),
         ]),
         // DINO NUGGET: something of steel comes round, and hangs over you; stamped out, and it crackles; glug, head first into the
-        // dip; a great mouth opens; and shuts, clack; there, there. With you gone it is ashamed
+        // dip; a great mouth opens; and shuts, clack, nose to nose; one nudge, there, there. With you gone it is ashamed
         own(
             &[
                 n(-3.0, 0.3, C(3)).by(STAC),
-                n(-2.0, 0.8, C(1)).by(WHIRLS),
+                n(-2.0, 0.5, C(1)).by(WHIRLS),
                 n(-1.0, 0.4, C(3)).by(RISES),
             ],
             &[
@@ -103,13 +105,13 @@ pub(super) const ROWS: [Row; 1] = [row(
             ],
         )
         .act(&[
-            n(2.1, 0.7, L(0)).by(CREAKS),
+            n(1.9, 0.6, L(0)).by(CREAKS),
             n(3.0, 0.1, C(3)).by(CLICK).db(4.0),
-            n(3.4, 0.4, C(2)).by(SOFT).db(-2.0),
+            n(3.5, 0.35, C(2)).by(SOFT).db(-2.0),
         ])
         .alone(&[n(2.4, 0.1, C(3)).by(CLICK).db(4.0), n(2.9, 0.6, C(1)).by(SIGH)]),
         // NOT THIS TIME: a rock out of the sky; its knees knock; it turns its back, old joints; CRACK, a home run; down it comes;
-        // the dust goes; two steps; and as high as such arms go: hur-ray. With you gone the slab falls on its face
+        // the dust goes; two steps; and it laughs, ha, ha, ha, ha. With you gone the slab falls on its face
         own(
             &[
                 n(-4.0, 0.9, T(0)).by(WHISTLES),
@@ -127,36 +129,39 @@ pub(super) const ROWS: [Row; 1] = [row(
             n(1.5, 0.45, C(0)).by(AIR),
             n(2.35, 0.2, L(1)).by(SLAP).db(-3.0),
             n(2.7, 0.2, L(0)).by(SLAP).db(-2.0),
-            n(3.0, 0.15, T(1)).by(STAC),
-            n(3.25, 0.25, T(0)).by(STAC),
+            n(3.0, 0.14, T(1)).by(LAUGHS),
+            n(3.25, 0.14, T(0)).by(LAUGHS),
+            n(3.5, 0.14, T(1)).by(LAUGHS).db(-2.0),
+            n(3.75, 0.14, T(0)).by(LAUGHS).db(-4.0),
         ])
         .alone(&[
             n(1.5, 0.25, L(0)).with(&[L(1)]).by(SLAP),
-            n(2.35, 0.2, L(1)).by(SLAP).db(-3.0),
-            n(2.7, 0.2, L(0)).by(SLAP).db(-2.0),
-            n(3.0, 0.15, T(1)).by(STAC),
-            n(3.25, 0.25, T(0)).by(STAC),
+            n(1.85, 0.2, L(1)).by(SLAP).db(-3.0),
+            n(2.2, 0.2, L(0)).by(SLAP).db(-2.0),
+            n(2.5, 0.14, T(1)).by(LAUGHS),
+            n(2.75, 0.14, T(0)).by(LAUGHS),
+            n(3.0, 0.14, T(1)).by(LAUGHS).db(-1.0),
+            n(3.25, 0.14, T(0)).by(LAUGHS).db(-2.0),
+            n(3.5, 0.14, T(1)).by(LAUGHS).db(-4.0),
         ]),
     ],
 )
 .again(&[
-    // ... put together wrong: it draws breath, and sneezes; all its bones come down on you; clack, clack, clack, they jump back; it
-    // stands; and its own skull bites you from behind. With you gone it takes your mat for a head
+    // ... put together wrong: ah, aaah; TCHOO, and all its bones clatter down in a ring; clack, clack, clack, they jump back; it
+    // stands, and looks at what it has got for a head; its own skull bites that; and grins. With you gone it takes your mat for one
     own(
         &[
             n(-4.0, 0.25, L(1)).by(SLAP),
             n(-3.0, 0.25, L(0)).by(SLAP).hard(),
-            n(-2.5, 1.3, C(1)).by(INHALES),
-            n(-1.0, 0.45, C(2)).by(TCHOO).hard(),
+            n(-1.9, 0.3, C(1)).by(INHALES).db(-3.0),
+            n(-1.0, 0.45, C(2)).by(INHALES),
         ],
         &[
             &[
-                n(0.0, 0.12, C(2)).with(&[L(1)]).by(SLAP),
-                n(0.16, 0.12, C(3)).by(SLAP),
-                n(0.32, 0.12, C(1)).by(SLAP),
-                n(0.48, 0.12, C(0)).by(SLAP),
-                n(0.64, 0.12, C(-1)).by(SLAP),
-                n(0.8, 0.15, L(0)).by(SLAP),
+                n(0.0, 0.35, C(2)).with(&[L(0)]).by(TCHOO).hard(),
+                n(0.42, 0.1, C(3)).by(SLAP),
+                n(0.54, 0.1, C(1)).by(SLAP).db(-2.0),
+                n(0.66, 0.1, C(2)).by(SLAP).db(-4.0),
             ],
             &[n(0.0, 0.2, C(-1)).with(&[L(0)]).by(CHEWS)],
         ],
@@ -166,16 +171,16 @@ pub(super) const ROWS: [Row; 1] = [row(
         n(1.5, 0.15, C(1)).by(SLAP),
         n(2.0, 0.15, C(2)).by(SLAP),
         n(2.5, 0.35, C(3)).by(ASKS),
+        n(3.5, 0.3, C(1)).by(ASKS),
     ])
     .alone(&[
-        n(0.5, 0.15, C(0)).by(SLAP),
-        n(0.8, 0.15, C(1)).by(SLAP),
-        n(1.1, 0.15, C(2)).by(SLAP),
+        n(0.7, 0.15, C(0)).by(SLAP),
+        n(1.0, 0.15, C(1)).by(SLAP),
         n(1.5, 0.35, C(3)).by(STAC),
         n(2.5, 0.35, C(2)).by(ASKS),
     ]),
-    // ... the dog: a mighty roar; tip-tip-tip-tip, somebody small; POP, off with the shin bone; TIMBER, on to you; and after it on
-    // one leg, hop, hop, and one hop on you. With you gone the dog comes back for the rest
+    // ... the dog: a mighty roar; tip-tip-tip-tip, somebody small; POP, out comes the shin bone; TIMBER, on to you; and after it on
+    // one leg, hop, hop, and one hop on you. With you gone the dog comes back, and drags off all the rest, tug by tug
     own(
         &[
             n(-3.0, 0.9, L(0)).by(ROARS).hard(),
@@ -201,12 +206,11 @@ pub(super) const ROWS: [Row; 1] = [row(
         n(3.6, 0.1, T(0)).by(STOP).db(-4.0),
     ])
     .alone(&[
-        n(1.5, 0.1, T(1)).by(STOP),
-        n(1.7, 0.1, T(0)).by(STOP),
-        n(1.9, 0.1, T(1)).by(STOP),
-        n(2.1, 0.1, T(0)).by(STOP),
-        n(2.5, 0.15, C(3)).by(SLAP),
-        n(3.0, 0.1, T(1)).by(STOP).db(-3.0),
-        n(3.2, 0.1, T(0)).by(STOP).db(-4.0),
+        n(0.85, 0.1, T(1)).by(STOP),
+        n(1.05, 0.1, T(0)).by(STOP),
+        n(1.25, 0.1, T(1)).by(STOP),
+        n(1.5, 0.35, L(1)).by(CREAKS),
+        n(2.2, 0.35, L(1)).by(CREAKS).db(-2.0),
+        n(2.9, 0.35, L(1)).by(CREAKS).db(-4.0),
     ]),
 ])];
