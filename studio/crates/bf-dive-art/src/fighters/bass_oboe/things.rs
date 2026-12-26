@@ -12,7 +12,7 @@ pub const LIGHT_GOLD: V3 = [255.0, 224.0, 132.0];
 /// Gold and hair painted on the floor, where the lamps of the stage make everything brighter.
 const PAINTED_GOLD: V3 = [190.0, 132.0, 26.0];
 const LAID_HAIR: V3 = [184.0, 186.0, 200.0];
-const LAID_GREY: V3 = [104.0, 110.0, 142.0];
+const LAID_GREY: V3 = [74.0, 80.0, 116.0];
 pub const MIDNIGHT: V3 = [36.0, 53.0, 122.0];
 pub const HAIR: V3 = [246.0, 246.0, 252.0];
 pub const GREY: V3 = [150.0, 158.0, 192.0];
@@ -156,35 +156,44 @@ pub fn beard(fx: &mut Fx, pts: &[(f64, f64)], long: f64, wide: f64, taut: f64, b
             (polar(p, way + dmath::PI / 2.0, sways), way, half)
         })
         .collect();
-    // locks along both edges
-    let locks = |i: usize| i % 4 == 0;
+    // locks along both edges, combed toward its tip: they end in points, as hair does
+    let lock = |i: usize, side: f64, more: f64, dy: f64| -> [(f64, f64); 4] {
+        let ((x, y), way, half) = spots[i];
+        let point = |on: f64, out: f64| {
+            let p = polar((x, y + dy), way, on);
+            polar(p, way + side * dmath::PI / 2.0, out)
+        };
+        let far = 1.24 + 0.1 * wave(0.37 * i as f64 + 0.2 * side);
+        [
+            point(-15.0 - more, 0.3 * half),
+            point(-9.0 - more, 0.96 * half + more),
+            point(25.0 + 1.6 * more, far * half + more),
+            point(13.0 + more, 0.3 * half),
+        ]
+    };
     let mut pen = fx.floor();
-    for (more, dy, col) in [(5.5, 1.0, INK), (0.0, 4.0, LAID_GREY), (-2.5, -3.0, LAID_HAIR)] {
-        for (i, &((x, y), way, half)) in spots.iter().enumerate() {
-            pen.disc((x, y + dy), (0.84 * half + more).max(2.0), col, 1.0);
-            if locks(i) {
-                for side in [-1.0, 1.0] {
-                    let at = polar((x, y + dy), way + side * dmath::PI / 2.0, 0.74 * half);
-                    pen.disc(at, (0.44 * half + more).max(2.0), col, 1.0);
+    for (more, dy, col) in [(8.0, 1.0, INK), (0.0, 3.0, LAID_GREY), (-2.0, -2.0, LAID_HAIR)] {
+        for (i, &((x, y), _, half)) in spots.iter().enumerate() {
+            pen.disc((x, y + dy), (0.86 * half + more).max(2.0), col, 1.0);
+            for (side, at) in [(-1.0, 0), (1.0, 2)] {
+                if i % 4 == at && i + 2 < spots.len() {
+                    pen.poly(&lock(i, side, more, dy), col, 1.0);
                 }
             }
         }
     }
-    // two grey waves run along it
-    for (off, phase) in [(-0.34, 0.0), (0.36, 0.45)] {
-        let wave_at = |&((x, y), way, half): &((f64, f64), f64, f64), i: usize| {
-            let a = off * half + 0.16 * half * wave(i as f64 / 9.0 + phase);
-            polar((x, y - 2.0), way + dmath::PI / 2.0, a)
+    // dark strands run along it, in long strokes
+    for (row, off) in [-0.56, -0.2, 0.18, 0.54].into_iter().enumerate() {
+        let strand = |i: usize| {
+            let ((x, y), way, half) = spots[i];
+            let a = off * half + 0.1 * half * wave(i as f64 / 11.0 + 0.3 * row as f64);
+            polar((x, y - 1.0), way + dmath::PI / 2.0, a)
         };
-        for i in 2..spots.len().saturating_sub(2) {
-            if (i + 5 * usize::from(off > 0.0)) % 11 < 8 {
-                pen.line(
-                    wave_at(&spots[i], i),
-                    wave_at(&spots[i + 1], i + 1),
-                    5.0,
-                    LAID_GREY,
-                    1.0,
-                );
+        for i in 1..spots.len().saturating_sub(2) {
+            let u = (i + 4 * row) % 9;
+            if u < 6 {
+                let w = if u == 0 || u == 5 { 3.0 } else { 5.0 };
+                pen.line(strand(i), strand(i + 1), w, LAID_GREY, 1.0);
             }
         }
     }
@@ -196,12 +205,17 @@ pub fn chin(fx: &mut Fx, at: P3, r: f64, roll: f64, k: f64, drop: f64, aside: f6
     if k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::facing(behind(at, -0.62 * r), roll));
-    let foot = -(drop + 0.12 * r) * k;
+    // (low on the ball: the instrument in it has to be seen for as long as it wears it)
+    let low = 0.26 * r;
+    let mut t = Tool::new(Place::facing(
+        behind(moved(at, (0.0, 0.5 * low, -0.5 * low)), -0.62 * r),
+        roll,
+    ));
+    let foot = -(drop + 0.12 * r - low) * k;
     let sways = 0.05 * r * wave(0.25 * b);
     // the hair: broad at the cheeks, and to a point
     let tip = (aside * k + sways, foot);
-    let right = [(0.9, 0.06), (0.94, -0.22), (0.76, -0.56), (0.42, -0.86)].map(|(x, y)| (x * r, y * r));
+    let right = [(0.8, 0.04), (0.84, -0.2), (0.7, -0.5), (0.4, -0.76)].map(|(x, y)| (x * r, y * r));
     let at_y = |y: f64| (0.62 * aside * k + sways) * seg(-y, 0.2 * r, r);
     let side = |s: f64| {
         right.map(|(x, y)| {
@@ -234,7 +248,7 @@ pub fn chin(fx: &mut Fx, at: P3, r: f64, roll: f64, k: f64, drop: f64, aside: f6
     }
     // the moustache, curled up at its ends
     for side in [-1.0, 1.0] {
-        let line = [(0.02, 0.0), (0.3, -0.1), (0.62, -0.02), (0.84, 0.24)].map(|(x, y)| (side * x * r * k, y * r));
+        let line = [(0.02, 0.0), (0.3, -0.08), (0.62, 0.0), (0.88, 0.27)].map(|(x, y)| (side * x * r * k, y * r));
         t.taper(&line, 0.2 * r * k, 0.07 * r, HAIR);
     }
     fx.tool(t);
