@@ -1,31 +1,26 @@
 {
  "format": 1,
- "updated": "2026-12-24T21:44:13Z",
+ "updated": "2026-12-26T02:03:38Z",
  "requests": [
   {
-   "fight": "Marimba vs Vibraphone",
+   "fight": "Oboe vs Tuba",
    "kind": "New",
-   "people": 3,
+   "people": 2,
    "asks": [
     {
-     "platform": "IG",
-     "handle": "@thatevan__26",
-     "said": "Battle of the century; vibes vs marimba"
+     "platform": "TT",
+     "handle": "@tgzh4rd1n",
+     "said": "Tuba vs oboe"
     },
     {
      "platform": "IG",
-     "handle": "@charlesfernandez135",
-     "said": "Marimba vs vibraphone 👀👀 or xylo.... or glockenspiel"
-    },
-    {
-     "platform": "IG",
-     "handle": "@patri_ckjrcordova",
-     "said": "Do marimba vs vibraphone"
+     "handle": "@t5_2580",
+     "said": "Tuba vs oboe"
     }
    ],
-   "last_asked": "2026-12-05",
-   "example": "Do marimba vs vibraphone",
-   "notes": "Vibraphone is in the app since 1.33.0"
+   "last_asked": "2026-12-25",
+   "example": "Tuba vs oboe",
+   "notes": "The Instagram viewer asked under six videos, the Stage Dive too"
   },
   {
    "fight": "Drums vs Mic",
@@ -66,26 +61,6 @@
    "last_asked": "2026-12-22",
    "example": "Euphonium vs bassoon",
    "notes": ""
-  },
-  {
-   "fight": "Ophicleide vs Sarrusophone",
-   "kind": "New",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@ovtdd",
-     "said": "do the sarrusaphone next, maybe that vs ophecelide"
-    },
-    {
-     "platform": "YT",
-     "handle": "@Superheated-Steam",
-     "said": "Can you do Ophicleide vs Sarrusophone? / Ophicleide vs Sarrusophone? / Can you do Ohicleide vs Sarrusophone?"
-    }
-   ],
-   "last_asked": "2026-12-22",
-   "example": "Can you do Ophicleide vs Sarrusophone?",
-   "notes": "Sarrusophone is in the app since 1.33.0"
   },
   {
    "fight": "Bass Clarinet vs Contra-alto Clarinet",
@@ -155,7 +130,7 @@
     {
      "platform": "TT",
      "handle": "@rabbids7208",
-     "said": "Baritone Saxophone VS Trombone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH! / Trombone VS Bari Sax. (I’m a Bari sax player) / Bari Sax vs Trombone Rematch!"
+     "said": "Baritone Saxophone VS Trombone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH! / Trombone VS Bari Sax. (I’m a Bari sax player) / Bari Sax vs Trombone Rematch! / Trombone VS Bari Sax rematch H?"
     },
     {
      "platform": "YT",
@@ -307,6 +282,21 @@
    "last_asked": "2026-10-31",
    "example": "Contrabass flute vs Contrabass clarinet…",
    "notes": "Contrabass Flute isn't in the app yet"
+  },
+  {
+   "fight": "Contrabass vs Electric Guitar",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@s1lv3r098",
+     "said": "DOUBLE BASS VS ELECTRIC GUITARRR / We NEED double bass vs electric guitar"
+    }
+   ],
+   "last_asked": "2026-12-25",
+   "example": "DOUBLE BASS VS ELECTRIC GUITARRR",
+   "notes": "Second ask was under the Stage Dive video"
   },
   {
    "fight": "Cimbasso vs Sarrusophone",
@@ -984,21 +974,6 @@
    "notes": ""
   },
   {
-   "fight": "Oboe vs Tuba",
-   "kind": "New",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@tgzh4rd1n",
-     "said": "Tuba vs oboe"
-    }
-   ],
-   "last_asked": "2026-12-06",
-   "example": "Tuba vs oboe",
-   "notes": ""
-  },
-  {
    "fight": "Contrabassoon vs Sarrusophone",
    "kind": "New",
    "people": 1,
@@ -1479,6 +1454,21 @@
    "notes": ""
   },
   {
+   "fight": "Alto Sax vs Tenor Sax",
+   "kind": "Rematch",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@juanvaljuan45",
+     "said": "Alto sax vs tenor sax!"
+    }
+   ],
+   "last_asked": "2026-12-25",
+   "example": "Alto sax vs tenor sax!",
+   "notes": "Asked under the Stage Dive video, so probably wants it as a Stage Dive (the Boxing fight is done)"
+  },
+  {
    "fight": "Euphonium vs Ophicleide",
    "kind": "Rematch",
    "people": 1,
@@ -1492,21 +1482,6 @@
    "last_asked": "2026-12-24",
    "example": "Rematch now",
    "notes": "Said under Ophicleide vs Euphonium"
-  },
-  {
-   "fight": "Euphonium vs Trumpet",
-   "kind": "Rematch",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "YT",
-     "handle": "@YADUDE1612",
-     "said": "HEAR ME OUT TRUMPET VS EUPHONIUM REMATCH!!! again not forcing and I just wanna say thank you for doing my other suggestion and it means a lot Dude keep up the good work"
-    }
-   ],
-   "last_asked": "2026-12-23",
-   "example": "TRUMPET VS EUPHONIUM REMATCH!!!",
-   "notes": ""
   },
   {
    "fight": "Contrabass vs Tuba",
@@ -1642,6 +1617,66 @@
    "last_asked": "2026-11-03",
    "example": "rematch of bassoon vs oboe",
    "notes": ""
+  },
+  {
+   "fight": "Glockenspiel vs Xylophone",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@himtndewrizzy",
+     "said": "Try Glock vs Xylophone / Glock vs Xylophone? 🙏 / Day 3 of asking for Glock vs Xylophone"
+    }
+   ],
+   "last_asked": "2026-12-26",
+   "example": "Try Glock vs Xylophone",
+   "notes": "Xylophone isn't in the app (Glockenspiel is)"
+  },
+  {
+   "fight": "Contrabass Recorder vs Tenoroon",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@mribnd_katallarangashangus",
+     "said": "Contrabass Recorder vs. Tenoroon"
+    }
+   ],
+   "last_asked": "2026-12-26",
+   "example": "Contrabass Recorder vs. Tenoroon",
+   "notes": "Neither is in the app"
+  },
+  {
+   "fight": "Bass Trombone vs Contrabass Trombone",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@focus_on.nate",
+     "said": "Next bass vs contra"
+    }
+   ],
+   "last_asked": "2026-12-25",
+   "example": "Next bass vs contra",
+   "notes": "Said under Bass Trombone vs Trombone. Contrabass Trombone isn't in the app (Bass Trombone is)"
+  },
+  {
+   "fight": "Firebird vs Superbone",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@whitey_460",
+     "said": "Superbone vs firebird!"
+    }
+   ],
+   "last_asked": "2026-12-25",
+   "example": "Superbone vs firebird!",
+   "notes": "Neither is in the app (firebird = trumpet with valves and a slide)"
   },
   {
    "fight": "Slide Trumpet vs Trombone",
@@ -2452,21 +2487,6 @@
    "last_asked": "2026-12-05",
    "example": "chromatic lyre vs harp. please",
    "notes": "Lyre isn't in the app"
-  },
-  {
-   "fight": "Glockenspiel vs Xylophone",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@himtndewrizzy",
-     "said": "Try Glock vs Xylophone"
-    }
-   ],
-   "last_asked": "2026-12-05",
-   "example": "Try Glock vs Xylophone",
-   "notes": "Xylophone isn't in the app (Glockenspiel is)"
   },
   {
    "fight": "C Melody Sax vs Mezzo-soprano Sax",
