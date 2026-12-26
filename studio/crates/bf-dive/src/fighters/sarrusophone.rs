@@ -212,6 +212,10 @@ const BONES: usize = 4;
 /// others round behind them.
 fn bones(fight: &Fight, me: usize, foes: Heads) -> Vec<(At, usize)> {
     let mut lie: Vec<(At, usize)> = Vec::new();
+    // (an ally's leftovers may have taken the last one away while it bent down)
+    if foes.is_empty() {
+        return lie;
+    }
     for i in 0..BONES.max(foes.len()) {
         let Some(v) = foes.get(i % foes.len()) else { break };
         let on = fight.at(v);
@@ -374,6 +378,9 @@ mod tests {
             4,
             "no two on one square"
         );
+        // Nobody near any more: it falls to pieces for nothing.
+        let fight = on_stage(&[("SARRUSOPHONE", (0, 0)), ("TUBA", (6, 6))]);
+        assert!(bones(&fight, 0, fight.near(0, 4)).is_empty());
     }
 
     #[test]

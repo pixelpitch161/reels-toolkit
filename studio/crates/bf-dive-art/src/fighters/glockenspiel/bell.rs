@@ -38,7 +38,7 @@ fn rings(s: &Scene, g: &Guest, bell: (f64, f64), b: f64) -> Body {
     let mut own = Body::SAME;
     let (x, y) = s.at_rest(g.who);
     let (dx, dy) = (bell.0 - x, bell.1 - y);
-    let l = dx.hypot(dy).max(1.0);
+    let l = dmath::hypot(dx, dy).max(1.0);
     let hops = hop(b, g.ting - 0.3, g.ting + 0.3);
     own.by = (dx / l * 24.0 * hops, dy / l * 24.0 * hops, 20.0 * hops);
     own.roll = 16.0 * (dx / l) * hops;

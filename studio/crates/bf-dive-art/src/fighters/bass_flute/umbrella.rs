@@ -75,7 +75,7 @@ impl Umbrella {
             COBALT,
             [24.0, 54.0, 168.0],
         ];
-        for i in 0..5 {
+        for (i, tone) in TONES.into_iter().enumerate() {
             let (p, q) = (rib(i, 1.0), rib(i + 1, 1.0));
             let mut pts: Vec<(f64, f64)> = (0..=6).map(|n| rib(i, f64::from(n) / 6.0)).collect();
             // (its hem swings up between two ribs)
@@ -85,7 +85,7 @@ impl Umbrella {
                 pts.push((x + lerp(-5.0, 11.0, k) * bump(u), y));
             }
             pts.extend((0..=6).rev().map(|n| rib(i + 1, f64::from(n) / 6.0)));
-            t.slab(&pts, TONES[i]);
+            t.slab(&pts, tone);
             let hem: Vec<(f64, f64)> = (0..=4)
                 .map(|n| {
                     let u = f64::from(n) / 4.0;

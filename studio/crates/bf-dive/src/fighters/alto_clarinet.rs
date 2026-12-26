@@ -408,7 +408,7 @@ fn looks(fight: &mut Fight, it: It, crossing: Crossing, who: usize) {
 /// The `chair` comes from the left and knocks `who` out of the row, if it is still there.
 fn chair_comes(fight: &mut Fight, it: It, row: i8, who: usize) {
     let there = fight.alive(who) && !fight.of(who).away && row_of(fight, who) == row;
-    let on = only(Some(who).filter(|_| there));
+    let on = only(there.then_some(who));
     let to = on.first().and_then(|v| aside(fight, v, row));
     fight.does(it, say("chair").at(fight.at(who)).all(to).whom(on));
     if there {
@@ -435,7 +435,7 @@ fn cabin(fight: &Fight, me: usize, dir: Dir) -> Row {
 }
 
 fn has_passengers(fight: &Fight, me: usize, dir: Dir) -> bool {
-    dir.0 % 4 == 0 && !cabin(fight, me, dir).is_empty()
+    dir.0.is_multiple_of(4) && !cabin(fight, me, dir).is_empty()
 }
 
 /// Tells of the `seats` (every square; whom; n is the way the row goes) and of every `whump` (into whom, n is how loud).

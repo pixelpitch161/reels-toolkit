@@ -31,7 +31,7 @@ pub(super) fn high_note(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // (it swings across its way as one sees that, or it would look like a chain where it goes to the front or the back)
         const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
         let (gx, gy) = (to.0 - from.0, H * (to.2 - to.1 - from.2 + from.1));
-        let far = gx.hypot(gy).max(1.0);
+        let far = dmath::hypot(gx, gy).max(1.0);
         let across = (-gy / far, -H * gx / far, H * gx / far);
         let col = mix(ROSE, WHITE, 0.2 + 0.6 * climbs);
         let wide = lerp(8.0, 6.0, climbs);

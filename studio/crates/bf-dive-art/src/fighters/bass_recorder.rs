@@ -617,7 +617,7 @@ fn salad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         for dr in -1..=1i8 {
             for dc in -1..=1i8 {
                 let q = Sq::new(at.c + dc, at.r + dr);
-                if s.geo.on(i32::from(q.c).into(), i32::from(q.r).into()) {
+                if s.geo.on(i32::from(q.c), i32::from(q.r)) {
                     loops(fx, s.at(q), mid, winds, grown, b);
                 }
             }

@@ -173,7 +173,7 @@ impl Built {
         let at = sorted.unwrap_or(self.at);
         let page = |p: &P3| (p.0 - at.0, H * ((p.2 - at.2) - (p.1 - at.1)));
         self.bits.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let k = (self.size.0 * self.size.1 * self.size.2).cbrt();
+        let k = dmath::pow(self.size.0 * self.size.1 * self.size.2, 1.0 / 3.0);
         let mut t = Tool::new(Place::facing(at, 0.0));
         for (_, bit) in &self.bits {
             match bit {

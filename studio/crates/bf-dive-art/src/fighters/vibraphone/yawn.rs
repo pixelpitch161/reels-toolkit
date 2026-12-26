@@ -101,7 +101,7 @@ impl Yawn {
             let at = (x, y + 30.0, foot + MID);
             for i in 0..7u32 {
                 let d = |k: u64| dice(seed, 9 * u64::from(i) + k);
-                let a = -0.5 + (f64::from(i) + 0.5 * d(0)) * 4.1 / 7.0 + 3.14;
+                let a = -0.5 + (f64::from(i) + 0.5 * d(0)) * 4.1 / 7.0 + dmath::PI;
                 let far = 30.0 + 48.0 * eo(u) * (0.7 + 0.5 * d(1));
                 let p = polar((0.0, 0.0), a, far);
                 let r = 15.0 + 8.0 * d(2);

@@ -388,7 +388,7 @@ fn wipes(fx: &mut Fx, at: (f64, f64), high: f64, b: f64, from: f64) {
     }
     let side = wave(2.0 * u);
     let here = (at.0 + 30.0 * side, at.1 + 34.0, high + 8.0 * side.abs());
-    let mut t = Tool::sized(Place::facing(here, -0.5 * side), 1.15 * bump(u).powf(0.3));
+    let mut t = Tool::sized(Place::facing(here, -0.5 * side), 1.15 * dmath::pow(bump(u), 0.3));
     // a wooden stick, and a fat tuft of feathers that drags behind
     t.rod((0.0, 14.0), (0.0, 62.0), 5.0, POLE_WOOD)
         .dot((0.0, 64.0), 7.0, THRONE_GOLD);

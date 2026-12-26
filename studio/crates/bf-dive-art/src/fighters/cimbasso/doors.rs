@@ -245,7 +245,7 @@ struct Door {
 pub fn wrong_door(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(c) = chase(s, p) else { return };
     let seed = p.sn * 31;
-    for i in 0..4 {
+    for (i, paint) in PAINT.into_iter().enumerate() {
         if c.first(i) != i {
             continue;
         }
@@ -271,14 +271,14 @@ pub fn wrong_door(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             &Door {
                 at,
                 size,
-                col: PAINT[i],
+                col: paint,
                 open,
                 hinge,
                 lift: 420.0 * drop * drop,
                 squash: 1.0 - 0.16 * hop(b, lands, lands + 0.35),
                 tip: ei(seg(b, falls, falls + 0.3)),
             },
-            (i == 3 && b >= -0.2 && b < 0.8).then_some(c.foe_ends.1 + 26.0),
+            (i == 3 && (-0.2..0.8).contains(&b)).then_some(c.foe_ends.1 + 26.0),
         );
         fx.dust(at, 84.0, seg(b, lands, lands + 0.7), u64::from(seed) + i as u64);
         // it lies flat, and is gone in its dust
@@ -288,7 +288,7 @@ pub fn wrong_door(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 fx.puff(
                     (x, at.1 + 4.0, 14.0),
                     34.0,
-                    mix(PAINT[i], WHITE, 0.72),
+                    mix(paint, WHITE, 0.72),
                     u,
                     u64::from(seed + k),
                 );

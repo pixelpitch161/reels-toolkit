@@ -175,7 +175,7 @@ pub fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     if hit {
         // thrown about under the glass: along with every swing, and round and round
         let much = there(b, -1.15, 0.1, 0.15);
-        let d = |n: u64| dice(p.sn as u32 * 9 + who as u32, n) - 0.5;
+        let d = |n: u64| dice(p.sn * 9 + who as u32, n) - 0.5;
         let flies = 1.0 - (3.0 * b).rem_euclid(1.0) * 2.0;
         let high = (1.0 - flies * flies) * (120.0 + 90.0 * d(1));
         let (cx, cy) = (rest.0 - globe.aim.0, rest.1 - globe.aim.1);

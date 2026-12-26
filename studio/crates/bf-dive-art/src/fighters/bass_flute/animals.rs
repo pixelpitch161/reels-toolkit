@@ -154,6 +154,7 @@ pub fn cat_pose(a: &Cat, z: &Cat, u: f64) -> Cat {
 }
 
 /// A cat 100 long with its feet at `at`; `fluff` is how thick the brush is (1: scared), `lids` how far its eyes are shut.
+#[allow(clippy::too_many_arguments)]
 pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluff: f64, lids: f64) {
     if size < 0.05 {
         return;
@@ -207,7 +208,7 @@ pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluf
     for (from, foot) in [(hip, hind), (chest, fore)] {
         let (m, l) = (
             along(from, foot, 0.62),
-            (foot.0 - from.0).hypot(foot.1 - from.1).max(1.0),
+            dmath::hypot(foot.0 - from.0, foot.1 - from.1).max(1.0),
         );
         let out = ((from.1 - foot.1) / l * 6.6, (foot.0 - from.0) / l * 6.6);
         c.flesh(&[plus(m, out), plus(m, (-out.0, -out.1))], 2.2, 2.2, RUST);

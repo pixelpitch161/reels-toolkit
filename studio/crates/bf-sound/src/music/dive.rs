@@ -175,7 +175,11 @@ impl DiveScore {
     pub fn walks(&self) -> Vec<Walk> {
         let far = |last: Option<usize>, bar: usize, apart: usize| last.is_none_or(|b| bar >= b + apart);
         let mut hushed: Vec<usize> = Vec::new();
-        for t in self.turns.iter().filter(|t| t.force == Force::Hard && t.hush != Hush::No) {
+        for t in self
+            .turns
+            .iter()
+            .filter(|t| t.force == Force::Hard && t.hush != Hush::No)
+        {
             if hushed.len() < STOPS && far(hushed.last().copied(), t.bar, THINS_APART) {
                 hushed.push(t.bar);
             }

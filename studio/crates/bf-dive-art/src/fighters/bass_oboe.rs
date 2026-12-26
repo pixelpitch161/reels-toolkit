@@ -1004,7 +1004,7 @@ fn shards(fx: &mut Fx, glass: &Hourglass, b: f64, seed: u32) {
             let to = up((glass.foot.0 + 210.0 * side, glass.foot.1 + 40.0), 9.0);
             let at = Throw::new(glass.point(108.0 * side, 0.5 * glass.high), to, 60.0).at((1.4 * u).min(1.0));
             let mut t = Tool::sized(
-                Place::facing(at, side * lerp(0.1, 1.5 + 6.28, eo((1.4 * u).min(1.0)))),
+                Place::facing(at, side * lerp(0.1, 1.5 + dmath::TAU, eo((1.4 * u).min(1.0)))),
                 k,
             );
             t.rod((0.0, -80.0), (0.0, 80.0), 8.0, OLD_GOLD).metal();

@@ -201,6 +201,7 @@ pub fn beard(fx: &mut Fx, pts: &[(f64, f64)], long: f64, wide: f64, taut: f64, b
 
 /// Where it grows: on the front of the ball round `at`, `r` in radius: a moustache and the thick white hair under it, down to the floor
 /// `drop` below its middle and `aside` to the right there. `k` (0 to 1) of it is there.
+#[allow(clippy::too_many_arguments)]
 pub fn chin(fx: &mut Fx, at: P3, r: f64, roll: f64, k: f64, drop: f64, aside: f64, b: f64) {
     if k < 0.05 {
         return;
@@ -453,7 +454,7 @@ impl Hourglass {
     fn half(&self, y: f64) -> f64 {
         let u = ((y - self.neck()) / (0.5 * self.high - PLATE)).abs().min(1.0);
         // (round shoulders and a slim neck)
-        NECK + (BULB - NECK) * (1.0 - (1.0 - seg(u, 0.03, 0.72)).powf(2.2)) * (1.0 - 0.1 * seg(u, 0.8, 1.0))
+        NECK + (BULB - NECK) * (1.0 - dmath::pow(1.0 - seg(u, 0.03, 0.72), 2.2)) * (1.0 - 0.1 * seg(u, 0.8, 1.0))
     }
 
     fn place(&self, nearer: f64) -> Place {

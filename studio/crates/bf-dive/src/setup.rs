@@ -299,7 +299,12 @@ mod tests {
             "teams are 2 to 4 fighters a side, the same number on both"
         );
         assert_eq!(
-            words(new(Kind::Duel, &[&["TARGET DUMMY"], &["TUBA"]], Pick::Plain, Start::Line)),
+            words(new(
+                Kind::Duel,
+                &[&["TARGET DUMMY"], &["TUBA"]],
+                Pick::Plain,
+                Start::Line
+            )),
             "TARGET DUMMY has no Stage Dive moves yet"
         );
         assert_eq!(

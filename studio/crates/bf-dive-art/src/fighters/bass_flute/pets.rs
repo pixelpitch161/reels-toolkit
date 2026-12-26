@@ -60,7 +60,7 @@ impl Chase {
             } else {
                 1.0
             };
-            let l = dx.hypot(dy).max(60.0);
+            let l = dmath::hypot(dx, dy).max(60.0);
             let past = (at.0 + dx / l * 120.0 + 10.0 * dir, at.1 + dy / l * 70.0);
             let mut stop = (
                 past.0.clamp(left, right),
@@ -400,7 +400,7 @@ fn over(fx: &Fx, s: &Scene, at: (f64, f64), chase: &Chase, on: Option<usize>) ->
             continue;
         }
         let f = s.foot(v);
-        let u = (1.0 - (f.0 - at.0).hypot(1.6 * (f.1 - at.1)) / 150.0).clamp(0.0, 1.0);
+        let u = (1.0 - dmath::hypot(f.0 - at.0, 1.6 * (f.1 - at.1)) / 150.0).clamp(0.0, 1.0);
         high = high.max(105.0 * u * u * (3.0 - 2.0 * u));
     }
     if fx.over_boards(at) { high } else { high.max(14.0) }
