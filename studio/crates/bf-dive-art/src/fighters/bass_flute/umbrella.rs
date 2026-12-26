@@ -117,7 +117,7 @@ const PLOP: f64 = -1.0;
 const SHUTS: f64 = 0.95;
 const HOME: f64 = 1.5;
 /// How far the eight points reach to the side and up.
-const STAR: (f64, f64) = (136.0, 102.0);
+const STAR: (f64, f64) = (132.0, 104.0);
 
 /// How far the tent is open.
 fn opened(b: f64) -> f64 {
@@ -201,7 +201,7 @@ pub fn pop_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             (at.0, at.1) = polar((at.0, at.1), way, -pull);
             Umbrella::pointing(at, (x, y, -1.0 + level), 1.0)
         };
-        if b > 0.0 {
+        if b >= 0.0 {
             u.size = 0.0;
         }
         if b > PLOP {
@@ -301,7 +301,7 @@ fn tent(fx: &mut Fx, s: &Scene, foe: usize, b: f64) {
     let edge = |i: usize, u: f64| {
         let (p, q) = (point(i, 1.0), point((i + 1) % 8, 1.0));
         let (x, y) = along(p, q, u);
-        let sag = 1.0 - lerp(-0.06, 0.34, k) * bump(u);
+        let sag = 1.0 - lerp(-0.06, 0.13, k) * bump(u);
         (x * sag, y * sag)
     };
     // the J hangs out below
@@ -315,19 +315,26 @@ fn tent(fx: &mut Fx, s: &Scene, foe: usize, b: f64) {
         })
         .collect();
     t.taper(&hook, 6.0, 6.0, CRIMSON);
-    const RED: V3 = [226.0, 34.0, 78.0];
     for i in 0..8 {
         let mut pts = vec![(0.0, 0.0)];
         pts.extend((0..=6).map(|n| edge(i, f64::from(n) / 6.0)));
-        // (crimson shines through the glass, panel by panel in turn)
-        t.slab(&pts, if i % 2 == 0 { RED } else { CRIMSON });
+        // (the same blue as when it was shut, panel by panel lighter and darker)
+        t.slab(&pts, if i % 2 == 0 { COBALT } else { [104.0, 154.0, 255.0] });
         // the glass itself, along the edge
         let mut rim: Vec<(f64, f64)> = (0..=6).map(|n| edge(i, f64::from(n) / 6.0)).collect();
         rim.extend((0..=6).rev().map(|n| {
             let (x, y) = edge(i, f64::from(n) / 6.0);
-            (0.8 * x, 0.8 * y)
+            (0.87 * x, 0.87 * y)
         }));
-        t.slab(&rim, mix(glass, [255.0, 150.0, 180.0], 0.25)).flat();
+        t.slab(&rim, mix(glass, WHITE, 0.15)).flat();
+        // its crimson hem under the glass
+        let hem: Vec<(f64, f64)> = (0..=6)
+            .map(|n| {
+                let (x, y) = edge(i, f64::from(n) / 6.0);
+                (0.85 * x, 0.85 * y)
+            })
+            .collect();
+        t.taper(&hem, 3.4, 3.4, CRIMSON).flat();
     }
     for i in 0..8 {
         let line: Vec<(f64, f64)> = (0..=6).map(|n| edge(i, f64::from(n) / 6.0)).collect();

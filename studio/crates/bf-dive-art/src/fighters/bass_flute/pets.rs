@@ -16,6 +16,9 @@ const GO: f64 = -2.28;
 const LEAP: (f64, f64) = (0.16, 0.42);
 /// When the umbrella stands on its own, when the dog shakes itself, and when they are gone.
 const STANDS_BY: f64 = 1.75;
+/// When the dog sits under it, and when the cat has come down on its back.
+const SAT: f64 = 1.85;
+const ON_IT: f64 = 2.05;
 const SHAKE: f64 = 3.0;
 const GONE: f64 = 3.9;
 
@@ -103,6 +106,13 @@ impl Chase {
         Some((i, self.all.get(i)?))
     }
 
+    /// Where the dog sits in the end, and where on its back the cat does: both under the umbrella, and on the stage.
+    fn sits(&self) -> ((f64, f64), P3) {
+        let ((x, y), size) = self.home;
+        let dog = (x - 12.0 * self.side * size, y + 30.0);
+        (dog, up((dog.0 - 34.0 * self.side * size, y + 36.0), 56.0 * size))
+    }
+
     /// When the dog starts for the crash `i`.
     fn starts(&self, i: usize) -> f64 {
         if i == 0 { GO } else { self.all[i].b - 0.55 }
@@ -141,7 +151,9 @@ pub fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             own.squash.1 *= 1.0 - 0.2 * (1.0 - u);
         }
         if (lands..c.b - LEAP.0).contains(&b) {
+            // (its bar would lie across the cat)
             own.roll += 5.0 * wave(3.0 * b);
+            own.bar = 0.0;
         }
     }
     for t in p.all("bowls").filter(|t| t.who.contains(&who)) {
@@ -265,13 +277,13 @@ fn the_dog(fx: &mut Fx, s: &Scene, chase: &Chase, b: f64, seed: u32) {
         return;
     }
     let last = chase.all.len() - 1;
-    let rests = chase.all[last].b + 0.5;
+    let rests = chase.all[last].b + 0.45;
     if b >= rests {
         // to the umbrella, and it sits down with its back to nobody
         let from = chase.all[last].stop;
-        let ((x, y), size) = chase.home;
-        let to = (x - 36.0 * chase.side * size, y + 30.0);
-        let there_at = rests + 0.6;
+        let size = chase.home.1;
+        let to = chase.sits().0;
+        let there_at = SAT.max(rests + 0.2);
         let u = seg(b, rests, there_at);
         let dir = if u < 1.0 && (to.0 - from.0).abs() > 20.0 {
             (to.0 - from.0).signum()
@@ -399,8 +411,8 @@ fn the_cat(fx: &mut Fx, s: &Scene, chase: &Chase, b: f64) {
         return;
     }
     let Some(first) = chase.all.first() else { return };
-    let ((x, y), size) = chase.home;
-    let sits = up((x + 72.0 * chase.side * size, y + 34.0), 0.0);
+    let size = chase.home.1;
+    let sits = chase.sits().1;
     // on whose head it is, or between which two
     let gone = chase.all.iter().rposition(|c| b >= c.b - LEAP.0);
     let head = |v: usize| -> P3 {
@@ -432,14 +444,7 @@ fn the_cat(fx: &mut Fx, s: &Scene, chase: &Chase, b: f64) {
         return;
     };
     let c = &chase.all[i];
-    let (off, lands) = (
-        c.b - LEAP.0,
-        if i + 1 < chase.all.len() {
-            c.b + LEAP.1
-        } else {
-            STANDS_BY + 0.1
-        },
-    );
+    let (off, lands) = (c.b - LEAP.0, if i + 1 < chase.all.len() { c.b + LEAP.1 } else { ON_IT });
     let next = chase.all.get(i + 1);
     let from = if s.there(c.on) { head(c.on) } else { up(c.at, 84.0) };
     // (the ball it leaves is on its way up right after; it isn't)
@@ -487,6 +492,7 @@ fn the_cat(fx: &mut Fx, s: &Scene, chase: &Chase, b: f64) {
     let wet = there(b, SHAKE + 0.1, SHAKE + 0.8, 0.1);
     let mut pose = cat_pose(&cat_pose(&FALLS, &SITS, down), &CLINGS, 0.25 * wet);
     pose[9].0 += 8.0 * wave(0.5 * b);
+    let sits = moved(sits, (5.0 * wet * wave(6.0 * b), 0.0, 8.0 * wet));
     let gone = size * (1.0 - ei(seg(b, GONE - 0.35, GONE - 0.05)));
     let lids = if (lands + 0.5..SHAKE).contains(&b) { 1.0 } else { 0.0 };
     cat(fx, sits, -chase.side, 0.0, 0.92 * gone, &pose, 0.25 + 0.75 * wet, lids);

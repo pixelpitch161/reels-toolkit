@@ -1,12 +1,12 @@
 //! The cat and the dog, drawn once from their right side and flipped: big heads, one dark line round every part, and what everybody
-//! knows them by. The cat has pointed ears, stripes, whiskers and a tail like a brush; the dog is big and white, with one brown ear
+//! knows them by. The cat is a tabby: pointed ears, stripes all over, rings round its tail (one with a white tip is a fox's), whiskers; the dog is big and white, with one brown ear
 //! that hangs down, a red collar and its tongue out.
 
 use super::super::prelude::*;
 
 const LINE: V3 = [58.0, 34.0, 52.0];
 const ORANGE: V3 = [255.0, 146.0, 34.0];
-const RUST: V3 = [206.0, 82.0, 14.0];
+const RUST: V3 = [190.0, 70.0, 12.0];
 const CREAM: V3 = [255.0, 238.0, 210.0];
 const PINK: V3 = [255.0, 128.0, 158.0];
 const FUR: V3 = [250.0, 250.0, 255.0];
@@ -170,7 +170,7 @@ pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluf
     for (i, w) in line.windows(2).enumerate() {
         let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
         let l = (dx * dx + dy * dy).sqrt().max(1.0);
-        let wide = (8.0 + 8.0 * fluff) * [0.7, 1.0, 1.15, 1.0][i];
+        let wide = (7.0 + 6.0 * fluff) * [0.7, 1.0, 1.15, 1.0][i];
         let m = along(w[0], w[1], 0.5);
         hairs.push((m, (-dy / l * wide, dx / l * wide), (dx / l * 9.0, dy / l * 9.0)));
     }
@@ -185,7 +185,11 @@ pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluf
         brush.push(plus(*m, (-0.7 * out.0 - on.0, -0.7 * out.1 - on.1)));
     }
     c.plate(&brush, ORANGE);
-    c.flesh(&[along(tail, tip, 0.65), tip], 6.0 + 3.0 * fluff, 4.0, CREAM);
+    for (m, out, on) in &hairs[1..] {
+        let at = |x: f64, y: f64| plus(*m, (x * out.0 + y * on.0, x * out.1 + y * on.1));
+        c.flat(&[at(0.96, -0.1), at(0.96, 0.5), at(-0.96, 0.5), at(-0.96, -0.1)], RUST);
+    }
+    c.flesh(&[along(tail, tip, 0.86), tip], 5.0 + 3.0 * fluff, 3.5, RUST);
     // body, its near legs, and what is light of it
     c.limb(&[hip, back, chest], 17.0, 14.0, ORANGE);
     c.limb(&[hip, hind], 10.0, 6.5, ORANGE);
@@ -197,27 +201,41 @@ pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluf
         } else {
             along(back, chest, 2.0 * u - 1.0)
         };
-        c.flesh(&[plus(p, (0.0, 14.0)), plus(p, (-2.0, 1.0))], 3.4, 1.4, RUST);
+        c.flesh(&[plus(p, (0.0, 14.0)), plus(p, (-3.0, -4.0))], 4.6, 1.8, RUST);
+    }
+    // (rings round its legs)
+    for (from, foot) in [(hip, hind), (chest, fore)] {
+        let (m, l) = (
+            along(from, foot, 0.62),
+            (foot.0 - from.0).hypot(foot.1 - from.1).max(1.0),
+        );
+        let out = ((from.1 - foot.1) / l * 6.6, (foot.0 - from.0) / l * 6.6);
+        c.flesh(&[plus(m, out), plus(m, (-out.0, -out.1))], 2.2, 2.2, RUST);
     }
     c.blob(plus(hind, (3.0, 1.0)), 8.0, 5.5, CREAM);
     c.blob(plus(fore, (3.0, 1.0)), 8.0, 5.5, CREAM);
     // the head, always toward whoever looks: two ears, two eyes, whiskers
     let h = |x: f64, y: f64| plus(head, (x, y));
     for side in [-1.0, 1.0] {
-        let ear = [h(side * 24.0, 8.0), h(side * 23.0, 36.0), h(side * 5.0, 19.0)];
+        let ear = [h(side * 27.0, 8.0), h(side * 25.0, 37.0), h(side * 6.0, 20.0)];
         c.plate(&ear, ORANGE);
         c.flat(
-            &[h(side * 20.0, 13.0), h(side * 20.5, 28.0), h(side * 10.0, 18.0)],
+            &[h(side * 22.0, 13.0), h(side * 22.5, 29.0), h(side * 11.0, 19.0)],
             PINK,
         );
     }
-    c.blob(head, 26.0, 21.0, ORANGE);
-    for x in [-7.0, 0.0, 7.0] {
-        c.flesh(&[h(x, 20.0), h(0.8 * x, 12.0)], 2.4, 1.0, RUST);
+    c.blob(head, 29.0, 22.5, ORANGE);
+    for x in [-9.0, 0.0, 9.0] {
+        c.flesh(&[h(x, 21.0), h(0.7 * x, 11.0)], 3.2, 1.4, RUST);
     }
-    c.mark(h(0.0, -9.0), 13.0, 9.0, CREAM);
     for side in [-1.0, 1.0] {
-        let eye = h(side * 11.5, 2.0);
+        for y in [1.0, -7.0] {
+            c.flesh(&[h(side * 27.0, y + 1.0), h(side * 20.0, y)], 2.4, 1.2, RUST);
+        }
+        c.mark(h(side * 5.5, -10.0), 7.5, 6.5, CREAM);
+    }
+    for side in [-1.0, 1.0] {
+        let eye = h(side * 12.0, 2.0);
         if lids > 0.7 {
             c.flesh(
                 &[plus(eye, (-6.0, 0.0)), plus(eye, (0.0, 3.0)), plus(eye, (6.0, 0.0))],
@@ -231,7 +249,7 @@ pub fn cat(fx: &mut Fx, at: P3, dir: f64, roll: f64, size: f64, pose: &Cat, fluf
             c.mark(plus(eye, (1.0, 0.0)), 2.6, 6.2, INK);
         }
         for (y, z) in [(-7.0, -4.0), (-11.0, -14.0)] {
-            c.flesh(&[h(side * 13.0, y), h(side * 40.0, z)], 1.5, 1.1, WHITE);
+            c.flesh(&[h(side * 13.0, y), h(side * 41.0, z)], 1.5, 1.1, WHITE);
         }
     }
     c.flat(&[h(-4.5, -4.0), h(4.5, -4.0), h(0.0, -9.5)], [226.0, 70.0, 104.0]);

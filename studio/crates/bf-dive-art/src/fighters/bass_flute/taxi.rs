@@ -301,11 +301,15 @@ fn cab(fx: &mut Fx, at: P3, rolls: f64, lean: f64) {
     t.rod((-108.0, 20.0), (-84.0, 20.0), 5.0, [206.0, 214.0, 228.0]).metal();
     t.rod((86.0, 20.0), (107.0, 20.0), 5.0, [206.0, 214.0, 228.0]).metal();
     // the lamp on its roof
-    t.slab(
-        &[(-8.0, 104.0), (-5.0, 119.0), (23.0, 119.0), (26.0, 104.0)],
-        [255.0, 246.0, 206.0],
-    )
-    .hot();
+    t.slab(&[(-14.0, 103.0), (-14.0, 108.0), (32.0, 108.0), (32.0, 103.0)], TIRE)
+        .slab(
+            &[(-11.0, 107.0), (-8.0, 126.0), (26.0, 126.0), (29.0, 107.0)],
+            [255.0, 236.0, 130.0],
+        );
+    for (x, y) in [(-5.0, 110.0), (9.0, 110.0), (2.0, 116.0), (16.0, 116.0)] {
+        t.slab(&[(x, y), (x, y + 6.0), (x + 7.0, y + 6.0), (x + 7.0, y)], TIRE)
+            .flat();
+    }
     for x in [-60.0, 62.0] {
         t.dot((x, 21.0), 27.0, AMBER).flat();
         t.dot((x, 19.0), 23.0, TIRE);
@@ -382,28 +386,49 @@ fn wall(fx: &mut Fx, s: &Scene, road: &Road, side: f64, b: f64, seed: u32) {
             glint: 0.0,
         }),
     );
-    // foam on its crest: one long heap of it, and drops above
-    let rolls = lerp(1.0, 1.35, falls);
-    let mut t = Tool::new(Place::facing((mid.0, base + 40.0, 40.0), 0.0));
-    for row in 0..2u64 {
-        for i in 0..=N {
-            let c = point(i, if row == 0 { 1.0 } else { 0.95 - 0.2 * falls });
-            let r = (if row == 0 { 7.0 } else { 9.0 } + 8.0 * dice(seed, 50 + 40 * row + i as u64))
-                * seg(c.2, -20.0, 60.0).max(falls);
-            let own = dice(seed, 400 + 40 * row + i as u64);
-            let r = r * lerp(1.0, 0.45 + 0.8 * own, falls) * (1.0 - ei(seg(b, 0.05 + 0.2 * own, 0.25 + 0.25 * own)));
-            // (how high up the page that point of the wall is seen)
-            let high = std::f64::consts::FRAC_1_SQRT_2 * (c.2 - (c.1 - base)) + 22.0 * falls * (own - 0.5);
-            if r > 3.0 {
-                t.dot(
-                    (c.0 - mid.0 + 5.0 * (dice(seed, 200 + i as u64) - 0.5), high),
-                    r * rolls,
-                    FOAM,
-                );
+    // foam on its crest: one white band with curling tips, all of them away from the wheels, and pale blue under it
+    let melts = 1.0 - ei(seg(b, 0.06, 0.46));
+    if melts > 0.04 {
+        let spread = lerp(1.0, 1.5, falls) * melts;
+        let mut t = Tool::new(Place::facing((mid.0, base + 40.0, 40.0), 0.0));
+        let on = |x: f64, v: f64| {
+            let k = ((x - from) / (to - from) * N as f64).clamp(0.0, N as f64 - 0.001);
+            let (p, q) = (point(k as usize, 0.97), point(k as usize + 1, 0.97));
+            let c = between(p, q, k.fract());
+            (x, c.1, c.2 + v * spread * seg(c.2, -20.0, 60.0).max(falls))
+        };
+        for (deep, col) in [(16.0, mix(WATER, FOAM, 0.55)), (0.0, FOAM)] {
+            let mut pts = Vec::new();
+            const TIPS: usize = 13;
+            let wide = (to - from) / TIPS as f64;
+            for i in 0..TIPS {
+                let x = from + wide * i as f64;
+                let way = if x + 0.5 * wide < mid.0 { -1.0 } else { 1.0 };
+                let high = 22.0 + 20.0 * dice(seed, 50 + i as u64) + 5.0 * wave(1.5 * b + 0.3 * i as f64);
+                // (a tip that leans over and curls)
+                let mut tip = [
+                    (0.0, 0.1),
+                    (0.3, 0.72),
+                    (0.62, 1.0),
+                    (0.96, 0.92),
+                    (1.12, 0.62),
+                    (0.84, 0.66),
+                    (0.86, 0.3),
+                ];
+                if way < 0.0 {
+                    tip.reverse();
+                    tip = tip.map(|(u, v)| (1.0 - u, v));
+                }
+                pts.extend(tip.map(|(u, v)| on((x + u * wide).clamp(from, to), v * high - deep)));
             }
+            for i in (0..=TIPS).rev() {
+                let x = from + wide * i as f64;
+                pts.push(on(x, -13.0 - 9.0 * dice(seed, 90 + i as u64) - deep));
+            }
+            t.side(&pts, col);
         }
+        fx.tool(t);
     }
-    fx.tool(t);
     if b < 0.0 {
         for i in 0..12usize {
             let c = point(2 * i + 1, 1.0);
