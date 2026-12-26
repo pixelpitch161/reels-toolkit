@@ -1,6 +1,7 @@
 # Snooze: right up to the mallet; to the right, over one of its own side; over a gap; once round it
 * snooze; VIBRAPHONE:a>1,3 | TUBA; plain 0,4 | 4,2; 1: -3.5..2 /0.5
 snooze to the right; VIBRAPHONE:a + HARP | TUBA + OBOE; plain 4,3 4,0 | 0,3 2,3; 1: -3..1.75 /0.25
+snooze at the back; VIBRAPHONE:a | TUBA; plain 0,0 | 4,0; 1: -3..0.5 /0.25
 snooze over a gap; VIBRAPHONE:a | TUBA; pit 0,1 | 4,2; 1: -2.5..0.25 /0.25
 snooze once round it; VIBRAPHONE:a>2,2 | TUBA; plain 2,2 | 3,2; 1: -2.5..0.25 /0.25
 snooze in small steps; VIBRAPHONE:a | TUBA; plain 1,1 | 4,3; 1: -0.5..1 /0.125

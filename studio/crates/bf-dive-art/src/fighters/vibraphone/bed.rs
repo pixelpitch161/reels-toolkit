@@ -81,6 +81,17 @@ impl Grab {
         (ei(seg(u, 0.0, 0.8)), seg(u, 0.72, 1.0))
     }
 
+    /// How far the arm on its `side` comes up beside the middle: two of them for one are further apart over a side edge, where one lies
+    /// behind the other as we see them.
+    fn apart(&self, into: f64, side: f64) -> f64 {
+        let c = dmath::cos(into);
+        if self.arm > 1.5 {
+            side * (58.0 + 34.0 * c * c)
+        } else {
+            0.0
+        }
+    }
+
     /// The middle of its paw at beat `b`, how high the arm arches, and how tight it grips; for the arm on its `side`.
     fn paw(&self, s: &Scene, b: f64, side: f64) -> Option<(P3, f64, f64)> {
         let c = b - self.b;
@@ -89,7 +100,7 @@ impl Grab {
         }
         // (into the stage from the edge)
         let into = angle(self.edge, self.on);
-        let apart = if self.arm > 1.5 { 58.0 * side } else { 0.0 };
+        let apart = self.apart(into, side);
         let (dx, dy) = (-dmath::sin(into) * apart, dmath::cos(into) * apart);
         let there = |p: (f64, f64), h: f64| (p.0 + dx, p.1 + dy, h);
         let near = polar(self.edge, into, 56.0);
@@ -132,7 +143,7 @@ impl Grab {
         for &side in sides {
             if let Some((paw, arch, grip)) = self.paw(s, b, side) {
                 let into = angle(self.edge, self.on);
-                let apart = if self.arm > 1.5 { 58.0 * side } else { 0.0 };
+                let apart = self.apart(into, side);
                 let root = polar(self.edge, into, -20.0);
                 let root = (
                     root.0 - dmath::sin(into) * apart,
@@ -316,17 +327,26 @@ fn arm(fx: &mut Fx, s: &Scene, root: P3, paw_at: P3, (arch, grip): (f64, f64), t
     }
     t.taper(&pts, thick, thin, FUR);
     for i in 0..n {
+        // (here and there one: more of them are only a chequered pattern)
+        if i % 2 == 1 {
+            continue;
+        }
         let u = (f64::from(i) + 0.8) / f64::from(n);
         let (p, a) = along_path(&pts, u);
         let r = lerp(thick, thin, u);
         let at = polar(p, a + 0.5 * dmath::PI, 1.3 * r * (dice(i, 5) - 0.5));
-        let to = polar(at, a + dmath::PI + 0.9 * (dice(i, 6) - 0.5), 11.0);
-        t.taper(&[at, to], 2.4, 0.9, if i % 3 == 0 { mix(FUR, INK, 0.35) } else { TIPS })
-            .flat();
+        let to = polar(at, a + dmath::PI + 0.9 * (dice(i, 6) - 0.5), 17.0);
+        tuft(&mut t, at, to, 3.6, if i % 6 == 0 { mix(FUR, INK, 0.35) } else { TIPS });
     }
     let (end, before) = (pts[14], pts[12]);
     paw(&mut t, end, angle(before, end), 0.95 * size, grip, thumb);
     fx.tool(t);
+}
+
+/// A tuft of hair from `at`, `wide` across, to its point `to`.
+fn tuft(t: &mut Tool, at: (f64, f64), to: (f64, f64), wide: f64, col: V3) {
+    let side = angle(at, to) + 0.5 * dmath::PI;
+    t.slab(&[polar(at, side, wide), to, polar(at, side, -wide)], col).flat();
 }
 
 /// A big furry paw on a page round `at`, that points along `way`: three thick fingers with a claw each, and a thumb. All of it is
@@ -384,10 +404,9 @@ fn paw(t: &mut Tool, at: (f64, f64), way: f64, k: f64, grip: f64, thumb: f64) {
         );
     }
     t.dot(p(0.0, 0.0), 45.0 * k, FUR);
-    for (u, v) in [(-14.0, -16.0), (-18.0, 12.0), (8.0, 0.0), (6.0, -26.0), (4.0, 26.0)] {
+    for (u, v) in [(4.0, -20.0), (14.0, 2.0), (2.0, 22.0)] {
         let q = p(u, v);
-        t.taper(&[q, polar(q, way + dmath::PI + 0.02 * v, 15.0 * k)], 2.6 * k, 1.0, TIPS)
-            .flat();
+        tuft(t, q, polar(q, way + dmath::PI + 0.02 * v, 30.0 * k), 3.6 * k, TIPS);
     }
 }
 
@@ -498,7 +517,13 @@ pub(super) fn stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let night = eo(seg(c, -2.3, -1.7)) * (1.0 - eo(seg(b, it.goes + 0.3, it.goes + 1.0)));
-    sky(fx, s, night, b);
+    // (dark while the arms are about; for the rest of the round it is a night with a lamp on, in which the others can be seen)
+    let seen = it
+        .all("grab")
+        .map(|t| there(b, t.b - 0.8, t.b + 2.4, 0.5))
+        .fold(0.0, f64::max);
+    let dark = night * lerp(1.0, 0.3, eo(seg(c, 2.0, 3.2)) * (1.0 - seen));
+    sky(fx, s, night, dark, b);
     let edges = &it.came.sq;
     let inner: Vec<(i32, i32)> = s
         .geo
@@ -520,15 +545,15 @@ pub(super) fn stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     eyes(fx, s, it, b, c, &grabs);
 }
 
-/// Night: the stage gets dark, and on the wall there are stars and a moon.
-fn sky(fx: &mut Fx, s: &Scene, k: f64, b: f64) {
+/// Night: the stage gets `dark`, and on the wall there are stars and a moon, `k` of them there.
+fn sky(fx: &mut Fx, s: &Scene, k: f64, dark: f64, b: f64) {
     if k <= 0.0 {
         return;
     }
-    fx.out.dark = fx.out.dark.max(0.42 * k);
+    fx.out.dark = fx.out.dark.max(0.42 * dark);
     for (c, r) in s.geo.squares() {
         let (x, y, w, h) = s.geo.sq_rect(f64::from(c), f64::from(r), 0.0);
-        fx.floor().rect(x, y, w, h, [12.0, 10.0, 52.0], 0.4 * k);
+        fx.floor().rect(x, y, w, h, [12.0, 10.0, 52.0], 0.4 * dark);
     }
     let lamps = fx.lamps();
     lamps.fill([14.0, 18.0, 66.0], 0.94 * k);

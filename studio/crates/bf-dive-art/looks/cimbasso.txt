@@ -4,7 +4,7 @@ house in small steps; CIMBASSO:a>2,2 | TUBA; plain 0,3 | 3,2; 1: -1..1.75 /0.125
 grander houses; CIMBASSO:a>2,2,a>2,2,a>2,2,a>2,2,a>2,2 | TUBA:-,-,-,-,-; plain 0,3 | 3,2; 1: 5.5..17 /0.5
 house in the back row; CIMBASSO:a + HARP | TUBA + FLUTE; twin 2,0 1,1 | 1,0 3,0; 1: -3..1.5 /0.5
 # MIND THE GLASS: on the side that faces it, and later twice more
-* mind the glass; CIMBASSO:2>1,4 | TUBA:>4,4,>4,4; plain 0,4 | 3,2; 1: -3.25..5.75 /0.75
+* mind the glass; CIMBASSO:2>1,4 | TUBA:>4,4,>4,4; plain 0,4 | 3,2; 1: -3.25..4.25 /0.75
 glass smack in small steps; CIMBASSO:2>1,4 | TUBA:>4,4,>4,4; plain 0,4 | 3,2; 1: -0.375..1 /0.125
 the glass breaks; CIMBASSO:2>1,4 | TUBA:>4,4,>4,4; plain 0,4 | 3,2; 1: 0.5..13 /0.5
 glass behind it at the edge, and friends; CIMBASSO:2 + HARP:>1,3 | TUBA + FLUTE; pit 1,4 1,1 | 0,1 4,0; 1: -3.5..6 /0.5

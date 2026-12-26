@@ -7,7 +7,7 @@ use super::super::prelude::*;
 use super::LIME;
 
 /// How high the pane is, and how far it goes to each side.
-const HIGH: f64 = 118.0;
+const HIGH: f64 = 156.0;
 const WIDE: f64 = 150.0;
 /// When it comes out of the floor before the Cimbasso, when it is on its way, and when it stands ready to hit.
 const COMES: f64 = -3.3;
@@ -19,6 +19,7 @@ const AWAY: f64 = 96.0;
 const HITS: f64 = 72.0;
 
 const ICE: V3 = [150.0, 212.0, 255.0];
+const SIDE: V3 = [58.0, 176.0, 160.0];
 
 /// Where the pane stands.
 #[derive(Clone, Copy)]
@@ -48,7 +49,7 @@ fn pane(fx: &mut Fx, s: &Scene, (x, y): (f64, f64), up: f64, high: f64, gleam: f
     let quad = |x0: f64, x1: f64, h0: f64, h1: f64| {
         vec![(x0, y, up + h0), (x1, y, up + h0), (x1, y, up + h1), (x0, y, up + h1)]
     };
-    let mut panes = vec![(quad(a, z, 0.0, high), [206.0, 232.0, 255.0], 0.15)];
+    let mut panes = vec![(quad(a, z, 0.0, high), [196.0, 236.0, 255.0], 0.2)];
     // two bands of light run over it, slanting
     let slant = 46.0;
     let band = |from: f64, wide: f64| {
@@ -60,11 +61,14 @@ fn pane(fx: &mut Fx, s: &Scene, (x, y): (f64, f64), up: f64, high: f64, gleam: f
             at(from + slant, high),
         ]
     };
-    panes.push((band(a + 26.0, 15.0), WHITE, 0.24));
+    // (as every pane is drawn: a broad gleam and a narrow one across a corner, always, but not over whoever is behind its middle)
+    let from = if x - a < 120.0 { z - slant - 48.0 } else { a + 22.0 };
+    panes.push((band(from, 20.0), WHITE, 0.55));
+    panes.push((band(from + 30.0, 8.0), WHITE, 0.55));
     if (0.0..1.0).contains(&gleam) {
         let from = lerp(a - 90.0, z + 10.0, gleam);
-        panes.push((band(from, 30.0), WHITE, 0.85));
-        panes.push((band(from + 44.0, 11.0), WHITE, 0.7));
+        panes.push((band(from, 30.0), WHITE, 0.55));
+        panes.push((band(from + 44.0, 11.0), WHITE, 0.5));
     }
     panes.extend(more);
     let r = 7.0_f64.min(0.4 * high);
@@ -76,10 +80,29 @@ fn pane(fx: &mut Fx, s: &Scene, (x, y): (f64, f64), up: f64, high: f64, gleam: f
     ] {
         panes.push((edge, ICE, 0.95));
     }
+    // how thick it is: the green that glass has at its edge
+    let deep = 9.0;
+    panes.push((
+        vec![
+            (a, y, up + high),
+            (z, y, up + high),
+            (z, y - deep, up + high),
+            (a, y - deep, up + high),
+        ],
+        SIDE,
+        1.0,
+    ));
     fx.panes(
         (0.5 * (a + z), y, up + 0.6 * high),
         Panes {
-            edge: quad(a, z, 0.0, high),
+            edge: vec![
+                (a, y, up),
+                (z, y, up),
+                (z, y, up + high),
+                (z, y - deep, up + high),
+                (a, y - deep, up + high),
+                (a, y, up + high),
+            ],
             panes,
             glint: 0.25,
         },
@@ -229,7 +252,8 @@ pub fn stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let down = 30.0 * eo(seg(b, m.b + STICKS, m.b + DOWN));
         let k = lerp(1.0, 0.5, seg(b, m.b + BACK, m.b + 2.0));
         if b < m.b + DOWN && !m.last {
-            ring_on(fx, (m.x, at.y + 2.0, HITS - down), 53.0, 7.0, 0.85);
+            // (round the middle of the ball, as we see it through the glass)
+            ring_on(fx, (m.x, at.y + 2.0, HITS + 12.0 - down), 50.0, 7.0, 0.85);
         }
         more.extend(smear(m.x, at.y, HITS, down, k));
     }
@@ -246,7 +270,8 @@ pub fn stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         (at.x + hum, at.y),
         lift,
         HIGH * (1.0 - ei(gone)),
-        (0.5 * (b + 0.4)).rem_euclid(2.0),
+        // (not over whoever sticks to it)
+        (0.5 * (b - 1.4)).rem_euclid(2.0),
         more,
     );
 }

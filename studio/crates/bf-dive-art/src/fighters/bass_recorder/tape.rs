@@ -1,22 +1,17 @@
 //! What the Bass Recorder's pictures are made of: shiny brown tape with cream edges, on the floor, in curls and in coils; copies of the
 //! fighters wound out of it; its reel, a cassette and a pencil.
 
-use bf_picture::dive::air::Band;
 use bf_picture::dive::tricks::*;
 
 use super::super::prelude::*;
 
 /// The tape, its light, its edges, and the light it is played in.
-pub const TAPE: V3 = [154.0, 90.0, 46.0];
-pub const DARK: V3 = [92.0, 48.0, 28.0];
-pub const SHINE: V3 = [238.0, 176.0, 112.0];
-/// A ball of it.
-pub const WOUND: V3 = [122.0, 66.0, 36.0];
+pub const TAPE: V3 = [112.0, 56.0, 34.0];
+pub const DARK: V3 = [62.0, 30.0, 24.0];
+pub const SHINE: V3 = [255.0, 190.0, 128.0];
 /// The tape on the floor, where the lamps of the stage make everything brighter.
-const LAID: V3 = [82.0, 54.0, 32.0];
-const LAID_SHINE: V3 = [186.0, 140.0, 88.0];
-/// A coil of it in the air.
-const ROLLED: V3 = [176.0, 102.0, 52.0];
+const LAID: V3 = [44.0, 22.0, 13.0];
+const LAID_SHINE: V3 = [176.0, 124.0, 78.0];
 pub const CREAM: V3 = [255.0, 236.0, 204.0];
 pub const AQUA: V3 = [63.0, 208.0, 192.0];
 
@@ -88,37 +83,17 @@ impl Copied {
         }
         let r = MID * self.size;
         let (wide, high) = (r * self.squash.0, r * self.squash.1);
-        // a glass of brown, the windings on it, and its instrument in the brown of an old picture before them
-        let of = s.color(self.who);
+        // a ball wound of tape, and its instrument in the brown of an old picture before it
         fx.card(
             Card::glass(self.who, Place::facing(self.at, 0.0))
                 .size(self.size)
                 .squash(self.squash.0, self.squash.1)
                 .roll(self.roll.to_degrees())
-                .tint(dyed(of, [150.0, 84.0, 42.0], 1.0))
-                .edge(CREAM, 6.0 * self.size),
+                .tint(dyed(s.color(self.who), DARK, 1.0))
+                .edge(CREAM, 3.6 * self.size),
         );
         let mut t = Tool::new(Place::facing(behind(self.at, -0.06 * r), self.roll));
-        t.oval((0.0, 0.0), 0.88 * wide, 0.88 * high, WOUND);
-        for i in 0..5 {
-            let y = -0.64 + 0.32 * f64::from(i);
-            let edge = |y: f64, x: f64| {
-                let half = (0.88 * 0.88 - y * y).max(0.0).sqrt();
-                (0.99 * wide * half * x, high * (y - 0.1 * (1.0 - x * x)))
-            };
-            let band = |lo: f64, hi: f64, from: f64, to: f64| -> Vec<(f64, f64)> {
-                let x = |i: i32| from + (to - from) * f64::from(i) / 6.0;
-                let up = (0..=6).map(|i| edge(y + hi, x(i)));
-                up.chain((0..=6).rev().map(|i| edge(y + lo, x(i)))).collect()
-            };
-            t.slab(&band(-0.035, 0.035, -1.0, 1.0), DARK).flat();
-            // a gleam that goes round with the winding
-            let g = (2.0 * (self.winds + 0.27 * f64::from(i))).rem_euclid(2.0) - 1.0;
-            let (from, to) = ((g - 0.16).max(-1.0), (g + 0.16).min(1.0));
-            if to - from > 0.1 {
-                t.slab(&band(0.07, 0.24, from, to), TAPE).flat();
-            }
-        }
+        windings(&mut t, (0.98 * wide, 0.98 * high), 0.0, self.winds);
         fx.tool(t);
         // (pale all round, so that a dark one is seen, too)
         let shown = |at: P3, tint: V3| {
@@ -137,27 +112,64 @@ impl Copied {
     }
 }
 
-/// A torn-off curl of tape round `at`, `r` in radius, turned by `turn` and seen `flat` (0 from the side, 1 full on).
+/// Tape wound round and round a ball on the page of `t`, `(wide, high)` its radii, the turns leaning by `lean`: dark bands with a cream edge
+/// between them, and a light on each that goes round as `winds` goes on.
+fn windings(t: &mut Tool, (wide, high): (f64, f64), lean: f64, winds: f64) {
+    const N: i32 = 5;
+    let (c, s) = (dmath::cos(lean), dmath::sin(lean));
+    // a point of the ball, `x` along a turn and `y` across it: the turns sag, as we look at them from above
+    let point = |x: f64, y: f64| {
+        let half = (1.0 - y * y).max(0.0).sqrt();
+        let (x, y) = (half * x, y - 0.2 * half * (1.0 - x * x));
+        (wide * (c * x - s * y), high * (s * x + c * y))
+    };
+    let band = |lo: f64, hi: f64, from: f64, to: f64| -> Vec<(f64, f64)> {
+        let x = |i: i32| lerp(from, to, f64::from(i) / 8.0);
+        let up = (0..=8).map(|i| point(x(i), hi));
+        up.chain((0..=8).rev().map(|i| point(x(i), lo))).collect()
+    };
+    t.oval((0.0, 0.0), wide, high, DARK);
+    let one = 2.0 / f64::from(N);
+    for i in 0..N {
+        let lo = -1.0 + one * f64::from(i);
+        let hi = lo + one;
+        t.slab(&band(lo, hi, -1.0, 1.0), if i % 2 == 0 { TAPE } else { DARK })
+            .flat();
+        // the light goes round with the winding
+        let g = (2.0 * (winds + 0.23 * f64::from(i))).rem_euclid(2.4) - 1.2;
+        let (from, to) = ((g - 0.13).max(-0.97), (g + 0.13).min(0.97));
+        if to - from > 0.05 {
+            t.slab(&band(lo + 0.07, hi - 0.07, from, to), SHINE).flat();
+        }
+        if i > 0 {
+            t.slab(&band(lo - 0.028, lo + 0.028, -1.0, 1.0), CREAM).flat();
+        }
+    }
+}
+
+/// The way of a curly band on a page: from `-long / 2` to `long / 2`, in `n` loops `r` in radius.
+fn curly(long: f64, r: f64, n: f64) -> Vec<(f64, f64)> {
+    let steps = (9.0 * n) as i32;
+    let point = |i: i32| {
+        let u = f64::from(i) / f64::from(steps);
+        let a = dmath::TAU * n * u;
+        (long * (u - 0.5) + 0.62 * r * dmath::sin(a), -r * dmath::cos(a))
+    };
+    (0..=steps).map(point).collect()
+}
+
+/// A torn-off piece of tape round `at`, as curly as a pig's tail, `r` its size, turned by `turn` and seen `flat` (0 from the side, 1 full on).
 pub fn curl(fx: &mut Fx, at: P3, r: f64, turn: f64, flat: f64) {
     if r < 2.0 {
         return;
     }
-    const N: u32 = 9;
-    let point = |i: u32| {
-        let u = f64::from(i) / f64::from(N);
-        let p = polar((0.0, 0.0), turn + 5.6 * u, r * (1.0 - 0.58 * u));
-        (p.0, p.1 * lerp(0.45, 1.0, flat))
-    };
-    let pts: Vec<(f64, f64)> = (0..=N).map(point).collect();
-    let mut t = Tool::new(Place::facing(at, 0.0));
-    let w = (0.2 * r).max(3.6);
-    for p in pts.windows(2) {
-        t.rod(p[0], p[1], w, CREAM);
-    }
-    for (i, p) in pts.windows(2).enumerate() {
-        t.rod(p[0], p[1], 0.66 * w, if i % 5 == 1 { SHINE } else { TAPE })
-            .flat();
-    }
+    let page = Place::facing(at, turn);
+    let pts: Vec<P3> = curly(2.6 * r, 0.62 * r * lerp(0.5, 1.0, flat), 2.4)
+        .into_iter()
+        .map(|p| page.point(p))
+        .collect();
+    let mut t = Tool::new(page);
+    lay(&mut t, &pts, (0.2 * r).max(3.6), turn);
     fx.tool(t);
 }
 
@@ -185,65 +197,121 @@ pub fn curls(fx: &mut Fx, at: P3, way: Option<f64>, far: f64, n: u32, u: f64, se
     }
 }
 
-/// A long coil of tape through the air or over the floor from `p` to `q`, curly like a phone's cord, never a straight rope: rings `r` in
-/// radius, that slide along as `turns` goes on.
-pub fn coil(fx: &mut Fx, p: P3, q: P3, r: f64, turns: f64, a: f64) {
+/// A long curly band of tape through the air or over the floor from `p` to `q`, never a straight rope: loops `r` in radius, that slide
+/// along as `turns` goes on.
+pub fn coil(fx: &mut Fx, p: P3, q: P3, r: f64, turns: f64) {
     let long = dist((p.0, p.1), (q.0, q.1));
-    if long < 12.0 || a <= 0.0 {
+    if long < 12.0 || r < 2.0 {
         return;
     }
     let way = angle((p.0, p.1), (q.0, q.1));
-    let rings = (long / 46.0).round().max(1.0);
-    let n = (9.0 * rings) as u32;
-    let pts: Vec<(P3, f64)> = (0..=n)
+    let loops = (long / (2.3 * r)).round().max(1.0);
+    let n = (10.0 * loops) as u32;
+    let pts: Vec<P3> = (0..=n)
         .map(|i| {
             let u = f64::from(i) / f64::from(n);
-            let phase = dmath::TAU * (rings * u + turns);
+            let phase = dmath::TAU * (loops * u + turns);
             let ends = bump(u).min(0.35) / 0.35;
             let (x, y) = along((p.0, p.1), (q.0, q.1), u);
             let h = lerp(p.2, q.2, u) + ends * r * (1.0 + dmath::sin(phase));
-            // (it lies over a little, so that its rings are open to the viewer)
-            let on = ends * 0.9 * r * dmath::cos(phase);
+            // (it lies over a little, so that its loops are open to the viewer)
+            let on = ends * 0.8 * r * dmath::cos(phase);
             let aside = ends * 0.35 * r * dmath::sin(phase);
             let foot = polar(polar((x, y), way, on), way + dmath::PI / 2.0, aside);
-            (up(foot, h.max(4.0)), 6.4)
+            up(foot, h.max(4.0))
         })
         .collect();
-    fx.band(
-        Band {
-            pts: pts.into(),
-            col: ROLLED,
-            core: 0.0,
-            ink: true,
-            a,
-        },
-        3,
-    );
+    ribbon(fx, &pts, 7.0, 0.8 * turns);
 }
 
-/// A reel of tape, `r` in radius, turned by `turn` on the page `place`: `full` (0 to 1) of it is tape. Three round holes, as every reel has.
-pub fn reel(fx: &mut Fx, place: Place, r: f64, turn: f64, full: f64) {
-    let mut t = Tool::new(place);
-    t.oval((0.0, 0.0), r, r, CREAM);
-    t.oval((0.0, 0.0), 0.86 * r, 0.86 * r, mix(AQUA, WHITE, 0.1)).flat();
-    if full > 0.0 {
-        let w = lerp(0.42, 0.78, full) * r;
-        t.oval((0.0, 0.0), w, w, TAPE).flat();
-        t.oval((0.0, 0.0), 0.88 * w, 0.88 * w, DARK).flat();
-        t.oval((0.0, 0.0), 0.72 * w, 0.72 * w, TAPE).flat();
+/// A ribbon of tape through the air along `pts`, `w` half as wide as it is; light runs along it with `b`.
+pub fn ribbon(fx: &mut Fx, pts: &[P3], w: f64, b: f64) {
+    if pts.len() < 2 || w < 0.5 {
+        return;
     }
-    for i in 0..3 {
-        let at = polar((0.0, 0.0), turn + f64::from(i) * dmath::TAU / 3.0, 0.52 * r);
-        t.oval(at, 0.21 * r, 0.21 * r, [40.0, 26.0, 52.0]).flat();
-    }
-    t.oval((0.0, 0.0), 0.2 * r, 0.2 * r, CREAM).flat();
+    let mut t = Tool::new(Place::facing(pts[pts.len() / 2], 0.0));
+    lay(&mut t, pts, w, b);
     fx.tool(t);
 }
 
-/// Tape through the air along `pts`, as wide as a finger.
-pub fn thread(fx: &mut Fx, pts: &[P3], w: f64) {
-    let pts: Vec<(P3, f64)> = pts.iter().map(|&p| (p, w)).collect();
-    fx.pipe(&pts, TAPE, 0.0);
+/// Lays a ribbon along `pts`, its broad side to the viewer: dark, with cream edges and a light on it that runs along with `b`. Piece after
+/// piece, each over the ones before.
+fn lay(t: &mut Tool, pts: &[P3], w: f64, b: f64) {
+    const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    let last = pts.len() - 1;
+    let across = |i: usize| {
+        let (p, q) = (pts[i.saturating_sub(1)], pts[(i + 1).min(last)]);
+        let (x, y) = (q.0 - p.0, H * (q.2 - p.2 - q.1 + p.1));
+        let long = (x * x + y * y).sqrt().max(1e-6);
+        (-y / long, x / long)
+    };
+    let edge = |i: usize, off: f64| {
+        let n = across(i);
+        moved(pts[i], (off * n.0, -off * n.1 * H, off * n.1 * H))
+    };
+    let piece = |i: usize, k: usize, w: f64| -> Vec<P3> {
+        let there = (i..=k).map(|j| edge(j, w));
+        there.chain((i..=k).rev().map(|j| edge(j, -w))).collect()
+    };
+    for i in (0..last).step_by(3) {
+        let k = (i + 3).min(last);
+        t.side(&piece(i, k, w), CREAM).flat();
+        for (off, col) in [(1.0, INK), (0.62, TAPE)] {
+            // (its edges are dark where it lies over itself)
+            if col == INK {
+                for side in [w, -w] {
+                    let line: Vec<P3> = (i..=k)
+                        .map(|j| edge(j, off * side))
+                        .chain((i..=k).rev().map(|j| edge(j, off * side + 1.6 * side.signum())))
+                        .collect();
+                    t.side(&line, col).flat();
+                }
+            } else {
+                t.side(&piece(i.saturating_sub(1), k, off * w), col).flat();
+            }
+        }
+    }
+    for i in 0..last {
+        let k = (i as f64 / 9.0 - 1.2 * b).rem_euclid(1.0);
+        if k < 0.16 {
+            t.side(&piece(i, i + 1, 0.3 * w), SHINE).flat();
+        }
+    }
+}
+
+/// A reel of tape, `r` in radius, turned by `turn` on the page `place`, as they stand on every old tape recorder: `full` (0 to 1) of it is tape,
+/// seen through its three big windows.
+pub fn reel(fx: &mut Fx, place: Place, r: f64, turn: f64, full: f64) {
+    const BEHIND: V3 = [40.0, 26.0, 52.0];
+    let mut t = Tool::new(place);
+    t.oval((0.0, 0.0), r, r, CREAM);
+    t.oval((0.0, 0.0), 0.93 * r, 0.93 * r, AQUA).flat();
+    let wound = lerp(0.42, 0.84, full);
+    for i in 0..3 {
+        let mid = turn + f64::from(i) * dmath::TAU / 3.0;
+        // a window from `lo` to `hi`, a third of the way round but for the bar between two
+        let window = |lo: f64, hi: f64| -> Vec<(f64, f64)> {
+            let a = |j: i32, far: f64| mid + (0.86 - 0.12 / far) * f64::from(j) / 3.0;
+            let out = (-3..=3).map(|j| polar((0.0, 0.0), a(j, hi), hi * r));
+            out.chain((-3..=3).rev().map(|j| polar((0.0, 0.0), a(j, lo), lo * r)))
+                .collect()
+        };
+        t.slab(&window(0.32, 0.86), CREAM).flat();
+        t.slab(&window(0.36, 0.82), BEHIND).flat();
+        if wound > 0.45 {
+            let hi = wound.min(0.82);
+            t.slab(&window(0.36, hi), TAPE).flat();
+            t.slab(&window(lerp(0.36, hi, 0.4), lerp(0.36, hi, 0.55)), DARK).flat();
+            t.slab(&window(lerp(0.36, hi, 0.78), lerp(0.36, hi, 0.9)), DARK).flat();
+        }
+    }
+    t.oval((0.0, 0.0), 0.24 * r, 0.24 * r, CREAM).flat();
+    for i in 0..3 {
+        let a = turn + (f64::from(i) + 0.5) * dmath::TAU / 3.0;
+        t.rod((0.0, 0.0), polar((0.0, 0.0), a, 0.13 * r), 0.055 * r, BEHIND)
+            .flat();
+    }
+    fx.tool(t);
 }
 
 /// A band of tape round the belly of the ball in the middle of `at`, `r` in radius, leaning by `roll`; its end sticks out and waves with `b`.
@@ -334,7 +402,7 @@ pub fn cassette(fx: &mut Fx, place: Place, size: f64, fat: f64, turn: f64, half:
     put(
         &mut t,
         &[(-46.0, -12.0), (46.0, -12.0), (46.0, 14.0), (-46.0, 14.0)],
-        WOUND,
+        TAPE,
         true,
     );
     for side in [-1.0, 1.0] {
@@ -352,23 +420,45 @@ pub fn cassette(fx: &mut Fx, place: Place, size: f64, fat: f64, turn: f64, half:
     fx.tool(t);
 }
 
-/// The loops of tape on the floor square round `mid`, drawn in toward `to`, `k` of the way (at 1 there are none).
-pub fn loops(fx: &mut Fx, mid: (f64, f64), to: (f64, f64), k: f64, grown: f64, b: f64, seed: u32) {
+/// The tape on the floor square round `mid`: it runs across it in fat loops, on into the next one, drawn in toward `to`, `k` of the way (at 1 there
+/// is none). `grown`: how much of it lies there yet.
+pub fn loops(fx: &mut Fx, mid: (f64, f64), to: (f64, f64), k: f64, grown: f64, b: f64) {
     if k >= 1.0 || grown <= 0.0 {
         return;
     }
-    for i in 0..3u32 {
-        let d = |n: u64| dice(seed, 10 * u64::from(i) + n);
-        let at = polar(mid, dmath::TAU * (f64::from(i) + 0.5 * d(0)) / 3.0, 20.0 + 9.0 * d(1));
-        let spin = angle(to, at) + 5.0 * k * k;
-        let at = polar(to, spin, dist(to, at) * (1.0 - k));
-        let r = (23.0 + 9.0 * d(2)) * grown * (1.0 - 0.6 * k) * (1.0 + 0.03 * wave(b + d(3)));
-        let mut pen = fx.floor();
-        for (w, col) in [(16.0, INK), (13.0, CREAM), (8.6, LAID)] {
-            pen.ring(at, r, w * (1.0 - 0.4 * k), col, 1.0);
+    const N: i32 = 26;
+    let point = |i: i32| {
+        let u = f64::from(i) / f64::from(N);
+        let x = mid.0 - 50.0 + 100.0 * u;
+        // (what bends it goes by where it lies, so that it meets the piece on the next square)
+        let bend = 19.0 * dmath::sin(0.034 * x + 1.7 * mid.1) + 8.0 * dmath::sin(0.083 * x - mid.1);
+        let a = 2.0 * dmath::TAU * u;
+        let r = grown * (28.0 + 9.0 * dmath::sin(0.057 * x + 2.3 * mid.1) + 1.2 * wave(b + 0.01 * x));
+        let at = (x + 0.86 * r * dmath::sin(a), mid.1 + bend + r * (0.5 - dmath::cos(a)));
+        let on = angle(to, at) + 5.0 * k * k;
+        polar(to, on, dist(to, at) * (1.0 - k))
+    };
+    let pts: Vec<(f64, f64)> = (0..=N).map(point).collect();
+    let thin = 1.0 - 0.4 * k;
+    let mut pen = fx.floor();
+    // piece after piece, each over the ones before, as tape lies
+    for i in (0..N as usize).step_by(5) {
+        let end = (i + 5).min(N as usize);
+        let begin = if i == 0 { 0 } else { i + 1 };
+        for l in pts[begin..=end].windows(2) {
+            pen.line(l[0], l[1], 20.0 * thin, INK, 1.0);
         }
-        let a = dmath::TAU * (d(4) + 0.25 * b);
-        pen.arc(at, r, 5.0, a, a + 0.9, LAID_SHINE, 1.0);
+        for (w, col) in [(16.0, CREAM), (10.5, LAID)] {
+            for l in pts[i.saturating_sub(1)..=end].windows(2) {
+                pen.line(l[0], l[1], w * thin, col, 1.0);
+            }
+        }
+    }
+    // and light on it, that runs along
+    for (i, l) in pts.windows(2).enumerate() {
+        if (i as f64 / 13.0 - 0.5 * b).rem_euclid(1.0) < 0.2 {
+            pen.line(l[0], l[1], 4.4 * thin, LAID_SHINE, 1.0);
+        }
     }
 }
 
@@ -440,22 +530,18 @@ pub fn fat_ball(fx: &mut Fx, at: P3, r: f64, turn: f64, some: &[usize]) {
     }
     let mut t = Tool::new(Place::facing(at, 0.0));
     t.oval((0.0, 0.0), 1.05 * r, 1.05 * r, CREAM);
-    t.oval((0.0, 0.0), 0.96 * r, 0.96 * r, TAPE).flat();
-    for i in 0..5 {
-        let a = turn * dmath::TAU + f64::from(i) * dmath::PI / 5.0;
-        let (bow, side) = (0.62 * r * if i % 2 == 0 { 1.0 } else { -1.0 }, a + dmath::PI / 2.0);
-        let line: Vec<(f64, f64)> = (0..=6)
-            .map(|j| {
-                let x = f64::from(j) / 3.0 - 1.0;
-                polar(polar((0.0, 0.0), a, 0.9 * r * x), side, bow * (1.0 - x * x))
-            })
-            .collect();
-        for l in line.windows(2) {
-            t.rod(l[0], l[1], 0.075 * r, DARK).flat();
-        }
-        for l in line.windows(2) {
-            t.rod(l[0], l[1], 0.035 * r, if i == 1 { CREAM } else { SHINE }).flat();
-        }
+    windings(&mut t, (r, r), 0.5 + dmath::TAU * turn, 1.5 * turn);
+    // the last of it goes round the other way
+    let a = 2.1 + dmath::TAU * turn;
+    let line: Vec<(f64, f64)> = (0..=8)
+        .map(|j| {
+            let x = f64::from(j) / 4.0 - 1.0;
+            let p = polar((0.0, 0.0), a, 0.97 * r * x);
+            polar(p, a + dmath::PI / 2.0, 0.3 * r * (1.0 - x * x))
+        })
+        .collect();
+    for (w, col) in [(0.17, INK), (0.14, CREAM), (0.09, TAPE)] {
+        t.taper(&line, w * r, w * r, col).flat();
     }
     fx.tool(t);
 }
@@ -483,9 +569,11 @@ pub fn golden_record(fx: &mut Fx, at: P3, r: f64, turn: f64, k: f64) {
     fx.tool(rays);
     let mut t = Tool::new(Place::facing(at, 0.0));
     t.oval((0.0, 0.0), r, r, GOLD);
-    for (i, out) in [0.88, 0.76, 0.64, 0.52].into_iter().enumerate() {
-        t.oval((0.0, 0.0), out * r, out * r, if i % 2 == 0 { DEEP } else { GOLD })
-            .flat();
+    // its grooves, close together
+    for i in 0..6 {
+        let out = 0.93 - 0.088 * f64::from(i);
+        t.oval((0.0, 0.0), out * r, out * r, DEEP).flat();
+        t.oval((0.0, 0.0), (out - 0.026) * r, (out - 0.026) * r, GOLD).flat();
     }
     // two gleams, as on every record
     for side in [0.0, dmath::PI] {

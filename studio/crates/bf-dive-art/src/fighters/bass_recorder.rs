@@ -6,8 +6,8 @@ use super::prelude::*;
 mod tape;
 
 use tape::{
-    AQUA, CREAM, Copied, SHINE, belt, cassette, coil, curls, fat_ball, golden_record, loops, pencil, reel, strip,
-    thread,
+    AQUA, CREAM, Copied, SHINE, belt, cassette, coil, curls, fat_ball, golden_record, loops, pencil, reel, ribbon,
+    strip,
 };
 
 pub static ART: Art = Art { play, stay, body, held };
@@ -122,18 +122,18 @@ fn playback(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let start = way[0];
     let up_k = eo(seg(b, LIGHTS.0, LIGHTS.0 + 0.5)) * (1.0 - ei(seg(b, 2.3, 2.7)));
     let speed = if b < 0.0 { 2.2 * b } else { 2.2 * b + 0.4 * b * b };
-    let hub = up(start, 36.0 * up_k + 5.0 * hop(b, OUT.0, OUT.1));
+    let hub = up(start, 46.0 * up_k + 5.0 * hop(b, OUT.0, OUT.1));
     if up_k > 0.02 {
         let place = Place::facing(behind(hub, 16.0), 0.0);
         reel(
             fx,
             place,
-            36.0 * up_k,
+            46.0 * up_k,
             -dmath::TAU * speed,
             1.0 - 0.8 * seg(b, OUT.0, 0.0),
         );
         if b > 0.3 {
-            flaps(fx, behind(hub, 8.0), 36.0 * up_k, speed);
+            flaps(fx, behind(hub, 8.0), 46.0 * up_k, speed);
         }
     }
     // the copy winds itself out of it, and takes the same steps
@@ -159,9 +159,9 @@ fn playback(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         copy.draw(fx, s);
         // the tape it is made of still runs to the reel
         if k > 0.2 {
-            let line = Throw::new(up(start, 40.0), up(foot, MID + h), 26.0);
+            let line = Throw::new(up(start, 48.0), up(foot, MID + h), 26.0);
             let pts: Vec<P3> = (0..=8).map(|i| line.at(f64::from(i) / 8.0)).collect();
-            thread(fx, &pts, 4.0);
+            ribbon(fx, &pts, 8.0, -b);
         }
     }
     // a puff at every step
@@ -182,7 +182,7 @@ fn playback(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (at, on) = s.side(foe, from);
     fx.blow(at, Some(on), CREAM, 0.9 + 0.12 * told.n, age, u64::from(p.sn));
     let burst = up(polar(way[way.len() - 1], on, -58.0), MID);
-    curls(fx, burst, Some(on + dmath::PI), 150.0, 8, seg(b, 0.0, 2.0), p.sn);
+    curls(fx, burst, Some(on + dmath::PI), 170.0, 6, seg(b, 0.0, 1.7), p.sn);
     fx.shock(way[way.len() - 1], 120.0, seg(age, 0.0, 0.4), AQUA);
 }
 
@@ -195,7 +195,7 @@ fn flaps(fx: &mut Fx, hub: P3, r: f64, speed: f64) {
         moved(hub, (q.0, 0.0, q.1))
     };
     let pts: Vec<P3> = (0..=6).map(point).collect();
-    thread(fx, &pts, 5.0);
+    ribbon(fx, &pts, 7.0, 0.0);
 }
 
 /// It stood still: the copy is wound over its head, and falls on it.
@@ -234,7 +234,7 @@ fn falls_on_its_head(fx: &mut Fx, s: &Scene, p: &Played, b: f64, foe: usize) {
                     up(p, (h - 0.6 * MID) * u * k)
                 })
                 .collect();
-            thread(fx, &pts, 5.0 * left);
+            ribbon(fx, &pts, 8.0 * left, -b);
         }
     }
     if b < 0.0 {
@@ -306,6 +306,8 @@ fn heads(fx: &mut Fx, at: P3, size: f64, shown: [f64; 2], lit: f64) {
 fn hang(s: &Scene, foot: (f64, f64)) -> (P3, f64) {
     let low = 2.0 * MID + 36.0;
     let room = headroom(s, up(foot, 0.0)) - low;
+    // (both of them in the picture, at the sides of the stage, too)
+    let foot = (foot.0.clamp(s.geo.x0 + 78.0, s.geo.x1() - 78.0), foot.1);
     if room > 62.0 {
         let size = (room / 100.0).min(1.0);
         (behind(up(foot, low + 46.0 * size), -40.0), size)
@@ -553,7 +555,6 @@ fn tape_salad(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                     behind(to, front),
                     8.0 * out,
                     b + 0.5 * i as f64,
-                    1.0,
                 );
             }
         }
@@ -577,7 +578,7 @@ fn tape_salad(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let far = 165.0 * eo(seg(b, 0.0, 0.4));
             let end = up(polar(mid, a, far), lerp(sits, 8.0, eo(seg(b, 0.1, 0.9))));
             let from = up(polar(mid, a, 0.3 * far), lerp(sits, 8.0, eo(seg(b, 0.1, 0.8))));
-            coil(fx, from, end, 13.0 * left, 0.6 * b, 1.0);
+            coil(fx, from, end, 13.0 * left, 0.6 * b);
         }
     }
     curls(fx, up(mid, sits), None, 190.0, 7, seg(b, 0.0, 1.6), p.sn);
@@ -617,8 +618,7 @@ fn salad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             for dc in -1..=1i8 {
                 let q = Sq::new(at.c + dc, at.r + dr);
                 if s.geo.on(i32::from(q.c).into(), i32::from(q.r).into()) {
-                    let seed = it.id * 31 + (dr + 1) as u32 * 3 + (dc + 1) as u32;
-                    loops(fx, s.at(q), mid, winds, grown, b, seed);
+                    loops(fx, s.at(q), mid, winds, grown, b);
                 }
             }
         }
@@ -635,7 +635,7 @@ fn salad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
                 let on = angle(mid, foot);
                 let from = up(polar(mid, on, 26.0), 5.0);
                 let to = up(polar(foot, on, -34.0), 20.0);
-                coil(fx, from, to, 15.0, 0.35 * b, 1.0);
+                coil(fx, from, to, 21.0, 0.35 * b);
             }
         }
     }
@@ -660,7 +660,7 @@ fn salad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         pencil(fx, tip, end, 0.5 * turn);
     }
     if (0.25..SLAM).contains(&since) {
-        let r = 72.0 * eo(seg(since, 0.25, WOUND + 0.1)) * (1.0 + 0.04 * wave(3.0 * since));
+        let r = 70.0 * eo(seg(since, 0.25, WOUND + 0.1)) * (1.0 + 0.04 * wave(3.0 * since));
         let inside = if since > 0.8 { some.as_slice() } else { &[] };
         fat_ball(fx, behind(up(mid, 0.96 * r + lift), -24.0), r, 0.7 * turn, inside);
     }
@@ -743,17 +743,17 @@ fn greatest_hits(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let aside = if s.foot(foe).0 < foot.0 { -1.0 } else { 1.0 };
     let grown = eo(seg(b, -3.4, -2.95)) * (1.0 - ei(seg(b, 3.0, 3.5)));
     let speed = 1.6 * (b + 3.4) + if b > 0.0 { 0.8 * b } else { 0.0 };
-    let hub = up((foot.0 + 58.0 * aside, foot.1 + 22.0), 44.0 * grown);
+    let hub = up((foot.0 + 58.0 * aside, foot.1 + 22.0), 50.0 * grown);
     if grown > 0.02 {
         reel(
             fx,
             Place::facing(hub, 0.0),
-            38.0 * grown,
+            46.0 * grown,
             -dmath::TAU * speed,
             1.0 - seg(b, -3.0, 0.4),
         );
         if b > 0.4 {
-            flaps(fx, behind(hub, -8.0), 38.0 * grown, speed);
+            flaps(fx, behind(hub, -8.0), 46.0 * grown, speed);
         }
     }
     let holds = seg(b, -3.1, -2.65);
@@ -770,7 +770,7 @@ fn greatest_hits(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 (x, y, (h + 7.0 * wave(1.5 * u - 1.2 * b)).max(5.0))
             })
             .collect();
-        thread(fx, &pts, 5.5);
+        ribbon(fx, &pts, 9.0, -b);
         if holds >= 1.0 {
             belt(fx, (x, y, h), r, 0.0, b);
         }
@@ -816,7 +816,9 @@ fn greatest_hits(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let k = spring(seg(since, comes - 0.05, comes + 0.45)) * (1.0 - ei(seg(since, 0.9, 1.5)));
             let (r, h) = sun(s, at);
             if k > 0.02 {
-                golden_record(fx, (at.0, at.1 - 56.0, h), r * k, 0.6 * b, seg(since, -0.6, -0.1));
+                // (behind whoever stands there, though it is high up)
+                let mid = behind((at.0, at.1 - 56.0, h), 0.5 * (h - 58.0));
+                golden_record(fx, mid, r * k, 0.6 * b, seg(since, -0.6, -0.1));
                 fx.lit((at.0, at.1 - 40.0, h), GOLD, 2.2 * k, 240.0);
                 fx.pool(at, 170.0, GOLD, 0.7 * k);
             }

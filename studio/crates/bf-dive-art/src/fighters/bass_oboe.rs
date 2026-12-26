@@ -68,9 +68,9 @@ fn old_father_time(p: &Played, b: f64) -> Body {
         Slot::Lv2 => {
             let on = hop(b, -0.98, -0.52);
             let lifts = hop(b, -0.34, 0.0);
-            let stamps = hop(b, -0.04, 0.5);
+            let stamps = 0.8 * hop(b, -0.54, -0.3) + hop(b, -0.04, 0.5);
             Body {
-                by: (0.0, 0.0, 58.0 * on + 26.0 * lifts),
+                by: (0.0, 0.0, 84.0 * on + 26.0 * lifts),
                 squash: (1.0 + 0.24 * stamps, 1.0 - 0.28 * stamps),
                 roll: 8.0 * on,
                 ..Body::SAME
@@ -111,7 +111,7 @@ fn between_the_hands(mid: (f64, f64), from: (f64, f64), i: usize, n: usize, b: f
     let far = if n == 1 {
         r0.clamp(104.0, 178.0)
     } else {
-        100.0 + 106.0 * i as f64 / (n - 1) as f64
+        94.0 + 126.0 * i as f64 / (n - 1) as f64
     };
     let r = lerp(r0, far, eo(seg(b, -1.9, -0.7)));
     let hands = closed(b);
@@ -302,7 +302,13 @@ fn step_on_it(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let u = seg(b, ROLLS.0, ROLLS.1);
     let u = u * u * (3.0 - 2.0 * u);
     let whole = length(&line);
-    beard(fx, &line, whole * u, WIDE, 0.0, b);
+    // (a foot lands on it, and it gets tight)
+    let taut = 0.75 * eo(seg(b, -0.5, -0.1)) + 0.25 * hop(b, -0.54, -0.3);
+    beard(fx, &line, whole * u, WIDE, taut, b);
+    if let Some(v) = after(b, -0.52, 0.5) {
+        fx.dust(s.at(p.at), 66.0, v, u64::from(p.sn) + 2);
+        fx.shock(s.at(p.at), 84.0, v, WHITE);
+    }
     let k = spring(seg(b, -2.95, -2.4));
     chin(fx, (x, y, h), r, 0.0, k, drop, aside, b);
     // the roll that it still is before it
@@ -353,7 +359,7 @@ fn pulled_by_the_beard(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let to = s.at(p.at);
         let side = if to.0 < s.foot(who).0 { -1.0 } else { 1.0 };
         return Body {
-            roll: 5.0 * shakes + 8.0 * side * looks,
+            roll: 5.0 * shakes + 8.0 * side * looks + 14.0 * side * eo(seg(b, -0.5, -0.1)),
             ..Body::SAME
         };
     }
