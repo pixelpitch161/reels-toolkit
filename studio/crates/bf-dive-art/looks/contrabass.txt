@@ -1,0 +1,14 @@
+# Backing track: three steps backwards, and two of them side by side; then over a bridge
+* backing track; CONTRABASS:a>3,2 | TUBA; plain 0,2 | 4,2; 1: -3.75..1.75 /0.5
+backing onto two; CONTRABASS:a>3,3 + FLUTE | TUBA + HARP; plain 1,1 0,5 | 3,4 4,4; 1: -3.5..2 /0.5
+backing over the bridge; CONTRABASS:a>0,5 | TUBA; twin 0,2 | 0,6; 1: -3.5..2 /0.5
+# SLAP BASS: down on a friend, and alone behind the Contrabass
+* slap bass; CONTRABASS:2 + FLUTE | TUBA + HARP; plain 0,3 0,0 | 5,3 3,1; 1: -3.75..2.25 /0.5
+slap bass alone; CONTRABASS:2 | TUBA; plain 0,2 | 4,2; 1: -3.5..2 /0.5
+slap bass at the back; CONTRABASS:2 | TUBA; twin 0,0 | 3,1; 1: -3.5..2 /0.5
+# NEVER FORGETS: the slap, a hit that ties a knot, and all of them come undone
+* never forgets; CONTRABASS:3>1,2,a | TUBA:a; plain 0,2 | 3,2; 1: -2.75..7.25 /0.5
+# THE ELEPHANT
+* the elephant; CONTRABASS:low | TUBA; plain 0,3 | 3,1; 1: -4..3.5 /0.5
+the elephant and two; CONTRABASS:low + FLUTE | TUBA + HARP; plain 0,4 0,0 | 4,1 4,4; 1: -4..2.5 /0.5
+the elephant round a hole; CONTRABASS:low | TUBA; pit 0,2 | 5,3; 1: -4..2.5 /0.5

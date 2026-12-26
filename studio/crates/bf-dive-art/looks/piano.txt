@@ -1,0 +1,16 @@
+# Wrong note: the red key, a second bomb, and the first step off it
+* wrong note; PIANO:a>1,3 | TUBA:>4,4; plain 1,4 | 3,2; 1: -3.75..4.25 /0.5
+a second bomb; PIANO:a>1,3,a>1,3 | TUBA:-,>4,4; plain 1,4 | 3,2; 2: -1..7 /0.5
+wrong note across a gap; PIANO:a | TUBA:>2,7; twin 1,3 | 1,6; 1: -1..4.5 /0.5
+# BLACK AND WHITE: one colour, and then the other
+* black and white; PIANO:2>1,3,- | TUBA:>3,2; plain 0,4 | 3,1; 1: -3.25..7 /0.5
+black and white in teams; PIANO:2>1,3 + OBOE | TUBA + FLUTE; plain 0,4 0,0 | 3,3 4,1; 1: -3.5..18 /1
+black and white on an island; PIANO:2 | TUBA:-; twin 1,1 | 1,7; 1: -1.25..4.25 /0.5
+# PIANO ROLL
+* piano roll; PIANO:3 + OBOE | TUBA + FLUTE; plain 0,1 5,0 | 0,3 2,3; 1: -3.75..1.75 /0.5
+piano roll alone; PIANO:3 | TUBA; plain 0,3 | 3,3; 1: -3.75..1.75 /0.5
+piano roll with four; PIANO:3 + OBOE + HARP + VIOLA | TUBA + CELLO + FLUTE + HORN; stones; 1: -3.75..1.75 /0.5
+# HIGH STRUNG: the Tuba trots after it, it walks off, and the string snaps; of two it is the longest one (a whole round)
+* high strung; PIANO:low>1,3,>0,4 | TUBA:>2,2; plain 0,4 | 4,1; 1: -2.5..8.5 /0.5
+high strung with two; PIANO:low>1,3,- | TUBA:- | FLUTE:>2,3; plain 0,3 | 4,1 | 3,4; 1: -1..13.25 /0.75
+high strung over the gap; PIANO:low + OBOE | TUBA + FLUTE; twin; 1: -0.5..5 /0.5

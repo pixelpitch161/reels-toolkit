@@ -1,0 +1,18 @@
+# Hot air: past one and off, past two, off one in a corner, and over a gap
+* hot air; BAGPIPES:a>1,3 | TUBA; plain 0,4 | 3,3; 1: -3.75..2.25 /0.5
+hot air past two; BAGPIPES:a + HARP | TUBA + FLUTE; plain 0,3 0,5 | 2,3 4,3; 1: -1..2.5 /0.25
+hot air into a corner; BAGPIPES:a>2,2 | TUBA; plain 1,2 | 4,0; 1: -1..2.5 /0.25
+hot air over a gap; BAGPIPES:a>1,3 | TUBA; twin 1,3 | 2,6; 1: -1..2.5 /0.25
+# COUNTING SHEEP: it is hit awake, and it wakes by itself
+* counting sheep; BAGPIPES:2>0,3,a | TUBA; plain 0,3 | 3,2; 1: -3.5..5.5 /0.5
+the sheep trots off; BAGPIPES:2,-,- | FLUTE:-; plain 1,1 | 2,0; 1: -1..7 /0.5
+# HIGHLAND FLING: with another one under the trunk, and over a gap
+* highland fling; BAGPIPES:3>1,4 + HARP | TUBA + FLUTE; plain 1,4 5,1 | 2,4 4,4; 1: -3.5..3.5 /0.5
+the fling on five squares; BAGPIPES:3 | TUBA; plain 2,0 | 3,0; 1: -3.5..2 /0.5
+the fling over a gap; BAGPIPES:3 | TUBA; twin 1,3 | 2,3; 1: -3.5..2 /0.5
+the log goes; BAGPIPES:3 | TUBA; plain 0,3 | 1,3; 1: 11.5..14.5 /0.25
+# BAG BURST: somebody dares, somebody dares from far away, nobody dares
+* bag burst; BAGPIPES:low | TUBA:a; plain 2,3 | 3,3; 1: -3.5..6 /0.5
+the bag is shot at; BAGPIPES:low | PICCOLO:a>4,3; plain 1,2 | 4,4; 1: 3.5..6.25 /0.25
+it rolls after them; BAGPIPES:low | TUBA:>4,3; plain 1,2 | 2,2; 1: 4..11 /0.5
+the bag in a corner; BAGPIPES:low + HARP | TUBA:a + FLUTE; twin 0,0 1,1 | 1,0 0,1; 1: -3.5..6 /0.5

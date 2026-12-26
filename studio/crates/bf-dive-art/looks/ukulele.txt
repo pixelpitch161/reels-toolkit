@@ -1,0 +1,19 @@
+# Surf's up: off in one corner and back on a wave from the crowd, over another edge, on a big stage, or out of a gap
+* surf's up; UKULELE:a>0,4 | TUBA; plain 0,2 | 2,3; 1: -3.5..1.5 /0.5
+surf's up from the side; UKULELE:a>1,4 | TUBA; plain 1,2 | 3,1; 1: -4..2.5 /0.5
+surf's up from the crowd; UKULELE:a>6,6 | TUBA; field 4,6 | 3,8; 1: -3..2 /0.5
+surf's up out of a gap; UKULELE:a | TUBA; pit 0,4 | 4,2; 1: -3..2 /0.5
+surf's up in small steps; UKULELE:a>1,4 | TUBA; plain 1,2 | 3,1; 1: -1..1.75 /0.125
+# CRAB WALK: down on one of them, and along the row over the next turns
+* crab walk; UKULELE:2>1,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,0 | 2,2 4,2; 1: -4..6.5 /0.5
+crab in a duel; UKULELE:2 | TUBA; plain 0,3 | 2,2; 1: -3..8 /0.5
+# FLOOR IS LAVA: one alone, and two of them with one rock, while a friend surfs by
+* floor is lava; UKULELE:3>1,3 | TUBA:>0,0; plain 0,3 | 3,1; 1: -4..5.5 /0.5
+* one rock too few; UKULELE:3>1,3 + HARP:>2,1 | TUBA:>1,4 + FLUTE:>2,3; plain 0,4 5,0 | 2,1 4,2; 1: 0.5..11.5 /0.5
+lava on a big stage; UKULELE:3 | TUBA; field 2,5 | 4,3; 1: -2..5 /0.5
+lava round a hole; UKULELE:3 | TUBA; pit 0,4 | 4,1; 1: -2..5 /0.5
+# HANG TEN: through a neighbour, alone, and over a gap
+* hang ten; UKULELE:low>1,4 + HARP:- | TUBA + FLUTE; plain 0,5 5,5 | 2,3 4,1; 1: -4..3 /0.5
+hang ten alone; UKULELE:low | TUBA; plain 0,3 | 2,2; 1: -3..2.5 /0.5
+hang ten in small steps; UKULELE:low>1,4 + HARP:- | TUBA + FLUTE; plain 0,5 5,5 | 2,3 4,1; 1: -2.25..1.5 /0.125
+hang ten over a gap; UKULELE:low + HARP:- | TUBA + FLUTE; pit 0,4 0,0 | 1,2 4,3; 1: -3..2.5 /0.5

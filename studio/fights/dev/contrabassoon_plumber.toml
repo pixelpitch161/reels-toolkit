@@ -1,0 +1,45 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["CONTRABASSOON", "VIOLIN"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.45
+tempo_bpm = 140.0
+seed = 55
+
+[pair_rules]
+rework = 2
+forms = [2, 2]
+
+[music]
+theme = "oompah_polka"
+arrangement = "composed"
+key = "Bb"
+scale = "major"
+chords_intro = ["Bb", "Bb"]
+chord_loop = ["Bb", "Bb", "F7", "F7", "F7", "F7", "Bb", "Bb"]
+chords_tail = []
+music_seed = 29
+
+[music.roles]
+CONTRABASSOON = "melody"
+VIOLIN = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+venue = "main_event"
+effects = "bold"
+shard_seed = 271
+
+[picture.title_lines]
+
+[captions]

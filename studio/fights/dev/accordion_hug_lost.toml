@@ -1,0 +1,50 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["ACCORDION", "BARI SAX"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.45
+tempo_bpm = 140.0
+seed = 18
+
+[pair_rules]
+rework = 2
+forms = [2, 1]
+
+[music]
+theme = "cossack_dance"
+arrangement = "composed"
+key = "E"
+scale = "minor"
+chords_intro = ["Em", "Em"]
+chord_loop = ["Em", "Em", "Am", "Em", "B7", "B7", "Em", "Em"]
+chords_tail = []
+music_seed = 5
+
+[music.roles]
+ACCORDION = "melody"
+"BARI SAX" = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+venue = "colosseum"
+effects = "bold"
+designs = [1, 1]
+
+[picture.title_lines]
+
+[captions]
+caption = ""
+instagram = ""
+tiktok = ""
+shorts = []

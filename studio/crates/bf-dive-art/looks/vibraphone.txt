@@ -1,0 +1,22 @@
+# Snooze: right up to the mallet; to the right, over one of its own side; over a gap; once round it
+* snooze; VIBRAPHONE:a>1,3 | TUBA; plain 0,4 | 4,2; 1: -3.5..2 /0.5
+snooze to the right; VIBRAPHONE:a + HARP | TUBA + OBOE; plain 4,3 4,0 | 0,3 2,3; 1: -3..1.75 /0.25
+snooze at the back; VIBRAPHONE:a | TUBA; plain 0,0 | 4,0; 1: -3..0.5 /0.25
+snooze over a gap; VIBRAPHONE:a | TUBA; pit 0,1 | 4,2; 1: -2.5..0.25 /0.25
+snooze once round it; VIBRAPHONE:a>2,2 | TUBA; plain 2,2 | 3,2; 1: -2.5..0.25 /0.25
+snooze in small steps; VIBRAPHONE:a | TUBA; plain 1,1 | 4,3; 1: -0.5..1 /0.125
+# CONTAGIOUS: from one to the next, and a puff of sand; alone twice
+* contagious; VIBRAPHONE:2 + HARP:- | TUBA:- + OBOE:a>1,3; plain 0,3 0,5 | 3,2 3,4; 1: -3.5..7 /0.5
+contagious, the later yawns; VIBRAPHONE:2 + HARP:- | TUBA:- + OBOE:a>1,3; plain 0,3 0,5 | 3,2 3,4; 1: 5..15.5 /1
+contagious alone; VIBRAPHONE:2 | TUBA:a; plain 4,3 | 1,2; 1: -3.5..8 /0.5
+contagious in small steps; VIBRAPHONE:2 | OBOE; pit 1,1 | 4,0; 1: -1..0.5 /0.125
+# IN YOUR DREAMS: its whole next turn
+* in your dreams; VIBRAPHONE:3>1,4 | TUBA:a; plain 0,3 | 4,2; 1: -3.5..7 /0.5
+in your dreams, the dream; VIBRAPHONE:3 + HARP | TUBA:a + OBOE:a; plain 4,3 5,0 | 1,2 0,4; 1: 11..14.75 /0.25
+in your dreams at the back; VIBRAPHONE:3 | TUBA:a; pit 1,0 | 4,1; 1: 1.5..6.5 /0.5
+in your dreams in small steps; VIBRAPHONE:3>1,4 | TUBA:a; plain 0,3 | 4,2; 1: 3.5..6.5 /0.125
+# UNDER THE BED: two arms for one; for two; somebody whose feet hang over the edge
+* under the bed; VIBRAPHONE:low + HARP:- | TUBA:>5,2 + OBOE:-; plain 0,3 1,5 | 3,1 4,4; 1: -3.5..7 /0.5
+under the bed, one alone; VIBRAPHONE:low>1,3 | TUBA:>2,4; plain 0,3 | 3,2; 1: 3..10.5 /0.5
+under the bed at the back; VIBRAPHONE:low | TUBA; pit 4,1 | 1,0; 1: -3.5..3 /0.5
+under the bed in small steps; VIBRAPHONE:low | TUBA; plain 0,3 | 3,2; 1: -1.25..2.5 /0.125

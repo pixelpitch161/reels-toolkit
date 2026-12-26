@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BALLFIGHT Studio guide</title>
+<style>
+  body { margin: 0; background: #1e1e1e; color: #e2e2e2; font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { color: #ffffff; font-size: 28px; margin: 8px 0 4px; }
+  h2 { color: #ffffff; font-size: 20px; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid #444444; }
+  p, li { margin: 6px 0; }
+  ul { padding-left: 22px; }
+  .lead { color: #a0a0a0; }
+  b.ui { color: #ffffff; background: #333333; border: 1px solid #444444; border-radius: 4px; padding: 0 5px;
+         font-weight: 600; white-space: nowrap; }
+  img { display: block; max-width: 100%; height: auto; margin: 12px 0; border: 1px solid #444444;
+        border-radius: 6px; background: #282828; }
+  nav { background: #282828; border: 1px solid #444444; border-radius: 6px; padding: 10px 16px; margin: 16px 0; }
+  nav a { color: #e2e2e2; margin-right: 14px; white-space: nowrap; }
+  table.keys { border-collapse: collapse; margin: 12px 0; }
+  table.keys td { border-top: 1px solid #444444; padding: 5px 14px 5px 0; vertical-align: top; }
+  td.key { color: #ffffff; font-weight: 600; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+<h1>BALLFIGHT Studio guide</h1>
+<p class="lead">How to make a fight video on the desk, from a request to the post. The handles in the pictures are
+made-up samples.</p>
+<nav>
+  <a href="#start">Starting</a> <a href="#desk">The desk</a> <a href="#request">Request</a>
+  <a href="#matchup">Match-up</a> <a href="#barfight">Bar Fight</a> <a href="#balance">Balance</a> <a href="#seed">Seed</a>
+  <a href="#music">Music</a> <a href="#render">Render</a> <a href="#post">Post</a> <a href="#stage-dive">Stage Dive</a>
+  <a href="#drawers">Drawers</a> <a href="#episodes">Episodes</a>
+  <a href="#settings">Settings</a> <a href="#updating">Updating</a> <a href="#keys">Keys</a>
+  <a href="#wrong">Problems</a> <a href="#removing">Removing</a> <a href="#sounds">Sounds</a>
+</nav>
+
+<h2 id="start">Starting the app</h2>
+<p>Double-click <b>BALLFIGHT Studio</b> on the desktop or in the Start menu. Only one copy opens at
+a time.</p>
+<p>It opens with two fighters already in the corners and waits. Pick a fighter or a request, or press
+<b class="ui">Find fights</b> to use the two that are there.</p>
+
+<h2 id="desk">The desk</h2>
+<ul>
+  <li>The top bar: <b class="ui">Desk</b>, <b class="ui">Episodes</b> and <b class="ui">Settings</b> on the left;
+  the drawers <b class="ui">Requests</b>, <b class="ui">To post</b> and <b class="ui">Queue</b> on the right.</li>
+  <li>The recipe on the left: seven rows, <b class="ui">Mode</b> (Boxing, <a href="#barfight">Bar Fight</a> or
+  <a href="#stage-dive">Stage Dive</a>), <b class="ui">Request</b>, <b class="ui">Fighters</b>, <b class="ui">Show</b>,
+  <b class="ui">Balance</b>, <b class="ui">Music</b> and <b class="ui">Caption</b>. Click a row to open it;
+  <b class="ui">More</b> in an open row shows all its controls on the right.</li>
+  <li>The stage plays the fight, the right panel shows the fights to choose from as cards, and the timeline under
+  them shows who leads, the specials and the K.O.</li>
+</ul>
+
+<h2 id="request">1. Request</h2>
+<img src="pictures/1-request.png" alt="The Requests drawer open, one request selected with its asks">
+<p>Press R to open <b class="ui">Requests</b>, most asked first. Click one to see who asked and what they said.
+Each has a health line, checked in the background:</p>
+<ul>
+  <li><b>Fair</b>: at the best handicap each side wins 40 to 60% of the test fights.</li>
+  <li><b>Uneven</b>: one side still wins more than 60%.</li>
+  <li><b>Can't make</b>: no test fight fits, and the line says why.</li>
+  <li><b>Not in the app</b>: one of the two is not a fighter yet.</li>
+</ul>
+<p>The chips <b class="ui">In the app</b>, <b class="ui">Not in the app yet</b>, <b class="ui">Other ideas</b> and
+<b class="ui">Done</b> filter the list; <b class="ui">Search requests</b> finds a fighter or a handle.</p>
+<p>Press <b class="ui">Make this fight</b> (or Enter, or drag the request onto the recipe). Both corners and the
+<b class="ui">Request</b> row fill in: <b class="ui">Asked by</b>, <b class="ui">In the opening</b> (the words the
+opening shows), <b class="ui">Pick</b> and <b class="ui">People</b>. Balancing starts at
+once.</p>
+<p>A request whose comments ask for a bar fight has the tag <b class="ui">Bar Fight</b>, and its button reads
+<b class="ui">Make this Bar Fight</b>. The button beside it makes the same two in the other game
+(<b class="ui">Make it Boxing</b>, <b class="ui">Make it a Bar Fight</b>).</p>
+
+<h2 id="matchup">2. Match-up</h2>
+<img src="pictures/2-matchup.png" alt="The Fighters row open and the fight cards on the right">
+<p>Open <b class="ui">Fighters</b> to check the corners. To change one, type a name in
+<b class="ui">Find a fighter</b> and press Enter. <b class="ui">Swap</b> trades the corners.</p>
+<p>Open <b class="ui">Show</b> to pick the <b class="ui">Arena</b> from pictures of this pair, the
+<b class="ui">Mood</b> and the opening's switches. None of these restart the balance.</p>
+
+<h2 id="barfight">Bar Fight: the second game</h2>
+<p>Two teams of one instrument, 1 to 4 balls a side, float on a page of music and take turns. A turn is two bars: aim
+for a bar, hit on the one. Notes on the page are cover: a shot bites a hole in them, and the hole stays. Each side has
+1,000 HP, shared by its balls. The LV2 special opens at 0:08, the LV3 at 0:24, the low one under 250 HP. A side with no
+ball left has lost. With one or two a side a ball wears several glasses, and each that breaks knocks it away.</p>
+<ul>
+  <li>Open <b class="ui">Mode</b> and press <b class="ui">Bar Fight</b>. Each game keeps its own
+  balance, fights and stars.</li>
+  <li><b class="ui">Fighters</b> has <b class="ui">Balls a side</b>. <b class="ui">Page</b> stands in Show's place:
+  <b class="ui">Cover</b> sets how many notes stand in the way, <b class="ui">Note heads</b> how many are
+  small. A change finds new fights; <b class="ui">Undo</b> brings the last page back.</li>
+  <li>A card's strip shows the turns: one block each in the shooter's colour, as tall as the HP it took. An empty
+  outline hit cover, a star is a special, a ring a ball popped, the gold foot the K.O. Point at a block to read
+  it.</li>
+  <li>A rematch starts with the page and team size of the first video, a new pair with those in
+  <b class="ui">Settings</b>.</li>
+  <li>In the autopilot, <b class="ui">Make them as</b> sets every row, the switch in a row sets that one.</li>
+</ul>
+
+<h2 id="balance">3. Balance</h2>
+<img src="pictures/3-balance.png" alt="The Balance row open with the health line and the win split">
+<p>Usually nothing to do: the app balances the pair as soon as both corners are filled, then finds fights. The
+<b class="ui">Balance</b> row shows the health line and the win split.</p>
+<p>If it says Uneven, press <b class="ui">More</b>: <b class="ui">Auto-balance</b> tries handicaps until the split
+is fair, the <b class="ui">Damage handicap</b> sliders set it by hand, and <b class="ui">Reset both to ×1.00</b>
+starts again.</p>
+
+<h2 id="seed">4. Seed</h2>
+<img src="pictures/4-seed.png" alt="A fight card selected and its fight on the stage">
+<p>Every seed is a different fight between the same two. Each card shows a fight that tells a good story: three
+frames, who wins, the K.O. time and its story tags.</p>
+<ul>
+  <li>The chips at the top filter the cards: <b class="ui">Comeback</b>, <b class="ui">Photo finish</b>,
+  <b class="ui">Back and forth</b>, <b class="ui">Last-second</b>, and <b class="ui">Starred</b>.</li>
+  <li>Click a card to pick it; it plays on the stage. S stars it.</li>
+  <li><b class="ui">Highlights</b> (H) plays only the moments that matter. <b class="ui">Theatre</b> (F) makes the
+  stage bigger.</li>
+  <li><b class="ui">More</b> in the <b class="ui">Fighters</b> row has every filter: winner, K.O. time, lead changes
+  and more.</li>
+</ul>
+<p>Press Enter to use the picked fight.</p>
+
+<h2 id="music">5. Music</h2>
+<img src="pictures/5-music.png" alt="The Music row open and the music lanes in the timeline">
+<p>Usually nothing to do. The <b class="ui">Music</b> row holds the <b class="ui">Theme</b> and the
+<b class="ui">Tempo</b>. <b class="ui">Re-roll music</b> writes new parts for the same fight. The levels are
+checked by themselves.</p>
+<p><b class="ui">More</b> opens fine tuning: the arrangement (<b class="ui">Classic</b> or
+<b class="ui">Composed</b>), the <b class="ui">Chord loop</b> and each fighter's part.</p>
+
+<h2 id="render">6. Render</h2>
+<img src="pictures/6-render.png" alt="The Queue drawer open with the video rendering">
+<p>Open <b class="ui">Caption</b> to read the three captions, one each for <b class="ui">Instagram</b>,
+<b class="ui">TikTok</b> and <b class="ui">Shorts</b>, drafted for you. <b class="ui">More</b> shows where the video
+saves, with <b class="ui">Change folder</b>.</p>
+<p>Press <b class="ui">Add to queue</b> (Ctrl+Enter). The video renders in the background while you go on with the
+next request (N). In the <b class="ui">Queue</b> (Q), its checks run one by one: loudness, flashes, the loop point
+and more. The checks fix what they find and say so there.</p>
+
+<h2 id="post">7. Post</h2>
+<img src="pictures/7-post.png" alt="The To post drawer open on a finished video">
+<p>Press P to open <b class="ui">To post</b>: every finished video not marked uploaded yet, newest first. Pick one.</p>
+<ul>
+  <li><b class="ui">Copy title</b>, <b class="ui">Copy description</b> and <b class="ui">Copy caption</b> copy the
+  text for YouTube, Instagram and TikTok, and show the video file, ready to drag into the upload page.</li>
+  <li>Once it is up, tick <b class="ui">Uploaded</b>. There is one tick per video: it leaves To post, shows as
+  uploaded in Episodes and marks the request done.</li>
+  <li><b class="ui">Tell the people who asked</b> has a reply for each of them, with <b class="ui">Copy reply</b>.
+  You post the replies yourself; the app never posts anything.</li>
+  <li>Under it, the next request waits. <b class="ui">Start it</b> (or N) starts it.</li>
+</ul>
+
+<h2 id="stage-dive">Stage Dive</h2>
+<p>The <b class="ui">Mode</b> row turns the desk to the second game, a fight on a festival stage. Everyone has 1000
+health. One at a time, a fighter walks up to three squares and hits on the big beat. The last side standing wins.</p>
+<ul>
+  <li>The <b class="ui">Match</b> row opens <b class="ui">Set up the match</b>: <b class="ui">One on one</b>,
+  <b class="ui">Teams</b> of two to four, or a <b class="ui">Free For All</b> of three to six. Pick who stands in each
+  place, and drag a fighter on the map to choose where it starts.</li>
+  <li>The stage there can change too: thirteen are ready, each with the fighters it suits.
+  <b class="ui">Build your own</b> paints one square by square, and <b class="ui">Surprise me</b> makes one up.</li>
+  <li>The balance is found for that match on that stage, so another stage is another balance.</li>
+</ul>
+<p>Everything else works as in Boxing. The newest fighters play Boxing only for now.</p>
+
+<h2 id="autopilot">The autopilot</h2>
+<img src="pictures/autopilot.png" alt="Autopilot: the open requests, with the first fair ones ticked for tonight">
+<p><b class="ui">Autopilot</b> on the toolbar makes several videos in one run: it finds the fights while you do
+something else and renders them when you say. It never uploads.</p>
+<ul>
+  <li>The plan lists the open requests. The first fair ones come ticked; an uneven one says why and waits for your
+  tick. <b class="ui">Add pair</b> takes any two fighters.</li>
+  <li>How far it may go: <b class="ui">Find fights, I pick</b> (you pick each fight on the wall),
+  <b class="ui">Render the best</b> (it picks the best story itself) or <b class="ui">Ready to post</b> (it also
+  gives each video a posting day, one a day at 6 PM).</li>
+  <li>When the videos render: <b class="ui">Now</b>, <b class="ui">When the PC is idle</b> (10 minutes with no mouse
+  or keys) or <b class="ui">Tonight</b> at 2:00 AM. Videos you add from the desk always go first. The PC stays awake
+  while the run works; the screen may still turn off.</li>
+  <li><b class="ui">Finding</b> sets the cores each search uses and the seeds it checks before it picks.</li>
+  <li>The run plan gives each pair an arena, mood and theme by the house rules. A change is for this run only,
+  unless you save it to the rules; <b class="ui">Edit rules</b> shows them all.</li>
+  <li>Press <b class="ui">Start the run</b>. <b class="ui">Save as my usual run</b> keeps your choices;
+  <b class="ui">Start by itself</b> then starts it when the PC is idle or every night at 1:00 AM.</li>
+</ul>
+<img src="pictures/review.png" alt="The review wall: three fights of one pair side by side">
+<p><b class="ui">Review</b> shows each pair's three most different fights side by side, looping their highlights.
+The sound follows the pointer.</p>
+<table class="keys">
+  <tr><td class="key">1, 2, 3</td><td>Pick that fight: it joins the queue</td></tr>
+  <tr><td class="key">Left, Right</td><td>Move the sound</td></tr>
+  <tr><td class="key">M</td><td>Three more fights</td></tr>
+  <tr><td class="key">H</td><td>Highlights or the whole fight</td></tr>
+  <tr><td class="key">X</td><td>Skip the pair for now</td></tr>
+  <tr><td class="key">Space</td><td>Pause all three</td></tr>
+</table>
+<img src="pictures/summary.png" alt="A run's summary: its videos, what is left for you and the requests answered">
+<p>When the run is done, Autopilot sums it up: each video with <b class="ui">Play</b>, <b class="ui">Show file</b>
+and its posting day (To post shows it too), the pairs left for you (<b class="ui">Make it anyway</b> tries one again
+with one lead change allowed) and the requests answered.</p>
+
+<h2 id="drawers">The drawers</h2>
+<p>The drawers open over the right panel. Esc closes the open one.</p>
+<ul>
+  <li><b class="ui">Requests</b> (R): the list is fetched when the app opens, every 30 minutes and on
+  <b class="ui">Refresh</b>. Without a connection it keeps the last copy and says when that was fetched.</li>
+  <li><b class="ui">To post</b> (P): a video made yesterday is still here until it is ticked.</li>
+  <li><b class="ui">Queue</b> (Q): videos render one at a time, top first. <b class="ui">Pause queue</b> holds the
+  line after the current video. <b class="ui">Cancel</b> stops a video that is rendering, and nothing of it is
+  saved. Drag a waiting video to change the order. <b class="ui">Open folder</b> shows a finished video.</li>
+</ul>
+
+<h2 id="episodes">Episodes</h2>
+<img src="pictures/episodes.png" alt="Episodes: every fight made, with its Uploaded tick">
+<p>Every fight made, in one list, with the same Uploaded tick as To post. The 27 episodes from before the app are
+here too. The chips <b class="ui">Not uploaded</b>, <b class="ui">Asked for</b> and <b class="ui">This week</b>
+narrow it; <b class="ui">Search episodes</b> finds a fighter, a seed or a handle.</p>
+<p>Click a fight to see its story and who asked. <b class="ui">Reopen</b> (or a double-click) puts it back on the
+desk. <b class="ui">Rematch</b> starts the same pair again.
+<b class="ui">Post</b> opens it in To post. <b class="ui">Delete</b> asks first.</p>
+
+<h2 id="settings">Settings</h2>
+<img src="pictures/settings.png" alt="The Settings screen">
+<ul>
+  <li><b class="ui">Output folder</b>: where videos are saved.</li>
+  <li><b class="ui">Worker threads</b>: how much of the PC the app uses.</li>
+  <li><b class="ui">Video encoding</b>: <b class="ui">Best quality</b> or <b class="ui">Faster</b>. It applies to
+  the next video that starts.</li>
+  <li><b class="ui">Frame rate</b>, <b class="ui">Rematch intro</b>, <b class="ui">Intro card</b> and
+  <b class="ui">Damage numbers</b>: the defaults. The <b class="ui">Show</b> row changes them for one video.</li>
+  <li><b class="ui">Stop the search at</b>: how many fitting fights a search finds before it stops.</li>
+  <li><b class="ui">Problems</b>: where fault reports are kept. <b class="ui">Open the reports folder</b> shows
+  them.</li>
+  <li><b class="ui">Guide</b>: <b class="ui">Open the guide</b> opens this page.</li>
+</ul>
+
+<h2 id="updating">Updating</h2>
+<img src="pictures/update-ready.png" alt="The Updates row with a new version to build">
+<p>The app looks for a newer version by itself. The <b class="ui">Update</b> button, always on the toolbar,
+opens Settings and is filled in when one is ready; the <b class="ui">Updates</b> row there says which.</p>
+<ul>
+  <li>Press <b class="ui">Build version</b> (it names the new version). The app builds it while you keep working.
+  <b class="ui">Stop building</b> cancels.</li>
+  <li>When it is ready, press <b class="ui">Restart now</b>. Your settings, queue and videos stay as they were.</li>
+  <li>If the new version is worse, press <b class="ui">Go back</b> (it names the earlier version) to return to it.</li>
+</ul>
+
+<h2 id="keys">Keys</h2>
+<p>Letter keys do nothing while you type in a box, so typing a name never opens a drawer.</p>
+<table class="keys">
+  <tr><td class="key">R</td><td>Open or close Requests</td></tr>
+  <tr><td class="key">P</td><td>Open or close To post</td></tr>
+  <tr><td class="key">Q</td><td>Open or close the queue</td></tr>
+  <tr><td class="key">N</td><td>Start the next request</td></tr>
+  <tr><td class="key">H</td><td>Highlights: play only the moments that matter</td></tr>
+  <tr><td class="key">F</td><td>Theatre: a bigger stage</td></tr>
+  <tr><td class="key">S</td><td>Star the picked fight</td></tr>
+  <tr><td class="key">Enter</td><td>Use the picked fight, or make the request picked in Requests</td></tr>
+  <tr><td class="key">Ctrl+Enter</td><td>Add to queue</td></tr>
+  <tr><td class="key">Esc</td><td>Close the drawer, then leave Theatre</td></tr>
+</table>
+
+<h2 id="wrong">When something goes wrong</h2>
+<img src="pictures/failed-job.png" alt="A video in the queue that could not be finished">
+<ul>
+  <li><b>A video that could not be finished.</b> The checks never stop a video, but a full drive can: its row
+  says what happened and what to try, as in <b class="ui">The output folder cannot be used</b> above. Nothing was
+  saved. Do what it says, then <b class="ui">Queue again</b>.</li>
+  <li><b>ffmpeg missing.</b> ffmpeg is the part that writes the mp4, and it comes with the app. If the Video encoder
+  line in Settings says ffmpeg was not found, videos cannot be saved. Ask for the app to be installed again.</li>
+  <li><b>The output folder cannot be used.</b> The words over <b class="ui">Add to queue</b> and the Caption
+  row's More say why. Press <b class="ui">Create folder</b> if it is missing, or <b class="ui">Change folder</b>
+  to pick another.</li>
+  <li><b>The app closes on its own.</b> It writes a fault report first. <b class="ui">Open the reports folder</b>
+  in Settings shows them; send the newest one when you ask for help.</li>
+  <li><b>Who to ask.</b> For new fighters, new themes, new features or a problem these steps do not fix, start a
+  new build session and describe what you want or what happened.</li>
+</ul>
+
+<h2 id="removing">Removing the app</h2>
+<p>In Settings, press <b class="ui">Remove BALLFIGHT Studio from this PC</b>. The app lists what it would
+remove and asks first. The program and its shortcuts go; your settings, queue, reports and videos stay.</p>
+
+<h2 id="sounds">About the sounds</h2>
+<p>In the Composed arrangement the piano and the organ are rebuilt from free recordings of real instruments: the
+Versilian Community Sample Library's Steinway grand piano, by Versilian Studios, and the VSCO 2 Community Edition
+pipe organ, by Versilian Studios and Simon Dalzell of Ivy Audio. Thank you to them both. The recordings are free for
+any use, so no credit is needed in your videos.</p>
+</main>
+</body>
+</html>

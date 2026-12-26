@@ -1,0 +1,16 @@
+# Lever punch: round behind the enemy without a step, after two steps, and round a hole
+* lever punch; OCTOBASS:a>1,2 | TUBA; plain 1,2 | 3,2; 1: -3.75..1.75 /0.5
+lever punch past somebody; OCTOBASS:a>1,3 + FLUTE | TUBA + HARP; plain 0,3 0,0 | 2,3 4,4; 1: -3.5..2 /0.5
+lever punch round a hole; OCTOBASS:a>1,3 | TUBA; pit 1,3 | 4,3; 1: -3.5..2 /0.5
+# METRONOME: tick, tock, and somebody walks into it
+* metronome; OCTOBASS:2>1,3,- | TUBA:>2,2,-; plain 0,3 | 4,2; 1: -3.5..8 /0.5
+metronome at the back; OCTOBASS:2>1,1 + FLUTE | TUBA:- + HARP; plain 0,1 0,4 | 3,0 5,4; 1: -3.5..5.5 /0.5
+metronome stops; OCTOBASS:2,-,- | TUBA:-,-,-; plain 1,2 | 3,2; 1: 15..22 /0.5
+# SEVEN LEVERS
+* seven levers; OCTOBASS:3 | TUBA; plain 0,1 | 4,3; 1: -4..1.75 /0.5
+levers to the back; OCTOBASS:3 + FLUTE | TUBA + HARP; plain 0,2 0,5 | 4,0 5,4; 1: -4..1.75 /0.5
+levers over a bridge; OCTOBASS:3 | TUBA; twin 0,2 | 1,7; 1: -4..1.75 /0.5
+# YOU'RE TOAST: one with an empty slot beside it, and two
+you're toast; OCTOBASS:low | TUBA; plain 0,3 | 3,2; 1: -3.5..2 /0.5
+* you're toast, both; OCTOBASS:low>1,3 + FLUTE | TUBA + HARP; plain 0,3 0,0 | 3,2 4,2; 1: -3.5..2.5 /0.5
+toast at the back; OCTOBASS:low | TUBA; stones 0,0 | 2,0; 1: -3.5..2 /0.5

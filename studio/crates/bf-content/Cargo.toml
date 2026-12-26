@@ -1,0 +1,25 @@
+[package]
+name = "bf-content"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bf-barfight.workspace = true
+bf-core.workspace = true
+bf-picture.workspace = true
+bf-sound.workspace = true
+bf-dive.workspace = true
+
+# The reader for studio/reference (dev support only), its sidecars' JSON values and the exceptions list; the fight
+# engine, for the Boxing fight the Bar Fight frame budget is measured against and for the pinned Boxing frames
+# (`tests/boxing_pins.rs`: the rework fight and the 60 fps recording).
+# (`bf-shows` stands over this crate: the pictures the tests look at have the fighters' shows in them, as every video's.)
+[dev-dependencies]
+bf-shows.workspace = true
+bf-sim.workspace = true
+bf-testdata = { path = "../bf-testdata" }
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true

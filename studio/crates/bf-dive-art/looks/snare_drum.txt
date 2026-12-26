@@ -1,0 +1,15 @@
+# Bounce roll: slantwise beside it, and one that stands behind it
+* bounce roll; SNARE DRUM:a>2,3 | TUBA; plain 1,4 | 3,2; 1: -2.75..2 /0.25
+bounce up and down; SNARE DRUM:a>1,2 | HARP; plain 0,3 | 1,1; 1: -1.5..1.25 /0.25
+# GIVE ME TWENTY: the order, three push-ups, and still a hit
+* give me twenty; SNARE DRUM:2>1,3 | EUPHONIUM:a; plain 1,4 | 3,2; 1: -3.75..6 /0.5
+twenty for a flute; SNARE DRUM:2 + HARP | TUBA + FLUTE:-; plain 1,3 0,1 | 5,1 4,3; 1: 0..14 /1
+# FALL IN: two of them, three, one alone, and round a gap
+fall in two; SNARE DRUM:3 + HARP | TUBA + FLUTE; plain 2,2 0,0 | 5,1 4,4; 1: -3.75..2 /0.5
+* fall in; SNARE DRUM:3 + HARP + OBOE | TUBA + FLUTE + EUPHONIUM; plain 2,2 0,0 0,5 | 5,1 5,4 2,5; 1: -3.75..2 /0.5
+fall in alone; SNARE DRUM:3 | TUBA; plain 1,2 | 4,0; 1: -3.75..1.75 /0.5
+fall in over there; SNARE DRUM:3 | TUBA; twin 1,2 | 1,6; 1: -3.75..1.75 /0.5
+# DRUM ROLL: up the ladder and into the tub
+* drum roll; SNARE DRUM:low | TUBA:>3,3; plain 1,2 | 4,3; 1: -3.75..4.75 /0.5
+drum roll with a splash; SNARE DRUM:low + HARP | TUBA + FLUTE; plain 1,4 0,1 | 4,1 5,4; 1: -3.75..2 /0.5
+drum roll on stones; SNARE DRUM:low | TUBA; stones 0,3 | 4,1; 1: -3..2 /0.5

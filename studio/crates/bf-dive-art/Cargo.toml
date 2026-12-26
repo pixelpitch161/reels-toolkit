@@ -1,0 +1,18 @@
+[package]
+name = "bf-dive-art"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bf-content.workspace = true
+bf-core.workspace = true
+bf-dive.workspace = true
+bf-picture.workspace = true
+
+[dev-dependencies]
+bf-sim.workspace = true
+bf-sound.workspace = true
+bf-testdata = { path = "../bf-testdata" }
+serde_json.workspace = true

@@ -1,0 +1,18 @@
+# Coil: the second time round, the first time, in a row at the back, and round two over a gap
+* coil; OPHICLEIDE:a>4,2,a>2,3 | TUBA; plain 1,1 | 3,2; 3: -3.75..1.75 /0.5
+the first coil; OPHICLEIDE:a>4,2 | TUBA:>4,3; plain 1,1 | 3,2; 1: -3.5..4 /0.5
+coil in the back row; OPHICLEIDE:a,a | FLUTE; plain 0,1 | 2,0; 1: -3.5..4 /0.5
+coil round two; OPHICLEIDE:a,a + HARP | TUBA + FLUTE; pit 1,3 0,5 | 3,1 4,1; 1: -3.5..4 /0.5
+# SHED SKIN: the enemy steps next to it, and without a walk before
+* shed skin; OPHICLEIDE:a,2>1,2,- | TUBA:>4,3,>2,1; plain 0,3 | 4,2; 3: -3.75..4.75 /0.5
+shed skin at the back; OPHICLEIDE:2 | FLUTE:>3,1,-,-; plain 0,1 | 3,0; 1: -3.5..4 /0.5
+# SNAKE: out on the right and in on the left, after it has crawled a while, two of them on a stage with gaps, the back row
+* snake; OPHICLEIDE:>3,2,3>4,3 | TUBA:>1,3; plain 1,2 | 0,2; 3: -3.75..1.75 /0.5
+snake first; OPHICLEIDE:3 | FLUTE; plain 1,2 | 3,0; 1: -3.5..2 /0.5
+snake over a gap; OPHICLEIDE:a,3 + HARP | TUBA + FLUTE; wide 3,1 1,3 | 7,1 9,2; 5: -3.5..2 /0.5
+snake at the back; OPHICLEIDE:3 | FLUTE; plain 2,0 | 0,0; 1: -3.5..2 /0.5
+snake without its body; OPHICLEIDE:a,3 | BASS SAX:low; plain 1,1 | 2,2; 3: -3.5..2 /0.5
+# BAD HAIR DAY: one in the light, then the pigeon; two in the light and one off the lines; in a corner at the back
+* bad hair day; OPHICLEIDE:low>1,2 | FLUTE; plain 0,3 | 3,2; 1: -3..3.75 /0.5
+bad hair day for two; OPHICLEIDE:low + HARP | TUBA + FLUTE; stones 3,4 0,7 | 6,1 3,1; 1: -3.5..4 /0.5
+bad hair day at the back; OPHICLEIDE:low | FLUTE; plain 0,0 | 3,0; 1: -3.5..4 /0.5

@@ -1,0 +1,16 @@
+[package]
+name = "bf-barfight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bf-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The tuning tool (`examples/tune.rs`, the plan's Task 10); its own tests run with the crate's.
+[[example]]
+name = "tune"
+test = true

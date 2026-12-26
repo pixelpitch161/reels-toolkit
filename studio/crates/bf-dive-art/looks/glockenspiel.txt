@@ -1,0 +1,19 @@
+# Cuckoo: it taps here, the bird comes from there; every time one peck more
+* cuckoo at three o'clock; GLOCKENSPIEL:a,a,a>1,1 | TUBA:-,-; plain 0,1 | 2,3; 5: -3..2.5 /0.5
+cuckoo with little room; GLOCKENSPIEL:a,a,a>1,2 | TUBA:-,-; plain 0,3 | 3,3; 5: -3..3 /0.5
+cuckoo at one o'clock at the edge; GLOCKENSPIEL:a>1,2 + HARP | TUBA + OBOE; plain 0,3 0,5 | 5,3 3,5; 1: -3..2 /0.5
+cuckoo in small steps to the left; GLOCKENSPIEL:a | TUBA; plain 4,3 | 1,2; 1: -1.25..1.5 /0.125
+cuckoo at four o'clock in the back row over a gap; GLOCKENSPIEL:a,a,a,a | TUBA:-,-,-; corners 1,2 | 2,0; 7: -1..3 /0.25
+# ROOM SERVICE: a flowerpot, a bathtub, the hotel
+* room service; GLOCKENSPIEL:2>0,2,- | TUBA:-,-; plain 0,3 | 2,3; 1: -3.5..12 /0.75
+room service for two; GLOCKENSPIEL:2>1,2 + HARP | TUBA:- + OBOE:>4,4; plain 0,2 0,5 | 3,3 5,5; 1: -3.5..12 /0.5
+room service in small steps; GLOCKENSPIEL:2 | TUBA; plain 4,3 | 2,2; 1: -1.25..1.25 /0.125
+room service in the back row; GLOCKENSPIEL:2 | TUBA:-; pit 0,1 | 3,0; 1: -3..7 /0.5
+# RING THE BELL: a column gets up, a mighty swing, the tiniest tap
+* ring the bell; GLOCKENSPIEL:3>1,3 + HARP | TUBA + OBOE; plain 0,3 0,5 | 3,3 3,1; 1: -3.5..3 /0.5
+ring the bell in small steps from the right; GLOCKENSPIEL:3 | TUBA; plain 4,3 | 1,4; 1: -1.25..1.625 /0.125
+ring the bell in the back row over a gap; GLOCKENSPIEL:3 | TUBA; corners 0,1 | 2,0; 1: -3.5..3 /0.5
+# SNOW GLOBE: it taps on the glass, and all of it stood in there
+* snow globe; GLOCKENSPIEL:low>1,2 + HARP | TUBA:>5,4 + OBOE; plain 0,2 0,5 | 3,3 5,1; 1: -3.5..4.5 /0.5
+snow globe in small steps; GLOCKENSPIEL:low | TUBA; plain 4,3 | 1,2; 1: -3.125..1.375 /0.125
+snow globe with a gap; GLOCKENSPIEL:low | TUBA; pit 0,1 | 3,0; 1: -3..3 /0.5

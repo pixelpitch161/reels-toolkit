@@ -1,0 +1,57 @@
+format = 2
+app_version = "1.32.0"
+game = "stage_dive"
+fighters = ["TRUMPET", "TUBA"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 1.0
+tempo_bpm = 141.6
+seed = 3
+
+[stage_dive]
+kind = "duel"
+sides = [["TRUMPET"], ["TUBA"]]
+stage = "plain"
+name = ""
+map = []
+start = "line"
+squares = []
+pace = 0.5963820711240758
+home = [1.0198120516478721, 0.9805728402445739]
+
+[pair_rules]
+
+[music]
+theme = "mambo"
+arrangement = "composed"
+key = "G"
+scale = "harmonic minor"
+chords_intro = ["Gm", "D7"]
+chord_loop = ["Gm", "Cm", "D7", "Gm", "Gm", "Cm", "Eb7", "D7"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+TRUMPET = "melody"
+TUBA = "bass"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+
+[picture.title_lines]
+
+[captions]
+caption = "Trumpet vs Tuba STAGE DIVE 🎸 1000 health each, last one standing wins. Comment the next stage dive 👇"
+instagram = "#ballfight #trumpet #tuba #bandkids #marchingband #brassband #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
+tiktok = "#fyp #ballfight #trumpet #tuba #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
+shorts = []

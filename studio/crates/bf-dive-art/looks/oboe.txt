@@ -1,0 +1,24 @@
+# Pecking order: two of them, one alone, three in a row, and up the stage from the front
+* pecking order; OBOE:a>0,3 + TUBA | HARP + CELLO; plain 0,2 0,5 | 3,3 5,3; 1: -3.5..2 /0.5
+pecks three in a row; OBOE:a>1,3 + TUBA + FLUTE | HARP + CELLO + DRUMS; plain 0,3 0,5 0,1 | 3,3 4,2 5,3; 1: -0.25..1.575 /0.1666
+one pecks itself; OBOE:a>1,2 | TUBA; plain 0,2 | 4,2; 1: -3.5..2 /0.5
+pecks in small steps; OBOE:a>1,2 | TUBA; plain 0,2 | 4,2; 1: -0.5..0.875 /0.125
+pecks along the back row; OBOE:a>1,0 + TUBA | HARP + CELLO; plain 0,0 0,5 | 4,0 5,0; 1: -3.5..2 /0.5
+pecks up the pit; OBOE:a | TUBA; pit 2,4 | 1,1; 1: -3.5..2 /0.5
+# DUCK!: on one, on two, over the edge of the pit, and in the back row with somebody behind it
+* duck; OBOE:2>1,3 | TUBA; plain 0,3 | 3,2; 1: -3.5..7 /0.75
+duck in small steps; OBOE:2>1,3 | TUBA; plain 0,3 | 3,2; 1: -0.625..0.75 /0.125
+duck on two; OBOE:2>1,3 + FLUTE | TUBA + HARP; plain 0,3 0,5 | 3,2 4,3; 1: -1..4.5 /0.5
+duck on the pit; OBOE:2 | TUBA; pit 0,3 | 1,1; 1: -1..4.5 /0.5
+duck in the back row; OBOE:2 + FLUTE | TUBA + HARP; plain 0,1 5,0 | 3,0 4,1; 1: -1..4.5 /0.5
+# MOTHER DUCK: it hatches, and waddles to its mother on its own turn; on the pit; and in the back row
+* mother duck; OBOE:3>1,3 | TUBA:a; plain 0,3 | 4,2; 1: -3.5..6.4 /0.9
+mother duck hatches; OBOE:3>1,3 | TUBA:a; plain 0,3 | 4,2; 1: -0.75..2 /0.25
+it waddles; OBOE:3>1,3 | TUBA:a; plain 0,3 | 4,2; 1: 1..5.95 /0.45
+mother duck round the pit; OBOE:3 | TUBA:a; pit 0,1 | 4,2; 1: -3.5..6.4 /0.9
+mother duck in the back row; OBOE:3>1,0 | TUBA:a; plain 0,1 | 4,0; 1: -3.5..6.4 /0.9
+# TUNE UP: the Oboe has lost some health first; nobody has more than it; and on the pit
+* tune up; OBOE:a,a,a,a,-,-,low>2,4 | TUBA:a,a,a,a,a,a; plain 1,2 | 3,2; 13: -3.5..2 /0.5
+tune up and not level; OBOE:-,-,-,-,-,-,low>1,3 | TUBA:a,a,a,a,a,a; plain 1,2 | 3,2; 13: -3.5..2 /0.5
+nothing to tune; OBOE:low | TUBA; plain 1,3 | 3,1; 1: -3.5..2 /0.5
+tune up on the pit; OBOE:-,-,-,-,-,low | BASS DRUM:a,a,a,a,a; pit 1,1 | 2,1; 11: -3.5..2 /0.5

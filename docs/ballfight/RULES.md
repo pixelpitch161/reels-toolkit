@@ -108,6 +108,25 @@ styles, ready for crossovers and a tournament bracket.
 | CELLO | rust | (196, 84, 40) | | CONTRABASS | steel blue | (70, 110, 200) |
 | ALTO SAX | orchid | (200, 80, 240) | | TENOR SAX | burnt orange | (230, 110, 30) |
 | SOUSAPHONE | marching crimson | (210, 30, 60) | | BASS DRUM | gunmetal | (128, 128, 140) |
+| CORNET | rose brass | (232, 120, 140) | | | | |
+| CONTRABASS CLARINET (Studio, Nov 16) | abyss teal | (24, 124, 132) | | | | |
+| PICCOLO (Studio, Nov 16) | lemon | (248, 240, 144) | | SNARE DRUM (Studio, Nov 16) | cherry sparkle | (255, 48, 128) |
+| SOPRANO SAX (Studio, Nov 16) | signal green | (0, 232, 16) | | | | |
+| MELLOPHONE (Studio, Nov 16) | band royal | (40, 24, 244) | | | | |
+| TIMPANI (Studio, Nov 16) | silver | (178, 184, 196) | | | | |
+| CONTRABASSOON (Studio, Nov 16) | oxblood | (150, 34, 44) | | | | |
+| FLUGELHORN (Studio, Nov 16) | sage | (150, 176, 140) | | | | |
+| OCTOBASS (Studio, Nov 21) | deep umber | (100, 64, 36) | | BARITONE HORN (Studio, Dec 2) | band-jacket wine | (100, 8, 64) |
+| MARIMBA (Studio, Nov 16) | rosewood plum | (160, 80, 160) | | BASS GUITAR (Studio, Nov 21) | ultraviolet | (150, 0, 255) |
+| OPHICLEIDE (Studio, Dec 2) | tarnished brass | (120, 104, 0) | | BASS SAX (Studio, Dec 2) | navy | (48, 64, 112) |
+| ENGLISH HORN (Studio, Dec 3) | dusk mauve | (144, 80, 96) | | SUB-CONTRABASS SAX (Studio, Dec 9) | pitch black | (34, 32, 40) |
+| SOPRILLO SAX (Studio, Dec 9) | canary yellow | (255, 255, 0) | | BASS TRUMPET (Studio, Dec 13) | ember red-orange | (255, 72, 0) |
+| VOICE (Studio, Dec 18) | rose | (232, 93, 117) | | BASS RECORDER (Studio, Dec 22) | display aqua | (168, 240, 228) |
+| CONTRA-ALTO CLARINET (Studio, Dec 22) | pink slip | (255, 208, 244) | | CIMBASSO (Studio, Dec 22) | limelight | (176, 240, 128) |
+| BASS FLUTE (Studio, Dec 22) | rain cobalt | (0, 88, 232) | | BASS TROMBONE (Studio, Dec 22) | moonstone | (216, 252, 240) |
+| ALTO CLARINET (Studio, Dec 22) | bottle green | (8, 76, 56) | | VIBRAPHONE (Studio, Dec 22) | rose gold | (244, 184, 160) |
+| SARRUSOPHONE (Studio, Dec 22) | fern green | (92, 134, 0) | | GLOCKENSPIEL (Studio, Dec 22) | Bavarian blue | (0, 160, 200) |
+| BASS OBOE (Studio, Dec 22) | midnight blue | (20, 20, 128) | | | | |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the

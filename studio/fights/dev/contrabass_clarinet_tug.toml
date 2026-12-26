@@ -1,0 +1,45 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["CONTRABASS CLARINET", "VIOLIN"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.45
+tempo_bpm = 140.0
+seed = 149
+
+[pair_rules]
+rework = 2
+forms = [2, 2]
+
+[music]
+theme = "sea_shanty"
+arrangement = "composed"
+key = "A"
+scale = "dorian"
+chords_intro = ["Am", "E"]
+chord_loop = ["Am", "G", "Am", "Em"]
+chords_tail = ["E"]
+music_seed = 29
+
+[music.roles]
+"CONTRABASS CLARINET" = "melody"
+VIOLIN = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+venue = "main_event"
+effects = "bold"
+shard_seed = 311
+
+[picture.title_lines]
+
+[captions]

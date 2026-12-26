@@ -1,0 +1,23 @@
+# Shadow boxing: with a friend of the enemy in its shadow, then slower, once with the back row, once with its back to the edge
+* shadow boxing; ALTO SAX:a>0,3 + OBOE | TUBA + HARP; plain 0,3 0,0 | 2,3 5,1; 1: -3.75..1.75 /0.5
+shadow in it; ALTO SAX:a>1,3 + OBOE | TUBA + HARP; plain 0,3 0,0 | 3,3 4,3; 1: -3.75..1.75 /0.5
+shadow close; ALTO SAX:a>0,2 | TUBA; plain 0,2 | 2,2; 1: -1.5..1.25 /0.25
+shadow at the back; ALTO SAX:a>0,0 | TUBA; plain 0,0 | 2,0; 1: -3.5..2 /0.5
+shadow falls; ALTO SAX:a>1,1 | TUBA; twin 1,1 | 1,3; 1: -0.375..1.0 /0.125
+shadow to the front; ALTO SAX:a>2,1 | TUBA; plain 2,1 | 2,3; 1: -2.5..1.25 /0.25
+# LASER SHOW: three pounces into the empty, then slower, then onto a friend, and at gaps
+* laser show; ALTO SAX:2>0,3 | TUBA; plain 0,3 | 2,1; 1: -3.75..1.75 /0.5
+laser close; ALTO SAX:2>0,3 | TUBA; plain 0,3 | 2,1; 1: -3.75..1.5 /0.25
+laser on a friend; ALTO SAX:2>1,3 + OBOE | TUBA + HARP; twin 1,3 0,1 | 2,1 2,3; 1: -2.5..1.75 /0.25
+laser at the back; ALTO SAX:2>0,0 | TUBA; club 0,0 | 2,0; 1: -3.5..1.75 /0.5
+# LIVE VIA SATELLITE: the jump, and what a step of its own does; then slower, the steps, the end, and with gaps
+* live via satellite; ALTO SAX:3>0,3 | TUBA:>3,2; plain 0,3 | 4,1; 1: -3.75..6 /0.5
+satellite close; ALTO SAX:3>0,3 | TUBA:>3,2; plain 0,3 | 4,1; 1: -3.75..1.5 /0.25
+satellite steps; ALTO SAX:3>0,3,>2,3 | TUBA:-; plain 0,3 | 4,1; 1: 5..7.75 /0.25
+satellite ends; ALTO SAX:3>0,3,- | TUBA:-,-; plain 0,3 | 4,1; 1: 12.5..13.875 /0.125
+satellite at gaps; ALTO SAX:3>1,1 | TUBA; pit 1,1 | 4,4; 1: -2.5..2 /0.5
+# SUNNY SIDE UP: one in the sun and one in the shade, then slower, more of them, and gaps
+* sunny side up; ALTO SAX:low + HARP | TUBA + OBOE; plain 0,4 5,5 | 2,1 2,4; 1: -3.5..2 /0.5
+sunny close; ALTO SAX:low + HARP | TUBA + OBOE; plain 0,4 5,5 | 2,1 2,4; 1: -1.25..1.5 /0.25
+sunny for many; ALTO SAX:low + HARP + FLUTE | TUBA + OBOE + VIOLIN; pit 0,3 2,5 5,2 | 1,1 1,4 4,0; 1: -2.5..1.5 /0.5
+sunny at gaps; ALTO SAX:low | TUBA; twin 1,1 | 2,7; 1: -2.5..1.5 /0.5

@@ -1,0 +1,25 @@
+# The SHA-256 of the mp4 that `ballfight render` writes for the example episode (FLUTE against TROMBONE,
+# studio/fights/flute_vs_trombone.toml, recording studio/reference/fights/flute_vs_trombone/ep392.bfrec) with the
+# pinned ffmpeg (studio/packaging/ffmpeg.toml): clip0-90.mp4 is `--frames 0:90`, video.mp4 the whole video, and
+# clip0-90-faster.mp4 is `--frames 0:90 --encode faster` (the Faster setting). The `ffmpeg` line is the first line
+# that ffmpeg's `-version` prints; the bytes of an mp4 depend on the ffmpeg build, so the hashes are compared only
+# when the ffmpeg in use is the pinned one.
+#
+# What this proves, and what it does not: the same ffmpeg build with the same number of x264 threads makes the same
+# file. x264 picks its thread count itself, 1.5 times the logical processors the process may use (24 on the
+# reference PC's 16, 6 on a 4-processor CI runner), and its output bytes depend on that count, so a video made on a
+# PC with another number of processor threads is not byte-identical, although every frame and every sound sample fed
+# to the encoder is (render_is_reproducible checks those against render_hashes.txt on every PC). So each line names
+# the thread count it was made with (`threads=N`, read from the settings x264 writes into the stream), and a machine
+# is compared only against the line for its own count. A line for a count is added only after two machines (or the
+# reference PC limited to that many processors) gave the same hash.
+#
+# Written by crates/bf-cli/tests/e2e.rs (the_encode_is_pinned, the_whole_video_is_pinned, the_faster_clip_is_pinned)
+# with BF_BLESS=1 on the Windows reference PC. Do not edit by hand.
+# file x264-threads sha256
+ffmpeg ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+clip0-90-faster.mp4 threads=24 5a887e06749ac5ef7b1b281b8607e904dc021bc97e0cc5c7b6f418fb93eb1e73
+clip0-90-faster.mp4 threads=6 6cfa93bcf1ace8843f82e53ed8aa39ee7cee32231b2127a7f41923df6b802ac5
+clip0-90.mp4 threads=24 4032f4b233e39b9c8f683d5c98f06d89f6a7c71b704b277c68b7a8410fe5b69a
+clip0-90.mp4 threads=6 923aec44135c1b6e99c563afcb6d30c05e796130b440a82303d961a4dca64919
+video.mp4 threads=24 4d183044c61a4f5517b0759443969ed6cfd06aef5e604d41e6dd5376987a38e2

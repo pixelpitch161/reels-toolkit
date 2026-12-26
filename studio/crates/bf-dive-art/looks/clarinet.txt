@@ -1,0 +1,15 @@
+# Knight move: over somebody, the plain one, over a gap, up into the back row
+* knight move; CLARINET:a>1,2 | TUBA; plain 0,4 | 3,1; 1: -3..1.75 /0.5
+knight move at the back; CLARINET:a>1,2 | FLUTE; plain 0,3 | 2,0; 1: -3.5..2 /0.5
+knight move over a gap; CLARINET:a + HARP | TUBA + FLUTE; pit 1,2 0,5 | 4,1 5,4; 1: -3.5..2 /0.5
+# SQUEAK: and the paw is back as its friend hits the mouse, in the back row
+* squeak; CLARINET:2>1,2,a | TUBA:>3,1; plain 0,3 | 3,2; 1: -3..2 /0.5
+squeak again; CLARINET:2,- + PICCOLO:a | TUBA:- + FLUTE:-; plain 1,3 4,4 | 3,2 0,0; 3: -3.5..2.5 /0.5
+squeak at the back; CLARINET:2 | FLUTE; plain 1,2 | 3,0; 1: -3.5..2 /0.5
+# PROMOTION: the pawn, its hops, the queen
+* promotion; CLARINET:3,-,-,- | TUBA:-,-,-; plain 1,1 | 4,3; 1: -2..8.5 /0.5
+promotion upstage; CLARINET:3,-,-,- + HARP:-,- | TUBA:-,-,- + FLUTE:-,-; twin 0,5 0,8 | 2,3 3,1; 1: -1..16 /1
+# RHAPSODY: down on the street, on a friend, in the back row
+* rhapsody; CLARINET:low | TUBA; plain 0,4 | 2,2; 1: -3..1.75 /0.5
+rhapsody on a friend; CLARINET:low + HARP | TUBA + FLUTE; stones 1,4 0,7 | 5,4 7,3; 1: -3.5..2 /0.5
+rhapsody at the back; CLARINET:low | FLUTE; plain 0,2 | 3,0; 1: -3.5..2 /0.5

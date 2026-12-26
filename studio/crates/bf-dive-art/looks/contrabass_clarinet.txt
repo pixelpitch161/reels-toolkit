@@ -1,0 +1,15 @@
+# Tug life: the rope, and its next walk with the enemy behind it
+* tug life; CONTRABASS CLARINET:a>2,3,>0,0 | TUBA:>4,1; plain 1,4 | 4,2; 1: -2.5..8.5 /0.5
+tug life round a pit; CONTRABASS CLARINET:a,>4,4 | TUBA:>0,2; pit 1,4 | 0,3; 1: -2..8.5 /0.5
+# SPARE TIRE: off the tugboat, off its own friend, and away
+* spare tire; CONTRABASS CLARINET:2>1,3 | TUBA:>2,3; plain 0,3 | 4,2; 1: -2.5..5.5 /0.5
+spare tire off a friend; CONTRABASS CLARINET:2>0,5 + CELLO | TUBA:>5,3 + HARP; plain 0,4 0,0 | 4,5 5,2; 1: 1..6 /0.5
+spare tire to the end; CONTRABASS CLARINET:2,- | TUBA:>2,2,>2,2; plain 1,2 | 4,2; 1: 9..15 /0.5
+# FOG BANK: it swallows two, and creeps after them
+* fog bank; CONTRABASS CLARINET:3>1,3 + CELLO | TUBA:- + HARP:-; plain 0,4 0,0 | 4,2 5,3; 1: -3..9 /0.5
+fog bank alone; CONTRABASS CLARINET:3,- | TUBA:-,-; plain 0,4 | 3,1; 1: -1..18 /1
+fog bank on stones; CONTRABASS CLARINET:3 | TUBA:-; stones 1,3 | 4,4; 1: -3.5..7 /0.5
+# BIGGER BOAT: over the back of the stage, and along with the tugboat on its next walk
+* bigger boat; CONTRABASS CLARINET:low>1,3,>3,4 | TUBA:-; plain 1,2 | 3,1; 1: -3.5..8 /0.5
+bigger boat to the end; CONTRABASS CLARINET:low,-,- | TUBA:-,-; plain 1,3 | 3,1; 1: 14..19.5 /0.5
+bigger boat over a gap; CONTRABASS CLARINET:low,>1,5 | TUBA; twin 0,2 | 2,1; 1: -3.5..8 /0.5

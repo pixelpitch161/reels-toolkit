@@ -1,0 +1,12 @@
+# Plunger: the square with the enemy goes over, the other one hops into the hole
+* plunger; CORNET:a>1,3 | FLUTE:-; plain 0,4 | 3,2; 1: -3.25..2.5 /0.25
+plunger for two; CORNET:a + TUBA:- | FLUTE:- + PICCOLO:-; pit 1,3 0,0 | 2,1 3,1; 1: -3..2.5 /0.25
+# PASS THE HAT: everybody pays, the last one gets it all
+* pass the hat; CORNET:2 + TUBA:- | FLUTE:- + PICCOLO:-; plain 0,4 0,0 | 2,3 4,2; 1: -3.75..3.5 /0.25
+pass the hat alone; CORNET:2 | FLUTE:-; plain 0,2 | 3,0; 1: -3.5..2 /0.25
+# DERBY HAT: which one is it under? And the first attack on it finds the empty hat
+* derby hat; CORNET:3 | TUBA:a; plain 1,3 | 3,2; 1: -3.75..7 /0.5
+derby hat found; CORNET:3,- | TUBA:a; pit 1,3 | 3,1; 1: 3..7 /0.25
+# STOP-TIME: five plungers hang in the air until the band is back
+* stop time; CORNET:low>4,3 | FLUTE:-; plain 0,3 | 2,2; 1: -3.75..2.5 /0.25
+stop time for two; CORNET:low | FLUTE:- | TUBA:-; plain 0,4 | 2,2 | 4,1; 1: -3..2 /0.25

@@ -1,0 +1,10 @@
+# The SHA-256 of what `ballfight sound` and `ballfight frame` write for the example episode (FLUTE against TROMBONE,
+# studio/fights/flute_vs_trombone.toml, recording studio/reference/fights/flute_vs_trombone/ep392.bfrec): the 16-bit
+# master as a .wav, and frames 0, 500 and 1700 as 360 x 640 PNG files. Written by crates/bf-cli/tests/e2e.rs
+# (render_is_reproducible) with BF_BLESS=1 on the Windows reference PC; every PC and every build must give the
+# same lines. Do not edit by hand.
+# file sha256
+audio.wav cc463805a35a99a8f9583a42c3653a9a2ab671d33589b0407d17da75b98c39ef
+frame0.png 753ec1a5e6ae4b48371da72473e653c220f3fb0eaea7e297fc0de3ef69cddf49
+frame500.png c10c816b3364a0730f1805b353364fa7930177a338ae36e46fac4347f6044966
+frame1700.png 3f5aeb55ac0297dac60a80b91a6d45c83bd375c84c5a184e01a187b4d287bc77
