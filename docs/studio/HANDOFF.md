@@ -2107,7 +2107,7 @@ some of the instruments of the music, but right now it's too much". It holds for
 
 Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
 Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B, also
-`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 50 attacks and 150 specials), plan
+`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 60 attacks and 180 specials), plan
 `docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
 a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
 lands on the one of the second, its later hits on that bar's eighths. Each side has 1000 HP split over its balls; every
@@ -2156,9 +2156,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
      it; an LV2's and LV3's shares add up to the form's worth) and what it does otherwise than its form in `how`. Its name
      there is its roster key in any capitals (only HORN goes by another, "French Horn"). The design's text and its
      Appendices A and B get the same rows and the new counts.
-  2. The counts of kits: in `studio/tools/bar_fight/make_table.py` (50 in the table's heading, 50 and 150 in `main`),
+  2. The counts of kits: in `studio/tools/bar_fight/make_table.py` (60 in the table's heading, 60 and 180 in `main`),
      `bf-barfight/src/kit.rs` (`KITS`, `powered`, the test `form_counts`), the tests of `bf-barfight/examples/tune.rs`
-     (350 is 7 times the kits) and `LOOKS` in `bf-picture/src/page/looks.rs`.
+     (420 is 7 times the kits) and `LOOKS` in `bf-picture/src/page/looks.rs`.
   3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the
      tricks and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
      script's `HAND`.
@@ -2262,9 +2262,17 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `bf-shows/src/fighters/`, with the verbs of `page/strike/`. A show gets the turn as it was played and can change nothing
     about it. An attack left at `Act::OLD` is drawn by its form (`shots.rs`, `specials.rs`). The benches: `show NAME` for a
     show, `film NAME NAME` for moments of a whole match as its video has them (`--at 44:48:0.25`, `--strip`, `--told`).
+  - **The ten of December 2026** (kits 51 to 60, BASS RECORDER to VIBRAPHONE; Aedan, Dec 25, 2026: "Add the remaining
+    fighters to Bar Fight and Stage Dive"; "Both should do the team-brainstorming method"). Five designers pitched and
+    judged in two rounds, then every attack was drawn, shown to critics who did not know the idea, and drawn again
+    where they could not read it, twice. What such a critic cannot name in one look is not finished: that found a letter by
+    accident, a lump that looked like dung, and seven jokes nobody understood. What they needed from the engine is in it for
+    everyone: the verbs `instrument` (a side's instrument out of its glass, a solid thing) and `no_mat` (a ball's mat is not
+    drawn: the show has taken it), and a mirrored EVERY BALL whose second round comes back the other way. Their
+    matches in the page's sample are each against the next of the ten.
   - **An ordinary attack ends in three ways,** so a fighter that shoots it eight times in a video is not seen doing one
     thing eight times. Which one comes is `Match::nth` (`bf-barfight/src/read.rs`) by threes, for the show, its wind-up
-    (`cues/winds.rs`, the table `AGAIN`) and its notes (`bf-content/src/composer2/strikes/`) alike. What each of the 200
+    (`cues/winds.rs`, the table `AGAIN`) and its notes (`bf-content/src/composer2/strikes/`) alike. What each of the 240
     attacks shows is said in a line in `docs/studio/bar-fight/attacks.csv` (`note`) and `specials.csv` (`what_it_does`):
     read them before a new attack is drawn, no two fighters have the same one.
   - **The screen** (`cards.rs` has every time): the video opens on the fight bill, which the music plays and tears away in
