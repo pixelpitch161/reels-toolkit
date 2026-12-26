@@ -570,7 +570,9 @@ impl<'a> Film<'a> {
             let walked = a.steps.last().map_or(a.t_start, |s| s.t.1);
             let until = if a.plays.is_none() { walked } else { over };
             let strikes = (a.t_one - BEFORE * beat).max(a.t_start);
-            need(a.t_start - AFTER * beat, strikes, Subject::Fighter(a.who), Why::Walk);
+            // (who doesn't walk may hit before it is seen to begin)
+            let begins = (a.does.iter().map(|h| h.t - BEFORE * beat)).fold(a.t_start - AFTER * beat, f64::min);
+            need(begins, strikes, Subject::Fighter(a.who), Why::Walk);
             need(strikes, until + AFTER * beat, Subject::Fighter(a.who), Why::Hit);
             for h in &a.does {
                 let t = (h.t - BEFORE * beat, h.t + slides(h, beat) + AFTER * beat);
