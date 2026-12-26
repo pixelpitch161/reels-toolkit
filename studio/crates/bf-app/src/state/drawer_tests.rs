@@ -514,6 +514,7 @@ fn with_stage_dives(vm: &mut ViewModel, ids: &drawers::EpisodeIds) -> (u64, u64)
             kind,
             heads,
             stage: stage.to_string(),
+            sides: Vec::new(),
         }),
     };
     let made = vm.history.fight(ids.flute_tuba).unwrap().made;
@@ -641,6 +642,7 @@ fn rematch_same_game_kind_and_stage() {
             kind,
             heads: vec![1, 1],
             stage: String::new(),
+            sides: Vec::new(),
         }),
     };
     assert!(h.is_rematch(&pair, 99, Some(&details(Kind::Teams))));

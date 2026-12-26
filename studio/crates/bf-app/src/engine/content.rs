@@ -339,8 +339,8 @@ fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
 /// the video's cover come from the real fight file. A card that cannot be drawn is left absent on purpose, with no
 /// problem: the fight itself can still be used.
 ///
-/// Drawing the card takes about 40 ms (a Bar Fight's about 140 ms), so this runs on a thread of its own, never on the
-/// coordinator.
+/// Drawing the card takes about 40 ms (a Bar Fight's about 140 ms, a Stage Dive's up to half a second), so this runs on
+/// a thread of its own, never on the coordinator.
 pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
     describe_as(r#gen, draft, false, &crate::seam::IntroPlan::default())
 }
@@ -407,17 +407,21 @@ pub(crate) fn drafted_captions(draft: &Draft) -> bf_core::fightfile::Captions {
     bf_content::draft_dive_captions(&sides)
 }
 
-/// The seed a Bar Fight's title card is drawn from while no seed is chosen.
+/// The seed a Bar Fight's or a Stage Dive's title card is drawn from while no seed is chosen.
 const CARD_SEED: u64 = 1;
 
 /// The title card of `ff` in its game, `None` when it cannot be drawn: boxing's VS card ([`rematch_card`]), or a Bar
-/// Fight's line-up card, its video's cover (frame 0, with both teams, the turn order and VS). A line-up card shows
-/// the turn order the coin toss picked and the stamp's wear, both the seed's, so it is drawn from the match of the
-/// file's seed, or of seed 1 while none is chosen; it has no REMATCH, as a Bar Fight's video has none.
+/// Fight's or a Stage Dive's line-up card, its video's cover (with everybody in the fight, and who starts). A line-up
+/// card shows the turn order the coin toss picked, the seed's, so it is drawn from the match of the file's seed, or of
+/// seed 1 while none is chosen; it has no REMATCH, as those videos have none.
 pub(crate) fn title_card(ff: &FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
     match ff.game {
-        // a Stage Dive's own line-up card is not drawn here yet: it keeps boxing's VS card, as before the join
-        Game::Boxing | Game::StageDive => rematch_card(ff, rematch),
+        Game::Boxing => rematch_card(ff, rematch),
+        Game::StageDive => {
+            let m = bf_content::dive_match(ff, ff.seed.unwrap_or(CARD_SEED)).ok()?;
+            let picture = bf_dive_art::build_dive_picture(Arc::new(m), ff, crate::model::FPS).ok()?;
+            Some(picture.cover_frame())
+        }
         Game::BarFight => {
             let m = bf_content::bar_match(ff, ff.seed.unwrap_or(CARD_SEED)).ok()?;
             let picture = bf_shows::build_bar_picture(Arc::new(m), ff).ok()?;
@@ -918,6 +922,41 @@ mod tests {
         );
         let vs = bf_content::title_preview(&convert::fight_file(&boxing).expect("a fight file")).expect("a card");
         assert_eq!(&title_card.expect("a card").rgb[..], &vs.data[..]);
+    }
+
+    /// A Stage Dive's card is its own line-up card, its video's cover, with everybody's record on it where the opening
+    /// shows records.
+    #[test]
+    fn a_stage_dives_card_is_its_line_up_card() {
+        use crate::model::draft::Kind;
+        let mut d = crate::engine::tests::starting_draft();
+        d.fighters = ["FLUTE".to_string(), "TUBA".to_string()];
+        d.game = Game::StageDive;
+        d.dive.kind = Kind::Teams;
+        d.dive.mates = [vec!["CLARINET".to_string()], vec!["HARP".to_string()]];
+        d.seed = Some(3);
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = Arc::new(bf_content::dive_match(&ff, 3).expect("the match"));
+        let cover = |ff: &FightFile| {
+            let picture = bf_dive_art::build_dive_picture(Arc::clone(&m), ff, crate::model::FPS);
+            picture.expect("the picture").cover_frame()
+        };
+        let card = |intro: &crate::seam::IntroPlan| match describe_as(6, &d, true, intro) {
+            Event::FightInfo { title_card, .. } => title_card.expect("a card"),
+            _ => panic!("not a description"),
+        };
+        let want = cover(&ff);
+        let plain = card(&crate::seam::IntroPlan::default());
+        assert_eq!((plain.w, plain.h), (360, 640));
+        assert_eq!(&plain.rgb[..], &want.data[..]);
+        let intro = crate::seam::IntroPlan {
+            // (as the desk counts them: one for everybody, mates who are the first one again too)
+            records: Some((0..d.everyone_in(d.game).len() as u32).map(|k| [k, 2]).collect()),
+            ..Default::default()
+        };
+        let with = card(&intro);
+        assert_eq!(&with.rgb[..], &cover(&convert::with_intro(&ff, &intro)).data[..]);
+        assert_ne!(with.rgb, plain.rgb);
     }
 
     /// A Stage Dive's captions name every side of its match; boxing's and Bar Fight's are drafted as before.

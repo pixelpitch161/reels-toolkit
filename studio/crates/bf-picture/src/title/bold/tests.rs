@@ -470,7 +470,7 @@ fn the_blocks_and_the_bubble_are_on_the_card_and_in_the_glass() {
         requested_by: vec!["@bandkid_22".into()],
         comment: "flute vs trombone!!".into(),
         teams: Some(["WOODWINDS".into(), "BRASS".into()]),
-        records: Some([[4, 4], [7, 2]]),
+        records: Some(vec![[4, 4], [7, 2]]),
         ..base.clone()
     };
     let make = |o| {

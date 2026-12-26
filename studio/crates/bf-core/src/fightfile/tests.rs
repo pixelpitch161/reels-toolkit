@@ -1429,13 +1429,40 @@ fn the_opening_keys_round_trip() {
     assert_eq!(o.pick_side(&ff.fighters), Some(1));
     assert_eq!(o.count, 7);
     assert_eq!(o.teams, Some(["WOODWINDS".to_string(), "BRASS".to_string()]));
-    assert_eq!(o.records, Some([[4, 4], [7, 2]]));
+    assert_eq!(o.records, Some(vec![[4, 4], [7, 2]]));
     let again = FightFile::parse(&ff.to_toml()).unwrap();
     assert_eq!(again, ff);
     // an empty list is still an opening: the marker of a fight made with the hooks
     let bare = FightFile::parse(&with_picture("opening = []\n")).unwrap();
     assert_eq!(bare.opening(), Some(&Opening::default()));
     assert_eq!(FightFile::parse(&bare.to_toml()).unwrap(), bare);
+}
+
+#[test]
+fn records_are_one_a_fighter() {
+    let e = parse_err(&with_picture("opening = []\nrecords = [[1, 2], [3, 4], [5, 6]]\n"));
+    assert!(e.contains("picture.records: 2 records needed"), "{e}");
+    let dive = |records: &str| {
+        let text = stage_dive_text(TEAMS);
+        let old = "[picture]\n";
+        assert!(text.contains(old));
+        text.replace(old, &format!("{old}opening = []\nrecords = {records}\n"))
+    };
+    // everybody's in a Stage Dive, side after side; the pair's alone in a file made before its card showed them
+    for (records, n) in [
+        ("[[1, 0], [1, 0], [2, 3], [0, 4], [0, 4], [0, 4]]", 6),
+        ("[[1, 0], [0, 4]]", 2),
+    ] {
+        let ff = FightFile::parse(&dive(records)).unwrap_or_else(|e| panic!("{records}: {e}"));
+        let text = ff.to_toml();
+        assert!(text.contains(&format!("records = {records}\n")), "{text}");
+        assert_eq!(
+            ff.picture.opening.expect("the opening").records.map(|r| r.len()),
+            Some(n)
+        );
+    }
+    let e = parse_err(&dive("[[1, 0], [1, 0], [2, 3]]"));
+    assert!(e.contains("picture.records: 6 records needed"), "{e}");
 }
 
 #[test]

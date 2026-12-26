@@ -72,7 +72,7 @@ fn bold(ff: &mut FightFile) {
         pick: Some(ff.fighters[0].clone()),
         count: 12,
         teams: Some(["WOODWINDS".into(), "BRASS".into()]),
-        records: Some([[3, 1], [2, 2]]),
+        records: Some(vec![[3, 1], [2, 2]]),
     });
 }
 

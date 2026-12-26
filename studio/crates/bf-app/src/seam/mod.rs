@@ -32,12 +32,12 @@ use crate::model::{EncodeChoice, FrameRate, Gen, JobId, TakeId};
 
 /// What a fight's opening shows, worked out by the interface each time a card is drawn or a video starts: the
 /// switches of Settings' "Intro card", and each fighter's wins and losses over the uploaded fights (left then
-/// right; `None` when the "Records" switch is off).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// right, and everybody's in a Stage Dive, side after side; `None` when the "Records" switch is off).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IntroPlan {
     pub together: bool,
     pub question: bool,
-    pub records: Option<[[u32; 2]; 2]>,
+    pub records: Option<Vec<[u32; 2]>>,
 }
 
 impl Default for IntroPlan {

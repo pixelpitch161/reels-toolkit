@@ -105,6 +105,8 @@ pub struct DiveArt {
     pub rings: Vec<[u8; 3]>,
     /// The request's texts, if the fight was asked for.
     pub request: Option<RequestArt>,
+    /// Each fighter's wins and losses for the line-up card, or empty to show none.
+    pub records: Vec<[u32; 2]>,
     /// Frames a second: 30 or 60.
     pub fps: u32,
     /// The drawings of the fighters' moves.
@@ -205,7 +207,7 @@ impl DivePicture {
         let script = Arc::new(Script::new(&m, &cues, art.moves, &colors, &rings));
         fighters.moved_by(script.clone());
         let ko = cues.ko().map(|o| o.lands);
-        let mut cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref(), ko);
+        let mut cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref(), &art.records, ko);
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
         fighters.filmed(&cam);

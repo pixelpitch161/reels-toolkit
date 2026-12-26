@@ -396,6 +396,16 @@ impl AppState {
                 lib.entries = entries;
                 lib.problem = problem;
                 lib.scanning = false;
+                // Stage Dives made before the history kept everybody's names learn them from their own files
+                let lib = &self.vm.library.entries;
+                let told = |row: &crate::model::history::FightRecord| {
+                    let fight = crate::state::post::entry_of(row, lib)?.fight.as_ref()?;
+                    (fight.fighters == row.fighters).then_some(&fight.details)
+                };
+                if self.vm.history.learn_sides(told) {
+                    fx.push(Effect::SaveHistory(self.vm.history.clone()));
+                    self.redraw_card(fx);
+                }
                 self.run.scanned = true;
                 self.run.made_since_scan.clear();
             }
@@ -554,7 +564,11 @@ impl AppState {
         let show = spec
             .show
             .unwrap_or_else(|| crate::model::draft::ShowChoices::of(&self.vm.settings));
-        let plan = self.intro_plan(show.intro, fighters, Some((spec.seed, &details)));
+        let everyone = match &details.dive {
+            Some(dive) => dive.sides.concat(),
+            None => fighters.to_vec(),
+        };
+        let plan = self.intro_plan(show.intro, &everyone, Some((fighters, spec.seed, &details)));
         let rematch = show.rematch_text
             && self
                 .vm

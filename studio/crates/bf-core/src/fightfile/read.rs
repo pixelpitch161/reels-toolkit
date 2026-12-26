@@ -200,20 +200,18 @@ impl Opening {
         }
         if let Some(v) = t.get("records") {
             let field = "picture.records";
-            let shape = || err(field, "must be two records, each [wins, losses]");
-            let rows = as_list(v, field)?;
-            if rows.len() != 2 {
-                return Err(shape());
-            }
-            let mut out = [[0u32; 2]; 2];
-            for (rec, row) in out.iter_mut().zip(rows) {
+            let shape = || err(field, "must be a list of records, each [wins, losses]");
+            let mut out = Vec::new();
+            for row in as_list(v, field)? {
                 let nums = match row {
                     toml::Value::Array(a) if a.len() == 2 => a,
                     _ => return Err(shape()),
                 };
+                let mut rec = [0u32; 2];
                 for (x, n) in rec.iter_mut().zip(nums) {
                     *x = n.as_integer().and_then(|i| u32::try_from(i).ok()).ok_or_else(shape)?;
                 }
+                out.push(rec);
             }
             o.records = Some(out);
         }
