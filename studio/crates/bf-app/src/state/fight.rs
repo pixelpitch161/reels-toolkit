@@ -286,29 +286,27 @@ impl AppState {
         let d = &self.vm.draft;
         (
             self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game, d.dive_kind()),
-            self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
+            self.intro_plan(self.vm.show_choices().intro, &d.everyone_in(d.game), None),
         )
     }
 
-    /// What the opening of a fight of `fighters` shows now: the video's "Intro card" switches `card`, and each fighter's
-    /// wins and losses over the uploaded fights and the videos made and still to post (`still_to_post`) when "Records" is on. `this` (seed, details) is the fight being
-    /// made, which is not counted on its own card.
+    /// What the opening of a fight of `everyone` (the pair, or everybody in a Stage Dive, side after side) shows now: the
+    /// video's "Intro card" switches `card`, and each fighter's wins and losses over the uploaded fights and the videos
+    /// made and still to post (`still_to_post`) when "Records" is on. `this` (the pair, the seed, the details) is the
+    /// fight being made, which is not counted on its own card.
     pub(crate) fn intro_plan(
         &self,
         card: crate::model::IntroCard,
-        fighters: &[String; 2],
-        this: Option<(u64, &crate::model::history::FightDetails)>,
+        everyone: &[String],
+        this: Option<(&[String; 2], u64, &crate::model::history::FightDetails)>,
     ) -> crate::seam::IntroPlan {
-        let this = this.map(|(seed, details)| (fighters, seed, Some(details)));
+        let this = this.map(|(fighters, seed, details)| (fighters, seed, Some(details)));
         crate::seam::IntroPlan {
             together: card.together,
             question: card.question,
             records: card.records.then(|| {
-                [0, 1].map(|k| {
-                    self.vm
-                        .history
-                        .tally_with(&fighters[k], this, &|row| self.still_to_post(row))
-                })
+                let tally = |name: &String| (self.vm.history).tally_with(name, this, &|row| self.still_to_post(row));
+                everyone.iter().map(tally).collect()
             }),
         }
     }

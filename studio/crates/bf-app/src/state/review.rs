@@ -668,7 +668,7 @@ impl AppState {
         Some(WallTake {
             take,
             rematch: choices.rematch_text && pair.show.rematch,
-            intro: self.intro_plan(choices.intro, &draft.fighters, None),
+            intro: self.intro_plan(choices.intro, &draft.everyone_in(draft.game), None),
             number_size: crate::model::number_scale(choices.number_size),
             draft,
         })

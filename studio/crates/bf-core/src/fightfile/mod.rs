@@ -564,8 +564,9 @@ pub struct Opening {
     pub count: u32,
     /// `teams`: each fighter's section as the card names it ("WOODWINDS"), left corner first.
     pub teams: Option<[String; 2]>,
-    /// `records`: each fighter's wins and losses, left corner first.
-    pub records: Option<[[u32; 2]; 2]>,
+    /// `records`: each fighter's wins and losses, left corner first; in a Stage Dive everybody's, side after side as
+    /// `stage_dive.sides` lists them.
+    pub records: Option<Vec<[u32; 2]>>,
 }
 
 impl Opening {
@@ -786,6 +787,7 @@ impl FightFile {
         }
         self.music.check(&self.fighters)?;
         self.picture.check(&self.fighters)?;
+        self.check_records()?;
         let n = self.captions.shorts.len();
         if n != 0 && n != 3 {
             return Err(err(
@@ -794,6 +796,25 @@ impl FightFile {
             ));
         }
         Ok(())
+    }
+
+    /// The opening's records are one for each fighter. A Stage Dive of more than two may have only its pair's: files made
+    /// before its card showed them do.
+    fn check_records(&self) -> Result<(), FightFileError> {
+        let Some(records) = self.picture.opening.as_ref().and_then(|o| o.records.as_ref()) else {
+            return Ok(());
+        };
+        let all = match self.game {
+            Game::StageDive => self.dive.heads(),
+            Game::Boxing | Game::BarFight => FIGHTERS,
+        };
+        if records.len() == all || records.len() == FIGHTERS {
+            return Ok(());
+        }
+        Err(err(
+            "picture.records",
+            format!("{all} records needed (one per fighter), found {}", records.len()),
+        ))
     }
 }
 

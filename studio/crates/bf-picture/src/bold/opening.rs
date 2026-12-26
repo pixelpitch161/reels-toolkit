@@ -417,7 +417,7 @@ impl OpeningFx {
 
     /// Fighter `k`'s record as the block writes it.
     pub(crate) fn record(&self, k: usize) -> Option<String> {
-        let [w, l] = self.o.records?[k];
+        let &[w, l] = self.o.records.as_ref()?.get(k)?;
         Some(if w + l == 0 {
             "NEW".to_string()
         } else {
@@ -971,7 +971,7 @@ mod tests {
         let f = fx(Opening {
             requested_by: vec!["@a".into()],
             pick: Some("TROMBONE".into()),
-            records: Some([[0, 0], [7, 2]]),
+            records: Some(vec![[0, 0], [7, 2]]),
             ..Opening::default()
         });
         assert_eq!(f.answer(1), Some(("CALLED IT, @A".to_string(), true)));

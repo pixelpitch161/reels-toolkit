@@ -90,6 +90,10 @@ fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
         rings: (0..sides).map(|s| RINGS[s % RINGS.len()]).collect(),
         colors,
         request: request(m, ff),
+        records: (ff.picture.opening.as_ref())
+            .and_then(|o| o.records.clone())
+            .filter(|all| all.len() == m.fighters.len())
+            .unwrap_or_default(),
         fps: 30,
         moves: Arts::default(),
     })

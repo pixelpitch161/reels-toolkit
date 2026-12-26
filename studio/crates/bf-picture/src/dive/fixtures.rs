@@ -236,6 +236,9 @@ pub(crate) fn art(m: &Match) -> DiveArt {
         names: names(m).iter().map(|n| crate::names::drawn(n).to_string()).collect(),
         colors: (0..m.fighters.len()).map(colour).collect(),
         rings: RINGS.map(|c| c.map(|v| v as u8)).to_vec(),
+        records: (0..m.fighters.len() as u32)
+            .map(|f| [[3, 1], [12, 10], [0, 0]][f as usize % 3])
+            .collect(),
         request: Some(RequestArt {
             handles: vec!["@stagediver_99".into()],
             comment: "push them all off".into(),

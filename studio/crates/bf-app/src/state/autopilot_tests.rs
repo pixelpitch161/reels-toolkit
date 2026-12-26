@@ -2043,6 +2043,7 @@ fn any_stage_is_never_the_one_before() {
             kind: Kind::Teams,
             heads: vec![3, 3],
             stage: w("The pit"),
+            sides: Vec::new(),
         }),
     };
     let made = now() - 60;

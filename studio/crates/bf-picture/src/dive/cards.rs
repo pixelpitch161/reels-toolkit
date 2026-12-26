@@ -5,8 +5,8 @@
 //!   washing in from its side, STAGE DIVE over it in glowing LED lettering, the fighters as big glass balls turning
 //!   slowly in their sides' rings (one to four a side, a mixed team's names one under the other as its balls stand), VS
 //!   between them, a coin that lands on beat 3 on the side that starts, and the requester's comment pinned as boxing's
-//!   card draws it; a Free For All's fighters stand left and right in turns down the card, numbered in their drawn turn
-//!   order. From beat 4 the card fades round its fighters, which leave it one after another and fly in planned arcs to
+//!   card draws it, and every fighter's wins and losses on the foot of its ball; a Free For All's fighters stand left
+//!   and right in turns down the card, numbered in their drawn turn order, their records under their names. From beat 4 the card fades round its fighters, which leave it one after another and fly in planned arcs to
 //!   their start squares, clear of the card's words, of each other and of the bar's pills, landing as bar 2 starts, each as
 //!   the stage's own ball stands there. Over the last bar the card comes back and the fighters still on the stage fly back
 //!   onto it, so the last frame meets frame 0;
@@ -109,6 +109,9 @@ const COUNT_UP: f64 = 0.9;
 const STAR_DROP: (f64, f64) = (0.22, 4.0);
 const SHINE: (f64, f64) = (0.55, 1.1);
 const PALE: V3 = [200.0, 194.0, 224.0];
+/// The wins and the losses of a record.
+const WON: V3 = [122.0, 255.0, 138.0];
+const LOST: V3 = [255.0, 116.0, 124.0];
 
 /// Where everything stands on the line-up card.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +134,11 @@ struct Layout {
     start_y: f64,
     /// A Free For All's rows: each fighter in turn order and its row's middle.
     rows: Vec<(usize, f64)>,
+    /// Each fighter's wins and losses, or none at all, and the scale they are written at.
+    records: Vec<[u32; 2]>,
+    record_s: u32,
+    /// How far under its ball's ring a record hangs.
+    record_hang: f64,
     /// Each fighter's ball on the card, and the balls' radius.
     spots: Vec<(f64, f64)>,
     r: f64,
@@ -263,15 +271,17 @@ pub(super) type BallAt<'a> = dyn Fn(usize, f64) -> Option<Stands> + 'a;
 pub(super) const END_ASK: &str = "COMMENT THE NEXT STAGE DIVE";
 
 impl Cards {
-    /// The cards of the recorded match `m` on the stage `geo`, with the fighters' `names` and colours, and the
-    /// request if it was asked for; `ko`: when the last knock-out is seen to land in the crowd, if there is one. Then
-    /// [`Cards::plan`] finds everything its place.
+    /// The cards of the recorded match `m` on the stage `geo`, with the fighters' `names` and colours, the
+    /// request if it was asked for, and each fighter's wins and losses if they are to show (`records`, else empty); `ko`:
+    /// when the last knock-out is seen to land in the crowd, if there is one. Then [`Cards::plan`] finds everything its
+    /// place.
     pub fn new(
         m: &Match,
         geo: &Geo,
         names: &[String],
         colors: &[V3],
         request: Option<&RequestArt>,
+        records: &[[u32; 2]],
         ko: Option<f64>,
     ) -> Cards {
         let (bar, beat) = (m.clock.bar, m.clock.beat());
@@ -281,7 +291,7 @@ impl Cards {
             .collect();
         let sides: Vec<u8> = m.fighters.iter().map(|f| f.side).collect();
         let fx = request.map(|r| (opening_fx(r, &names, colors), r.comment.clone()));
-        let layout = layout(m, fx, &names);
+        let layout = layout(m, fx, &names, records);
         // they lift off the card one after another from beat 4, and all land as bar 2 starts; until the flights are
         // planned ([`Cards::plan`]) on a straight line
         let flights = (0..n)
@@ -1065,6 +1075,17 @@ impl Cards {
             self.running_order(img, log, a, paint);
             return;
         }
+        for (f, &rec) in l.records.iter().enumerate().filter(|&(f, _)| on_card[f]) {
+            // on its ball's foot, and as near to its middle as the apps' buttons let it
+            let (x, y) = l.spots[f];
+            let half = record_w(rec, l.record_s) / 2.0;
+            let foot = y + RING_OUT * l.r + l.record_hang;
+            let x = if foot > BUTTONS_Y { x.min(BUTTONS_X - half) } else { x };
+            let at = (x, foot - record_h(l.record_s) / 2.0);
+            let ra = a * self.record_a(f, t, opening);
+            let b = record(img, rec, l.record_s, at, paint.ring(f), ra);
+            note(log.as_deref_mut().filter(|_| ra >= 0.999), b, &record_words(rec));
+        }
         let lines = l.heads[0].len().max(l.heads[1].len());
         for (side, mut x) in COL_X.into_iter().enumerate() {
             let col = side_col(side as u8);
@@ -1124,6 +1145,20 @@ impl Cards {
             let mut pen = Pen::new(img, screen());
             let b = write(&mut pen, &line, s, (cx, l.start_y), Align::Centre, text, None, a * k);
             note(log.filter(|_| k >= 1.0), b, &line);
+        }
+    }
+
+    /// How much of fighter `f`'s record shows on its ball at `t`: it has gone when the ball lifts off the card, and comes
+    /// once that is home again.
+    fn record_a(&self, f: usize, t: f64, opening: bool) -> f64 {
+        const FADES: f64 = 0.12;
+        if opening {
+            1.0 - seg(t, self.fade_from() - FADES, self.fade_from())
+        } else if self.leaves[f].is_some() {
+            let home = self.returns[f].leave + RETURN * self.bar;
+            seg(t, home, home + FADES)
+        } else {
+            1.0
         }
     }
 
@@ -1188,6 +1223,16 @@ impl Cards {
             let y = (y - 3.5 * f64::from(s)).round();
             let b = glowing(img, &name, s, (x, y), align, legible(col, INK, READS), col, a);
             note(log.as_deref_mut(), b, &format!("{} {name}", i + 1));
+            if let Some(&rec) = l.records.get(f) {
+                // under its name, short enough to end before the next ball on the other side
+                let half = record_w(rec, l.record_s) / 2.0;
+                let at = (
+                    if left { x + half - 3.0 } else { x - half + 3.0 },
+                    y + 7.0 * f64::from(s) + 5.0 + record_h(l.record_s) / 2.0,
+                );
+                let b = record(img, rec, l.record_s, at, col, a);
+                note(log.as_deref_mut(), b, &record_words(rec));
+            }
         }
     }
 
@@ -1408,6 +1453,55 @@ fn glowing(
         Some(INK),
         a,
     )
+}
+
+/// A fighter's wins and losses in words: "7-2", or NEW before its first fight.
+fn record_words([wins, losses]: [u32; 2]) -> String {
+    if wins + losses == 0 {
+        "NEW".to_string()
+    } else {
+        format!("{wins}-{losses}")
+    }
+}
+
+/// How wide and how high the little screen with a record is, its letters at `scale`.
+fn record_w(rec: [u32; 2], scale: u32) -> f64 {
+    f64::from(width(&record_words(rec), scale)) + 5.0 + 3.0 * f64::from(scale)
+}
+
+fn record_h(scale: u32) -> f64 {
+    7.0 * f64::from(scale) + 6.0
+}
+
+/// A fighter's wins and losses round `at` as a small LED screen of the festival shows them, lit in its ring's colour
+/// `col`: the wins in green, the losses in red, NEW in gold. Gives the box it takes.
+fn record(img: &mut Rgb8, rec: [u32; 2], scale: u32, (x, y): (f64, f64), col: V3, a: f64) -> [i32; 4] {
+    let (w, h) = (record_w(rec, scale), record_h(scale));
+    let (x0, y0) = ((x - w / 2.0).round(), (y - h / 2.0).round());
+    Plate {
+        bx: (x0, y0, x0 + w, y0 + h),
+        r: 4.0,
+        fill: PLATE,
+        cover: 0.97,
+        edge: (tube(col), tube(col)),
+        line: 1.0,
+        glow: (0.6, 5.0),
+    }
+    .draw(img, a);
+    let words = record_words(rec);
+    let mut at = x0 + (w - f64::from(width(&words, scale))) / 2.0;
+    let (won, lost) = words.split_once('-').unwrap_or((&words, ""));
+    let parts = [
+        (won, if lost.is_empty() { VS_GOLD } else { WON }),
+        ("-", PALE),
+        (lost, LOST),
+    ];
+    let mut pen = Pen::new(img, screen());
+    for (part, ink) in parts.into_iter().take(if lost.is_empty() { 1 } else { 3 }) {
+        write(&mut pen, part, scale, (at, y0 + 3.0), Align::Left, ink, None, a);
+        at += f64::from(width(part, scale)) + f64::from(scale);
+    }
+    [x0 as i32, y0 as i32, (x0 + w) as i32, (y0 + h) as i32]
 }
 
 /// A card's plate: deep glass that covers `cover` of the darkened stage, its edge lit in `cols`, left and right.
@@ -1649,7 +1743,7 @@ fn start_fit(line: &str, y: f64) -> (String, u32, f64) {
 
 /// Where everything stands on the line-up card of `m`, with the pinned comment `fx` if there is a requester; `names`
 /// are the fighters'. The line that says who starts stands under the columns.
-fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layout {
+fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], records: &[[u32; 2]]) -> Layout {
     let n = m.fighters.len();
     let ffa = m.kind == MatchKind::FreeForAll;
     let tall = (0..2u8).map(|s| m.of_side(s).count()).max().unwrap_or(1).clamp(1, 4);
@@ -1681,6 +1775,13 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layou
         coin_y: 0.0,
         start_y: 0.0,
         rows: Vec::new(),
+        records: if records.len() == n {
+            records.to_vec()
+        } else {
+            Vec::new()
+        },
+        record_s: 2,
+        record_hang: 3.0,
         spots: vec![(0.0, 0.0); n],
         r: 0.0,
         bottom: 0.0,
@@ -1710,6 +1811,16 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layou
             l.spots[f] = (FFA_COL[i % 2], at);
         }
         l.bottom = y + 2.0 * out + step * steps + 10.0;
+        // the records are small where one would reach the next row's name, which comes from the other side
+        let tall = 7.0 * f64::from(l.name_scale) + 5.0 + record_h(2) + 3.0;
+        let between = FFA_COL[1] - FFA_COL[0] - 2.0 * (out + NAME_GAP) - 6.0;
+        let reaches = |w: &[usize]| {
+            let rec = l.records.get(w[0]).map_or(0.0, |&r| record_w(r, 2));
+            rec + f64::from(width(&names[w[1]], l.name_scale)) > between
+        };
+        if step < tall && order.windows(2).any(reaches) {
+            l.record_s = 1;
+        }
         return l;
     }
     l.heads = headings(
@@ -1723,7 +1834,12 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layou
     y += l.name_step * lines[0].max(lines[1]) as f64 + 7.0;
     // the balls as big as they fit over the starter's line, the biggest in a one on one; four a side stand two and two
     // where one under the other would make them tiny (under a long comment)
-    let room = CARD_FOOT - 34.0 - y;
+    // (the records of four hang lower: they would hide such small instruments)
+    if tall == 4 && !l.records.is_empty() {
+        l.record_hang = 9.0;
+    }
+    let lower = l.record_hang - 3.0;
+    let room = CARD_FOOT - 34.0 - lower - y;
     let column = apart_r(room / tall as f64).min([48.0, 42.0, 35.0, 28.0][tall - 1]);
     let square = tall == 4 && column < TINY;
     let (across, down) = if square { (2, 2) } else { (1, tall) };
@@ -1740,6 +1856,10 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layou
             l.spots[f] = (x, (y + step * ((k / across) as f64 + 0.5)).round());
         }
     }
+    // (where balls stand side by side, so must their records)
+    if square && l.records.iter().any(|&r| record_w(r, 2) + 4.0 > SQUARE) {
+        l.record_s = 1;
+    }
     let between = COL_X[1] - COL_X[0] - 2.0 * out - SQUARE * (across - 1) as f64;
     // VS and the coin under it, in the middle of the columns
     l.vs = (3..=6)
@@ -1751,7 +1871,7 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String]) -> Layou
     let columns = step * down as f64;
     l.vs_y = (y + ((columns - both) / 2.0).max(0.0)).round();
     l.coin_y = l.vs_y + vs_h + COIN_UNDER_VS;
-    l.start_y = (y + columns).max(l.coin_y + COIN_R + 4.0) + 9.0;
+    l.start_y = (y + columns + lower).max(l.coin_y + COIN_R + 4.0) + 9.0;
     l.bottom = l.start_y + 14.0 + 14.0;
     l
 }
@@ -2417,7 +2537,15 @@ mod tests {
             pick: Some(0),
         };
         let colors = vec![[120.0, 140.0, 200.0]; m.fighters.len()];
-        Cards::new(m, &Geo::new(5), &names(m), &colors, asked.then_some(&r), seen(m))
+        Cards::new(
+            m,
+            &Geo::new(5),
+            &names(m),
+            &colors,
+            asked.then_some(&r),
+            &crate::dive::fixtures::art(m).records,
+            seen(m),
+        )
     }
 
     /// The cards of the twelve whole pictures, each with a request and without one.
@@ -2425,7 +2553,7 @@ mod tests {
         static ALL: OnceLock<Vec<(&'static Match, &'static DivePicture, Cards)>> = OnceLock::new();
         ALL.get_or_init(|| {
             let both = |(m, pic): &'static (&'static Match, DivePicture)| {
-                let mut plain = Cards::new(m, &pic.geo, &pic.art.names, &pic.colors, None, pic.cards.ko);
+                let mut plain = Cards::new(m, &pic.geo, &pic.art.names, &pic.colors, None, &[], pic.cards.ko);
                 plain.plan(&pic.cam, &|f, t| pic.fighters.drawn3(f, picture_time(&pic.cues, t)));
                 [(*m, pic, pic.cards.clone()), (*m, pic, plain)]
             };
@@ -2453,15 +2581,16 @@ mod tests {
     /// The line-up card's words on bar 1, or over the last bar.
     fn card_says(c: &Cards, back: bool) -> Vec<Noted> {
         let mut log = DrawLog::new();
-        let t = if back { c.last + c.beat } else { c.fade_from() };
-        let none = vec![false; c.sides.len()];
+        // (on bar 1 just before the records go ahead of the card)
+        let t = if back { c.last + c.beat } else { c.fade_from() - 0.13 };
+        let on_card = vec![!back; c.sides.len()];
         c.card(
             &mut crate::img::Img::new(W, H, 3),
             &mut log,
             t,
             1.0,
             !back,
-            &none,
+            &on_card,
             &DISCS,
         );
         log.boxes
@@ -2488,7 +2617,7 @@ mod tests {
                     // every fighter in the drawn order, from the top down
                     let rows = words
                         .iter()
-                        .filter(|b| b.info.starts_with(|c: char| c.is_ascii_digit()));
+                        .filter(|b| b.info.starts_with(|c: char| c.is_ascii_digit()) && b.info.contains(' '));
                     let rows: Vec<&Noted> = rows.collect();
                     let of = |s: u8| m.fighters.iter().position(|f| f.side == s).expect("its fighter");
                     let want = m.order.iter().zip(1..).map(|(&s, i)| format!("{i} {}", c.names[of(s)]));
@@ -2505,12 +2634,27 @@ mod tests {
                     assert_eq!(first, c.opener);
                     assert_eq!(!back, words.iter().any(|b| b.info.contains(" START")), "{say}");
                 }
+                // everybody's record, on its ball's foot but in a Free For All
+                let records: Vec<String> = c.layout.records.iter().map(|&r| record_words(r)).collect();
+                assert_eq!(records.len(), m.fighters.len());
+                let is_record = |b: &&Noted| records.contains(&b.info);
+                let mut shown: Vec<&String> = words.iter().filter(is_record).map(|b| &b.info).collect();
+                let mut all: Vec<&String> = records.iter().collect();
+                if back && m.kind != MatchKind::FreeForAll {
+                    all.clear();
+                }
+                shown.sort();
+                all.sort();
+                assert_eq!(shown, all, "{say}");
                 for (i, b) in words.iter().enumerate() {
                     assert_eq!(safe_overshoot(b.x0, b.y0, b.x1, b.y1), 0, "{say}: {b:?}");
                     let least = if b.info.contains(" START") { 7 } else { 9 };
                     assert!(b.y1 - b.y0 >= least, "{say}: {b:?} is too small");
                     for o in &words[i + 1..] {
                         assert!(!meet(b, o), "{say}: {b:?} on {o:?}");
+                    }
+                    if m.kind != MatchKind::FreeForAll && is_record(&b) {
+                        continue;
                     }
                     let bx = [b.x0, b.y0, b.x1, b.y1].map(f64::from);
                     for &at in &c.layout.spots {

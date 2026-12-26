@@ -1716,7 +1716,7 @@ fn the_request_is_kept_on_the_draft_and_its_pick_follows_a_swap() {
 fn the_preview_card_follows_the_intro_switches_and_the_records() {
     let intro_of = |fx: &[Effect]| {
         sent(fx).iter().find_map(|c| match c {
-            Command::DescribeFight { intro, .. } => Some(*intro),
+            Command::DescribeFight { intro, .. } => Some(intro.clone()),
             _ => None,
         })
     };
@@ -1726,7 +1726,7 @@ fn the_preview_card_follows_the_intro_switches_and_the_records() {
     let plan = intro_of(&s.dispatch(Action::SetUploaded { id, uploaded: true })).expect("the card again");
     assert_eq!(
         plan.records,
-        Some([[1, 0], [0, 1]]),
+        Some(vec![[1, 0], [0, 1]]),
         "the flute's win, the trombone's loss"
     );
     let off = crate::model::IntroCard {
@@ -1782,7 +1782,7 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
         sent(fx).iter().find_map(|c| match c {
             Command::LoadTake {
                 take, rematch, intro, ..
-            } => Some((*take, *rematch, *intro)),
+            } => Some((*take, *rematch, intro.clone())),
             _ => None,
         })
     };
@@ -1794,7 +1794,7 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
     assert!(rematch, "the pairing was uploaded before");
     assert_eq!(
         intro.records,
-        Some([[1, 0], [0, 1]]),
+        Some(vec![[1, 0], [0, 1]]),
         "the records, as the preview card has them"
     );
     for action in [

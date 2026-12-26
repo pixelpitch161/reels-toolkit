@@ -11,6 +11,7 @@
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
 //!   mark in each. Over its last beat the inks run out, the balls drop on and the title falls, to hit on frame 0: the
 //!   video does not end, it starts the next fight.
+//! - Each side's record, its wins and losses, stands on a slip under its name ([`Record`]), where the fight file has them.
 //! - A fight somebody asked for has their comment on a slip of paper over its foot ([`Asked`]), so whoever sees it knows
 //!   that asking works.
 //!
@@ -116,6 +117,13 @@ const ASKED: ([i32; 4], i32, [i32; 3], usize) = ([20, 436, 296, 498], 10, [7, 24
 /// What it says where nobody wrote more than a name.
 const ASKED_ONLY: &str = "ASKED FOR THIS FIGHT";
 
+/// The slip with a side's record: its height, how far under the name it hangs, how much wider than its letters it is, and
+/// the inks of the wins, the dash, the losses and a side's NEW. The lowest the bill's foot goes to make room for it, and
+/// the lowest a ball stands over somebody's comment.
+const RECORD: (i32, f64, i32) = (20, 7.0, 12);
+const RECORD_INKS: [V3; 4] = [[14.0, 122.0, 52.0], INK, [198.0, 20.0, 26.0], [168.0, 92.0, 0.0]];
+const LOWEST: (f64, f64) = (512.0, 434.0);
+
 /// The title, and its middle.
 const TITLE: Poster = Poster {
     size: 66.0,
@@ -199,6 +207,13 @@ struct Name {
     lines: Vec<(String, u32, (f64, f64))>,
 }
 
+/// A side's record on its slip: its wins and losses in words ("7-2", or NEW), and where the slip hangs, the middle of its
+/// top.
+struct Record {
+    words: String,
+    at: (f64, f64),
+}
+
 /// The fight bill of one match.
 pub(super) struct Bill {
     /// The balls in turn order.
@@ -209,6 +224,7 @@ pub(super) struct Bill {
     /// When the music plays VS.
     vs: f64,
     names: [Name; 2],
+    records: Vec<Record>,
     inks: [Ink; 2],
     asked: Option<Asked>,
     foot: f64,
@@ -276,8 +292,9 @@ impl Bill {
         } else {
             (plan.r, plan.vs.1)
         };
-        let vs_at = (flip(plan.vs.0), vs_y + down);
-        let spots = (0..2 * n)
+        let records = Record::of(art.request.as_ref(), &names);
+        let mut vs_at = (flip(plan.vs.0), vs_y + down);
+        let mut spots: Vec<Spot> = (0..2 * n)
             .filter_map(|k| {
                 let side = if k % 2 == 0 { m.opener } else { m.opener.other() };
                 let ball = *teams[side.index()].get(k / 2)?;
@@ -300,6 +317,31 @@ impl Bill {
                 })
             })
             .collect();
+        let mut foot = if n == 4 { LONG_FOOT } else { EDGES[3] } + down;
+        let mut r = r;
+        if let Some(hang) = records.iter().map(|rec| rec.at.1).reduce(f64::max) {
+            // the balls go down until the slips are clear of them and their numbers, and closer together where the paper
+            // ends
+            let whole = r + 4.0 + plan.ring;
+            let ((_, high), (_, up)) = NUMBER;
+            let over = whole.max(up * whole + high as f64 / 2.0 + 2.0);
+            let rows = |f: fn(f64, f64) -> f64, from: f64| spots.iter().map(|s| s.at.1).fold(from, f);
+            let (top, last) = (rows(f64::min, f64::INFINITY) - over, rows(f64::max, 0.0) + whole);
+            let more = (hang + f64::from(RECORD.0) + 3.0 - top).max(0.0);
+            let lowest = if asked.is_some() {
+                LOWEST.1
+            } else {
+                LOWEST.0 - (foot - last)
+            };
+            let k = ((lowest - top - more) / (last - top)).min(1.0);
+            let moved = |y: f64| top + more + (y - top) * k;
+            vs_at.1 = moved(vs_at.1);
+            for spot in &mut spots {
+                spot.at.1 = moved(spot.at.1);
+            }
+            r = (whole * k - 4.0 - plan.ring).floor();
+            foot = (foot + more).min(LOWEST.0);
+        }
         Bill {
             spots,
             r,
@@ -307,9 +349,10 @@ impl Bill {
             vs_at,
             vs: given.map_or(times.vs, |o| o.vs),
             names,
+            records,
             inks: light,
             asked,
-            foot: if n == 4 { LONG_FOOT } else { EDGES[3] } + down,
+            foot,
             numbered: ko_turns(&m.clock).len() > 1,
             painted: OnceLock::new(),
             before: OnceLock::new(),
@@ -738,6 +781,7 @@ impl Bill {
             "BAR FIGHT".to_string(),
         )];
         words_on.extend(self.names(&mut words));
+        words_on.extend(self.records.iter().map(|rec| rec.lay(&mut words)));
         words_on.extend(self.asked.iter().flat_map(|asked| asked.lay(&mut words)));
         let splat = splat(SPLAT_R * OPENED, 33, 15, 9);
         // the halves carry all that is printed on the bill
@@ -747,6 +791,9 @@ impl Bill {
         vs_letters(&mut whole, &mut DrawLog::new(), self.vs_at, VS_SIZE, 1.0);
         TITLE.write(&mut whole, "BAR FIGHT", TITLE_AT, 1.0);
         self.names(&mut whole);
+        for rec in &self.records {
+            rec.lay(&mut whole);
+        }
         if let Some(asked) = &self.asked {
             asked.lay(&mut whole);
         }
@@ -1207,6 +1254,53 @@ fn broken(name: &str) -> Vec<String> {
     }
 }
 
+impl Record {
+    /// Both sides' records in the opening `fx`, each to hang under its side's name; none where it has none.
+    fn of(fx: Option<&RequestArt>, names: &[Name; 2]) -> Vec<Record> {
+        let Some(words) = fx.and_then(|fx| Some([fx.record(0)?, fx.record(1)?])) else {
+            return Vec::new();
+        };
+        // both on one row, under the name that ends lower
+        let ends = |name: &Name| {
+            name.lines
+                .last()
+                .map_or(NAMES_Y, |(_, size, at)| at.1 + 7.0 * f64::from(*size))
+        };
+        let y = ends(&names[0]).max(ends(&names[1])) + RECORD.1;
+        (words.into_iter().zip(names))
+            .map(|(words, name)| Record {
+                words,
+                at: (name.lines.first().map_or(0.0, |l| l.2.0), y),
+            })
+            .collect()
+    }
+
+    /// Paints the slip in its place on `s`, and says where it is.
+    fn lay<S: Surface + ?Sized>(&self, s: &mut S) -> ([i32; 4], String) {
+        let (h, _, more) = RECORD;
+        let slip = paint::slab((opening::width(&self.words, 2) + more) as usize, h as usize, &[3, 1, 1]);
+        let (x0, y0) = (
+            (self.at.0 - slip.w as f64 / 2.0).round() as i32,
+            self.at.1.round() as i32,
+        );
+        paint::shadow(s, &slip, (x0, y0), (2, 3), 1, 0.5);
+        over(s, &fat(&slip, 2), (x0 - 2, y0 - 2), INK, 1.0);
+        over(s, &slip, (x0, y0), paint::SLIP, 1.0);
+        let [won, dash, lost, new] = RECORD_INKS;
+        let mut x = x0 + more / 2;
+        let parts = match self.words.split_once('-') {
+            Some((wins, losses)) => vec![(wins, won), ("-", dash), (losses, lost)],
+            None => vec![(self.words.as_str(), new)],
+        };
+        for (part, ink) in parts {
+            Letters::plain(2, ink).write(s, part, (f64::from(x), f64::from(y0 + 3)), Stand::Left, 1.0);
+            x += opening::width(part, 2) + 2;
+        }
+        let on = [x0 - 2, y0 - 2, x0 + slip.w as i32 + 2, y0 + h + 2];
+        (on, self.words.clone())
+    }
+}
+
 /// The comment that asked for this fight, as its slip says it: who wrote it, and what, on two lines at the most.
 struct Asked {
     who: String,
@@ -1319,6 +1413,55 @@ mod tests {
                 lines.len() <= 2 && lines.iter().all(|l| l.chars().count() <= ASKED.3),
                 "{lines:?}"
             );
+        }
+    }
+
+    /// Both sides' records stand under their names: each whole on its slip inside the safe zone, on no other words and on
+    /// no ball with its ring and number, from one ball a side to four, asked for and not; and a fight file without records
+    /// has the bill it had.
+    #[test]
+    fn both_records_stand_under_the_names() {
+        use super::super::tests::{MATCHES, art, request_art};
+        use crate::config::safe_overshoot;
+        for (k, asked) in [0, 2, 3, 13, 58].into_iter().flat_map(|k| [(k, false), (k, true)]) {
+            let bill = |records: Option<Vec<[u32; 2]>>| {
+                let mut a = if asked { request_art(30) } else { art(30) };
+                let mut opening = bf_core::fightfile::Opening::default();
+                if asked {
+                    opening.requested_by = vec!["@bandkid_22".to_string()];
+                    opening.comment = "flute vs clarinet, who wins this one??".to_string();
+                }
+                opening.records = records;
+                a.request = Some(RequestArt::new(&opening, &a.names, a.colors.map(|c| c.map(f64::from))));
+                Bill::new(&MATCHES[k], &a)
+            };
+            let with = bill(Some(vec![[12, 4], [0, 0]]));
+            let words = with.paint();
+            let find = |w: &str| {
+                let of = words.words_on.iter().find(|(_, info)| info == w);
+                of.unwrap_or_else(|| panic!("no {w} on the bill of {k}")).0
+            };
+            for slip in [find("12-4"), find("NEW")] {
+                assert_eq!(safe_overshoot(slip[0], slip[1], slip[2], slip[3]), 0, "{k}: {slip:?}");
+                for (b, info) in &words.words_on {
+                    let meets = slip[0] < b[2] && b[0] < slip[2] && slip[1] < b[3] && b[1] < slip[3];
+                    assert!(!meets || *b == slip, "{k}, asked {asked}: {slip:?} on {info} {b:?}");
+                }
+                for spot in &with.spots {
+                    let near = (
+                        spot.at.0.clamp(f64::from(slip[0]), f64::from(slip[2])),
+                        spot.at.1.clamp(f64::from(slip[1]), f64::from(slip[3])),
+                    );
+                    let off = dmath::hypot(spot.at.0 - near.0, spot.at.1 - near.1);
+                    assert!(
+                        off > with.r + 4.0,
+                        "{k}, asked {asked}: {slip:?} on the ball at {:?}",
+                        spot.at
+                    );
+                }
+            }
+            let without = bill(None);
+            assert!(without.records.is_empty() && without.r >= with.r && without.foot <= with.foot);
         }
     }
 }

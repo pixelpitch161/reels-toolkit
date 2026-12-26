@@ -2103,6 +2103,26 @@ some of the instruments of the music, but right now it's too much". It holds for
   `polish/blows.rs`: the master measures it once more after everything else). An attack's `.band(..)` room
   (`composer2/strikes/rows/`) is granted in full about once in five turns, else 6 dB (`music/late.rs`, `granted`).
 
+## The fighters' records, in all three modes (Dec 25)
+
+Aedan, Dec 25, 2026: "Also, Stage Dive needs the fighter records" and "Bar fight also needs the records". The wins and
+losses that boxing's intro card shows since Dec 9 are now on the other two modes' cards too.
+
+- **Counting** is the app's (`model/history.rs`): one count a fighter for all three modes together, over the fights
+  ticked as uploaded and the videos made and still to post, never the fight being made. In a Stage Dive everybody on the
+  winner's side wins and all others lose (`FightRecord::won`); for that the history keeps every side (`DiveMatch.sides`),
+  and a row from before learns them from the fight file in its video's folder when the Library has been read
+  (`History::learn_sides`).
+- **The fight file's** `records` in `picture.opening` is one `[wins, losses]` a fighter: the pair's two, or in a Stage Dive
+  everybody's, side after side as `stage_dive.sides`. Any other number is refused (`FightFile::check_records`).
+  `convert::apply_intro` writes them for each video; an opened Stage Dive's are left out and worked out again.
+- **Stage Dive** (`bf-picture/src/dive/cards.rs`, `record`): a small LED screen on the foot of each ball of the line-up
+  card, or under each name in a Free For All; it goes just before the balls lift off, and comes back in the last bar.
+- **Bar Fight** (`bf-picture/src/page/bill.rs`, `Record`): a paper slip under each side's name; the balls make room.
+- Both show NEW for a fighter without a fight, and nothing at all when "Records" is off (Settings, "Intro card", for all
+  modes; boxing's desk has it for one video too) or the file has none. The desk's preview of a Stage Dive is now its own line-up card
+  (`content::title_card`), no longer boxing's VS card.
+
 ## Bar Fight (Dec 17)
 
 Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
@@ -2706,7 +2726,7 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
 - **`ballfight check` measures a Bar Fight's raw soundtrack**, before the render's sound fixes, as it does boxing's:
   a synthwave Bar Fight can fail `loop_audio` there (the sample on synthwave: about 8.6 dB at the loop) while its
   render, which joins the loop, passes.
-- **A Bar Fight's line-up card on the Match-up row follows the seed the pair was described with** (the draft's, or
+- **A Bar Fight's or a Stage Dive's line-up card on the Match-up row follows the seed the pair was described with** (the draft's, or
   seed 1 while none is chosen: `title_card` in `bf-app/src/engine/content.rs`) and is not drawn again for another
   seed, so its turn order can differ from the chosen fight's; the video's own card is right.
 - **Older than Bar Fight, on the build branch:** boxing's "Also accept 1 lead change" adds no fights (boxing's

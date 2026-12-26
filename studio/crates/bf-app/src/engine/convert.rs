@@ -87,7 +87,9 @@ fn swap_corners(ff: &mut FightFile) {
         if let Some(teams) = &mut o.teams {
             teams.swap(0, 1);
         }
-        if let Some(records) = &mut o.records {
+        if let Some(records) = &mut o.records
+            && records.len() == 2
+        {
             records.swap(0, 1);
         }
     }
@@ -278,6 +280,11 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
         o.comment = r.comment.trim().to_string();
         o.pick = r.pick.and_then(|k| draft.fighters.get(k).cloned());
         o.count = r.count.unwrap_or(0);
+        // (a Stage Dive's are everybody's, and who is in it may have changed since the file; they are worked out again
+        // when a card is drawn or a video starts)
+        if (o.records.as_ref()).is_some_and(|all| ff.game == Game::StageDive || all.len() != draft.fighters.len()) {
+            o.records = None;
+        }
     }
     ff.captions = captions(&draft.captions);
     ff.app_version = env!("CARGO_PKG_VERSION").to_string();
@@ -331,7 +338,7 @@ pub fn apply_intro(ff: &mut FightFile, plan: &IntroPlan) {
         o.together = plan.together;
         o.question = plan.question;
         o.teams = teams;
-        o.records = plan.records;
+        o.records = plan.records.clone();
     }
 }
 
@@ -1627,19 +1634,19 @@ mod tests {
         let plan = IntroPlan {
             together: false,
             question: true,
-            records: Some([[4, 4], [7, 2]]),
+            records: Some(vec![[4, 4], [7, 2]]),
         };
         apply_intro(&mut ff, &plan);
         let o = ff.picture.opening.clone().expect("the opening");
         assert!(!o.together && o.question);
         assert_eq!(o.teams, Some(["WOODWINDS".to_string(), "BRASS".to_string()]));
-        assert_eq!(o.records, Some([[4, 4], [7, 2]]));
+        assert_eq!(o.records, Some(vec![[4, 4], [7, 2]]));
         assert_eq!(bf_content::validate(&ff), Ok(()));
         let read = FightFile::parse(&ff.to_toml()).expect("its own file");
         assert_eq!(read.picture.opening, ff.picture.opening);
         // the switch off: no records on the card
         apply_intro(&mut ff, &IntroPlan { records: None, ..plan });
-        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records), None);
+        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records.clone()), None);
         // a fight without an opening is left exactly as it is
         let mut old = ff.clone();
         old.picture.opening = None;
@@ -1648,18 +1655,39 @@ mod tests {
         assert_eq!(old.to_toml(), before);
     }
 
+    /// The records of an opened file are of whoever was in it: a Stage Dive's, or a match of more than two played as another
+    /// game, are left out until they are worked out again.
+    #[test]
+    fn an_opened_stage_dives_records_are_not_kept() {
+        let mut ff = FightFile::parse(include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml")).unwrap();
+        ff.picture.opening = Some(bf_core::fightfile::Opening {
+            records: Some(vec![[3, 1]; ff.dive.heads()]),
+            ..Default::default()
+        });
+        assert!(ff.dive.heads() > 2);
+        let mut d = draft_of(&ff, &ff.to_toml());
+        for game in [Game::StageDive, Game::Boxing] {
+            d.game = game;
+            let made = fight_file(&d).unwrap_or_else(|e| panic!("{game:?}: {e}"));
+            assert_eq!(made.picture.opening.expect("the opening").records, None, "{game:?}");
+        }
+    }
+
     /// A take's or a render's card: the plan over the opening, then REMATCH when asked and when the file has no
     /// middle word of its own; nothing asked, nothing changed.
     #[test]
     fn the_card_is_dressed_as_the_preview_card_is() {
         let plain = fight_file(&starting_draft()).expect("a fight file");
         let plan = IntroPlan {
-            records: Some([[1, 0], [0, 1]]),
+            records: Some(vec![[1, 0], [0, 1]]),
             ..IntroPlan::default()
         };
         let mut ff = plain.clone();
         assert!(dress_card(&mut ff, Some(&plan), true));
-        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records), plan.records);
+        assert_eq!(
+            ff.picture.opening.as_ref().and_then(|o| o.records.clone()),
+            plan.records
+        );
         assert_eq!(ff.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("REMATCH"));
         let mut same = plain.clone();
         assert!(!dress_card(&mut same, None, false));

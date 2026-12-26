@@ -136,6 +136,10 @@ pub struct DiveMatch {
     /// The name of the stage it was on; empty in a video of the first Stage Dive.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stage: String,
+    /// Everybody's roster name, side after side (2026-12-25): whose win or loss it is. Empty in a row made before the
+    /// history kept them, until the fight file beside its video tells them ([`History::learn_sides`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sides: Vec<Vec<String>>,
 }
 
 /// A kind of fight as the history has it: the first Stage Dive's squads and pairs were teams too.
@@ -152,9 +156,43 @@ impl DiveMatch {
     pub fn words(&self) -> String {
         match_words(self.kind, &self.heads)
     }
+
+    /// Whether this is the match `other`: a row that does not know everybody is the one of the same kind, numbers and
+    /// stage.
+    fn same(&self, other: &DiveMatch) -> bool {
+        let DiveMatch {
+            kind,
+            heads,
+            stage,
+            sides,
+        } = self;
+        (kind, heads, stage) == (&other.kind, &other.heads, &other.stage)
+            && (sides.is_empty() || other.sides.is_empty() || *sides == other.sides)
+    }
 }
 
 impl FightDetails {
+    /// Whether these are the details of the same fight as `other` ([`DiveMatch::same`] for a Stage Dive's match).
+    fn same(&self, other: &FightDetails) -> bool {
+        let FightDetails {
+            tempo_bpm,
+            theme,
+            handicap,
+            game,
+            dive,
+        } = self;
+        (tempo_bpm, theme, handicap, game) == (&other.tempo_bpm, &other.theme, &other.handicap, &other.game)
+            && match (dive, &other.dive) {
+                (Some(a), Some(b)) => a.same(b),
+                (a, b) => a == b,
+            }
+    }
+
+    /// Whether they are a Stage Dive's that do not say who was in it.
+    fn lack_sides(&self) -> bool {
+        self.dive.as_ref().is_some_and(|dive| dive.sides.is_empty())
+    }
+
     /// The details of fight file `ff`: its tempo, theme, handicap and game, and a Stage Dive's match.
     pub fn of(ff: &FightFile) -> FightDetails {
         FightDetails {
@@ -168,6 +206,7 @@ impl FightDetails {
                     .map(|side| u8::try_from(side.len()).unwrap_or(u8::MAX))
                     .collect(),
                 stage: DiveDraft::of(&ff.dive).stage.name().to_string(),
+                sides: ff.dive.sides.clone(),
             }),
         }
     }
@@ -214,6 +253,22 @@ impl FightRecord {
         self.page().map_or(1, |page| usize::from(page.balls))
     }
 
+    /// Whether `fighter` won it; `None` where it was not in it, or nobody knows who won. In a Stage Dive everybody on the
+    /// winner's side has won and everybody else has lost; a row that does not know everybody ([`DiveMatch::sides`])
+    /// tells it of its pair and its winner.
+    pub fn won(&self, fighter: &str) -> Option<bool> {
+        let winner = self.winner.as_deref()?;
+        let dive = self.details.as_ref().and_then(|d| d.dive.as_ref());
+        let sides = dive.map_or(&[][..], |d| &d.sides);
+        if sides.is_empty() {
+            let there = winner == fighter || self.fighters.iter().any(|f| f == fighter);
+            return there.then_some(winner == fighter);
+        }
+        let on = |side: &Vec<String>| side.iter().any(|f| f == fighter);
+        let won = (sides.iter()).any(|side| side.first().is_some_and(|lead| lead == winner) && on(side));
+        sides.iter().any(on).then_some(won)
+    }
+
     /// Whether this row is the fight `fighters` with `seed` and `details` (made again): the same fighters on the
     /// same sides, the same seed, and the same details where both know them; a row or a fight that knows none is
     /// that fight in its game (a Bar Fight is never a boxing row).
@@ -221,7 +276,7 @@ impl FightRecord {
         self.fighters == *fighters
             && self.seed == Some(seed)
             && match (&self.details, details) {
-                (Some(a), Some(b)) => a == b,
+                (Some(a), Some(b)) => a.same(b),
                 (None, Some(b)) => self.game() == b.game,
                 (_, None) => true,
             }
@@ -260,8 +315,8 @@ impl History {
         if let Some(row) = (self.fights.iter_mut()).find(|row| row.is_fight(&fighters, seed, details.as_ref())) {
             row.made = made;
             row.winner = winner;
-            if row.details.is_none() {
-                row.details = details;
+            if row.details.as_ref().is_none_or(FightDetails::lack_sides) {
+                row.details = details.or(row.details.take());
             }
             return row.id;
         }
@@ -314,6 +369,24 @@ impl History {
             }
             None => false,
         }
+    }
+
+    /// Fills in who was in the Stage Dives made before the history kept it ([`DiveMatch::sides`]), where `told` (what a
+    /// row's own fight file says of it) knows. Whether anything changed.
+    pub fn learn_sides<'a>(&mut self, told: impl Fn(&FightRecord) -> Option<&'a FightDetails>) -> bool {
+        let mut learned = false;
+        for row in &mut self.fights {
+            let Some(details) = &row.details else { continue };
+            if details.lack_sides()
+                && let Some(told) = told(row)
+                && !told.lack_sides()
+                && details.same(told)
+            {
+                row.details = Some(told.clone());
+                learned = true;
+            }
+        }
+        learned
     }
 
     /// Removes a row. False when there is no row `id`.
@@ -380,7 +453,8 @@ impl History {
     }
 
     /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
-    /// record. It is the fighter's, not a game's: its boxing fights and its Bar Fights count together. `this`
+    /// record. It is the fighter's, not a game's: its boxing fights, its Bar Fights and its Stage Dives, on whatever
+    /// side and spot of them ([`FightRecord::won`]), count together. `this`
     /// (fighters, seed, details) is the fight being made, which does not count when it is already a row (the same rule
     /// as `is_rematch`), so making a video again never changes its own card.
     pub fn tally(&self, fighter: &str, this: Option<(&[String; 2], u64, Option<&FightDetails>)>) -> [u32; 2] {
@@ -400,9 +474,8 @@ impl History {
     ) -> [u32; 2] {
         let mut record = [0, 0];
         for row in self.counted(this, waiting) {
-            let Some(winner) = row.winner.as_deref() else { continue };
-            if row.fighters.iter().any(|f| f == fighter) {
-                record[usize::from(winner != fighter)] += 1;
+            if let Some(won) = row.won(fighter) {
+                record[usize::from(!won)] += 1;
             }
         }
         record
@@ -847,6 +920,75 @@ mod tests {
         // a boxing video of the pair makes no Bar Fight a rematch; an earlier Bar Fight does
         assert!(!h.is_rematch_with(&names, 7, Some(&bar), &to_post));
         assert!(h.is_rematch_with(&names, 9, Some(&bar), &to_post));
+    }
+
+    /// A Stage Dive's details of `kind` between `sides`.
+    fn dive(kind: Kind, sides: &[&[&str]]) -> FightDetails {
+        let names = |side: &&[&str]| side.iter().map(|n| n.to_string()).collect();
+        FightDetails {
+            game: Game::StageDive,
+            dive: Some(DiveMatch {
+                kind,
+                heads: sides.iter().map(|s| s.len() as u8).collect(),
+                stage: "The pit".to_string(),
+                sides: sides.iter().map(names).collect(),
+            }),
+            ..details(118.0, "jazz", [1.0, 1.0]).expect("details")
+        }
+    }
+
+    #[test]
+    fn everybody_in_a_stage_dive_wins_or_loses() {
+        let mut h = History::default();
+        let mut made = |pair: [String; 2], seed, details: FightDetails, winner: &str| {
+            let id = h.record_with(pair, seed, Some(details), Some(winner.to_string()), seed);
+            h.set_uploaded(id, true);
+        };
+        // the Tuba's team wins: its mate with it; one on both sides has won; a Free For All has one winner
+        let teams = dive(Kind::Teams, &[&["FLUTE", "OBOE", "HARP"], &["TUBA", "HORN", "HARP"]]);
+        made(pair("FLUTE", "TUBA"), 1, teams, "TUBA");
+        let all = dive(Kind::FreeForAll, &[&["FLUTE"], &["TUBA"], &["OBOE"], &["HORN"]]);
+        made(pair("FLUTE", "TUBA"), 2, all, "OBOE");
+        // three of one instrument are one fighter with one fight
+        made(
+            pair("FLUTE", "TUBA"),
+            3,
+            dive(Kind::Teams, &[&["FLUTE"; 3], &["TUBA"; 3]]),
+            "FLUTE",
+        );
+        let tally = |f: &str| h.tally(f, None);
+        assert_eq!(["FLUTE", "TUBA"].map(tally), [[1, 2], [1, 2]]);
+        assert_eq!(["OBOE", "HORN", "HARP"].map(tally), [[1, 1], [1, 1], [1, 0]]);
+        assert_eq!(tally("CELLO"), [0, 0]);
+    }
+
+    /// A Stage Dive's row made before the history kept everybody's names loads, is still the same fight, and learns them
+    /// from its fight file, or as its video is made again.
+    #[test]
+    fn a_row_from_before_learns_who_was_in_it() {
+        let whole = dive(Kind::Teams, &[&["FLUTE", "OBOE"], &["TUBA", "HORN"]]);
+        let mut h = History::default();
+        let id = h.record_with(pair("FLUTE", "TUBA"), 1, Some(whole.clone()), Some("TUBA".into()), 1);
+        h.set_uploaded(id, true);
+        let text = toml::to_string(&h).unwrap();
+        let sides = "sides = [[\"FLUTE\", \"OBOE\"], [\"TUBA\", \"HORN\"]]\n";
+        assert!(text.contains(sides), "{text}");
+        let before: History = toml::from_str(&text.replace(sides, "")).unwrap();
+        assert!(!toml::to_string(&before).unwrap().contains("sides"));
+        assert_eq!(before.tally("TUBA", None), [1, 0]);
+        assert_eq!(["OBOE", "HORN"].map(|f| before.tally(f, None)), [[0, 0]; 2]);
+        // another match of the same numbers is not it, and a file that does not know them either teaches nothing
+        let mut learned = before.clone();
+        let other = dive(Kind::FreeForAll, &[&["FLUTE"], &["TUBA"], &["OBOE"], &["HORN"]]);
+        assert!(!learned.learn_sides(|_| Some(&other)));
+        let blank = before.fights[0].details.clone().unwrap();
+        assert!(!learned.learn_sides(|_| Some(&blank)) && !learned.learn_sides(|_| None));
+        assert!(learned.learn_sides(|_| Some(&whole)));
+        assert_eq!(learned, h);
+        assert!(!learned.learn_sides(|_| Some(&whole)), "once");
+        let mut again = before;
+        again.record_with(pair("FLUTE", "TUBA"), 1, Some(whole), Some("TUBA".into()), 1);
+        assert_eq!(again, h, "one row, which knows them now");
     }
 
     #[test]

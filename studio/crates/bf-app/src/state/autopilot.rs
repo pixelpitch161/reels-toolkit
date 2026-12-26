@@ -1019,7 +1019,7 @@ impl AppState {
             }
             self.autopilot.cards_asked.insert(key);
             let show = draft.show.unwrap_or_else(|| ShowChoices::of(&self.vm.settings));
-            let intro = self.intro_plan(show.intro, &draft.fighters, None);
+            let intro = self.intro_plan(show.intro, &draft.everyone_in(draft.game), None);
             fx.push(Effect::Send(Command::PlanCard {
                 key,
                 rematch: rematch && show.rematch_text,

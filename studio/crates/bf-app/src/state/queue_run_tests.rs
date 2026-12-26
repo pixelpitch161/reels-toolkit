@@ -1520,6 +1520,62 @@ fn a_free_for_all_won_on_side_two_or_more_records_its_winner() {
     );
 }
 
+/// Everybody in a Stage Dive has a record on its card, and gets a win or a loss from it: its own job's fight file has
+/// one for each of them, side after side, and a row made before the history kept their names learns them from the fight
+/// file beside its video.
+#[test]
+fn a_stage_dives_card_counts_everybody() {
+    use bf_core::fightfile::{FightFile, Opening};
+    let mut s = ready();
+    let mut ff = FightFile::parse(include_str!("../../../../fights/dive/free_for_all.toml")).unwrap();
+    ff.picture.opening = Some(Opening::default());
+    let everyone = ff.dive.sides.concat();
+    assert_eq!(everyone, ["FLUTE", "TRUMPET", "VIOLIN", "TUBA"]);
+    let queued = |seed: u64| JobSpec {
+        fighters: Some(["FLUTE".to_string(), "TRUMPET".to_string()]),
+        fight_toml: ff.to_toml(),
+        seed,
+        facts: Some(crate::model::history::VideoFacts::default()),
+        ..spec("Flute vs Trumpet")
+    };
+    let records = |s: &AppState, seed: u64| {
+        let made = FightFile::parse(&s.job_fight_toml(&queued(seed))).expect("the job's fight file");
+        made.picture.opening.expect("the opening").records
+    };
+    assert_eq!(records(&s, 526), Some(vec![[0, 0]; 4]), "everybody is new");
+    // the Tuba, on the fourth side, wins the first
+    s.apply(Event::Enqueued { spec: queued(526) });
+    s.apply(job(1, done_at(Some(3), 100)));
+    let after = Some(vec![[0, 1], [0, 1], [0, 1], [1, 0]]);
+    assert_eq!(records(&s, 527), after);
+    assert_eq!(records(&s, 526), Some(vec![[0, 0]; 4]), "not on its own card");
+    // as a history from before has it: nobody knows the Violin was in it
+    let row = &mut s.vm.history.fights[0];
+    row.uploaded = true;
+    let details = row.details.clone().expect("the details");
+    row.details.as_mut().unwrap().dive.as_mut().unwrap().sides.clear();
+    let folder = row.video.as_ref().and_then(|v| v.folder.clone()).expect("its folder");
+    assert_eq!(records(&s, 527), Some(vec![[0, 1], [0, 1], [0, 0], [1, 0]]));
+    let mut entry = crate::seam::sample::library().remove(0).0;
+    entry.folder = folder;
+    entry.fight = Some(crate::model::library::FolderFight {
+        fighters: ["FLUTE".to_string(), "TRUMPET".to_string()],
+        details,
+        page: None,
+        venue: "original".to_string(),
+        mood: None,
+    });
+    let scanned = |entry| Event::Library {
+        root: root(),
+        entries: vec![entry],
+        problem: None,
+    };
+    let saved = |fx: &[Effect]| fx.iter().any(|e| matches!(e, Effect::SaveHistory(_)));
+    assert!(saved(&s.apply(scanned(entry.clone()))));
+    assert_eq!(records(&s, 527), after);
+    assert!(!saved(&s.apply(scanned(entry))), "nothing more to learn");
+}
+
 #[test]
 fn rendering_the_same_fight_again_keeps_one_row() {
     let mut s = rendering_with_fighters();
@@ -1730,7 +1786,11 @@ fn a_starting_video_takes_its_opening_from_the_settings_and_the_history() {
     let o = made.picture.opening.expect("the opening");
     assert!(o.together && o.question);
     assert!(o.teams.is_some());
-    assert_eq!(o.records, Some([[0, 1], [0, 0]]), "this fight is not on its own card");
+    assert_eq!(
+        o.records,
+        Some(vec![[0, 1], [0, 0]]),
+        "this fight is not on its own card"
+    );
     assert_eq!(made.picture.middle, None, "its own row is no rematch");
     // the switches as they stand when it starts
     s.vm.settings.intro = crate::model::IntroCard {
@@ -1845,7 +1905,7 @@ fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
     let o = made.picture.opening.expect("the opening");
     assert_eq!(
         o.records,
-        Some([[1, 0], [0, 1]]),
+        Some(vec![[1, 0], [0, 1]]),
         "the first video's result is on the card"
     );
     assert!(made.picture.middle.is_some(), "and the second is a rematch of it");
@@ -1858,6 +1918,6 @@ fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
     let made = FightFile::parse(&s.job_fight_toml(&second)).expect("the second job's fight file");
     assert_eq!(
         made.picture.opening.expect("the opening").records,
-        Some([[0, 0], [0, 0]])
+        Some(vec![[0, 0], [0, 0]])
     );
 }
