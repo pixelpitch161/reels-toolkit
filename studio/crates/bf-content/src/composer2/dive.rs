@@ -24,7 +24,7 @@ use bf_core::harmony::Harmony;
 use bf_dive::clock::VICTORY;
 use bf_sound::music::MusicCtx;
 use bf_sound::music::bar::SEAM_IN;
-use bf_sound::music::dive::{DiveScore, DiveTurn};
+use bf_sound::music::dive::{DiveScore, DiveTurn, HUSH, Walk};
 use bf_sound::music::written::{Written, WrittenNote, WrittenPart};
 use bf_sound::voice::engine2::play::Play;
 
@@ -250,6 +250,17 @@ fn write_fight(
             }
         }
         out.push(notes);
+    }
+    // where the band holds its breath before a hit, its fighter does too: no pickup, and nothing rings on
+    for (turn, _) in turns.iter().zip(score.walks()).filter(|(_, w)| *w == Walk::Hushes) {
+        let to = turn.bar as i64 * 16;
+        let from = to - (HUSH * 4.0) as i64;
+        for notes in &mut out {
+            notes.retain(|n| !(from..to).contains(&n.slot) || matches!(n.role, Role::Step | Role::Lead));
+            for n in notes.iter_mut().filter(|n| n.slot < from) {
+                n.len = n.len.min((from - n.slot).max(1));
+            }
+        }
     }
     // what plays on under the next fighter's walk does not grind with it
     for i in 1..out.len() {

@@ -615,12 +615,12 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
                 .any(|h| (h - t).abs() < 1e-3)
         };
         let booms = |t: f64| score.booms.iter().any(|b| (b.0 - t).abs() < 1e-3);
-        assert!(score.stops().len() <= dive::STOPS);
+        assert!(score.stops().len() + score.hushes().len() <= dive::STOPS);
         for (turn, walk) in (score.turns.iter().zip(score.walks()))
             .filter(|(t, _)| t.force >= Force::Strong && score.big_beat(t) <= score.ko)
         {
             specials += 1;
-            stopped += usize::from(walk == Walk::Stops);
+            stopped += usize::from(matches!(walk, Walk::Stops | Walk::Hushes));
             let (from, big) = (score.start(turn), score.big_beat(turn));
             for (name, kind) in bed.layer_kinds() {
                 for (t, notes) in onsets(&mix, name, from + push, big - push) {
@@ -628,6 +628,7 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
                         Walk::PlaysOn => true,
                         Walk::Thins => matches!(kind, LayerKind::Drums | LayerKind::Perc | LayerKind::Bass),
                         Walk::Stops => name == "drums" && notes == HAT,
+                        Walk::Hushes => t < big - beat + 1e-3 || (name == "drums" && notes == HAT),
                     };
                     assert!(
                         counts || hit_at(t) || booms(t),

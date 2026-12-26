@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
 use crate::music::bar::{BarScore, SEAM_IN};
-use crate::music::dive::{DiveScore, DiveTurn, Force, TAPE_STOP, Walk, fits_tape_stop};
+use crate::music::dive::{DiveScore, DiveTurn, Force, HUSH, Hush, TAPE_STOP, Walk, fits_tape_stop};
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
@@ -861,6 +861,18 @@ impl LayeredBed {
         Ok(())
     }
 
+    /// The one small sound in the silence before the hit of `turn`: what keeps time in this band, once, on the half beat.
+    fn play_tink(&self, ctx: &MusicCtx, mix: &mut Mix, score: &DiveScore, turn: &DiveTurn) -> Played {
+        let Some((i, hat)) = self.hat_layer() else {
+            return Ok(());
+        };
+        let t = score.big_beat(turn) - score.beat() * HUSH / 2.0;
+        if t < score.ko - 1e-6 {
+            self.play_note(ctx, mix, i, (t, hat, ctx.show.grid.s16, 0.5), None)?;
+        }
+        Ok(())
+    }
+
     /// The band strikes at `t` as hard as `blow` says ([`Blow`]), exactly on time: a kick and a snare (a clap, or the
     /// chord, in a band without a kit), and for the harder ones its layers' band hits and its lowest notes.
     fn play_blow(&self, ctx: &MusicCtx, mix: &mut Mix, t: f64, blow: Blow) -> Played {
@@ -1065,8 +1077,10 @@ impl Bed for LayeredBed {
             self.play_dive_bar(ctx, mix, bar, Section::Fight, [&still, &thin], ko)?;
         }
         for (turn, walk) in score.turns.iter().zip(score.walks()) {
-            if walk == Walk::Stops {
-                self.play_count(ctx, mix, score, turn)?;
+            match walk {
+                Walk::Stops => self.play_count(ctx, mix, score, turn)?,
+                Walk::Hushes if turn.hush == Hush::Tink => self.play_tink(ctx, mix, score, turn)?,
+                _ => {}
             }
             for (t, blow) in blows(score, turn) {
                 self.play_blow(ctx, mix, t, blow)?;

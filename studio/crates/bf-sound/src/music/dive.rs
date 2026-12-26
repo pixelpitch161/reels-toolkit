@@ -61,7 +61,25 @@ pub enum Walk {
     Thins,
     /// It stops, and only the hi-hat counts.
     Stops,
+    /// It plays on, and then holds its breath for the last beat before the hit ([`Hush`]).
+    Hushes,
 }
+
+/// A special that is told by a moment of silence: the beat before its hit. It comes out of the same few stops as every
+/// other one ([`STOPS`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hush {
+    /// None.
+    #[default]
+    No,
+    /// Nothing is heard at all.
+    Silent,
+    /// One small tink in the middle of it.
+    Tink,
+}
+
+/// How long a [`Hush`] is, beats.
+pub const HUSH: f64 = 1.0;
 
 /// How often in a match the band stops for a walk at the most, and how many bars lie between two at the least.
 pub const STOPS: usize = 3;
@@ -80,6 +98,8 @@ pub struct DiveTurn {
     pub voice: u8,
     /// What it brings on the big beat.
     pub force: Force,
+    /// Whether its hit falls out of a silence.
+    pub hush: Hush,
     /// When each step of its fighter lands, in order (after the hit too, for one that runs on).
     pub steps: Vec<f64>,
     /// When its hits land, in order, one entry a moment: those that build up to the big beat, the big beat's own, and
@@ -150,16 +170,29 @@ impl DiveScore {
         self.big_beat(t) - WALK * self.beat()
     }
 
-    /// What the band does under the walk of each of the turns: it only ever gives way to an LV3 or a LOW.
+    /// What the band does under the walk of each of the turns: it only ever gives way to an LV3 or a LOW. Those that are
+    /// told by a silence come first; the others get what is left of the stops.
     pub fn walks(&self) -> Vec<Walk> {
-        let (mut stops, mut stopped, mut gave) = (0, None, None);
         let far = |last: Option<usize>, bar: usize, apart: usize| last.is_none_or(|b| bar >= b + apart);
+        let mut hushed: Vec<usize> = Vec::new();
+        for t in self.turns.iter().filter(|t| t.force == Force::Hard && t.hush != Hush::No) {
+            if hushed.len() < STOPS && far(hushed.last().copied(), t.bar, THINS_APART) {
+                hushed.push(t.bar);
+            }
+        }
+        let (mut stops, mut stopped, mut gave) = (hushed.len(), None, None);
         self.turns
             .iter()
             .map(|t| {
                 if t.force < Force::Hard {
                     Walk::PlaysOn
-                } else if stops < STOPS && far(stopped, t.bar, STOPS_APART) {
+                } else if hushed.contains(&t.bar) {
+                    (stopped, gave) = (Some(t.bar), Some(t.bar));
+                    Walk::Hushes
+                } else if stops < STOPS
+                    && far(stopped, t.bar, STOPS_APART)
+                    && hushed.iter().all(|h| h.abs_diff(t.bar) >= STOPS_APART)
+                {
                     stops += 1;
                     (stopped, gave) = (Some(t.bar), Some(t.bar));
                     Walk::Stops
@@ -173,30 +206,36 @@ impl DiveScore {
             .collect()
     }
 
-    /// The walks under which the band does `what`, from the start of each turn to its hit.
-    fn under(&self, what: Walk) -> Vec<(f64, f64)> {
+    /// The walks under which the band does `what`, from `from` of each turn to its hit.
+    fn under(&self, what: Walk, from: impl Fn(&DiveTurn) -> f64) -> Vec<(f64, f64)> {
         let turns = self.turns.iter().zip(self.walks());
         turns
             .filter(|(_, w)| *w == what)
-            .map(|(t, _)| (self.start(t), self.big_beat(t)))
+            .map(|(t, _)| (from(t), self.big_beat(t)))
             .collect()
     }
 
     /// Where the band stops for a special, from the start of its turn to its hit.
     pub fn stops(&self) -> Vec<(f64, f64)> {
-        self.under(Walk::Stops)
+        self.under(Walk::Stops, |t| self.start(t))
+    }
+
+    /// Where it holds its breath before a special's hit.
+    pub fn hushes(&self) -> Vec<(f64, f64)> {
+        self.under(Walk::Hushes, |t| self.big_beat(t) - HUSH * self.beat())
     }
 
     /// Where only the band's drums and bass play, from the start of a special's turn to its hit.
     pub fn thins(&self) -> Vec<(f64, f64)> {
-        self.under(Walk::Thins)
+        self.under(Walk::Thins, |t| self.start(t))
     }
 
-    /// Everywhere the band's groove is still before the last knock-out: the [`DiveScore::stops`], and the beat somebody
-    /// goes out on, from the sixteenth after it.
+    /// Everywhere the band's groove is still before the last knock-out: the [`DiveScore::stops`] and the
+    /// [`DiveScore::hushes`], and the beat somebody goes out on, from the sixteenth after it.
     pub fn rests(&self) -> Vec<(f64, f64)> {
         let beat = self.beat();
         let mut rests = self.stops();
+        rests.extend(self.hushes());
         rests.extend(self.falls.iter().map(|f| (f.t + beat / 4.0, f.t + beat)));
         rests
     }
@@ -416,5 +455,31 @@ mod tests {
         let thins: Vec<f64> = hard.thins().iter().map(|s| s.1 / hard.bar).collect();
         assert_eq!(thins, [5.0, 13.0, 21.0, 25.0, 29.0]);
         assert_eq!(hard.rests(), hard.stops());
+    }
+
+    /// A special that falls out of a silence gets it, for one beat, wherever it is in the match, and it is one of the few
+    /// stops there are.
+    #[test]
+    fn a_hush_is_one_of_the_few_stops() {
+        let mut m = DiveScore {
+            bar: 2.0,
+            turns: (1..31)
+                .map(|bar| DiveTurn {
+                    bar,
+                    force: Force::Hard,
+                    ..DiveTurn::default()
+                })
+                .collect(),
+            ..DiveScore::default()
+        };
+        m.turns[3].hush = Hush::Silent;
+        m.turns[4].hush = Hush::Tink;
+        m.turns[19].hush = Hush::Tink;
+        assert_eq!(m.hushes(), [(7.5, 8.0), (39.5, 40.0)]);
+        assert_eq!(m.stops(), [(22.5, 24.0)]);
+        assert_eq!(m.rests().len(), STOPS);
+        assert_eq!(m.walks()[4], Walk::PlaysOn);
+        m.turns[3].force = Force::Strong;
+        assert_eq!(m.hushes(), [(9.5, 10.0), (39.5, 40.0)]);
     }
 }
