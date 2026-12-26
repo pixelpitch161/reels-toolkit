@@ -81,12 +81,13 @@ impl Fight {
             space = [0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
             last = last.max(lands + space * n as f64);
         }
-        // (nor does anybody set out while the move before still has the whole stage)
+        // (nor does anybody set out while the move before still has the whole stage, if there is time enough to wait)
         let held = if self.is_real() { self.now.held } else { 0.0 };
         if held + 0.4 > last - space * (n - 1) as f64 {
             let fits = |space: &f64| held + space * n as f64 <= last + 1e-6;
             space = [space, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
-            last = last.max(held + space * n as f64);
+            let latest = last.max(t - lead.max(0.875) - 0.125);
+            last = last.max(held + space * n as f64).min(latest);
         }
         (self.now.walks, self.now.halted) = (Some(me as u8), false);
         for (i, q) in path.into_iter().enumerate() {
@@ -144,12 +145,15 @@ mod tests {
     use crate::fighters::testing::*;
     use crate::record::{How, What};
 
-    /// When everybody took a step, in beats from the first turn's big one.
-    fn steps(held: f64, path: &[(i8, i8)]) -> Vec<f64> {
+    /// When everybody took a step, in beats from the first turn's big one, with a move that begins `lead` beats before its hit.
+    fn steps(held: f64, path: &[(i8, i8)], lead: f64) -> Vec<f64> {
         let mut fight = on_stage(&[("TUBA", (0, 0)), ("FLUTE", (6, 6))]);
         let one = fight.tape.as_ref().unwrap().beat();
         fight.holds(held);
-        walks(&mut fight, 1, path);
+        fight.now.sn += 1;
+        fight.now.hit += 4.0;
+        let path = path.iter().map(|&(c, r)| q(&fight, c, r)).collect();
+        fight.walk(1, path, lead, None);
         let all = log(&fight).iter();
         let steps = all.filter(|e| matches!(e.what, What::Move { how: How::Step, .. }));
         steps.map(|e| e.beat - one).collect()
@@ -158,9 +162,14 @@ mod tests {
     #[test]
     fn who_comes_next_waits_until_the_stage_is_free() {
         let far = [(5, 5), (4, 4), (3, 3)];
-        assert_eq!(steps(0.0, &far), [1.0, 2.0, 3.0]);
-        assert_eq!(steps(1.5, &far), [2.0, 2.5, 3.0]);
-        assert_eq!(steps(2.0, &far), [2.5, 2.75, 3.0]);
-        assert_eq!(steps(2.0, &far[..1]), [3.0], "that is early enough");
+        assert_eq!(steps(0.0, &far, 0.0), [1.0, 2.0, 3.0]);
+        assert_eq!(steps(1.5, &far, 0.0), [2.0, 2.5, 3.0]);
+        assert_eq!(steps(2.0, &far, 0.0), [2.5, 2.75, 3.0]);
+        assert_eq!(steps(2.0, &far[..1], 0.0), [3.0], "that is early enough");
+        assert_eq!(
+            steps(1.75, &far, 2.0),
+            [1.625, 1.75, 1.875],
+            "a move that begins early does not wait"
+        );
     }
 }
