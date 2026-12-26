@@ -1660,7 +1660,11 @@ fn loose(d: f64) -> u32 {
 /// Where the splinter `i` of the paused burst hangs.
 fn splinter_at(you: &You, i: u32) -> P {
     let a = -PI / 2.0 + TAU * f64::from(i) / 10.0 + 0.3;
-    polar((you.at.0, you.at.1 - HANGS), a, if i % 2 == 0 { 1.75 } else { 1.4 })
+    polar(
+        (you.at.0, you.at.1 - HANGS),
+        a,
+        if i.is_multiple_of(2) { 1.75 } else { 1.4 },
+    )
 }
 
 /// You burst in the very moment: so it is the burst that is paused, ten splinters in a ring round nothing; until somebody takes

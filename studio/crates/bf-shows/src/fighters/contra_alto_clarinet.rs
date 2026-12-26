@@ -159,7 +159,7 @@ const INKED: f64 = 0.07;
 fn elsewhere(s: &Strike, p: &Prey, mid: P, half: P) -> f64 {
     const MAT: f64 = 1.45;
     let mid = (p.c.0 + mid.0, p.c.1 + mid.1);
-    let over = |a: f64, b: f64, half: f64| (half + MAT - (a - b).abs()).max(0.0).min(2.0 * MAT);
+    let over = |a: f64, b: f64, half: f64| (half + MAT - (a - b).abs()).clamp(0.0, 2.0 * MAT);
     (s.foes.iter().chain(&s.mates))
         .filter(|f| Some(f.ball) != p.ball)
         .map(|f| over(f.at.0, mid.0, half.0) * over(f.at.1, mid.1, half.1))
@@ -1136,7 +1136,7 @@ fn the_washing(fx: &mut Fx, s: &Strike, p: &Prey) {
         -d
     };
     let alone = p.alone(b);
-    let pegged = p.plays(b) && b >= ON && b < LETS_GO;
+    let pegged = p.plays(b) && (ON..LETS_GO).contains(&b);
     // the line: slack; pulled down to its scruff; and up it snaps
     let twang = s.since(0.0) / s.beat;
     let snaps = ei(s.on(-0.07, 0.0));
@@ -1235,7 +1235,7 @@ fn the_washing(fx: &mut Fx, s: &Strike, p: &Prey) {
             way: PI / 2.0,
             ..Pose::REST
         };
-        p.act(fx, pose, Some(eyes).filter(|_| in_leg < 0.5 && b > RISES + 0.6));
+        p.act(fx, pose, (in_leg < 0.5 && b > RISES + 0.6).then_some(eyes));
         if pegged {
             // a corner of its skin in the paperclip
             let tip = along(hook, at, 0.5);
@@ -1273,7 +1273,7 @@ fn the_washing(fx: &mut Fx, s: &Strike, p: &Prey) {
     }
     if up_ >= 1.0 {
         // (so fast that one sees it twice)
-        if breaks && twang >= 0.0 && twang < 0.9 {
+        if breaks && (0.0..0.9).contains(&twang) {
             for (ago, a) in [(0.14, 0.3), (0.07, 0.55)] {
                 let was = Rope {
                     whips: whips(twang - ago) * if twang < ago { 1.0 - 4.0 * (ago - twang) } else { 1.0 },
@@ -2114,6 +2114,7 @@ fn box_front(fx: &mut Fx, at: P, k: f64) {
 }
 
 /// The new ball: small, shiny, and at home at once: it leans back.
+#[allow(clippy::too_many_arguments)] // where it is, how big, and how it looks
 fn new_one(fx: &mut Fx, s: &Strike, p: &Prey, at: P, h: f64, r: f64, look: P, open: f64) {
     if r < 0.06 {
         return;
@@ -2233,11 +2234,10 @@ fn pink_slip(fx: &mut Fx, s: &Strike) {
         p.act(
             fx,
             body,
-            Some(Eyes {
+            (b > -3.0).then(|| Eyes {
                 wide,
                 ..p.eyes(look, open)
-            })
-            .filter(|_| b > -3.0),
+            }),
         );
         if boxed {
             box_front(fx, floor, BOX);
@@ -2804,7 +2804,7 @@ fn desk_toy(fx: &mut Fx, s: &Strike) {
             wide: if flies || (b > -0.5 && b < 0.2) { 1.3 } else { 1.1 },
             ..p.eyes(look, 1.0)
         };
-        let e = Some(e).filter(|_| b > -2.6 && b < 3.95);
+        let e = (b > -2.6 && b < 3.95).then_some(e);
         p.act(
             fx,
             Pose {

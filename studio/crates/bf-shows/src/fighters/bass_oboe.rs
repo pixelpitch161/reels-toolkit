@@ -1048,7 +1048,7 @@ impl Lantern {
         let low = 1.0 - 0.34 * self.bag - 0.36 * self.flop;
         (
             x * wide + 0.14 * self.side * self.bag * high,
-            p.1 * low - 0.26 * self.dent * self.side * p.0.max(-1.2).min(1.2) * high * 0.5,
+            p.1 * low - 0.26 * self.dent * self.side * p.0.clamp(-1.2, 1.2) * high * 0.5,
         )
     }
 

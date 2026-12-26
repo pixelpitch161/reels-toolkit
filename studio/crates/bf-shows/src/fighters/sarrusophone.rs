@@ -774,7 +774,7 @@ fn strikes(fx: &mut Fx, s: &Strike, hit: &Hit, at: impl Fn(&Blow) -> P) {
 fn chomp(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     no_arm(fx, s, -3.6);
-    if s.nth % 3 > 0 && s.b > -1.6 {
+    if !s.nth.is_multiple_of(3) && s.b > -1.6 {
         // (it stands so near that the ring would lie across its face)
         fx.no_ring();
     }
@@ -1312,7 +1312,7 @@ fn put_together(fx: &mut Fx, s: &Strike, you: &You) {
             } else if s.b < 2.3 {
                 (0.0, 0.0)
             } else {
-                (-1.0 * dir, -0.1)
+                (-dir, -0.1)
             };
             eyes.open = 1.0 - bump(s.on(2.5, 2.65));
             flat = 0.2 * fade(s.since(clacks[1]), 0.25) + 0.12 * fade(s.since(clacks[2]), 0.2);

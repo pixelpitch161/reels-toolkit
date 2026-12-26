@@ -1285,43 +1285,43 @@ fn under_the_bed(fx: &mut Fx, s: &Strike, y: &You) {
         ..Pose::REST
     };
     let mut cap = Cap::on(if half > 0.5 { -d } else { d }, b);
-    if let Some(body) = plays(fx, s, y, 0.25, pose) {
-        if b > -3.6 {
-            if cold > 0.0 {
-                let mut t = Tool::new(Place::facing(body.at, 0.0));
-                t.dot((0.0, 0.0), 1.02 * body.r, COLD).flat().glass(0.6 * cold);
-                fx.tool(t);
-            }
-            let (look, open, wide) = match b {
-                b if b < -1.5 => ((-0.9 * d, 0.0), 1.0, 1.0),
-                b if b < -0.8 => ((0.9 * d, 0.0), 1.0, 1.0),
-                b if b < -0.05 => ((0.0, -1.0), 1.0, 1.05),
-                b if b < 1.2 => ((0.0, -1.0), 1.0, 1.25),
-                b if b < 1.5 => ((-d, -0.8), 1.0, 1.0),
-                b if b < 1.75 => ((-d, -0.2), 1.0, 1.3),
-                b if b < 2.0 => ((0.0, 1.0), 1.0, 1.3),
-                b if b < 3.05 => ((d, 0.0), 1.0, 1.3),
-                b if b < 3.5 => ((d, 0.0), 0.6, 1.0),
-                _ => ((0.0, 0.0), 0.55, 1.0),
-            };
-            lids(fx, body, mix(y.lid, hex(0x24508c), 0.6 * cold), open, look, wide);
-            cap.k = pop(s.on(-3.6, -3.3)) * (1.0 - s.on(4.0, 4.3));
-            cap.puff = match b {
-                b if b < 1.5 => 0.1,
-                b if b < 2.6 => 1.0,
-                _ => 0.0,
-            };
-            // (pushed up by eyes as big as that)
-            let up_ = 0.55 * (wide - 1.0) * body.r;
-            let (x, y) = (body.at.0 + up_ * sin(body.roll), body.at.1 - up_ * cos(body.roll));
-            cap.draw(
-                fx,
-                Body {
-                    at: (x, y, body.at.2),
-                    ..body
-                },
-            );
+    if let Some(body) = plays(fx, s, y, 0.25, pose)
+        && b > -3.6
+    {
+        if cold > 0.0 {
+            let mut t = Tool::new(Place::facing(body.at, 0.0));
+            t.dot((0.0, 0.0), 1.02 * body.r, COLD).flat().glass(0.6 * cold);
+            fx.tool(t);
         }
+        let (look, open, wide) = match b {
+            b if b < -1.5 => ((-0.9 * d, 0.0), 1.0, 1.0),
+            b if b < -0.8 => ((0.9 * d, 0.0), 1.0, 1.0),
+            b if b < -0.05 => ((0.0, -1.0), 1.0, 1.05),
+            b if b < 1.2 => ((0.0, -1.0), 1.0, 1.25),
+            b if b < 1.5 => ((-d, -0.8), 1.0, 1.0),
+            b if b < 1.75 => ((-d, -0.2), 1.0, 1.3),
+            b if b < 2.0 => ((0.0, 1.0), 1.0, 1.3),
+            b if b < 3.05 => ((d, 0.0), 1.0, 1.3),
+            b if b < 3.5 => ((d, 0.0), 0.6, 1.0),
+            _ => ((0.0, 0.0), 0.55, 1.0),
+        };
+        lids(fx, body, mix(y.lid, hex(0x24508c), 0.6 * cold), open, look, wide);
+        cap.k = pop(s.on(-3.6, -3.3)) * (1.0 - s.on(4.0, 4.3));
+        cap.puff = match b {
+            b if b < 1.5 => 0.1,
+            b if b < 2.6 => 1.0,
+            _ => 0.0,
+        };
+        // (pushed up by eyes as big as that)
+        let up_ = 0.55 * (wide - 1.0) * body.r;
+        let (x, y) = (body.at.0 + up_ * sin(body.roll), body.at.1 - up_ * cos(body.roll));
+        cap.draw(
+            fx,
+            Body {
+                at: (x, y, body.at.2),
+                ..body
+            },
+        );
     }
     if b >= jumps {
         beast.draw(fx, s.t);
@@ -1474,7 +1474,7 @@ impl Sheep {
         let mut t = Tool::new(place);
         let f = self.fat;
         for (i, x) in [-0.74, 0.44, -0.36, 0.8].into_iter().enumerate() {
-            let swing = sin(TAU * (self.gait + 0.5 * f64::from(i as u32 % 3 == 0)));
+            let swing = sin(TAU * (self.gait + 0.5 * f64::from((i as u32).is_multiple_of(3))));
             let steps = f64::from(self.gait != 0.0) * swing;
             let stands = (x * f + 0.3 * steps, -SHEEP_FOOT + 0.16 * steps.max(0.0));
             let flung = (x * f + 0.75 * x.signum(), -0.98 - 0.1 * f64::from(i as u32));

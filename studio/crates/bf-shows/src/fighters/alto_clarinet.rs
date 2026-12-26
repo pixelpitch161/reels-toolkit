@@ -39,7 +39,6 @@ pub const SHOW: Show = Show {
         .cold()
         .hit(Hit { star: 0.0, ..Hit::FULL }),
     wears: Some(falls_apart),
-    ..Show::STUB
 };
 
 // ---- what all its chairs are made of
@@ -498,8 +497,8 @@ fn polite(fx: &mut Fx, s: &Strike, you: &You) {
         chair.neck = lerp(chair.neck, -0.3, sits) + 0.3 * gives;
         chair.nod = lerp(chair.nod, -0.15, sits);
         chair.sits = sits;
-        for i in 0..4 {
-            chair.feet[i] = along(chair.feet[i], CROSSED[i], eio(sits));
+        for (foot, &crossed) in chair.feet.iter_mut().zip(&CROSSED) {
+            *foot = along(*foot, crossed, eio(sits));
         }
         // (the upper foot rocks, very content)
         chair.feet[0].1 += 0.2 * sin(TAU * b) * s.on(lands + 0.3, lands + 0.6);
@@ -1421,7 +1420,7 @@ fn boards(fx: &mut Fx, foot: P, d: f64, u: f64, k: f64, tips: f64) {
     let to = [(-2.5, 0.75), (2.5, 0.3), (0.7, -2.1), (2.0, -1.4)];
     let turn = [1.25, -1.9, 0.3, 0.8];
     let at = |p: P| (foot.0 + d * p.0, foot.1 + p.1);
-    let back = at((-1.0 * v, lerp(-TALL, -0.9, v) - up_));
+    let back = at((-v, lerp(-TALL, -0.9, v) - up_));
     let on = Place::facing(up(back, LOW - 0.1), d * lerp(tips, -1.0, v)).scaled(k, k);
     ladder(fx, on);
     let seat = at((lerp(0.0, -0.3, v), lerp(-TALL, 0.35, ei(u))));

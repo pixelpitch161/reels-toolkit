@@ -1602,7 +1602,7 @@ fn pieces() -> Vec<[P; 4]> {
         polar(
             (0.0, 0.0),
             angle((0.0, 0.0), rim[i % n]),
-            if i % 2 == 0 { 1.18 } else { 1.42 },
+            if i.is_multiple_of(2) { 1.18 } else { 1.42 },
         )
     };
     (0..n)

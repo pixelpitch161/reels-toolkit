@@ -1281,8 +1281,8 @@ fn dolls(fx: &mut Fx, s: &Strike) {
         let shut = SHUTS[1..].iter().filter(|&&t| b >= t).count();
         let now = if there { open.min(4 - shut) } else { 0 };
         if there {
-            for i in 0..now {
-                let k = DOLLS[i] * if i == 0 { left } else { 1.0 };
+            for (i, size) in DOLLS.iter().enumerate().take(now) {
+                let k = size * if i == 0 { left } else { 1.0 };
                 half(
                     fx,
                     up(over(i), MID - 0.6 + 0.05 * i as f64),
@@ -2219,12 +2219,11 @@ fn comes_down(fx: &mut Fx, s: &Strike, you: &You, place: Place) {
     let turned = if s.b < 1.5 { 1.0 } else { -1.0 };
     let place = Place { at, ..place }.scaled(turned * left, left);
     let mut t = Tool::new(place);
-    for i in 0..4 {
+    for (i, &(x, _)) in LEGS.iter().enumerate() {
         let a = TAU * (3.5 * goes) + if i == 0 || i == 3 { 0.0 } else { PI };
         let walks = f64::from(goes > 0.0 && goes < 1.0);
         leg(&mut t, i, 0.4 * sin(a) * walks, 0.3 * cos(a).max(0.0) * walks);
         // where they broke off
-        let x = LEGS[i].0;
         t.slab(
             &[
                 (x - 0.24, -0.75),
@@ -2789,7 +2788,7 @@ impl Hunt {
             if on > far - 0.4 {
                 break;
             }
-            let side = if i % 3 == 0 { -1.0 } else { 1.0 } * if i % 2 == 0 { 1.0 } else { -1.0 };
+            let side = if i.is_multiple_of(3) { -1.0 } else { 1.0 } * if i.is_multiple_of(2) { 1.0 } else { -1.0 };
             self.add(off(q, a, on, side * (0.06 + 0.2 * rnd(self.seed, 2 * i + 1))), true);
         }
         self.add(p, true);
