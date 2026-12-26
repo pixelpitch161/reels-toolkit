@@ -380,34 +380,25 @@ fn comes_down(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-/// The Alto dusts the empty seat at `at` with a white cloth, twice there and back, from beat `from`.
+/// The Alto dusts the empty seat at `at` with a feather duster, twice there and back, from beat `from`.
 fn wipes(fx: &mut Fx, at: (f64, f64), high: f64, b: f64, from: f64) {
     let u = seg(b, from - 0.12, from + 0.36);
     if u <= 0.0 || u >= 1.0 {
         return;
     }
     let side = wave(2.0 * u);
-    let flap = 5.0 * wave(5.0 * u);
-    let here = (at.0 + 30.0 * side, at.1 + 34.0, high - 6.0 + 8.0 * side.abs());
-    let mut t = Tool::sized(Place::facing(here, 0.3 * side), 1.25 * bump(u).powf(0.3));
-    t.slab(
-        &[
-            (-17.0, -10.0 + flap),
-            (-3.0, -14.0),
-            (15.0, -11.0 - flap),
-            (18.0, 9.0),
-            (3.0, 13.0 + flap),
-            (-15.0, 10.0),
-        ],
-        [250.0, 250.0, 255.0],
-    )
-    .taper(
-        &[(-10.0, 4.0), (0.0, -2.0), (10.0, 3.0)],
-        1.6,
-        1.6,
-        [180.0, 190.0, 214.0],
-    )
-    .flat();
+    let here = (at.0 + 30.0 * side, at.1 + 34.0, high + 8.0 * side.abs());
+    let mut t = Tool::sized(Place::facing(here, -0.5 * side), 1.15 * bump(u).powf(0.3));
+    // a wooden stick, and a fat tuft of feathers that drags behind
+    t.rod((0.0, 14.0), (0.0, 62.0), 5.0, POLE_WOOD)
+        .dot((0.0, 64.0), 7.0, THRONE_GOLD);
+    for (i, a) in [-1.15, 1.15, -0.6, 0.6, 0.0].into_iter().enumerate() {
+        let a = a - 0.5 * side + 0.08 * wave(4.0 * u + 0.3 * i as f64);
+        let tip = |r: f64| (r * dmath::sin(a), 14.0 - r * dmath::cos(a));
+        t.taper(&[tip(0.0), tip(20.0), tip(34.0)], 4.0, 9.0, FEATHERS)
+            .taper(&[tip(12.0), tip(32.0)], 1.8, 1.8, mix(FEATHERS, WHITE, 0.65))
+            .flat();
+    }
     fx.tool(t);
     fx.puff(
         (here.0 - 26.0 * side, here.1, here.2 + 8.0),
@@ -515,22 +506,36 @@ fn looks(b: f64, l: f64, r: f64, z: f64) -> Body {
     let to = right - left;
     Body {
         by: (
-            26.0 * to,
+            30.0 * to,
             8.0 * steps,
             5.0 * hop(b, l, l + 0.18) + 5.0 * hop(b, r, r + 0.18),
         ),
         turn: 58.0 * to,
-        roll: 24.0 * to,
+        roll: 30.0 * to,
         ..Body::SAME
     }
 }
 
-/// What it sees when it looks: a pale beam along the row, and nothing in it.
+/// What it sees when it looks: a cone of light from its ball to the end of the row, and nothing in it.
 fn sees(fx: &mut Fx, row: &Row, foot: (f64, f64), b: f64, l: f64, r: f64) {
+    const LOOKS: V3 = [255.0, 186.0, 20.0];
+    let long = 0.84 * (r - l);
     for (at, x) in [(l, row.x0), (r, row.x1)] {
-        let k = there(b, at + 0.06, at + 0.46, 0.1);
-        if k > 0.0 {
-            fx.lane((foot.0, row.y), (x, row.y), 92.0, [255.0, 236.0, 150.0], 0.85 * k);
+        let k = there(b, at + 0.03, at + long, 0.1);
+        if k <= 0.0 {
+            continue;
+        }
+        let way = (x - foot.0).signum();
+        let (from, to) = (foot.0 + 26.0 * way, lerp(foot.0, x, eo(seg(b, at, at + 0.18))));
+        for (wide, a) in [(1.0, 0.6), (0.62, 0.45)] {
+            let cone = [
+                (from, row.y - 13.0 * wide),
+                (to, row.y - 47.0 * wide),
+                (to, row.y + 47.0 * wide),
+                (from, row.y + 13.0 * wide),
+            ];
+            fx.floor().poly(&cone, LOOKS, a * k);
+            fx.light().poly(&cone, LOOKS, 0.16 * a * k);
         }
     }
 }
@@ -1072,7 +1077,12 @@ fn carries_it(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
     let place = (
         x + t.place(i),
-        y + 8.0 + if t.carry.len() > 2 && i % 2 == 1 { 14.0 } else { 0.0 },
+        // (one alone stands further out, or one would see nothing of it under the poles)
+        y + match t.carry.len() {
+            1 => 26.0,
+            n if n > 2 && i % 2 == 1 => 22.0,
+            _ => 8.0,
+        },
     );
     let there_now = along(own, place, eo(runs));
     let hops = 20.0 * wave(2.0 * b).abs() * (1.0 - seg(runs, 0.85, 1.0));
@@ -1086,6 +1096,8 @@ fn carries_it(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         by: to(foot),
         squash: (1.0 + 0.9 * press, 1.0 - press),
         roll: 6.0 * wave(b + 0.25 * i as f64) * loaded * (1.0 - heavy),
+        // (its bar would lie across the poles)
+        bar: 1.0 - seg(runs, 0.6, 0.9) * (1.0 - seg(b, -0.12, 0.0)),
         ..Body::SAME
     }
 }
@@ -1139,8 +1151,8 @@ fn first_chair(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             fx,
             here,
             floats,
-            (0.5 + 0.6 * u) * (1.0 - ei(seg(b, ENOUGH - 0.3, ENOUGH))),
-            ORANGE,
+            (0.6 + 0.6 * u) * (1.0 - ei(seg(b, ENOUGH - 0.3, ENOUGH))),
+            CRIMSON,
         );
         if let Some(u) = after(b, CUSHION, 0.5) {
             fx.ring3((on.0, on.1 + 6.0, on.2), 24.0 + 26.0 * u, 3.5, WHITE, 0.8 * (1.0 - u));
