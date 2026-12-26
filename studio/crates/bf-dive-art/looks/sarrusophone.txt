@@ -11,6 +11,8 @@ no guts up the stage; SARRUSOPHONE:2 | TUBA; twin 1,7 | 1,3; 1: -3.25..1.5 /0.5
 * bone to pick; SARRUSOPHONE:3>1,3 | TUBA; plain 0,3 | 3,3; 1: -3.25..2.75 /0.5
 bone to pick in small steps; SARRUSOPHONE:3>1,3 | TUBA; plain 0,3 | 3,3; 1: -0.625..0.75 /0.125
 bone to pick for two; TUBA + CORNET | SARRUSOPHONE:3 + MELLOPHONE; pit 1,1 1,3 | 4,1 5,4; 2: -3.25..2.75 /0.5
+bone to pick at the back; SARRUSOPHONE:3 | TUBA; plain 1,0 | 3,1; 1: -3.5..-1.5 /0.125
+all wrong at the back; SARRUSOPHONE:3 | TUBA; plain 1,0 | 3,1; 1: 0..2.875 /0.125
 # NOT THIS TIME: the tail bats the meteor. Then through two, from the right, and straight up the stage
 * not this time; SARRUSOPHONE:low>1,3 | TUBA; plain 0,3 | 4,3; 1: -3.5..2 /0.5
 not this time in small steps; SARRUSOPHONE:low>1,3 | TUBA; plain 0,3 | 4,3; 1: -0.875..0.5 /0.125
