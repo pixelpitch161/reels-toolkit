@@ -114,6 +114,11 @@ impl Fight {
                 break;
             }
             self.set_time(time);
+            // (it never sees that, so it doesn't get past it, and its walk is over)
+            if self.runs_into(me, from, q) {
+                self.now.halted = true;
+                break;
+            }
             self.lift(me);
             self.of_mut(me).at = q as u8;
             self.of_mut(me).also.remove(q);

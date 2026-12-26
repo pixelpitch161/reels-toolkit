@@ -179,6 +179,12 @@ pub(crate) trait Lasts {
         false
     }
 
+    /// Whether `who` runs into it on its step from one square to the next, and gets no further: what that does to it, it does
+    /// here. (Nobody sees that coming: a brain doesn't ask.)
+    fn in_the_way(&self, fight: &mut Fight, it: It, who: usize, from: At, to: At) -> bool {
+        false
+    }
+
     // ---- what it is
 
     /// The fighter it sits on: when that one goes out, it is over.
@@ -600,6 +606,15 @@ impl Fight {
         let mut spoilt = false;
         self.ask(|lasts, fight, it| spoilt = spoilt || lasts.spoils(fight, it, who, slot, aim));
         spoilt
+    }
+
+    /// Whether `who` runs into something nobody sees on its step from one square to the next.
+    pub fn runs_into(&mut self, who: usize, from: At, to: At) -> bool {
+        let mut stopped = false;
+        if self.is_real() {
+            self.ask(|lasts, fight, it| stopped = stopped || lasts.in_the_way(fight, it, who, from, to));
+        }
+        stopped
     }
 
     /// What `who` can do with its turn, `steps` being how far it walks at most.
