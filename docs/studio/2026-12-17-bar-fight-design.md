@@ -380,16 +380,16 @@ Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this
 | Keys and electronic | Synth | Patch cables | Straight | Chain | cables patch ball to ball |
 | Keys and electronic | Turntables | The ring is the record | Boomerang | Plain hit | a scratch, back and forth |
 | Voice | Voice | Karaoke line | Steps | Area (small) | hops word by word; the big word slams |
-| Woodwinds | Bass Recorder | Playback | Boomerang | Plain hit | your double, wound of tape: it copies you too late, or shows you what comes, or is a melted copy |
-| Woodwinds | Contra-alto Clarinet | See attached | Bank | Plain hit | a paperclip clips on: a tie the shredder wants, a target for pencils, or your own mat, which swats you |
-| Low brass | Cimbasso | Face in the hole | Homing | Makes cover | a painted seaside board falls on you, your face in its hole: a diva, a peacock, a horse’s wrong end |
+| Woodwinds | Bass Recorder | Playback | Boomerang | Plain hit | your double, wound of tape: it copies you too late, or shows you what comes, or is played too fast |
+| Woodwinds | Contra-alto Clarinet | See attached | Bank | Plain hit | a paperclip clips on: a tie the shredder wants, a target for pencils, or you, to a washing line |
+| Low brass | Cimbasso | Face in the hole | Homing | Makes cover | a painted seaside board falls on you, your face in its hole: a diva, a peacock, a big baby |
 | Woodwinds | Bass Flute | Allow me | Wave | Area | you run round on an umbrella; or it shelters you and tips out on you; or it does the tablecloth trick |
 | Low brass | Bass Trombone | Don’t look now. | Steps | Plain hit | a statue moves while you look away, and bows into you; or as you blink; or is caught, and falls on you |
 | Woodwinds | Alto Clarinet | Take a seat | Homing | Plain hit | a chair steps back, then sits on you; or an office chair winds you up too high; or a sofa swallows you |
 | Woodwinds | Sarrusophone | Chomp | Straight | Dig | a T. rex skeleton eats you, and you fall out below; or you become its head; or a dog steals its shin |
-| Percussion | Glockenspiel | Just a tap | Curve | Area (small) | one tiny tap, then far too much: all the ketchup; or you buzz like a phone; or you open like a locket |
-| Woodwinds | Bass Oboe | Time flies | Curve | Plain hit | it makes you old: your back goes over a peanut; or you are a daisy, plucked; or a week-old balloon |
-| Percussion | Vibraphone | Bedtime | Curve | Plain hit | asleep, you walk into its mallet; or are tucked in too tight; or something lives under your bed |
+| Percussion | Glockenspiel | Just a tap | Curve | Area (small) | one tiny tap, then far too much: all the ketchup; or your knee jerks; or there is a smaller you inside |
+| Woodwinds | Bass Oboe | Time flies | Curve | Plain hit | it makes you old: your back goes over a coin; or you are a daisy, plucked; or last month’s pumpkin |
+| Percussion | Vibraphone | Bedtime | Curve | Plain hit | its soft mallet sends you back to sleep; or tucks you in too tight; or something lives under your bed |
 
 ## Appendix B: the 180 specials
 
@@ -469,7 +469,7 @@ Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low sp
 | Voice | DOO-WOP (3 shots): doo, wop, sh-boom: one a beat | WORD STEPS (trap): sings a ball up a stair of words; next turn it falls | MIC DROP (crash): the mic drops head first on a marked spot |
 | Bass Recorder | PAUSE (freeze): you are paused in mid-hop, at your silliest, and a loose end of tape strolls up and tips you askew | STUCK ON REPEAT (3 shots): a water balloon, and again; you give up and lean in; it stops a finger before you, and you poke it | HOT CROSS BUNS (every ball): you are all buns on a baking tray and get a cross of icing each; then a bite is out of the fattest |
 | Contra-alto Clarinet | IN A MEETING (freeze): a table, a tie on you, and the chart’s red line falls out of it and hits you; and you have to stay | PINK SLIP (giant): a pink sheet floats down on you and weighs a ton; a box for your things; and your successor sits there | DESK TOY (chain): you all hang in the clicking desk toy: the knock runs from ball to ball, and the last one flies out |
-| Cimbasso | MIND THE GLASS (giant): two notes carry a pane past you, a peanut just misses it, they sigh with relief: that breaks it | WRONG DOOR (2 shots): behind the green door is a brick wall; behind the red one a bear in a shower cap, who whacks you | FULL HOUSE (wave): the page is a pop-up theatre, you all take a bow on its stage, and then the page is turned |
+| Cimbasso | MIND THE GLASS (giant): two notes carry a pane past you; one lets go to lift his cap to you, and down it comes | WRONG DOOR (2 shots): behind the green door is a brick wall; behind the red one a bear in a shower cap, who whacks you | FULL HOUSE (wave): the page is a pop-up theatre, you all take a bow on its stage, and then the page is turned |
 | Bass Flute | AFTER YOU (freeze): you both step left, both step right, bump; then each waves the other past, all through your lost turn | RUSH HOUR (swarm): rain in the city: umbrellas hurry over the page and bounce you from one to the next; you have none | ONE DROP (wave): rain makes the print run: the notes you shelter under melt and pour down on you, row by row |
 | Bass Trombone | CONDOLENCES. (trap): the funeral comes a little early: a stone wreath, flowers, bows; you protest; then the slab falls | PIGEONS. (fan): five fat pigeons take you all for statues and sit down on your heads; you do not dare to move; an egg | SO SORRY. (wave): a marble giant bows, his forehead lands on all of you; he is appalled, and apologises: with a bow |
 | Alto Clarinet | FLAT PACK (trap): you build a chair from the parcel and sit down, proud; one screw is left over; it all falls apart | MUSICAL CHAIRS (big ring): you sit down first, in triumph; but the music plays on; then it stops, and they all sit down on you | WRONG ROW (every ball): it squeezes past all of you along the cinema row, finds no seat, and comes all the way back |

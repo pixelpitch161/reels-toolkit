@@ -2657,7 +2657,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Bass Recorder (Woodwinds): Playback, Your double, wound of tape: it copies you too late, or shows you what comes, or is a melted copy
+    // Bass Recorder (Woodwinds): Playback, Your double, wound of tape: it copies you too late, or shows you what comes, or is played too fast
     Kit {
         fighter: "BASS RECORDER",
         attack: Attack {
@@ -2710,7 +2710,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Contra-alto Clarinet (Woodwinds): See attached, A paperclip clips on: a tie the shredder wants, a target for pencils, or your own mat, which swats you
+    // Contra-alto Clarinet (Woodwinds): See attached, A paperclip clips on: a tie the shredder wants, a target for pencils, or you, to a washing line
     Kit {
         fighter: "CONTRA-ALTO CLARINET",
         attack: Attack {
@@ -2763,7 +2763,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Cimbasso (Low brass): Face in the hole, A painted seaside board falls on you, your face in its hole: a diva, a peacock, a horse’s wrong end
+    // Cimbasso (Low brass): Face in the hole, A painted seaside board falls on you, your face in its hole: a diva, a peacock, a big baby
     Kit {
         fighter: "CIMBASSO",
         attack: Attack {
@@ -2774,7 +2774,7 @@ pub(crate) const TABLE: [Kit; 60] = [
             lobs: false,
         },
         specials: [
-            // MIND THE GLASS: Two notes carry a pane past you, a peanut just misses it, they sigh with relief: that breaks it
+            // MIND THE GLASS: Two notes carry a pane past you; one lets go to lift his cap to you, and down it comes
             Special {
                 level: Level::Lv2,
                 name: "MIND THE GLASS",
@@ -3028,7 +3028,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Glockenspiel (Percussion): Just a tap, One tiny tap, then far too much: all the ketchup; or you buzz like a phone; or you open like a locket
+    // Glockenspiel (Percussion): Just a tap, One tiny tap, then far too much: all the ketchup; or your knee jerks; or there is a smaller you inside
     Kit {
         fighter: "GLOCKENSPIEL",
         attack: Attack {
@@ -3081,7 +3081,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Bass Oboe (Woodwinds): Time flies, It makes you old: your back goes over a peanut; or you are a daisy, plucked; or a week-old balloon
+    // Bass Oboe (Woodwinds): Time flies, It makes you old: your back goes over a coin; or you are a daisy, plucked; or last month’s pumpkin
     Kit {
         fighter: "BASS OBOE",
         attack: Attack {
@@ -3134,7 +3134,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Vibraphone (Percussion): Bedtime, Asleep, you walk into its mallet; or are tucked in too tight; or something lives under your bed
+    // Vibraphone (Percussion): Bedtime, Its soft mallet sends you back to sleep; or tucks you in too tight; or something lives under your bed
     Kit {
         fighter: "VIBRAPHONE",
         attack: Attack {
