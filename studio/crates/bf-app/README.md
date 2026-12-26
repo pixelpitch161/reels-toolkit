@@ -135,10 +135,10 @@ folder dialog or Explorer.
 
 | Group | Command | On CI | Why |
 |---|---|---|---|
-| Unit tests inside each file, the engine's among them | `cargo test --release -p bf-app --lib` | yes | no window, no graphics adapter; the render tests use the ffmpeg CI installs |
-| The command line | `cargo test --release -p bf-app --bins` | yes | parsing only |
-| Saved files of older versions | `cargo test --release -p bf-app --test compat` | yes | files only |
-| Everything that draws (`tests/ui`) | `cargo test --release -p bf-app --test ui` | no: the owner's PC | DirectX 12 only (ruling M2-R27), and a hosted runner is not known to offer a DirectX 12 adapter |
+| Unit tests inside each file, the engine's among them | `cargo test --profile quick -p bf-app --lib` | yes | no window, no graphics adapter; the render tests use the ffmpeg CI installs |
+| The command line | `cargo test --profile quick -p bf-app --bins` | yes | parsing only |
+| Saved files of older versions | `cargo test --profile quick -p bf-app --test compat` | yes | files only |
+| Everything that draws (`tests/ui`) | `cargo test --profile quick -p bf-app --test ui` | no: the owner's PC | DirectX 12 only (ruling M2-R27), and a hosted runner is not known to offer a DirectX 12 adapter |
 | Ignored, run by name: the whole video on the real engine, the preview budgets, the silent sound device | see `studio/README.md` | no: the owner's PC | minutes long, need ffmpeg, a sound device or a quiet PC |
 
 The slow engine tests are ignored in a debug run only (`cfg_attr(debug_assertions, ignore)`); in release they run

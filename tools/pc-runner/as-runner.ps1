@@ -78,7 +78,7 @@ $env:CARGO_BUILD_JOBS = $BuildJobs
 Set-Location "$ScratchDir\studio"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 & cargo --version 2>&1 | Out-File $log -Append -Encoding utf8
-& cargo test --release --locked -p bf-app --test ui smoke:: -- --nocapture 2>&1 | Out-File $log -Append -Encoding utf8
+& cargo test --profile quick --locked -p bf-app --test ui smoke:: -- --nocapture 2>&1 | Out-File $log -Append -Encoding utf8
 "exit code: $LASTEXITCODE   total minutes (build + tests): $([math]::Round($sw.Elapsed.TotalMinutes, 1))" |
     Out-File $log -Append -Encoding utf8
 "end: $(Get-Date -Format s)" | Out-File $log -Append -Encoding utf8

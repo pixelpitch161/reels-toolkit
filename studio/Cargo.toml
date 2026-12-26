@@ -73,6 +73,15 @@ lto = "thin"
 codegen-units = 16
 debug = 1
 
+# Every test run (`cargo test --profile quick`): the release code without the cross-crate pass (`lto`), which only the
+# app itself keeps. That pass starts over for each test program: bf-app's five took 14 minutes to build with it and 1
+# without (4 cores, Dec 26, 2026), and the tests run about 20 % slower. The results are the same bytes. Never ship or
+# time a build of this profile: fights simulate at less than half the speed.
+[profile.quick]
+inherits = "release"
+lto = "off"
+debug = "line-tables-only"
+
 # Bar Fight's benches (`cargo run --profile show -p bf-shows --bin show`, `--bin film`) and quick tests: the release code,
 # but built for a short wait after a change to one show or to the page (seconds, where release takes minutes).
 [profile.show]

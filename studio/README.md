@@ -51,7 +51,7 @@ cargo test --workspace
   setting must be byte for byte its line in `replay/encode_hashes.txt` for the number of threads x264 used there),
   renders a 3 s clip of the example episode,
   builds the app (`bf-app`) and runs the app's
-  tests that need no window: `cargo test --release -p bf-app --lib --bins --test compat` (the unit tests inside each
+  tests that need no window: `cargo test --profile quick -p bf-app --lib --bins --test compat` (the unit tests inside each
   file, the real engine's among them, the command line's and the saved-file tests). The app's interface tests
   (`--test ui`) are not run on CI: they draw through DirectX 12 only, and a hosted runner is not known to offer a
   DirectX 12 adapter. They run on the owner's PC, with the ignored ones below. The app's two steps add about 11 minutes or more to
@@ -74,8 +74,8 @@ cargo test --workspace
   `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache and runs on the
   owner's PC; each step runs even when an earlier one failed.
 - Ignored tests, run by name on the owner's PC (each needs minutes, ffmpeg, a sound device or a quiet PC):
-  `cargo test -p bf-app --release --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
-  by clicks, on the real engine), `cargo test -p bf-app --release --lib preview:: -- --ignored` (the preview's
+  `cargo test -p bf-app --profile quick --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
+  by clicks, on the real engine), `cargo test -p bf-app --profile quick --lib preview:: -- --ignored` (the preview's
   budgets, `playback_meets_the_budget` and `scrubbing_meets_the_budget`, and `this_pc_plays_silence`, which opens the
   sound device).
 - `cargo test -p bf-testdata --test reads_reference -- --nocapture` opens every `.npz` under `reference/` with its
@@ -136,7 +136,7 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
   a clip (`--frames A:B`) is `<a>_vs_<b>_frames<A>-<B>` holding only its mp4.
 - `crates/bf-cli/tests/e2e.rs` runs the program end to end. `render_is_reproducible` compares the sound and three
   frames of the example episode with `replay/render_hashes.txt` (`BF_BLESS=1` rewrites it). The two whole renders
-  are ignored by default: `cargo test --release -p bf-cli --test e2e -- --ignored --nocapture`.
+  are ignored by default: `cargo test --profile quick -p bf-cli --test e2e -- --ignored --nocapture`.
 
 ## The app
 

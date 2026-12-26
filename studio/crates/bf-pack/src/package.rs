@@ -677,7 +677,7 @@ fn workspace_version(cargo_toml: &Path) -> Result<String, PackError> {
 }
 
 /// Whether `dir` is in a cargo target folder: one of its folders that exists holds cargo's `CACHEDIR.TAG` or
-/// `.rustc_info.json`, or its path has `target\release` or `target\debug` in it.
+/// `.rustc_info.json`, or its path has `target\release`, `target\quick` or `target\debug` in it.
 fn inside_cargo_target(dir: &Path) -> bool {
     let marked = dir
         .ancestors()
@@ -688,7 +688,7 @@ fn inside_cargo_target(dir: &Path) -> bool {
         .collect();
     let named = names
         .windows(2)
-        .any(|w| w[0] == "target" && (w[1] == "release" || w[1] == "debug"));
+        .any(|w| w[0] == "target" && (w[1] == "release" || w[1] == "quick" || w[1] == "debug"));
     marked || named
 }
 
@@ -991,6 +991,7 @@ pub(crate) mod tests {
             target.join("release"),
             target.join("release").join("pkg"),
             dir.path().join("target/release/p"),
+            dir.path().join("target/quick/p"),
         ] {
             let err = package(&exe, &tree, &checked, &out).unwrap_err().to_string();
             assert!(err.contains("build folder"), "{err}");
