@@ -1,5 +1,5 @@
 # Rubber stamp: three thumps with somebody as the stamp, the last one on a head; back at the edge; and at the back
-* rubber stamp; CONTRA-ALTO CLARINET:a>1,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,1 | 2,3 5,3; 1: -3..3 /0.5
+* rubber stamp; CONTRA-ALTO CLARINET:a>0,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,1 | 1,3 4,3; 1: -3..3 /0.5
 rubber stamp in small steps; CONTRA-ALTO CLARINET:a>3,2 | TUBA:-; plain 4,3 | 2,1; 1: -2.375..1.5 /0.125
 rubber stamp at the edge; CONTRA-ALTO CLARINET:a | TUBA:-; pit 1,1 | 1,0; 1: -2.5..2 /0.25
 # SEE ATTACHED: two of them on one clip, and each wants to go somewhere else; one alone gets a filing cabinet
