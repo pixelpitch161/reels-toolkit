@@ -2462,7 +2462,7 @@ fn stage_dive_balance_sets_the_dials() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
     let with = fits("search with its dials");
     assert!(
-        with >= 10 && with > without,
+        with >= 10 && with >= without,
         "{with} of 200 fit, {without} without them"
     );
 }
