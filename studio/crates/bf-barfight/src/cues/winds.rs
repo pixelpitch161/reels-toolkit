@@ -854,7 +854,7 @@ pub(super) const WINDS: [Row; 60] = [
             Wind::from(&[A3, A4], A2),
             // COUNTING SHEEP: three hops up to the fence
             Wind::from(&[A2, A3, A4], A2N),
-            // CONTAGIOUS: it yawns, and one note after another
+            // CONTAGIOUS: one note yawns, wider in three steps
             Wind::from(&[A1, A2, A2N, A3, A3N], A2N),
             // SWEET DREAMS: over, and over, and over, tireder each time
             Wind::from(&[A2, A3, A4], A2),

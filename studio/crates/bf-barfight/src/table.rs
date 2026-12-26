@@ -2853,7 +2853,7 @@ pub(crate) const TABLE: [Kit; 60] = [
                 flight: None,
                 how: None,
             },
-            // ONE DROP: Rain makes the print run: the notes you shelter under melt and pour down on you, row by row
+            // ONE DROP: Rain makes the print run: the note you shelter under melts on you, and then your own colour runs too
             Special {
                 level: Level::Low,
                 name: "ONE DROP",
@@ -2893,7 +2893,7 @@ pub(crate) const TABLE: [Kit; 60] = [
                 flight: None,
                 how: None,
             },
-            // PIGEONS.: Five fat pigeons take you all for statues and sit down on your heads; you do not dare to move; an egg
+            // PIGEONS.: Fat pigeons take you all for statues and sit down on your heads; one lays an egg; the chick sits too
             Special {
                 level: Level::Lv3,
                 name: "PIGEONS.",
@@ -2975,7 +2975,7 @@ pub(crate) const TABLE: [Kit; 60] = [
         ],
         power: 1.0,
     },
-    // Sarrusophone (Woodwinds): Chomp, A T. rex skeleton eats you, and you fall out below; or you become its head; or a dog steals its shin
+    // Sarrusophone (Woodwinds): Chomp, A T. rex skeleton eats you, and you fall out below; or it sneezes itself apart; or a dog steals its shin
     Kit {
         fighter: "SARRUSOPHONE",
         attack: Attack {
@@ -3065,7 +3065,7 @@ pub(crate) const TABLE: [Kit; 60] = [
                 flight: None,
                 how: None,
             },
-            // HAIRLINE: One tap on the page: a tiny crack; it runs after you all, one by one, and the page’s corner falls off
+            // HAIRLINE: One tap on the page: a tiny crack; it hunts you all, one by one, and cuts the page out from under you
             Special {
                 level: Level::Low,
                 name: "HAIRLINE",
@@ -3105,7 +3105,7 @@ pub(crate) const TABLE: [Kit; 60] = [
                 flight: None,
                 how: None,
             },
-            // SATURN RETURNS: You are Saturn; your ring flies off, mows the others down, comes home too wide and slides off you
+            // SATURN RETURNS: You are Saturn; a comet knocks your ring off; it mows the others down, comes home and slides off you
             Special {
                 level: Level::Lv3,
                 name: "SATURN RETURNS",

@@ -195,7 +195,7 @@ fn a_charge_lasts_until_it_goes_off() {
 }
 
 /// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on (in
-/// every other match with a wave).
+/// every other match with a wave). A wave that comes down on them twice, the Bass Trombone's SO SORRY., has no one front.
 #[test]
 fn a_waves_front_meets_every_ball_on_its_hit() {
     let met = AtomicUsize::new(0);
@@ -209,7 +209,9 @@ fn a_waves_front_meets_every_ball_on_its_hit() {
         let pic = shown(m);
         for slot in 0..4 {
             for (k, _, s) in told(m, &pic, |one, beat| one + 0.5 * slot as f64 * beat) {
-                if !wave(&m.turns[k].play) {
+                let own = || s.blows.iter().filter(|b| b.kind == HitKind::Own);
+                let twice = own().any(|b| own().any(|o| o.ball == b.ball && o.slot != b.slot));
+                if !wave(&m.turns[k].play) || twice {
                     continue;
                 }
                 for b in (s.blows.iter()).filter(|b| b.slot == slot && b.kind == HitKind::Own) {
