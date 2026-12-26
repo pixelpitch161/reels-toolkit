@@ -1,0 +1,12 @@
+# Wait for it: past two of them, and past one alone
+* wait for it; ELECTRIC:a>4,3 + OBOE | TUBA + HARP; plain 1,3 0,5 | 2,2 4,2; 1: -4..2.5 /0.5
+past one; ELECTRIC:a>1,4 | TUBA; plain 2,1 | 1,2; 1: -4..1.5 /0.5
+# DISTORTION: a friend walks over it, one alone pops up again at once, and one goes out with the first stomp
+* distortion; ELECTRIC:2>3,4 + OBOE:>4,2 | TUBA:>5,2 + HARP; plain 4,5 1,2 | 5,4 3,2; 1: -3.5..8 /0.5
+popping up; ELECTRIC:2>1,3 | TUBA:>4,1; plain 1,3 | 3,2; 1: -3.5..4 /0.5
+out in the box; ELECTRIC:low>1,1,2>1,1,2>1,1,2>1,1,2>1,1 + OBOE:-,-,-,-,- | TUBA:-,-,-,-,- + HARP:-,-,-,-,-; plain 1,1 0,5 | 1,2 5,5; 17: -1.5..4 /0.5
+# TAPPING: it starts late and weak, and the Electric's next one is harder
+* tapping; ELECTRIC:3>1,3,a>3,3 | TUBA:a>2,2; plain 1,3 | 3,1; 1: -3.5..8.5 /0.5
+# GUITAR SMASH: one runs, but the ring is faster; and three squares of ring on a stage with gaps
+* guitar smash; ELECTRIC:low>1,3,>0,4 | TUBA:>4,4; plain 1,2 | 2,2; 1: -3.5..8 /0.5
+smash over the pit; ELECTRIC:low + OBOE | TUBA + HARP; pit 1,3 0,5 | 1,1 4,1; 1: 0..15 /1

@@ -1,0 +1,291 @@
+//! From a Stage Dive fight to its picture: [`build_dive_picture`] gives `bf_picture::dive` what it draws a recorded
+//! match with ([`DiveArt`] and the balls): each fighter's name, roster colour and glass ball, each side's ring colour and the
+//! request's texts, made from the fight file as boxing's picture makes them.
+//!
+//! A fighter's ball is the Boxing look kit's ([`ball_art`]): the glass in the fighter's colour and its look's glass, its
+//! instrument's model inside at its roster view, in the colour design the file gives it.
+//! The drawings of the fighters' own moves are handed in: they are in a crate over this one (`bf-dive-art`), which is where
+//! the app and the render job get the picture from.
+//! The request's texts are boxing's opening hooks ([`OpeningFx`]) of the file's `picture.opening`.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use bf_core::fightfile::{FightFile, Game};
+use bf_dive::clock::Clock;
+use bf_dive::record::Match;
+use bf_picture::bold::opening::OpeningFx;
+use bf_picture::boxlook::BallArt;
+use bf_picture::dive::moves::Arts;
+use bf_picture::dive::{DiveArt, DivePicture, RequestArt};
+use bf_picture::ring::PictureError;
+
+use crate::error::ContentError;
+use crate::picture::{ball_art, panic_text};
+use crate::registry::{name_status, roster};
+
+/// Each side's ring colour, side 0 first: the sketch kit's two team colours (gold and violet), then four more for
+/// a Free For All of up to six, each its own.
+const RINGS: [[u8; 3]; 6] = [
+    [255, 214, 60],
+    [176, 98, 255],
+    [80, 220, 120],
+    [255, 90, 90],
+    [90, 200, 255],
+    [240, 240, 240],
+];
+
+/// The picture of the recorded Stage Dive match `m` under the fight file `ff` at `fps` frames a second (30 or 60):
+/// every frame of its video, drawn on demand ([`DivePicture::frame`]), `Send + Sync`, each frame a pure function of
+/// its number. `moves`: the drawings of the fighters' own moves.
+///
+/// # Errors
+/// - [`ContentError::FightFile`]: the file is not a Stage Dive, `FightFile::validate` refuses it (with this app's
+///   fighter names), it names a colour design a fighter does not have, or a fighter has no look in this app.
+/// - [`ContentError::Picture`]: the match was not played from this file (other fighters or another tempo), a
+///   fighter's roster view cannot be read, `fps` is neither 30 nor 60, or the picture code panicked while it was
+///   built (caught here).
+pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32, moves: Arts) -> Result<DivePicture, ContentError> {
+    if fps != 30 && fps != 60 {
+        return Err(ContentError::Picture(PictureError::Recording(format!(
+            "a Stage Dive is drawn at 30 or 60 frames a second, not {fps}"
+        ))));
+    }
+    let art = DiveArt {
+        fps,
+        moves,
+        ..dive_art(&m, ff)?
+    };
+    let balls = balls(&m, ff)?;
+    let not_built = |why: String| {
+        ContentError::Picture(PictureError::Recording(format!(
+            "the picture could not be built: {why}"
+        )))
+    };
+    catch_unwind(AssertUnwindSafe(|| DivePicture::new(m, art, balls)))
+        .map_err(|payload| not_built(panic_text(payload)))?
+        .map_err(|e| not_built(e.to_string()))
+}
+
+/// What the picture of `m` under `ff` is drawn with, at 30 frames a second.
+fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
+    if ff.game != Game::StageDive {
+        return Err(ContentError::field("game", "this is not a Stage Dive file"));
+    }
+    ff.validate(&name_status)?;
+    crate::designs::check(ff)?;
+    played_from(m, ff)?;
+    let names: Vec<String> = m.fighters.iter().map(|f| f.name.clone()).collect();
+    let mut colors = Vec::with_capacity(names.len());
+    for (i, name) in names.iter().enumerate() {
+        let cfg = roster()
+            .iter()
+            .find(|f| &f.name == name)
+            .ok_or_else(|| no_look(i, name))?;
+        colors.push(cfg.color);
+    }
+    let sides = m.fighters.iter().map(|f| usize::from(f.side) + 1).max().unwrap_or(0);
+    Ok(DiveArt {
+        names: names.iter().map(|n| bf_picture::names::drawn(n).to_string()).collect(),
+        rings: (0..sides).map(|s| RINGS[s % RINGS.len()]).collect(),
+        colors,
+        request: request(m, ff),
+        records: (ff.picture.opening.as_ref())
+            .and_then(|o| o.records.clone())
+            .filter(|all| all.len() == m.fighters.len())
+            .unwrap_or_default(),
+        fps: 30,
+        moves: Arts::default(),
+    })
+}
+
+/// Each fighter's glass ball, in the match's fighter order.
+fn balls(m: &Match, ff: &FightFile) -> Result<Vec<BallArt>, ContentError> {
+    m.fighters
+        .iter()
+        .map(|f| ball_art(&f.name, design_of(ff, &f.name)))
+        .collect()
+}
+
+/// Refuses a match that was not played from `ff`: its fighters side by side must be the file's sides, on the
+/// clock of the file's tempo.
+fn played_from(m: &Match, ff: &FightFile) -> Result<(), ContentError> {
+    let file: Vec<(u8, &str)> = (ff.dive.sides.iter().enumerate())
+        .flat_map(|(s, side)| side.iter().map(move |n| (s as u8, n.as_str())))
+        .collect();
+    let played: Vec<(u8, &str)> = m.fighters.iter().map(|f| (f.side, f.name.as_str())).collect();
+    if file != played {
+        return Err(not_this_file("its fighters differ"));
+    }
+    if m.clock.bar.to_bits() != Clock::of_tempo(ff.tempo_bpm).bar.to_bits() {
+        return Err(not_this_file("its tempo differs"));
+    }
+    Ok(())
+}
+
+fn not_this_file(why: &str) -> ContentError {
+    ContentError::Picture(PictureError::Recording(format!(
+        "the match was not played from this fight file ({why})"
+    )))
+}
+
+fn no_look(i: usize, name: &str) -> ContentError {
+    ContentError::field(format!("stage_dive.fighters[{i}]"), format!("{name} has no look yet"))
+}
+
+/// The colour design fighter `name` wears: the one `picture.designs` gives the corner of its name, else none.
+fn design_of(ff: &FightFile, name: &str) -> u32 {
+    (ff.fighters.iter().zip(&ff.picture.designs))
+        .find(|(n, _)| *n == name)
+        .map_or(0, |(_, &d)| d)
+}
+
+/// The request's texts: boxing's opening hooks of the file's `picture.opening` (the effects setting is boxing's
+/// alone, so it is not asked), the pick being the first fighter of the side whose lead the requester backs.
+fn request(m: &Match, ff: &FightFile) -> Option<RequestArt> {
+    let o = ff.picture.opening.as_ref()?;
+    let names = [ff.fighters[0].clone(), ff.fighters[1].clone()];
+    let fx = OpeningFx::new(o, &names, [[0.0; 3]; 2]);
+    if fx.handles().is_empty() {
+        return None;
+    }
+    let pick = fx
+        .pick()
+        .and_then(|side| m.fighters.iter().position(|f| usize::from(f.side) == side));
+    Some(RequestArt {
+        handles: fx.handles().to_vec(),
+        comment: fx.comment().to_string(),
+        pick,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_core::fightfile::{DiveSettings, Opening};
+    use bf_dive::play::run;
+    use bf_dive::setup::Setup;
+
+    /// The example episode as a Stage Dive of `kind` between `sides`, its music and pair rules cleared (they name
+    /// the example's fighters).
+    fn dive_file(kind: &str, sides: &[&[&str]]) -> FightFile {
+        let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the example");
+        ff.game = Game::StageDive;
+        ff.fighters = vec![sides[0][0].to_string(), sides[1][0].to_string()];
+        ff.music.roles.clear();
+        ff.music.lines.clear();
+        ff.music.solos.clear();
+        ff.music.title_hits.clear();
+        ff.pair_rules.clear();
+        ff.picture.designs = [0, 0];
+        ff.dive = DiveSettings {
+            kind: kind.to_string(),
+            sides: sides
+                .iter()
+                .map(|s| s.iter().map(|n| n.to_string()).collect())
+                .collect(),
+            start: if kind == "free_for_all" { "apart" } else { "line" }.to_string(),
+            ..DiveSettings::default()
+        };
+        ff
+    }
+
+    fn played(ff: &FightFile, seed: u64) -> Arc<Match> {
+        Arc::new(run(&Setup::from_fight_file(ff, seed).expect("the set-up")))
+    }
+
+    #[test]
+    fn builds_for_every_fighter() {
+        // every fighter with Stage Dive moves: a new one joins Boxing first and has none until they are asked for
+        for name in bf_dive::kit::KITS.iter().map(|k| k.key) {
+            let other = if name == "FLUTE" { "TROMBONE" } else { "FLUTE" };
+            let ff = dive_file("duel", &[&[name], &[other]]);
+            let m = played(&ff, 1);
+            let art = dive_art(&m, &ff).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let cfg = roster().iter().find(|f| f.name == name).expect("in the roster");
+            assert_eq!(art.colors[0], cfg.color, "{name}");
+            assert_eq!(art.rings, RINGS[..2].to_vec(), "{name}");
+            let pic = build_dive_picture(m, &ff, 30, Arts::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let f = pic.frame(900);
+            assert_eq!((f.w, f.h, f.c), (360, 640, 3), "{name}");
+            assert!(f.data.iter().any(|&v| v != f.data[0]), "{name}: one colour");
+        }
+    }
+
+    #[test]
+    fn frames_repeat() {
+        let ff = dive_file("teams", &[&["CELLO"; 3], &["TUBA"; 3]]);
+        let m = played(&ff, 3);
+        let a = build_dive_picture(m.clone(), &ff, 30, Arts::default()).expect("the picture");
+        let b = build_dive_picture(m, &ff, 30, Arts::default()).expect("the picture again");
+        for f in [0, 450, 900, 1500, 1829] {
+            let fa = a.frame(f);
+            assert!(fa.data == a.frame(f).data, "frame {f} twice");
+            assert!(fa.data == b.frame(f).data, "frame {f} of two pictures");
+        }
+    }
+
+    #[test]
+    fn the_request_backs_a_side() {
+        let mut ff = dive_file("teams", &[&["OBOE"; 2], &["HORN"; 2]]);
+        ff.picture.opening = Some(Opening {
+            requested_by: vec!["@diver".to_string(), "@crowd".to_string()],
+            comment: "send them flying".to_string(),
+            pick: Some("HORN".to_string()),
+            ..Opening::default()
+        });
+        let m = played(&ff, 0);
+        let art = dive_art(&m, &ff).expect("the art");
+        let want = RequestArt {
+            // cleaned as boxing's card cleans them
+            handles: vec!["@DIVER".to_string(), "@CROWD".to_string()],
+            comment: "SEND THEM FLYING".to_string(),
+            pick: Some(2),
+        };
+        assert_eq!(art.request, Some(want));
+        ff.picture.opening = None;
+        assert_eq!(dive_art(&m, &ff).expect("the art").request, None);
+    }
+
+    #[test]
+    fn refuses_what_does_not_belong() {
+        let ff = dive_file("duel", &[&["OBOE"], &["HORN"]]);
+        let m = played(&ff, 0);
+        let mut boxing = ff.clone();
+        boxing.game = Game::Boxing;
+        let words = |ff: &FightFile| dive_art(&m, ff).expect_err("refused").to_string();
+        assert!(words(&boxing).contains("not a Stage Dive file"), "{}", words(&boxing));
+        let other = dive_file("duel", &[&["OBOE"], &["TUBA"]]);
+        assert!(words(&other).contains("its fighters differ"), "{}", words(&other));
+        let mut faster = ff.clone();
+        faster.tempo_bpm += 4.0;
+        assert!(words(&faster).contains("its tempo differs"), "{}", words(&faster));
+        let mut dummy = dive_file("duel", &[&["OBOE"], &["TARGET DUMMY"]]);
+        dummy.fighters[1] = "TARGET DUMMY".to_string();
+        assert!(dive_art(&m, &dummy).is_err());
+    }
+
+    #[test]
+    fn draws_at_30_or_60_frames_a_second() {
+        let ff = dive_file("duel", &[&["OBOE"], &["HORN"]]);
+        let m = played(&ff, 0);
+        let at30 = build_dive_picture(m.clone(), &ff, 30, Arts::default()).expect("30 fps");
+        let at60 = build_dive_picture(m.clone(), &ff, 60, Arts::default()).expect("60 fps");
+        assert_eq!(at30.nf(), 1830);
+        assert_eq!(at60.nf(), 3660);
+        // the same moment at either rate
+        for f in [0, 450, 900] {
+            assert!(
+                at30.frame(f).data == at60.frame(2 * f).data,
+                "frame {f} at 30 is frame {} at 60",
+                2 * f
+            );
+        }
+        for fps in [0, 24, 25, 50, 120] {
+            let e = build_dive_picture(m.clone(), &ff, fps, Arts::default())
+                .expect_err("refused")
+                .to_string();
+            assert!(e.contains("30 or 60 frames a second"), "{fps}: {e}");
+        }
+    }
+}

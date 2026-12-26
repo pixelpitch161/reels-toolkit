@@ -1,0 +1,14 @@
+format = 1
+output_folder = 'D:\Vidéos du studio\BALLFIGHT'
+workers = 3
+encode = "best"
+search_stop = "1000"
+frame_rate = "30"
+rematch_text = true
+intro_together = true
+intro_question = true
+intro_records = true
+number_size = 100
+bar_balls = 3
+bar_cover = 0.5
+bar_mix = 0.5

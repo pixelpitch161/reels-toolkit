@@ -1,0 +1,15 @@
+# Pick toss: all the way round the stage, straight, and off the edge of a gap
+* pick toss; BASS GUITAR:a>3,4 | TUBA; plain 3,4 | 1,3; 1: -3.5..2 /0.5
+straight; BASS GUITAR:a>2,1 | TUBA; plain 2,1 | 0,3; 1: -3.5..2 /0.5
+off the pit; BASS GUITAR:a>1,3 | TUBA; pit 1,3 | 2,1; 1: -3.5..2 /0.5
+# STRINGS ATTACHED: against its own friend, and one alone against itself
+* strings attached; BASS GUITAR:2>1,3 + OBOE | TUBA + HARP; plain 1,3 0,5 | 2,2 5,3; 1: -3.5..5.5 /0.5
+one alone; BASS GUITAR:2>1,3 | TUBA; plain 1,3 | 4,2; 1: -3.5..6 /0.5
+# ON THE ROPES: nothing gets in; over it is when it plays again; and where the floor has a gap
+* on the ropes; BASS GUITAR:3>2,2 + OBOE | CELLO:a>1,3 + HARP; plain 2,2 5,5 | 1,5 4,2; 1: -3.5..4.6 /0.5
+ropes down; BASS GUITAR:3>1,3,- | TUBA:>2,2; plain 1,3 | 3,2; 1: 0..7.5 /0.5
+ropes over the pit; BASS GUITAR:3>1,2 | TUBA; pit 1,2 | 3,1; 1: -3.5..2 /0.5
+# SLINGSHOT: into the wall with one more in the way, over a gap, and out of the fight with it
+* slingshot; BASS GUITAR:low>1,4 + OBOE | TUBA + HARP; plain 1,4 0,5 | 3,4 3,2; 1: -3.5..2 /0.5
+slingshot over the pit; BASS GUITAR:low | TUBA; pit 1,4 | 2,4; 1: -3.5..2 /0.5
+out at the wall; BASS GUITAR:3>1,1,3>1,1,3>1,1,low>1,1 + OBOE:-,-,-,- | TUBA:-,-,-,- + HARP:-,-,-,-; plain 1,1 0,5 | 1,2 5,5; 13: -1..4.5 /0.5

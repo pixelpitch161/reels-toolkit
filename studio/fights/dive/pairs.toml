@@ -1,0 +1,57 @@
+format = 2
+app_version = "1.32.0"
+game = "stage_dive"
+fighters = ["FLUTE", "TRUMPET"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 1.0
+tempo_bpm = 157.4
+seed = 1
+
+[stage_dive]
+kind = "teams"
+sides = [["FLUTE", "CLARINET"], ["TRUMPET", "TUBA"]]
+stage = "pit"
+name = ""
+map = []
+start = "line"
+squares = []
+pace = 0.8524094460555653
+home = [1.0, 1.0]
+
+[pair_rules]
+
+[music]
+theme = "dark_drumline"
+arrangement = "composed"
+key = "C"
+scale = "minor"
+chords_intro = ["Cm", "G"]
+chord_loop = ["Cm", "Ab", "Fm", "G"]
+chords_tail = ["Ab", "G"]
+music_seed = 1
+
+[music.roles]
+FLUTE = "melody"
+TRUMPET = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+
+[picture.title_lines]
+
+[captions]
+caption = "Flute and Clarinet vs Trumpet and Tuba STAGE DIVE 🎸 Comment the next stage dive 👇"
+instagram = "#ballfight #flute #trumpet #bandkids #marchingband #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
+tiktok = "#fyp #ballfight #flute #trumpet #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
+shorts = []

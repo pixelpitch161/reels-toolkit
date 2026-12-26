@@ -1,0 +1,49 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["FLUGELHORN", "VIOLIN"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.42
+tempo_bpm = 140.0
+seed = 5
+
+[pair_rules]
+rework = 2
+forms = [2, 2]
+
+[music]
+theme = "big_band_swing"
+arrangement = "composed"
+key = "F"
+scale = "major"
+chords_intro = ["F", "C7"]
+chord_loop = ["F", "D7", "Gm7", "C7"]
+chords_tail = []
+music_seed = 7
+
+[music.roles]
+FLUGELHORN = "melody"
+VIOLIN = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+venue = "main_event"
+effects = "bold"
+shard_seed = 271
+
+[picture.title_lines]
+
+[captions]
+caption = ""
+instagram = ""
+tiktok = ""
+shorts = []

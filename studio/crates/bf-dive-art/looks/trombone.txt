@@ -1,0 +1,15 @@
+# One way: an enemy slides off; round the corner over an arrow that lies there already; and somebody walks onto one
+* one way; TROMBONE:a>1,2,- + OBOE | TUBA:>4,4 + HARP; plain 0,2 0,5 | 3,2 5,1; 1: -3.5..3.5 /0.5
+round the corner; TROMBONE:a>1,2,a>1,3 + OBOE | TUBA + HARP; plain 0,2 0,5 | 3,2 5,1; 1: 15..20 /0.5
+onto the arrow; TROMBONE:a>1,1 + OBOE | TUBA + HARP:>3,1; plain 0,1 0,5 | 3,1 5,3; 1: 8..14 /0.5
+# SAD TROMBONE: and in the back row, with its attack after that
+* sad trombone; TROMBONE:2>1,2,- + OBOE | TUBA:a>3,3 + HARP; plain 0,2 0,5 | 3,2 5,1; 1: -3.5..5 /0.5
+sad trombone at the back; TROMBONE:2>1,0 | TUBA; plain 0,1 | 3,0; 1: -1..2 /0.5
+# LOOK DOWN: and somebody falls on top of the first one
+* look down; TROMBONE:3>0,2,- + OBOE | TUBA:>3,4 + HARP; plain 0,2 0,5 | 3,2 5,1; 1: -4..5 /0.5
+on top of the first; TROMBONE:3>0,2 + OBOE | HARP:>3,2 + TUBA; plain 0,2 0,5 | 5,1 3,2; 1: 1..6 /0.5
+look down at the back; TROMBONE:3>0,0 | TUBA; plain 0,1 | 3,0; 1: -1..2 /0.5
+# JUST PAINT: round a gap, and through one alone
+* just paint; TROMBONE:low>0,4 + OBOE | TUBA + HARP; plain 0,4 0,0 | 3,1 5,3; 1: -4..3 /0.5
+just paint by the gaps; TROMBONE:low + OBOE | TUBA + HARP; twin 1,2 2,1 | 1,6 2,8; 1: -3..2.5 /0.5
+just paint alone; TROMBONE:low>0,3 | TUBA; plain 0,3 | 3,3; 1: -3..2.5 /0.5

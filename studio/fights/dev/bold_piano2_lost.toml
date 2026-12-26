@@ -1,0 +1,44 @@
+format = 2
+app_version = "0.1.0"
+fighters = ["PIANO", "HARP"]
+arena = "ring"
+handicap = [1.0, 1.0]
+dmg_scale = 0.38
+tempo_bpm = 140.0
+seed = 12
+
+[pair_rules]
+rework = 2
+forms = [2, 2]
+
+[music]
+theme = "hot_jazz"
+arrangement = "composed"
+key = "D"
+scale = "harmonic minor"
+chords_intro = ["Dm", "A7"]
+chord_loop = ["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"]
+chords_tail = ["Bb7", "A7"]
+music_seed = 1
+
+[music.roles]
+PIANO = "melody"
+HARP = "line"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+effects = "bold"
+venue = "neon_grid"
+
+[picture.title_lines]
+
+[captions]
