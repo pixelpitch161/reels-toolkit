@@ -12,6 +12,7 @@ use crate::fighters;
 use crate::kit::Kit;
 use crate::lasting::{Stay, Stood};
 use crate::list::{List, Squares, best_of};
+use crate::memory::Memory;
 use crate::moves::Moves;
 use crate::setup::Setup;
 use crate::stage::{At, Dir, LARGEST, Sq, Stage};
@@ -197,6 +198,8 @@ pub(crate) struct Now {
     pub halted: bool,
     /// The square it has been told to walk to ([`crate::play::Given`]).
     pub wish: Option<u8>,
+    /// Somebody makes it run, from the first beat of its turn on: how many beats lie between two of its steps.
+    pub runs: Option<f64>,
     /// What the last hit of all took.
     pub number: Option<Number>,
 }
@@ -236,6 +239,8 @@ pub(crate) struct Fight {
     pub now: Now,
     /// The one before it, unless that one was missed.
     pub last: Option<Rc<Past>>,
+    /// Everybody's last walk, and all the hits so far.
+    pub memory: Rc<Memory>,
     /// Luck, time and the log; none in a head.
     pub tape: Option<Box<Tape>>,
     /// The fight as it stood when the one whose move is being played went out over it.
@@ -299,9 +304,11 @@ impl Fight {
                 through: false,
                 halted: false,
                 wish: None,
+                runs: None,
                 number: None,
             },
             last: None,
+            memory: Rc::default(),
             tape: Some(Box::new(tape)),
             aside: None,
         }
@@ -317,6 +324,7 @@ impl Fight {
             came: self.came,
             now: self.now,
             last: self.last.clone(),
+            memory: Rc::clone(&self.memory),
             tape: None,
             aside: None,
         }

@@ -98,6 +98,7 @@ impl Fight {
         }
         let hp = hp - d;
         self.of_mut(v).hp = hp;
+        self.remember_hit(v, by, d);
         self.later(self.still_hit(v), |fight| {
             fight.note(|_| What::Hurt {
                 who: v,
