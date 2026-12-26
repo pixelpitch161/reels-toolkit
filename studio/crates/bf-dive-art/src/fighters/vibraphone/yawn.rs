@@ -23,6 +23,11 @@ impl Yawn {
         u * u * (3.0 - 2.0 * u) + 0.05 * seg(b, self.shuts - 0.5, self.shuts)
     }
 
+    /// From when on the bag of sand can be seen.
+    fn waits(&self) -> f64 {
+        lerp(self.from, self.shuts, 0.42)
+    }
+
     /// The one of a later turn: in the middle of `it`, when `t` was told.
     fn later(it: &Stay, t: &Told) -> Yawn {
         let shuts = it.did.iter().find(|f| f.name == "flump" && f.b >= t.b).map(|f| f.b);
@@ -73,12 +78,23 @@ impl Yawn {
                 moved(top, (30.0, 0.0, 0.0)),
             ));
         }
-        // the bag, out of a hand above the Vibraphone
-        let u = seg(b, self.shuts - 0.5, self.shuts);
-        if u > 0.0 && u < 1.0 {
-            let fly = Throw::new(moved(s.top(me), (0.0, 0.0, 10.0)), front, 70.0).in_view(s, 34.0);
-            let at = fly.at(u);
-            bag(fx, moved(at, (0.0, 6.0, 6.0)), 1.0 - 0.3 * u * u * u, 5.0 * u);
+        // the bag: it hangs beside the Vibraphone and waits until the mouth is wide open
+        let comes = spring(seg(b, self.waits(), self.waits() + 0.4));
+        let u = seg(b, self.shuts - 0.55, self.shuts);
+        if comes > 0.0 && u < 1.0 {
+            let (mx, my) = s.foot(me);
+            let side = if x < mx { -1.0 } else { 1.0 };
+            // (away from one who stands right beside it, or it would hang before the mouth; and always over the stage)
+            let side = if dist((mx, my), (x, y)) < 170.0 { -side } else { side };
+            let far = 78.0 * side;
+            let on = (s.geo.x0 - 30.0..s.geo.x1() + 30.0).contains(&(mx + far));
+            let hand = moved(s.mid(me), if on { (far, 16.0, 26.0) } else { (0.0, 74.0, 0.0) });
+            let fly = Throw::new(hand, front, 70.0).in_view(s, 44.0);
+            let back = hop(b, self.shuts - 0.85, self.shuts - 0.5);
+            let sways = 0.16 * wave(b) * (1.0 - u) - 0.4 * back;
+            let at = moved(fly.at(u), (0.0, 6.0, 6.0 + 14.0 * back));
+            let size = comes * lerp(1.35, 0.75, ei(u));
+            bag(fx, at, size, sways + dmath::TAU * u);
         }
         if let Some(u) = after(b, self.shuts, 0.9) {
             // flump: a cloud of sand out of both corners
@@ -117,9 +133,9 @@ fn mouth(fx: &mut Fx, at: P3, k: f64) {
     fx.tool(t);
     // two lids, pressed together harder and harder
     let mut t = Tool::new(Place::facing(moved(at, (0.0, 2.0, 2.0)), 0.0));
-    let (h, wide) = (ry + rim + 13.0, 8.0);
+    let (h, wide) = (ry + rim + 10.0, 7.0);
     for side in [-1.0, 1.0] {
-        let mid = side * (9.0 + 0.3 * rx);
+        let mid = side * (8.0 + 0.2 * rx);
         let line =
             [-1.0, -0.5, 0.0, 0.5, 1.0_f64].map(|v| (mid + wide * v, h + side * 3.0 * v * -k - 6.0 * (1.0 - v * v)));
         t.taper(&line, 4.4, 4.4, [255.0, 240.0, 246.0]).flat();
@@ -130,7 +146,7 @@ fn mouth(fx: &mut Fx, at: P3, k: f64) {
 
 /// A bag of sand with a moon on it, turned by `roll`.
 fn bag(fx: &mut Fx, at: P3, size: f64, roll: f64) {
-    let (sack, dark) = ([232.0, 192.0, 126.0], [176.0, 126.0, 74.0]);
+    let (sack, dark) = ([246.0, 208.0, 140.0], [176.0, 126.0, 74.0]);
     let mut t = Tool::sized(Place::facing(at, roll), 1.15 * size);
     t.slab(
         &[(-7.0, 20.0), (-15.0, 36.0), (0.0, 32.0), (15.0, 36.0), (7.0, 20.0)],
