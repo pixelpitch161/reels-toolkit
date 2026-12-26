@@ -79,20 +79,33 @@ impl Fight {
             space = [1.0, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
             last = t - lead - space;
         }
+        // (what is closer together stays on the notes of a run in triplets, or it is on straight ones again)
+        let closer = if self.now.runs.is_some() {
+            [1.0 / 3.0, 1.0 / 6.0]
+        } else {
+            [0.5, 0.25]
+        };
+        let straight = |last: f64| ((last - 1e-6) * 8.0).ceil() / 8.0;
         // (who gets back onto the stage in the middle of that takes its steps after it, never two of them at once)
         let lands = self.now_is().map_or(f64::MIN, |now| now + self.still_moves(me));
         if n > 1 && lands + 0.1 > last - space * (n - 2) as f64 {
             let fits = |space: &f64| lands + space * n as f64 <= last + 1e-6;
-            space = [0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
+            space = closer.into_iter().find(fits).unwrap_or(0.125);
             last = last.max(lands + space * n as f64);
+            if space == 0.125 {
+                last = straight(last);
+            }
         }
         // (nor does anybody set out while the move before still has the whole stage, if there is time enough to wait)
         let held = if self.is_real() { self.now.held } else { 0.0 };
         if held + 0.4 > last - space * (n - 1) as f64 {
             let fits = |space: &f64| held + space * n as f64 <= last + 1e-6;
-            space = [space, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
+            space = [space, closer[0], closer[1]].into_iter().find(fits).unwrap_or(0.125);
             let latest = last.max(t - lead.max(0.875) - 0.125);
             last = last.max(held + space * n as f64).min(latest);
+            if space == 0.125 {
+                last = straight(last);
+            }
         }
         (self.now.walks, self.now.halted) = (Some(me as u8), false);
         for (i, q) in path.into_iter().enumerate() {
@@ -157,11 +170,17 @@ mod tests {
 
     /// When everybody took a step, in beats from the first turn's big one, with a move that begins `lead` beats before its hit.
     fn steps(held: f64, path: &[(i8, i8)], lead: f64) -> Vec<f64> {
+        run(held, path, lead, None)
+    }
+
+    /// The same for who is made to run.
+    fn run(held: f64, path: &[(i8, i8)], lead: f64, runs: Option<f64>) -> Vec<f64> {
         let mut fight = on_stage(&[("TUBA", (0, 0)), ("FLUTE", (6, 6))]);
         let one = fight.tape.as_ref().unwrap().beat();
         fight.holds(held);
         fight.now.sn += 1;
         fight.now.hit += 4.0;
+        fight.now.runs = runs;
         let path = path.iter().map(|&(c, r)| q(&fight, c, r)).collect();
         fight.walk(1, path, lead, None);
         let all = log(&fight).iter();
@@ -181,5 +200,19 @@ mod tests {
             [1.625, 1.75, 1.875],
             "a move that begins early does not wait"
         );
+    }
+    #[test]
+    fn a_run_stays_on_the_notes() {
+        let far = [(6, 5), (6, 4), (6, 3), (5, 3), (4, 3), (3, 3)];
+        for held in [0.0, 1.25, 1.625, 2.0] {
+            let steps = run(held, &far, 0.0, Some(1.0 / 3.0));
+            let space = steps[1] - steps[0];
+            assert!(steps[0] >= held + 0.12, "{held}: {steps:?}");
+            for (i, step) in steps.iter().enumerate() {
+                assert!((step - steps[0] - space * i as f64).abs() < 1e-6, "{held}: {steps:?}");
+                let off = |notes: f64| ((step * notes).round() / notes - step).abs();
+                assert!(off(8.0).min(off(6.0)) < 1e-6, "{held}: {steps:?}");
+            }
+        }
     }
 }

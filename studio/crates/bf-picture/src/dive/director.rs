@@ -448,15 +448,23 @@ impl<'m> Show<'m> {
         if half.is_none() && as_it_is >= free - 1e-6 {
             return steps;
         }
-        let closer = [0.5, 0.25, 0.125].into_iter().filter(|&g| g < gap);
+        // (somebody may make it walk in triplets: it stays on their notes then)
+        let eighths = (last - one) / NOTE;
+        let straight = (eighths - eighths.round()).abs() < 0.01;
+        let (closer, short) = if straight {
+            ([0.5, 0.25, NOTE], NOTE)
+        } else {
+            ([0.5, 1.0 / 3.0, 1.0 / 6.0], 1.0 / 6.0)
+        };
+        let closer = closer.into_iter().filter(|&g| g < gap - 1e-6);
         let every = half.or_else(|| closer.into_iter().find(|&g| off(g) >= free - 1e-6));
         let count = steps.len() as f64;
         // no time at all: the first one lands on the first note after it is free, and the last one no sooner than on its beat
-        let note = one + ((free + SHORT - one) / NOTE).ceil() * NOTE;
-        let late = last.max(note + more * NOTE);
+        let note = one + ((free + SHORT - one) / short).ceil() * short;
+        let late = last.max(note + more * short);
         let time = |i: usize| match every {
             Some(g) => last - (more - i as f64) * g,
-            None if late <= one - NOTE => late - (more - i as f64) * NOTE,
+            None if late <= one - NOTE => late - (more - i as f64) * short,
             // (not even for that: from when it is free until just before its strike)
             None => {
                 let until = last.max(free + SHORT * count).min(one - SHORT).max(free + 0.01);

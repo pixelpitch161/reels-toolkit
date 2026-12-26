@@ -381,9 +381,9 @@ fn dreams(fight: &mut Fight, it: It, who: usize) {
 const ARMS: [f64; 2] = [2.0, 1.3];
 const GRAB: f64 = 0.6;
 /// When they fly out again and how long, in beats after the big one, and after a later grab.
-const OUT: f64 = 1.375;
+const OUT: f64 = 1.125;
 const OUT_LATER: f64 = 0.75;
-const FLIES: f64 = 0.625;
+const FLIES: f64 = 0.5;
 
 /// Any two of them, or both arms on the only one.
 fn two_at_once(fight: &Fight, me: usize) -> Vec<Aim> {
@@ -438,19 +438,25 @@ fn under_the_bed(fight: &mut Fight, me: usize, aim: Aim) {
         let arm = if both.len() == 1 { 2.0 } else { i as f64 };
         fight.tell(me, say("grab").on(v).at(q).n(arm));
         fight.hit(me, v, 0.6 * share);
-        fight.leave(v);
         from.push((v, q));
     }
-    for (v, q) in from.into_iter().filter(|f| fight.alive(f.0)).collect::<Vec<_>>() {
-        fight.later(OUT, |fight| {
+    // (a hit may be the end of the Vibraphone itself: nobody stays under the bed then)
+    from.retain(|f| fight.alive(f.0) && fight.alive(me));
+    for &(v, _) in &from {
+        fight.leave(v);
+    }
+    fight.later(OUT, |fight| {
+        for &(v, q) in &from {
             let to = middle(fight).unwrap_or(q);
             fight.tell(me, say("out").on(v).at(q).at(to).n(FLIES));
             fight.back(v, to, Way::flies(FLIES, 1.6).turning(1.0));
-            fight.later(FLIES, |fight| {
+        }
+        fight.later(FLIES, |fight| {
+            for &(v, _) in &from {
                 fight.hit(me, v, 0.4 * share);
-            });
+            }
         });
-    }
+    });
     fight.holds(OUT + FLIES);
 }
 
