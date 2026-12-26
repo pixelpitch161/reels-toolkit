@@ -185,6 +185,8 @@ pub(crate) struct Now {
     pub steps: u8,
     /// How many beats before the big one it took the last of those steps.
     pub stepped: f64,
+    /// Until when nobody sets out, in the fight's own time ([`Fight::holds`]).
+    pub held: f64,
     /// Where it stood before its walk.
     pub start: u8,
     /// The squares it walked over, one after the other, with the last one.
@@ -293,6 +295,7 @@ impl Fight {
                 beats: 0,
                 steps: 0,
                 stepped: 0.0,
+                held: 0.0,
                 start: 0,
                 path: Row::new(),
                 walks: None,
