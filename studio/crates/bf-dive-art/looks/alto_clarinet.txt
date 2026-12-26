@@ -1,0 +1,18 @@
+# Take a seat: the four chairs, one after the other, always the same order
+* take a seat; ALTO CLARINET:a>1,3,a,a,a + HARP:- | TUBA:- + FLUTE:-; plain 0,3 0,0 | 3,3 5,5; 1: -2.5..1.5 /0.5
+the folding chair; ALTO CLARINET:a | TUBA:-; plain 1,2 | 3,2; 1: -2.625..1.5 /0.125
+the office chair; ALTO CLARINET:a>0,3,a | TUBA:>2,1; plain 1,2 | 2,2; 3: -2.5..1.5 /0.25
+the armchair; ALTO CLARINET:a,a,a>1,2 | TUBA:-,>3,2; plain 1,2 | 2,2; 5: -2.5..1.75 /0.25
+the sofa; ALTO CLARINET:a,a,a,a>1,3 | TUBA:-,>2,3,>2,2; plain 1,2 | 2,2; 7: -2.5..2.25 /0.25
+# LOOK BOTH WAYS: left, right, and it comes from the left; and later for whoever steps in
+* look both ways; ALTO CLARINET:2>0,4 + HARP:- | TUBA:>3,1 + FLUTE:-; plain 0,5 0,0 | 3,2 5,4; 1: -3..6 /0.5
+wham; ALTO CLARINET:2 | TUBA:-; plain 1,3 | 3,2; 1: -0.75..1 /0.125
+look both ways at the back; ALTO CLARINET:2 + HARP:- | TUBA:- + FLUTE:-; pit 1,1 0,1 | 2,0 4,0; 1: -3..1.5 /0.5
+# ECONOMY CLASS: three in a row, one alone, and to the left at the back
+* economy class; ALTO CLARINET:3>1,3 + HARP:- | TUBA:- + FLUTE:-; plain 0,4 0,0 | 2,3 4,3; 1: -3..2.5 /0.5
+whump; ALTO CLARINET:3 | TUBA:-; plain 1,3 | 2,3; 1: -0.625..2.25 /0.125
+economy class at the back; ALTO CLARINET:3 + HARP:- | TUBA:- + FLUTE:-; pit 5,0 0,4 | 3,0 1,0; 1: -3..2.5 /0.5
+# FIRST CHAIR: two carry it, one alone, and from the back row
+* first chair; ALTO CLARINET:low + HARP:- | TUBA:- + FLUTE:-; plain 1,3 0,0 | 4,2 4,5; 1: -3.5..2 /0.5
+crash; ALTO CLARINET:low | TUBA:-; plain 1,2 | 3,3; 1: -1.25..1.5 /0.125
+first chair at the back; ALTO CLARINET:low | TUBA:-; pit 3,1 | 4,0; 1: -3.25..2 /0.25
