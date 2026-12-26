@@ -1,4 +1,5 @@
-//! The output folder (§9): `<output folder>\<a>_vs_<b>\` (or `<a>_vs_<b>_seed<N>\` when that name is taken)
+//! The output folder (§9): `<output folder>\<a>_vs_<b>\`, with `_bar_fight` or `_stage_dive` after it for those games
+//! and `_rematch_<N>` last when the two have met before in that game or the name is used already ([`folder_name`]),
 //! holding `<name>.mp4`, `cover.png`, `caption.txt` and the fight file `<name>.toml`. A clip (ruling R41) is
 //! `<a>_vs_<b>_frames<A>-<B>\` (or `<a>_vs_<b>_seed<N>_frames<A>-<B>\`) holding only `<name>.mp4`, so the
 //! Library, which lists folders with a `cover.png`, never takes it for a video.
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_picture::Rgb8;
 
 use crate::ExportError;
@@ -45,16 +46,48 @@ pub(crate) fn taken(path: &Path) -> bool {
     fs::symlink_metadata(path).map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |_| true)
 }
 
-/// The video's folder under `root`: `<root>/flute_vs_trombone`, or `<root>/flute_vs_trombone_seed<N>` when the
-/// first is taken. (When that one is taken too the job refuses; see [`crate::run_job`].)
-pub fn folder_name(names: [&str; 2], seed: u64, root: &Path) -> PathBuf {
-    let stem = folder_stem(names);
-    let first = root.join(&stem);
-    if taken(&first) {
-        root.join(format!("{stem}_seed{seed}"))
-    } else {
-        first
+/// What comes before the number in a rematch's name.
+pub const REMATCH: &str = "_rematch_";
+
+/// How many rematch numbers [`folder_name`] tries.
+const MAX_REMATCH_TRIES: u32 = 1000;
+
+/// A video's name (its folder's, and its files' in it): `flute_vs_trombone`, `flute_vs_trombone_bar_fight` or
+/// `flute_vs_trombone_stage_dive` by its game, then `_rematch_<N>` when the two have met `rematches` (N) times
+/// before.
+pub fn video_name(names: [&str; 2], game: Game, rematches: u32) -> String {
+    let mut name = folder_stem(names);
+    name.push_str(match game {
+        Game::Boxing => "",
+        Game::BarFight => "_bar_fight",
+        Game::StageDive => "_stage_dive",
+    });
+    if rematches > 0 {
+        name.push_str(&format!("{REMATCH}{rematches}"));
     }
+    name
+}
+
+/// Whether a video called `name` is in `root` already, or in a folder directly in it (the owner moves the videos he
+/// has uploaded into one, `!Uploaded`). Links and hidden folders (a name that starts with ".") are not looked into.
+pub fn name_used(root: &Path, name: &str) -> bool {
+    taken(&root.join(name))
+        || fs::read_dir(root).is_ok_and(|dir| {
+            dir.filter_map(Result::ok)
+                .filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                // only a name that is surely there counts: a folder that cannot be opened holds no video of ours
+                .any(|e| fs::symlink_metadata(e.path().join(name)).is_ok())
+        })
+}
+
+/// The video's folder under `root`: its [`video_name`], with the next rematch number not used yet
+/// ([`name_used`]) from `rematches` on. (When none of [`MAX_REMATCH_TRIES`] is free the job refuses; see
+/// [`crate::run_job`].)
+pub fn folder_name(names: [&str; 2], game: Game, rematches: u32, root: &Path) -> PathBuf {
+    let last = rematches.saturating_add(MAX_REMATCH_TRIES);
+    let free = (rematches..last).find(|&n| !name_used(root, &video_name(names, game, n)));
+    root.join(video_name(names, game, free.unwrap_or(rematches)))
 }
 
 /// A clip's folder under `root` (ruling R41): `<root>/flute_vs_trombone_frames0-90`, or
@@ -617,9 +650,7 @@ mod tests {
         assert_eq!(fs::read(target.join("w.mp4")).unwrap(), b"new");
         #[cfg(windows)]
         assert!(!hidden(&target), "the video's folder is not hidden");
-        assert_eq!(folder_name(["X", "Y"], 7, &root), root.join("x_vs_y"));
         fs::create_dir(root.join("x_vs_y")).unwrap();
-        assert_eq!(folder_name(["X", "Y"], 7, &root), root.join("x_vs_y_seed7"));
         assert_eq!(
             clip_folder_name(["X", "Y"], 7, &(0..90), &root),
             root.join("x_vs_y_frames0-90")
@@ -628,6 +659,32 @@ mod tests {
         assert_eq!(
             clip_folder_name(["X", "Y"], 7, &(0..90), &root),
             root.join("x_vs_y_seed7_frames0-90")
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_battle_gets_a_name_of_its_own() {
+        let root = std::env::temp_dir().join(format!("bf-export-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let named = |game, rematches| {
+            let folder = folder_name(["BASS DRUM", "TUBA"], game, rematches, &root);
+            folder.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(named(Game::Boxing, 0), "bass_drum_vs_tuba");
+        assert_eq!(named(Game::BarFight, 0), "bass_drum_vs_tuba_bar_fight");
+        assert_eq!(named(Game::StageDive, 2), "bass_drum_vs_tuba_stage_dive_rematch_2");
+        // a name in the output folder is used, and so is one in a folder the owner keeps there
+        fs::create_dir(root.join("bass_drum_vs_tuba")).unwrap();
+        assert_eq!(named(Game::Boxing, 0), "bass_drum_vs_tuba_rematch_1");
+        fs::create_dir_all(root.join("!Uploaded").join("bass_drum_vs_tuba_rematch_1")).unwrap();
+        assert_eq!(named(Game::Boxing, 0), "bass_drum_vs_tuba_rematch_2");
+        assert_eq!(named(Game::Boxing, 5), "bass_drum_vs_tuba_rematch_5");
+        assert_eq!(
+            named(Game::BarFight, 0),
+            "bass_drum_vs_tuba_bar_fight",
+            "each game counts its own"
         );
         fs::remove_dir_all(&root).unwrap();
     }

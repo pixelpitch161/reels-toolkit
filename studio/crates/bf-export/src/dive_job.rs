@@ -106,7 +106,7 @@ fn dive_job_with(
         seed: Some(m.seed),
         ..ff.clone()
     };
-    in_new_folder(names, m.seed, &frames, opts, on, &stop, |tmp, name| {
+    in_new_folder(names, ff.game, m.seed, &frames, opts, on, &stop, |tmp, name| {
         let job = DiveJob {
             ff: &saved,
             m: &m,

@@ -396,6 +396,7 @@ fn render(
         frames: None,
         speed,
         fps: 30,
+        rematches: 0,
     };
     let marks: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
     let passed = AtomicUsize::new(0);

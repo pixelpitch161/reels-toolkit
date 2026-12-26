@@ -318,7 +318,7 @@ fn stage_dive_whole_render() {
     let fight = repo_root().join("studio/fights/dive/flutes_vs_euphoniums.toml");
     let ran = ballfight(&root.0, &[&"render", &fight, &"--out", &root.join("out"), &"--json"]).ok("render");
     let v = ran.json();
-    let name = "flute_vs_euphonium";
+    let name = "flute_vs_euphonium_stage_dive";
     let folder = PathBuf::from(v["folder"].as_str().expect("the folder"));
     assert_eq!(folder, root.join("out").join(name));
     let checks = v["checks"].as_array().expect("the checks");
@@ -2085,7 +2085,7 @@ fn bar_fight_whole_render() {
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
     assert_eq!(v["seed"], 537, "{v}");
-    let folder = root.join("out").join("trumpet_vs_tuba");
+    let folder = root.join("out").join("trumpet_vs_tuba_bar_fight");
     assert_eq!(PathBuf::from(v["folder"].as_str().unwrap()), folder, "{v}");
     assert_eq!(check_names(&v), BAR_CHECKS, "{v}");
     for c in v["checks"].as_array().unwrap() {
@@ -2101,14 +2101,14 @@ fn bar_fight_whole_render() {
         [
             "caption.txt",
             "cover.png",
-            "trumpet_vs_tuba.mp4",
-            "trumpet_vs_tuba.toml"
+            "trumpet_vs_tuba_bar_fight.mp4",
+            "trumpet_vs_tuba_bar_fight.toml"
         ]
     );
     assert_eq!(png_size(&folder.join("cover.png")), (1080, 1920));
-    let secs = duration(&folder.join("trumpet_vs_tuba.mp4"));
+    let secs = duration(&folder.join("trumpet_vs_tuba_bar_fight.mp4"));
     assert!((secs - 61.01).abs() < 0.01, "ffprobe says {secs} s");
-    let saved = std::fs::read_to_string(folder.join("trumpet_vs_tuba.toml")).unwrap();
+    let saved = std::fs::read_to_string(folder.join("trumpet_vs_tuba_bar_fight.toml")).unwrap();
     let saved = bf_core::fightfile::FightFile::parse(&saved).expect("the saved fight file reads");
     let sample = std::fs::read_to_string(bar_sample()).unwrap();
     assert_eq!(
@@ -2116,7 +2116,7 @@ fn bar_fight_whole_render() {
         bf_core::fightfile::FightFile::parse(&sample).unwrap(),
         "the sample, as it was"
     );
-    assert_eq!(entries(&root.join("out")), ["trumpet_vs_tuba"]);
+    assert_eq!(entries(&root.join("out")), ["trumpet_vs_tuba_bar_fight"]);
 }
 
 /// The commands that work on boxing fights alone refuse a Bar Fight in one line, never reading it as boxing, and

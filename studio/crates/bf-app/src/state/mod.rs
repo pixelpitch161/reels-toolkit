@@ -116,6 +116,9 @@ pub struct ViewModel {
     pub transport: TransportView,
     pub caption_tab: Platform,
     pub folder: FolderState,
+    /// How many times the draft's two fighters have met before in its game: the video's folder is a rematch's from 1
+    /// on ([`ViewModel::video_name`]).
+    pub rematches: u32,
     /// ffmpeg's description, or why it was not found; `None` until the engine answers.
     pub ffmpeg: Option<Result<String, String>>,
     pub queue: Queue,
@@ -335,6 +338,11 @@ impl ViewModel {
             "Every fight found so far fails the check \"{}\" with this theme. {PICK_THEME_WORDS}",
             failed.title
         ))
+    }
+
+    /// The name of the draft's video, its folder's and its files' ("flute_vs_trombone_rematch_1").
+    pub fn video_name(&self) -> String {
+        crate::wording::video_name(&self.draft.fighters, self.draft.game, self.rematches)
     }
 
     /// When the take's soundtrack fails one of its checks (a fit can: the search does not listen to the music,
@@ -862,6 +870,7 @@ impl AppState {
             },
             caption_tab: Platform::Instagram,
             folder: FolderState::Unknown,
+            rematches: 0,
             ffmpeg: None,
             queue,
             selected_job: None,

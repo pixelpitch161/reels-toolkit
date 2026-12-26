@@ -1771,6 +1771,7 @@ mod tests {
             out_root: root.clone(),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let events = drain_until(&handle, |e| {
             matches!(
@@ -1856,6 +1857,7 @@ mod tests {
             out_root: root.clone(),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         drain_until(&handle, |e| {
             matches!(
@@ -2080,6 +2082,7 @@ mod tests {
             out_root: temp_root("odd"),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let events = drain_until(&handle, |e| {
             matches!(
@@ -2326,6 +2329,7 @@ mod tests {
             out_root: root,
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         handle.send(Command::StartSearch {
             r#gen: 1,

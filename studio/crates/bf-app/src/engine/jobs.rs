@@ -116,7 +116,8 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
             out_root,
             speed,
             fps,
-        } => run(state, ctx, id, fight_toml, out_root, speed, fps),
+            rematches,
+        } => run(state, ctx, id, fight_toml, out_root, speed, fps, rematches),
         Command::CancelJob { id } => {
             for r in state.running.iter().filter(|r| r.id == id) {
                 r.cancel.store(true, Ordering::SeqCst);
@@ -224,6 +225,7 @@ fn run(
     out_root: PathBuf,
     speed: EncodeChoice,
     fps: FrameRate,
+    rematches: u32,
 ) {
     let cancel = ctx.cancel_flag();
     let answered = Arc::new(AtomicBool::new(false));
@@ -231,7 +233,7 @@ fn run(
     let started = ctx.spawn(
         "engine: render",
         "rendering the video",
-        move |ctx| render(&ctx, id, &fight_toml, out_root, speed, fps, &c, &a),
+        move |ctx| render(&ctx, id, &fight_toml, out_root, speed, fps, rematches, &c, &a),
         move |text| {
             if p.swap(true, Ordering::SeqCst) {
                 // The job had its last word already: the panic is told as a problem only.
@@ -271,6 +273,7 @@ fn job_opts(
     frames: Option<std::ops::Range<usize>>,
     speed: EncodeChoice,
     fps: FrameRate,
+    rematches: u32,
 ) -> JobOpts {
     JobOpts {
         out_root,
@@ -278,6 +281,7 @@ fn job_opts(
         frames,
         speed: encode_speed(speed),
         fps: fps.fps(),
+        rematches,
     }
 }
 
@@ -299,6 +303,7 @@ fn render(
     out_root: PathBuf,
     speed: EncodeChoice,
     fps: FrameRate,
+    rematches: u32,
     cancel: &AtomicBool,
     answered: &AtomicBool,
 ) {
@@ -312,7 +317,7 @@ fn render(
         Err(update) => return send(update),
     };
     let winner = played.winner();
-    let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
+    let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps, rematches);
     let steps = Mutex::new(Steps::of(ff.game));
     let on = |e: JobEvent| {
         let updates = super::lock(&steps).on(e, Instant::now());
@@ -679,7 +684,7 @@ mod tests {
         assert_eq!(encode_speed(EncodeChoice::default()), EncodeSpeed::default());
         for choice in EncodeChoice::ALL {
             assert_eq!(choice.name(), encode_speed(choice).name(), "{choice:?}");
-            let opts = job_opts(PathBuf::from("out"), 3, Some(CLIP), choice, FrameRate::Fps30);
+            let opts = job_opts(PathBuf::from("out"), 3, Some(CLIP), choice, FrameRate::Fps30, 0);
             assert_eq!(opts.speed, encode_speed(choice));
             assert_eq!(
                 (opts.out_root, opts.workers, opts.frames),
@@ -1384,6 +1389,7 @@ mod tests {
                 out_root: out.clone(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             });
             let updates = job_until_end(&engine, 7, 240.0);
             let Some(JobUpdate::Done { folder, seconds, .. }) = updates.last().cloned() else {
@@ -1438,6 +1444,7 @@ mod tests {
                 out_root: out.clone(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             });
             let updates = job_until_end(&engine, 8, 240.0);
             let Some(JobUpdate::Done { folder, winner, .. }) = updates.last().cloned() else {
@@ -1526,6 +1533,7 @@ mod tests {
                 out_root: out.clone(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             });
             let updates = job_until_end(&engine, 8, 240.0);
             let Some(JobUpdate::Done { folder, winner, .. }) = updates.last().cloned() else {
@@ -1568,6 +1576,7 @@ mod tests {
             out_root: out,
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let updates = job_until_end(&engine, 3, 60.0);
         let Some(JobUpdate::Failed { headline, detail, hint }) = updates.last().cloned() else {
@@ -1683,6 +1692,7 @@ mod tests {
             out_root: out.clone(),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let updates = job_until_end(&engine, 1, 60.0);
         let Some(JobUpdate::Failed { headline, detail, hint }) = updates.last().cloned() else {
@@ -1809,6 +1819,7 @@ mod tests {
                 out_root: out.clone(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             });
             wait_for(&engine, 120.0, |e| {
                 matches!(
@@ -1898,6 +1909,7 @@ mod tests {
             out_root: out.clone(),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         wait_for(&engine, 180.0, |e| {
             matches!(
@@ -1942,6 +1954,7 @@ mod tests {
             out_root: root.join("out"),
             speed: crate::model::EncodeChoice::Best,
             fps: crate::model::FrameRate::Fps30,
+            rematches: 0,
         });
         let updates = job_until_end(&engine, 1, 30.0);
         let [JobUpdate::Failed { headline, detail, hint }] = &updates[..] else {
@@ -2028,6 +2041,7 @@ mod tests {
                 out_root: out.to_path_buf(),
                 speed: crate::model::EncodeChoice::Best,
                 fps: crate::model::FrameRate::Fps30,
+                rematches: 0,
             },
         );
     }

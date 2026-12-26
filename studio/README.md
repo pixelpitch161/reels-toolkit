@@ -132,7 +132,7 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
   at once.
 - Files are never replaced: a command refuses an output path that exists, and writes each file whole through a
   temporary file beside it. `render` goes through the render job (`bf_export::run_job`): a new folder
-  `<a>_vs_<b>` (or `<a>_vs_<b>_seed<N>`) inside `--out` with the mp4, `cover.png`, `caption.txt` and the fight file;
+  `<a>_vs_<b>` (`_bar_fight` or `_stage_dive` after it in those games, then `_rematch_<N>` when that name is used) inside `--out` with the mp4, `cover.png`, `caption.txt` and the fight file;
   a clip (`--frames A:B`) is `<a>_vs_<b>_frames<A>-<B>` holding only its mp4.
 - `crates/bf-cli/tests/e2e.rs` runs the program end to end. `render_is_reproducible` compares the sound and three
   frames of the example episode with `replay/render_hashes.txt` (`BF_BLESS=1` rewrites it). The two whole renders
