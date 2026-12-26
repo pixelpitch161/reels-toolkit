@@ -109,8 +109,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn forty_nine_kits_with_their_own_names() {
-        assert_eq!(KITS.iter().map(|k| k.key).collect::<BTreeSet<_>>().len(), 49);
+    fn sixty_kits_with_their_own_names() {
+        assert_eq!(KITS.iter().map(|k| k.key).collect::<BTreeSet<_>>().len(), 60);
         for k in &KITS {
             assert_eq!(kit(k.key).map(|x| x.key), Some(k.key));
             for slot in Slot::ALL {
@@ -119,7 +119,7 @@ mod tests {
                 assert_eq!(m.name.to_uppercase() == m.name, slot.special(), "{}", m.name);
             }
         }
-        assert_eq!(kit("VOICE"), None);
+        assert_eq!(kit("TARGET DUMMY"), None);
     }
 
     /// The parts of a line of a CSV file.
@@ -160,7 +160,7 @@ mod tests {
         let count = |s| KITS.iter().filter(|k| k.size == s).count();
         assert_eq!(
             (count(Size::Light), count(Size::Medium), count(Size::Heavy)),
-            (13, 19, 17)
+            (16, 23, 21)
         );
         let odd: Vec<_> = KITS
             .iter()

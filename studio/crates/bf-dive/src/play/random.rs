@@ -447,7 +447,10 @@ fn by_health(log: &[Event], who: usize) -> Vec<(f64, bool)> {
                 who: v,
                 slot: Slot::Low,
             } if v == who => {
-                lights.push((e.beat, false));
+                // (dark already when something on its way has healed it above that in this very turn)
+                if lit {
+                    lights.push((e.beat, false));
+                }
                 return lights;
             }
             _ => continue,
